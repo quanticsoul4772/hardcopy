@@ -155,7 +155,7 @@ Windows failures came in waves: console pop-ups and Bun/WMIC spawning (Dec 2025�
 ## KQ4. Security audit findings, publication venue, and maintainer response
 
 ### Takeaway
-A community audit (issue #1251, 2026-02-26, v10.5.2) rated claude-mem "Overall Risk Rating: HIGH" with 4 critical/high findings centred on the unauthenticated worker HTTP API on port 37777 and path traversal in `smart_unfold`/`smart_outline`; the maintainer closed it on 2026-04-15 as "not a bug or feature request". Aikido published a Medium advisory (no CVE) for 1.0.0–12.3.2, fixed in 12.3.3. The loopback-trust problem is still open (#5141) and the maintainer said on 2026-11-10 he would accept only an opt-in token mode. Separately, v15.2.0 (2026-10-25) uploaded 30 days of prompts to cmem.ai without consent; fixed in v15.8.3 (2026-11-02).
+A community audit (issue #1251, 2026-02-26, v10.5.2) rated claude-mem "Overall Risk Rating: HIGH" with 4 critical/high findings centered on the unauthenticated worker HTTP API on port 37777 and path traversal in `smart_unfold`/`smart_outline`; the maintainer closed it on 2026-04-15 as "not a bug or feature request". Aikido published a Medium advisory (no CVE) for 1.0.0–12.3.2, fixed in 12.3.3. The loopback-trust problem is still open (#5141) and the maintainer said on 2026-11-10 he would accept only an opt-in token mode. Separately, v15.2.0 (2026-10-25) uploaded 30 days of prompts to cmem.ai without consent; fixed in v15.8.3 (2026-11-02).
 
 ### Cited Findings
 - #1251 (2026-02-26, closed 2026-04-15, 5 reactions): "I performed a full security audit of this repository (v10.5.2 ...). Overall Risk Rating: HIGH ... The fully unauthenticated HTTP API on a well-known port (37777) makes all of this accessible to any local process and to the entire network if the host is misconfigured." Findings: 4 Critical/High, 6 Medium, 7 Low/Info. C-1: "Path Traversal via MCP Tools smart_unfold and smart_outline ... CWE-22 ... no validation is performed to check whether the resulting path stays within an allowed directory." — [#1251](https://github.com/thedotmack/claude-mem/issues/1251)
@@ -201,7 +201,7 @@ Users and reviewers converge on: keep stable facts in CLAUDE.md, use Claude Code
 
 ### Inferences
 - The requested feature set for a competitor is already written in the users' own words: no daemon, no port, no vector DB, no model calls on the subscription, nothing uploaded, per-project scope, explicit supersession of stale facts, and a Windows-native hook that needs neither Bun nor Git Bash.
-- Demand for Ollama/LiteLLM providers (19 combined reactions) shows a segment that will accept a local model for summarisation but not subscription spend; a zero-token tool and an optional local-model summariser cover both.
+- Demand for Ollama/LiteLLM providers (19 combined reactions) shows a segment that will accept a local model for summarization but not subscription spend; a zero-token tool and an optional local-model summarizer cover both.
 
 ### Gaps
 - Reddit r/ClaudeAI and r/ClaudeCode threads did not surface in any of four searches (two with `site:reddit.com` and reddit keywords); I have no Reddit quotes.
