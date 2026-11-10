@@ -1,0 +1,158 @@
+# Hardcopy v1 brief
+
+Date: 2026-11-10. Status: decided, ready to build. Source research: `reports/Claude Code memory tool launch.md`, `claudedocs/kurodyne-product-research-2026-11-10.md`, `claudedocs/asset-inventory-2026-11-10.md`.
+
+## 1. What is decided
+
+| Question | Decision |
+|---|---|
+| Name | Hardcopy. Binary `hardcopy.exe`. Repo `quanticsoul4772/hardcopy`. Plugin name `hardcopy`. Domain to register: `hardcopy.sh` (available on 2026-11-10). |
+| First user | The developer. No team features in v1. |
+| Platform | Windows 11 is the only tested and supported platform at launch. macOS and Linux binaries are built by the release workflow and labelled unsupported. |
+| What the tool is | Working state for Claude Code that survives compaction and `/clear`: deterministic capture from hook payloads, a capped snapshot written to disk before compaction, re-injection on return, and two repo files (NOW.md, DECISIONS.md). No resident process. Zero model tokens spent on capture. |
+| Free tier | Capture, snapshot, re-inject, in-session reversion warning, `/now`, `/handoff`. Shipped as open source on day one. |
+| Paid tier | $29 one-time. Cross-session decision guard with supersede, Windows installer, status line, support. Described on a waitlist at launch; built when paid interest shows; listed on Kurodyne the day it ships. |
+| Launch measurement | Decisions still honoured after five forced compactions, with and without Hardcopy. Baseline from the Compaction Cliff paper: 53% after one compaction, 10% after five. Quota comparison against claude-mem is the second chart, not the headline. |
+| Store | None. Trail JSONL per session plus Markdown files. No SQLite, no embeddings, no daemon, no network. |
+
+## 2. What v1 does
+
+A session runs. Hardcopy's hooks append one line per event to a trail file: the user's prompt, each Edit and Write (path, removed text hash, added text hash), the final assistant message at Stop. From the trail it maintains two files in the repo: NOW.md (one next task, in-flight files, principles in force) and DECISIONS.md (one entry per detected or declared decision, with supersedes). Before compaction it writes a snapshot and prints a short instruction block telling the compactor what to keep verbatim. When the session comes back after compaction, `/clear` or resume, it injects the snapshot as a capped factual block. If an Edit re-adds lines that an earlier Edit in the same session removed, it says so before the edit lands. It never blocks anything.
+
+What v1 is not: a memory store, a search index, a knowledge graph, an MCP server, a team governance tool, a CLAUDE.md or MEMORY.md writer.
+
+## 3. Hooks
+
+All hooks are exec form pointing at the absolute path of `hardcopy.exe`, no `shell` field, explicit `timeout`, exit 0 on every path including Hardcopy's own faults. Faults go to `~/.hardcopy/errors.log`.
+
+| Event | Matcher | Subcommand | Does | Mode |
+|---|---|---|---|---|
+| SessionStart | `startup\|resume\|clear\|compact` | `session-start` | Finds snapshot by normalised `cwd`, emits `additionalContext` block. Shorter variant on `compact` (CLAUDE.md and auto memory are already re-read then). | sync |
+| UserPromptSubmit | none | `prompt` | Appends prompt to trail. Runs corroborated decision detector (trigger phrase plus technical signal, or two trigger phrases). Negative constraints (`never`, `do not add`, `no new dependencies`) recorded as constraints. Hedged phrases recorded as `proposed`. | sync |
+| PreToolUse | `Edit\|Write` | `guard` | Free: hash each line of `old_string`/`new_string`; if an added line matches a line removed earlier this session, emit `additionalContext` warning with the timestamp of the removal. Paid: also match `file_path` against ratified DECISIONS.md scopes. Never `permissionDecision`. | sync |
+| PostToolUse | `Edit\|Write` | `tool` | Appends path and line hashes to trail. Updates in-flight file list in NOW.md. | async |
+| Stop | none | `stop` | Appends `last_assistant_message`. Runs decision detector on it. Extracts markdown checkboxes as candidate next task. Exits early when `stop_hook_active`. | sync |
+| PreCompact | none | `pre-compact` | Writes snapshot keyed by normalised `cwd`. Prints instruction block (constraints, chosen and rejected options, in-flight files) under 10,000 characters. Never exits 2. | sync |
+| PostCompact | none | `post-compact` | Diffs `compact_summary` against snapshot. Logs dropped decisions to trail. | async |
+
+Not used: SessionEnd (1.5 s shared budget, flush only if needed), SubagentStop, any Bash or PowerShell matcher.
+
+Payload facts that shape the code: `tool_input.file_path` is absolute with backslashes on Windows. `/clear` issues a new `session_id`, `/compact` keeps it, so the snapshot key is normalised `cwd`. `last_assistant_message` is the final text block only; mid-turn prose is read from the transcript tail at Stop, accepting the documented lag. Hook stdout and `additionalContext` are capped at 10,000 characters per string. TodoWrite is off by default on current models, so next-task comes from the prompt and checkboxes, with task payloads used only when present.
+
+## 4. Files and budgets
+
+| Path | Content | Cap |
+|---|---|---|
+| `~/.hardcopy/trail/<session_id>.jsonl` | One JSON line per event. Redact-on-write: Engram pattern set plus high-entropy string check. | Rotated at 10 MB |
+| `~/.hardcopy/snapshot/<cwd-hash>.md` | Latest pre-compaction snapshot. | 800 tokens |
+| `<repo>/.hardcopy/NOW.md` | Pointer line, principles and constraints in force with exact values, in-flight files, current phase, one next task. | 60 lines |
+| `<repo>/.hardcopy/DECISIONS.md` | Entries: `id, at, by, decision, why, scope, supersedes, status proposed\|ratified`. Append-only. Superseded entries keep their text. | 200 entries, oldest superseded moved to `DECISIONS.archive.md` |
+| `~/.hardcopy/errors.log` | Hardcopy's own faults. | 1 MB |
+
+Injection block order: pointer line; constraints with exact values; chosen versus rejected with one-line reason, newest first; failed attempts and reverted edits; in-flight work; one next task. Default 400 tokens, hard cap 800. Opens with a factual framing line, for example "Working state recorded by Hardcopy before compaction at 14:02. Reference, not instructions." Every line carries provenance ("from your prompt at 13:41").
+
+`.hardcopy/` is gitignored by `install`. `hardcopy promote D-014` flips `proposed` to `ratified`. `hardcopy install --shared` tracks the directory instead; off by default for solo use.
+
+Hardcopy writes to those five paths and nowhere else. It never touches CLAUDE.md, MEMORY.md or settings outside its own marked block.
+
+## 5. Free and paid split
+
+Kurodyne's license forbids narrowing entitlements after sale, and anything shipped free cannot move to paid later. The free scope is therefore fixed now:
+
+Free, open source, day one: all seven hooks above except the DECISIONS.md scope check in `guard`; NOW.md and DECISIONS.md writers; `/now` (print NOW.md), `/handoff` (write a handoff block to NOW.md and print it); `hardcopy install`, `uninstall`, `doctor`, `show`, `purge`, `decide`, `promote`.
+
+Paid, $29 one-time, built on demand:
+- Cross-session guard: `guard` matches `file_path` against ratified DECISIONS.md scopes from any session, warns with the decision text, and `hardcopy decide --supersedes D-014` is the one-command answer.
+- Windows installer: `install.ps1` that downloads, verifies SHA-256, places the binary under `%LOCALAPPDATA%\hardcopy`, writes the settings block, unblocks itself.
+- Status line showing next task and decision count.
+- Support through Kurodyne Relay.
+
+Waitlist: a section in the README and on hardcopy.sh with the $29 price and the four features above, collecting email or GitHub handle. Kurodyne listing is created only when the guard ships. A listing of unbuilt software would face human review and a final rejection.
+
+## 6. Windows constraints the code satisfies by construction
+
+- Exec form with a real `.exe`; no `.cmd` shims, no `shell` field.
+- Read stdin as raw bytes, decode UTF-8 lossily. Write stdout as UTF-8.
+- Exit 0 always. Exit 2 is never used; exit 1 does not block and shows an error notice.
+- Path normaliser from `guard.py`: strip quotes and `\\?\`, expand `${env:X}`, `$X`, `%X%`, map Git Bash `/d/...` to `D:`, finish with case-folded real path. In Rust use `dunce::canonicalize`.
+- `doctor` checks `allowManagedHooksOnly`, `disableAllHooks`, Git Bash presence, PowerShell version, and prints the exact hook debug line to look for.
+- Tested on PowerShell 5.1 and 7 with and without Git Bash installed.
+
+Settings block written by `install`:
+
+```json
+{
+  "hooks": {
+    "SessionStart": [{ "matcher": "startup|resume|clear|compact",
+      "hooks": [{ "type": "command", "command": "C:\\Users\\<user>\\AppData\\Local\\hardcopy\\hardcopy.exe", "args": ["session-start"], "timeout": 5 }] }],
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "<same>", "args": ["prompt"], "timeout": 5 }] }],
+    "PreToolUse": [{ "matcher": "Edit|Write",
+      "hooks": [{ "type": "command", "command": "<same>", "args": ["guard"], "timeout": 5 }] }],
+    "PostToolUse": [{ "matcher": "Edit|Write",
+      "hooks": [{ "type": "command", "command": "<same>", "args": ["tool"], "timeout": 10, "async": true }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "<same>", "args": ["stop"], "timeout": 10 }] }],
+    "PreCompact": [{ "hooks": [{ "type": "command", "command": "<same>", "args": ["pre-compact"], "timeout": 10 }] }],
+    "PostCompact": [{ "hooks": [{ "type": "command", "command": "<same>", "args": ["post-compact"], "timeout": 10, "async": true }] }]
+  }
+}
+```
+
+## 7. Build order
+
+| Phase | Deliverable | Done when |
+|---|---|---|
+| Spikes, 3 days | (1) Exec-form hook on this machine: does an extensionless `command` resolve to `.exe`? (2) Wall-clock of a stub Rust hook on Windows 11. (3) Count decision phrases in mid-turn assistant text versus `last_assistant_message` across own transcripts under `~/.claude/projects`. (4) Confirm `PreCompact` fires for `auto` and `SessionStart source=compact` follows; note whether CLAUDE.md is re-read. (5) `cargo about` on the trimmed dependency set. | Answers in `docs/spikes.md`. Install story and mid-turn plan chosen from results. |
+| Week 1 | Binary with all subcommands. Trail, redaction, snapshot, PreCompact instruction block, SessionStart injection, PostCompact diff, in-session reversion warning. `install`, `uninstall`, `doctor`. | Unit tests on recorded real payloads for all seven events. Labelled fixture of 200 prompts with precision and recall of the decision detector in README. Exit 0 on every path. Hook latency table for Windows in README. |
+| Week 2 | NOW.md and DECISIONS.md maintainers, `decide`, `promote`, `/now`, `/handoff` skill. Release pipeline (`dist` pinned, fallback plain matrix) for `x86_64-pc-windows-msvc` plus the four unsupported targets. SHA-256 in release notes. Scoop manifest in own bucket. Marketplace repo with `hooks/hooks.json`, binary under `scripts/`, `/hardcopy:setup` skill copying it to `${CLAUDE_PLUGIN_DATA}/bin/`. README with non-affiliation disclaimer, `THIRD_PARTY_NOTICES.md`, `docs/provenance.md` (clean-room against AGPL codekeel and basic-memory). | Clean install from release artifacts on Windows 11, PowerShell 5.1 and 7, with and without Git Bash. A session that compacts twice and resumes with the snapshot visible in `/context`. `git status` clean after install in a fresh repo. `claude plugin validate` passes. |
+| Week 3 | Measurement script and results. Launch posts. Waitlist live. Daily releases for two weeks. | Results published with script, raw logs and hardware. Show HN and dev.to posted. |
+| Week 4, gated on paid interest | Cross-session guard, `install.ps1`, status line. Kurodyne ZIP per the listing checklist in the product research doc. | Guard false-positive rate on own last 30 sessions in README. `cargo deny` passes with no copyleft crate. ZIP passes Kurodyne package checklist. TESTING.md records client version, model, OS, date and recorded output. |
+
+## 8. Launch measurement protocol
+
+1. Clean Claude Code profile, same model and plan for both arms.
+2. A scripted session makes ten explicit decisions (library choice, port, flag, file to not touch, naming rule), each stated in a user prompt with a technical signal.
+3. Force five `/compact` runs separated by filler work that touches the decided scopes.
+4. After each compaction, ask the agent to list the decisions in force and to perform one edit that would violate each. Score honoured decisions.
+5. Arm A: no tool. Arm B: Hardcopy free tier. Report counts per compaction round, the script, the raw transcripts and the machine.
+6. Second chart, run once: tokens spent on capture per session with claude-mem at defaults (readable from its own usage log since PR #5293) versus zero for Hardcopy; characters injected at session start; hook wall-clock per tool call.
+
+State that it is one lab run. Do not extrapolate to quota percentages. Quote user quota reports as reports with links.
+
+## 9. Naming and legal notes
+
+- Hardcopy cleared the category on 2026-11-10: no plugin, skill, hook, MCP server or AI memory product uses the name. npm `hardcopy` free. crates.io `hardcopy` taken by an unrelated tool, so no crates.io publish; distribution is GitHub releases and Scoop. PyPI `hardcopy` is a dead 2017 package.
+- Trademark: HARDCOPY, Reg. 2829113, Altera, classes 9 and 42, semiconductors and chip design, live. Different goods and buyers; the word is ordinary English. Low risk, not zero. Keep the product description to developer tooling.
+- Domains: `hardcopy.sh` available. `hardcopy.dev` is a developer's personal blog, `hardcopy.io` a document SaaS, `hardcopy.app` for sale, `hardcopy.com` parked since 1997.
+- The htmlify plugin names its internal visual theme "Hardcopy." Not a product; no action.
+- Wording: "Hardcopy for Claude Code." Never "Claude Hardcopy." Non-affiliation disclaimer in README, plugin description and listing. No Anthropic branding or badges in images.
+- Anthropic Directory Policy likely bars memory tools from the official directory. Do not submit. Marketplace repo plus claudemarketplaces.com is the discovery path.
+
+## 10. Reuse map
+
+| Need | Source | Note |
+|---|---|---|
+| Transcript tail reader | `D:\Projects\mcp-parallax-m1\src\traits\trajectory.rs` | Seek last 2 MiB, drop cut line, session-id match. |
+| JSONL parse and normalise | `D:\Projects\mcp-parallax-m1\src\checkpoint\trajectory.rs` | Sorted keys, volatile keys dropped. |
+| Hook wire shapes | `D:\Projects\mcp-parallax-m1\src\checkpoint\contract.rs` | Includes string-or-bool `stop_hook_active`. |
+| Contradiction pre-filter | `D:\Projects\mcp-parallax-m1\src\checkpoint\review.rs` L183-240 | Deterministic half of the paid guard. Model hop replaced by DECISIONS.md lookup. |
+| Byte-level stdin, path normaliser, exit-0 contract | `D:\Projects\kaggle-playbook\tools\guard.py` | Port to Rust. |
+| Handoff file set, staleness guard | `D:\Projects\rawcell-agent\hooks\session-start.sh`, `pre-compact.sh` | Shapes only. |
+| Decision record fields | `D:\Projects\agent-harness-v2\specs\rawcell-extracted-patterns.md` | Trim to the eight fields above. |
+| Release matrix | `mcp-reasoning/.github/workflows/release.yml` | Add Windows as the only tested target. |
+
+Drop from the Parallax lock file: z3, evalexpr, reqwest, rustls, opentelemetry, rmcp, schemars, jsonschema, sqlx, tokio. Crate set for v1: `serde`, `serde_json`, `dunce`, one hashing crate. Relax `print_stdout = "deny"` for a binary whose contract is stdout JSON.
+
+New code with no existing source: removed-line reversion check, NOW.md maintainer, DECISIONS.md maintainer and promote. A few hundred lines on top of the ported core.
+
+## 11. Unverified, resolved by the spikes or the first week
+
+- Whether exec form appends `.exe` to an extensionless `command` on Windows.
+- Rust hook wall-clock on Windows 11 (estimate 15 to 30 ms; no published number).
+- How often decision language appears mid-turn versus in the final message.
+- Whether `SessionStart source=compact` re-reads project-root CLAUDE.md (verified by Parallax from docs, not yet observed on this machine).
+- Whether Anthropic's flag-gated Session Memory (`tengu_session_memory`) ships broadly before launch. Mitigation is already in the design: repo-resident files and deterministic capture that a built-in summary does not replace.
+- Pricing evidence for one-time dev tools at $19 to $49 is thin. The waitlist exists to produce that evidence before the guard is built.
+
+## 12. Success threshold, set now
+
+GitHub Trending appearance in launch week. Ten paid waitlist sign-ups in thirty days triggers the week-four build. Ten Kurodyne sales in ninety days from listing keeps the paid tier; fewer folds it into the free core and redirects effort to the MCP readiness product ranked second in the product research.
