@@ -7,11 +7,7 @@
   "integration_settings": {
     "claude": {
       "script": "ps",
-      "raw_options": "--no-model-invocation --events false",
-      "parsed_options": {
-        "no_model_invocation": true,
-        "events": "false"
-      },
+      "raw_options": "",
       "invoke_separator": "-"
     }
   },
