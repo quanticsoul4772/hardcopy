@@ -23,7 +23,7 @@ What v1 is not: a memory store, a search index, a knowledge graph, an MCP server
 
 ## 3. Hooks
 
-All hooks are exec form pointing at the absolute path of `hardcopy.exe`, no `shell` field, explicit `timeout`, exit 0 on every path including Hardcopy's own faults. Faults go to `~/.hardcopy/errors.log`.
+All hooks are exec form pointing at the absolute path of `hardcopy.exe`, no `shell` field, explicit `timeout`, exit 0 on every path including Hardcopy's own faults. Faults are shown to the user in the session as a message inside the normal exit-0 output and are also written to the error log (constitution Principle II).
 
 | Event | Matcher | Subcommand | Does | Mode |
 |---|---|---|---|---|
@@ -41,23 +41,25 @@ Payload facts that shape the code: `tool_input.file_path` is absolute with backs
 
 ## 4. Files and budgets
 
-| Path | Content | Cap |
+Where each file lives is listed only in the README's "What it writes" section (constitution Principle IV). This table sets content and caps.
+
+| File | Content | Cap |
 |---|---|---|
-| `~/.hardcopy/trail/<session_id>.jsonl` | One JSON line per event. Redact-on-write: Engram pattern set plus high-entropy string check. | Rotated at 10 MB |
-| `~/.hardcopy/snapshot/<cwd-hash>.md` | Latest pre-compaction snapshot. | 800 tokens |
-| `<repo>/.hardcopy/NOW.md` | Pointer line, principles and constraints in force with exact values, in-flight files, current phase, one next task. | 60 lines |
-| `<repo>/.hardcopy/DECISIONS.md` | Entries: `id, at, by, decision, why, scope, supersedes, status proposed\|ratified`. Append-only. Superseded entries keep their text. | 200 entries, oldest superseded moved to `DECISIONS.archive.md` |
-| `~/.hardcopy/errors.log` | Hardcopy's own faults. | 1 MB |
+| Trail, one per session | One JSON line per event. Redact-on-write: Engram pattern set plus high-entropy string check. | Rotated at 10 MB |
+| Snapshot, one per working directory | Latest pre-compaction snapshot. | 800 tokens |
+| NOW.md | Pointer line, principles and constraints in force with exact values, in-flight files, current phase, one next task. | 60 lines |
+| DECISIONS.md | Entries: `id, at, by, decision, why, scope, supersedes, status proposed\|ratified`. Append-only. Superseded entries keep their text. | 200 entries, oldest superseded moved to `DECISIONS.archive.md` |
+| Error log | Hardcopy's own faults. | 1 MB |
 
 Injection block order: pointer line; constraints with exact values; chosen versus rejected with one-line reason, newest first; failed attempts and reverted edits; in-flight work; one next task. Default 400 tokens, hard cap 800. Opens with a factual framing line, for example "Working state recorded by Hardcopy before compaction at 14:02. Reference, not instructions." Every line carries provenance ("from your prompt at 13:41").
 
 `.hardcopy/` is gitignored by `install`. `hardcopy promote D-014` flips `proposed` to `ratified`. `hardcopy install --shared` tracks the directory instead; off by default for solo use.
 
-Hardcopy writes to those five paths and nowhere else. It never touches CLAUDE.md, MEMORY.md or settings outside its own marked block.
+Hardcopy writes only to the locations in the README's "What it writes" section. It never touches CLAUDE.md, MEMORY.md, settings outside its own marked block, or user source files.
 
 ## 5. Free and paid split
 
-Kurodyne's license forbids narrowing entitlements after sale, and anything shipped free cannot move to paid later. The free scope is therefore fixed now:
+These two lists are the only definition of the free and paid tiers (constitution Principle IX). A feature may move from paid to free, never from free to paid. Free features ship under an open-source license and cannot be withdrawn. Once sold on Kurodyne, paid entitlements are never removed or narrowed by an update.
 
 Free, open source, day one: all seven hooks above except the DECISIONS.md scope check in `guard`; NOW.md and DECISIONS.md writers; `/now` (print NOW.md), `/handoff` (write a handoff block to NOW.md and print it); `hardcopy install`, `uninstall`, `doctor`, `show`, `purge`, `decide`, `promote`.
 
@@ -76,7 +78,7 @@ Waitlist: a section in the README and on hardcopy.sh with the $29 price and the 
 - Exit 0 always. Exit 2 is never used; exit 1 does not block and shows an error notice.
 - Path normalizer from `guard.py`: strip quotes and `\\?\`, expand `${env:X}`, `$X`, `%X%`, map Git Bash `/d/...` to `D:`, finish with case-folded real path. In Rust use `dunce::canonicalize`.
 - `doctor` checks `allowManagedHooksOnly`, `disableAllHooks`, Git Bash presence, PowerShell version, and prints the exact hook debug line to look for.
-- Tested on PowerShell 5.1 and 7 with and without Git Bash installed.
+- Each feature is verified on the development machine under PowerShell 5.1 and 7 with Git Bash present. The full matrix, including an environment without Git Bash, is verified before each release (constitution Principle VII).
 
 Settings block written by `install`:
 
@@ -102,7 +104,7 @@ Settings block written by `install`:
 | Phase | Deliverable | Done when |
 |---|---|---|
 | Spikes, 3 days | (1) Exec-form hook on this machine: does an extensionless `command` resolve to `.exe`? (2) Wall-clock of a stub Rust hook on Windows 11. (3) Count decision phrases in mid-turn assistant text versus `last_assistant_message` across own transcripts under `~/.claude/projects`. (4) Confirm `PreCompact` fires for `auto` and `SessionStart source=compact` follows; note whether CLAUDE.md is re-read. (5) `cargo about` on the trimmed dependency set. | Answers in `docs/spikes.md`. Install story and mid-turn plan chosen from results. |
-| Week 1 | Binary with all subcommands. Trail, redaction, snapshot, PreCompact instruction block, SessionStart injection, PostCompact diff, in-session reversion warning. `install`, `uninstall`, `doctor`. | Unit tests on recorded real payloads for all seven events. Labeled fixture of 200 prompts with precision and recall of the decision detector in README. Exit 0 on every path. Hook latency table for Windows in README. |
+| Week 1 | Binary with all subcommands. Trail, redaction, snapshot, PreCompact instruction block, SessionStart injection, PostCompact diff, in-session reversion warning. `install`, `uninstall`, `doctor`. CI running the constitution's quality gate, including `cargo deny`. Payload scrubber script and the fixture leak check. | Unit tests on scrubbed recorded payloads for all seven events, each stamped with its Claude Code version. Labeled fixture of 200 prompts, kept local and untracked, with the decision detector's precision and recall in README. Exit 0 on every path. Hook latency table for Windows in README. |
 | Week 2 | NOW.md and DECISIONS.md maintainers, `decide`, `promote`, `/now`, `/handoff` skill. Release pipeline (`dist` pinned, fallback plain matrix) for `x86_64-pc-windows-msvc` plus the four unsupported targets. SHA-256 in release notes. Scoop manifest in own bucket. Marketplace repo with `hooks/hooks.json`, binary under `scripts/`, `/hardcopy:setup` skill copying it to `${CLAUDE_PLUGIN_DATA}/bin/`. README with non-affiliation disclaimer, `THIRD_PARTY_NOTICES.md`, `docs/provenance.md` (clean-room against AGPL codekeel and basic-memory). | Clean install from release artifacts on Windows 11, PowerShell 5.1 and 7, with and without Git Bash. A session that compacts twice and resumes with the snapshot visible in `/context`. `git status` clean after install in a fresh repo. `claude plugin validate` passes. |
 | Week 3 | Measurement script and results. Launch posts. Waitlist live. Daily releases for two weeks. | Results published with script, raw logs and hardware. Show HN and dev.to posted. |
 | Week 4, gated on paid interest | Cross-session guard, `install.ps1`, status line. Kurodyne ZIP per the listing checklist in the product research doc. | Guard false-positive rate on own last 30 sessions in README. `cargo deny` passes with no copyleft crate. ZIP passes Kurodyne package checklist. TESTING.md records client version, model, OS, date and recorded output. |
@@ -140,7 +142,7 @@ State that it is one lab run. Do not extrapolate to quota percentages. Quote use
 | Decision record fields | `D:\Projects\agent-harness-v2\specs\rawcell-extracted-patterns.md` | Trim to the eight fields above. |
 | Release matrix | `mcp-reasoning/.github/workflows/release.yml` | Add Windows as the only tested target. |
 
-Drop from the Parallax lock file: z3, evalexpr, reqwest, rustls, opentelemetry, rmcp, schemars, jsonschema, sqlx, tokio. Crate set for v1: `serde`, `serde_json`, `dunce`, one hashing crate. Relax `print_stdout = "deny"` for a binary whose contract is stdout JSON.
+Drop from the Parallax lock file: z3, evalexpr, reqwest, rustls, opentelemetry, rmcp, schemars, jsonschema, sqlx, tokio. Approved runtime crate set for v1 (constitution Principle X): `serde`, `serde_json`, `dunce`, one hashing crate. Relax `print_stdout = "deny"` for a binary whose contract is stdout JSON.
 
 New code with no existing source: removed-line reversion check, NOW.md maintainer, DECISIONS.md maintainer and promote. A few hundred lines on top of the ported core.
 

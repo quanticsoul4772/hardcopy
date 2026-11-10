@@ -1,50 +1,170 @@
-# [PROJECT_NAME] Constitution
-<!-- Example: Spec Constitution, TaskFlow Constitution, etc. -->
+# Hardcopy Constitution
+
+Hardcopy is a Rust single binary that Claude Code runs as hooks. It records working state from
+hook payloads, writes a capped snapshot before compaction, and re-injects it when a session
+returns. `docs/v1-brief.md` governs what is built; this constitution governs how.
 
 ## Core Principles
 
-### [PRINCIPLE_1_NAME]
-<!-- Example: I. Library-First -->
-[PRINCIPLE_1_DESCRIPTION]
-<!-- Example: Every feature starts as a standalone library; Libraries must be self-contained, independently testable, documented; Clear purpose required - no organizational-only libraries -->
+### I. Brief Fidelity (NON-NEGOTIABLE)
 
-### [PRINCIPLE_2_NAME]
-<!-- Example: II. CLI Interface -->
-[PRINCIPLE_2_DESCRIPTION]
-<!-- Example: Every library exposes functionality via CLI; Text in/out protocol: stdin/args → stdout, errors → stderr; Support JSON + human-readable formats -->
+Every feature MUST trace to `docs/v1-brief.md`. Any deviation MUST be named and justified in the
+spec or plan. When a spike or implementation proves the brief wrong, the brief MUST be amended in
+the same PR.
 
-### [PRINCIPLE_3_NAME]
-<!-- Example: III. Test-First (NON-NEGOTIABLE) -->
-[PRINCIPLE_3_DESCRIPTION]
-<!-- Example: TDD mandatory: Tests written → User approved → Tests fail → Then implement; Red-Green-Refactor cycle strictly enforced -->
+**Rationale**: the scope, tiers and build order were researched and decided once; silent drift
+between the brief and the code reopens decisions nobody approved.
 
-### [PRINCIPLE_4_NAME]
-<!-- Example: IV. Integration Testing -->
-[PRINCIPLE_4_DESCRIPTION]
-<!-- Example: Focus areas requiring integration tests: New library contract tests, Contract changes, Inter-service communication, Shared schemas -->
+### II. Never Block, Fail Visibly
 
-### [PRINCIPLE_5_NAME]
-<!-- Example: V. Observability, VI. Versioning & Breaking Changes, VII. Simplicity -->
-[PRINCIPLE_5_DESCRIPTION]
-<!-- Example: Text I/O ensures debuggability; Structured logging required; Or: MAJOR.MINOR.BUILD format; Or: Start simple, YAGNI principles -->
+Hardcopy MUST NOT block a tool call, a prompt or a compaction: no exit code 2, no
+`permissionDecision` deny, and no non-zero exit that could block a tool call on Windows. Warnings
+travel only in `hookSpecificOutput.additionalContext`. Hardcopy's own faults MUST be shown to the
+user in the session, as a message inside its normal exit-0 output, and MUST also be logged.
 
-## [SECTION_2_NAME]
-<!-- Example: Additional Constraints, Security Requirements, Performance Standards, etc. -->
+**Rationale**: a continuity tool that breaks the session is worse than none, and one that fails
+silently leaves the user believing their working state is protected when it is not.
 
-[SECTION_2_CONTENT]
-<!-- Example: Technology stack requirements, compliance standards, deployment policies, etc. -->
+### III. Architecture Limits
 
-## [SECTION_3_NAME]
-<!-- Example: Development Workflow, Review Process, Quality Gates, etc. -->
+The free tier MUST NOT run a resident process, make network calls, call a model, or use a
+database. Its state is append-only JSONL plus Markdown, and its capture is deterministic. Paid
+features MAY add a local SQLite index or an optional, off-by-default local model; each such
+addition MUST be justified in that feature's plan.
 
-[SECTION_3_CONTENT]
-<!-- Example: Code review requirements, testing gates, deployment approval process, etc. -->
+**Rationale**: "no daemon, zero tokens spent on capture" is the product's core claim against the
+incumbent; the paid tier keeps room to grow without weakening that claim for free users.
+
+### IV. Declared Write Locations
+
+Every location Hardcopy writes MUST be listed in one place: the README's "What it writes"
+section. The brief points to that list and does not copy it. Code MUST NOT write anywhere else,
+and a new location MUST be added to the list in the same PR that introduces it. Hardcopy MUST
+NOT write `CLAUDE.md`, `MEMORY.md`, any settings key outside its own marked block, or any user
+source file.
+
+**Rationale**: users of memory tools fear tools that touch files they did not expect; a single
+list keeps the promise checkable without going stale in two places.
+
+### V. Injected Text Is Reference Data
+
+Every block Hardcopy injects MUST open with a dated, factual line that identifies it as recorded
+reference data, not instructions. Every injected line MUST carry its provenance: where it came
+from and when. Total injection MUST stay under a hard cap whose value is set in the brief and
+enforced in code.
+
+**Rationale**: Claude Code asks for injected context to be factual statements, and framing plus
+provenance lets the agent and the user judge stale or wrong entries.
+
+### VI. Capture Trusts Only the User and the Assistant
+
+Decisions and constraints MUST be captured only from the user's prompts and the assistant's own
+messages, never from tool output such as web pages, files read or command results. Structured
+facts from Edit and Write calls, such as file paths and line hashes, MAY be recorded for the
+in-flight list and the reversion warning. Everything Hardcopy writes MUST pass redaction of known
+secret patterns and high-entropy strings first, and the README MUST state that redaction is
+best-effort.
+
+**Rationale**: tool output is the memory-poisoning vector, and regex redaction cannot promise to
+catch every secret.
+
+### VII. Windows First
+
+Windows 11 is the only supported platform. macOS and Linux binaries MAY be built and MUST be
+labeled unsupported. Hook mechanics are set in the brief and plans, not here. Every feature MUST
+be verified on the development machine under PowerShell 5.1 and PowerShell 7 with Git Bash
+present. Before each release, the full matrix, including an environment without Git Bash, MUST
+be verified; the method is chosen in the release feature's plan.
+
+**Rationale**: Windows reliability is a launch differentiator, and the no-Git-Bash failure modes
+are the ones users hit first.
+
+### VIII. Tests on Real Payloads (NON-NEGOTIABLE)
+
+Hook handlers MUST be tested against payloads recorded from real Claude Code sessions and scrubbed
+by a committed script that replaces prompts, paths and secrets while keeping field names, types,
+structure and escaping. Each fixture MUST record the Claude Code version it came from. A check
+MUST fail when a committed fixture contains the owner's username, email address or home path;
+those values come from local configuration or a CI secret and MUST NOT be committed. The
+decision detector's labeled prompts MUST stay local and untracked; only its precision and recall
+are published. Every bug fix and every behavior change MUST start with a failing test.
+
+**Rationale**: real payloads carry the quirks that break hook tools, and they also carry private
+data that a public repo must never hold.
+
+### IX. Free and Paid Boundary
+
+The free and paid feature lists live only in the brief. A feature MAY move from paid to free and
+MUST NOT move from free to paid. Once sold on Kurodyne, paid entitlements MUST NOT be removed or
+narrowed by an update. Paid features MUST NOT be specified until the waitlist gate in the brief
+trips.
+
+**Rationale**: free users and buyers both rely on what they were given, and the brief's fallback
+of folding the paid tier into free must stay open.
+
+### X. Simplicity
+
+Build only what the spec asks. Every runtime dependency MUST be justified in the plan's Complexity
+Tracking table, and the brief lists the approved set.
+
+**Rationale**: a hook binary that runs on every tool call stays fast and auditable only while it
+stays small.
+
+### XI. Licensing
+
+Hardcopy MUST NOT take a copyleft runtime dependency; `cargo deny` checks this in CI on every PR.
+No code, structure or text may be copied from the AGPL projects named in `docs/research/`, and
+`docs/provenance.md` MUST record the clean-room basis. `THIRD_PARTY_NOTICES.md` MUST stay current
+with SPDX identifiers and license texts.
+
+**Rationale**: the paid tier is sold under the Kurodyne Commercial License, which a copyleft
+dependency or an AGPL-derived work would conflict with, and Kurodyne review checks the notices.
+
+### XII. No Telemetry
+
+Hardcopy MUST NOT report usage, errors or any other data anywhere, in any tier. The README MUST
+say so.
+
+**Rationale**: a tool that reads session transcripts earns trust only by keeping everything on
+the user's machine.
+
+## Quality Gates
+
+Before every commit and again in CI on every PR:
+
+```text
+cargo fmt --all -- --check
+cargo clippy --all-targets --all-features -- -W clippy::all -W clippy::pedantic -W clippy::nursery -D warnings
+cargo test
+cargo deny check
+```
+
+CI is added by the first feature, and the gate MUST pass before any merge.
+
+## Development Workflow
+
+- **The owner decides.** Any choice the brief, a spec or this constitution does not settle MUST
+  be put to the owner before it is acted on, through `/speckit-clarify` or a direct question, and
+  the answer MUST be recorded in the spec. The agent MUST NOT fill a gap on its own judgment.
+- **Writing.** All docs, comments, commit messages, PR text and user-facing output MUST use
+  American English and MUST NOT use the words banned in the owner's global style rules.
+- **Branches.** Work happens on feature branches and lands through PRs; nothing is pushed to
+  `main` directly.
+- **Spec Kit path.** Every feature goes through specify, clarify, plan, checklist, tasks,
+  analyze, implement and converge, with analyze run before implement and converge repeated until
+  it reports Converged.
 
 ## Governance
-<!-- Example: Constitution supersedes all other practices; Amendments require documentation, approval, migration plan -->
 
-[GOVERNANCE_RULES]
-<!-- Example: All PRs/reviews must verify compliance; Complexity must be justified; Use [GUIDANCE_FILE] for runtime development guidance -->
+This constitution overrides other project documents where they conflict; `CLAUDE.md` and the
+README MUST stay consistent with it. It changes only through a PR the owner approves, which
+updates the Sync Impact Report and bumps the version:
 
-**Version**: [CONSTITUTION_VERSION] | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
-<!-- Example: Version: 2.1.1 | Ratified: 2025-06-13 | Last Amended: 2025-07-16 -->
+- **MAJOR**: removing or redefining a principle.
+- **MINOR**: adding a principle or section, or materially expanding guidance.
+- **PATCH**: wording changes that do not change meaning.
+
+Compliance is checked in every plan's Constitution Check and by `/speckit-analyze`. Complexity
+that breaks Principle X MUST be justified in the plan's Complexity Tracking table or rejected.
+
+**Version**: 1.0.0 | **Ratified**: 2026-11-10 | **Last Amended**: 2026-11-10
