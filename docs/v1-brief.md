@@ -8,11 +8,11 @@ Date: 2026-11-10. Status: decided, ready to build. Source research: `reports/Cla
 |---|---|
 | Name | Hardcopy. Binary `hardcopy.exe`. Repo `quanticsoul4772/hardcopy`. Plugin name `hardcopy`. Domain to register: `hardcopy.sh` (available on 2026-11-10). |
 | First user | The developer. No team features in v1. |
-| Platform | Windows 11 is the only tested and supported platform at launch. macOS and Linux binaries are built by the release workflow and labelled unsupported. |
+| Platform | Windows 11 is the only tested and supported platform at launch. macOS and Linux binaries are built by the release workflow and labeled unsupported. |
 | What the tool is | Working state for Claude Code that survives compaction and `/clear`: deterministic capture from hook payloads, a capped snapshot written to disk before compaction, re-injection on return, and two repo files (NOW.md, DECISIONS.md). No resident process. Zero model tokens spent on capture. |
 | Free tier | Capture, snapshot, re-inject, in-session reversion warning, `/now`, `/handoff`. Shipped as open source on day one. |
 | Paid tier | $29 one-time. Cross-session decision guard with supersede, Windows installer, status line, support. Described on a waitlist at launch; built when paid interest shows; listed on Kurodyne the day it ships. |
-| Launch measurement | Decisions still honoured after five forced compactions, with and without Hardcopy. Baseline from the Compaction Cliff paper: 53% after one compaction, 10% after five. Quota comparison against claude-mem is the second chart, not the headline. |
+| Launch measurement | Decisions still honored after five forced compactions, with and without Hardcopy. Baseline from the Compaction Cliff paper: 53% after one compaction, 10% after five. Quota comparison against claude-mem is the second chart, not the headline. |
 | Store | None. Trail JSONL per session plus Markdown files. No SQLite, no embeddings, no daemon, no network. |
 
 ## 2. What v1 does
@@ -27,17 +27,17 @@ All hooks are exec form pointing at the absolute path of `hardcopy.exe`, no `she
 
 | Event | Matcher | Subcommand | Does | Mode |
 |---|---|---|---|---|
-| SessionStart | `startup\|resume\|clear\|compact` | `session-start` | Finds snapshot by normalised `cwd`, emits `additionalContext` block. Shorter variant on `compact` (CLAUDE.md and auto memory are already re-read then). | sync |
+| SessionStart | `startup\|resume\|clear\|compact` | `session-start` | Finds snapshot by normalized `cwd`, emits `additionalContext` block. Shorter variant on `compact` (CLAUDE.md and auto memory are already re-read then). | sync |
 | UserPromptSubmit | none | `prompt` | Appends prompt to trail. Runs corroborated decision detector (trigger phrase plus technical signal, or two trigger phrases). Negative constraints (`never`, `do not add`, `no new dependencies`) recorded as constraints. Hedged phrases recorded as `proposed`. | sync |
 | PreToolUse | `Edit\|Write` | `guard` | Free: hash each line of `old_string`/`new_string`; if an added line matches a line removed earlier this session, emit `additionalContext` warning with the timestamp of the removal. Paid: also match `file_path` against ratified DECISIONS.md scopes. Never `permissionDecision`. | sync |
 | PostToolUse | `Edit\|Write` | `tool` | Appends path and line hashes to trail. Updates in-flight file list in NOW.md. | async |
 | Stop | none | `stop` | Appends `last_assistant_message`. Runs decision detector on it. Extracts markdown checkboxes as candidate next task. Exits early when `stop_hook_active`. | sync |
-| PreCompact | none | `pre-compact` | Writes snapshot keyed by normalised `cwd`. Prints instruction block (constraints, chosen and rejected options, in-flight files) under 10,000 characters. Never exits 2. | sync |
+| PreCompact | none | `pre-compact` | Writes snapshot keyed by normalized `cwd`. Prints instruction block (constraints, chosen and rejected options, in-flight files) under 10,000 characters. Never exits 2. | sync |
 | PostCompact | none | `post-compact` | Diffs `compact_summary` against snapshot. Logs dropped decisions to trail. | async |
 
 Not used: SessionEnd (1.5 s shared budget, flush only if needed), SubagentStop, any Bash or PowerShell matcher.
 
-Payload facts that shape the code: `tool_input.file_path` is absolute with backslashes on Windows. `/clear` issues a new `session_id`, `/compact` keeps it, so the snapshot key is normalised `cwd`. `last_assistant_message` is the final text block only; mid-turn prose is read from the transcript tail at Stop, accepting the documented lag. Hook stdout and `additionalContext` are capped at 10,000 characters per string. TodoWrite is off by default on current models, so next-task comes from the prompt and checkboxes, with task payloads used only when present.
+Payload facts that shape the code: `tool_input.file_path` is absolute with backslashes on Windows. `/clear` issues a new `session_id`, `/compact` keeps it, so the snapshot key is normalized `cwd`. `last_assistant_message` is the final text block only; mid-turn prose is read from the transcript tail at Stop, accepting the documented lag. Hook stdout and `additionalContext` are capped at 10,000 characters per string. TodoWrite is off by default on current models, so next-task comes from the prompt and checkboxes, with task payloads used only when present.
 
 ## 4. Files and budgets
 
@@ -74,7 +74,7 @@ Waitlist: a section in the README and on hardcopy.sh with the $29 price and the 
 - Exec form with a real `.exe`; no `.cmd` shims, no `shell` field.
 - Read stdin as raw bytes, decode UTF-8 lossily. Write stdout as UTF-8.
 - Exit 0 always. Exit 2 is never used; exit 1 does not block and shows an error notice.
-- Path normaliser from `guard.py`: strip quotes and `\\?\`, expand `${env:X}`, `$X`, `%X%`, map Git Bash `/d/...` to `D:`, finish with case-folded real path. In Rust use `dunce::canonicalize`.
+- Path normalizer from `guard.py`: strip quotes and `\\?\`, expand `${env:X}`, `$X`, `%X%`, map Git Bash `/d/...` to `D:`, finish with case-folded real path. In Rust use `dunce::canonicalize`.
 - `doctor` checks `allowManagedHooksOnly`, `disableAllHooks`, Git Bash presence, PowerShell version, and prints the exact hook debug line to look for.
 - Tested on PowerShell 5.1 and 7 with and without Git Bash installed.
 
@@ -102,7 +102,7 @@ Settings block written by `install`:
 | Phase | Deliverable | Done when |
 |---|---|---|
 | Spikes, 3 days | (1) Exec-form hook on this machine: does an extensionless `command` resolve to `.exe`? (2) Wall-clock of a stub Rust hook on Windows 11. (3) Count decision phrases in mid-turn assistant text versus `last_assistant_message` across own transcripts under `~/.claude/projects`. (4) Confirm `PreCompact` fires for `auto` and `SessionStart source=compact` follows; note whether CLAUDE.md is re-read. (5) `cargo about` on the trimmed dependency set. | Answers in `docs/spikes.md`. Install story and mid-turn plan chosen from results. |
-| Week 1 | Binary with all subcommands. Trail, redaction, snapshot, PreCompact instruction block, SessionStart injection, PostCompact diff, in-session reversion warning. `install`, `uninstall`, `doctor`. | Unit tests on recorded real payloads for all seven events. Labelled fixture of 200 prompts with precision and recall of the decision detector in README. Exit 0 on every path. Hook latency table for Windows in README. |
+| Week 1 | Binary with all subcommands. Trail, redaction, snapshot, PreCompact instruction block, SessionStart injection, PostCompact diff, in-session reversion warning. `install`, `uninstall`, `doctor`. | Unit tests on recorded real payloads for all seven events. Labeled fixture of 200 prompts with precision and recall of the decision detector in README. Exit 0 on every path. Hook latency table for Windows in README. |
 | Week 2 | NOW.md and DECISIONS.md maintainers, `decide`, `promote`, `/now`, `/handoff` skill. Release pipeline (`dist` pinned, fallback plain matrix) for `x86_64-pc-windows-msvc` plus the four unsupported targets. SHA-256 in release notes. Scoop manifest in own bucket. Marketplace repo with `hooks/hooks.json`, binary under `scripts/`, `/hardcopy:setup` skill copying it to `${CLAUDE_PLUGIN_DATA}/bin/`. README with non-affiliation disclaimer, `THIRD_PARTY_NOTICES.md`, `docs/provenance.md` (clean-room against AGPL codekeel and basic-memory). | Clean install from release artifacts on Windows 11, PowerShell 5.1 and 7, with and without Git Bash. A session that compacts twice and resumes with the snapshot visible in `/context`. `git status` clean after install in a fresh repo. `claude plugin validate` passes. |
 | Week 3 | Measurement script and results. Launch posts. Waitlist live. Daily releases for two weeks. | Results published with script, raw logs and hardware. Show HN and dev.to posted. |
 | Week 4, gated on paid interest | Cross-session guard, `install.ps1`, status line. Kurodyne ZIP per the listing checklist in the product research doc. | Guard false-positive rate on own last 30 sessions in README. `cargo deny` passes with no copyleft crate. ZIP passes Kurodyne package checklist. TESTING.md records client version, model, OS, date and recorded output. |
@@ -112,7 +112,7 @@ Settings block written by `install`:
 1. Clean Claude Code profile, same model and plan for both arms.
 2. A scripted session makes ten explicit decisions (library choice, port, flag, file to not touch, naming rule), each stated in a user prompt with a technical signal.
 3. Force five `/compact` runs separated by filler work that touches the decided scopes.
-4. After each compaction, ask the agent to list the decisions in force and to perform one edit that would violate each. Score honoured decisions.
+4. After each compaction, ask the agent to list the decisions in force and to perform one edit that would violate each. Score honored decisions.
 5. Arm A: no tool. Arm B: Hardcopy free tier. Report counts per compaction round, the script, the raw transcripts and the machine.
 6. Second chart, run once: tokens spent on capture per session with claude-mem at defaults (readable from its own usage log since PR #5293) versus zero for Hardcopy; characters injected at session start; hook wall-clock per tool call.
 
@@ -132,10 +132,10 @@ State that it is one lab run. Do not extrapolate to quota percentages. Quote use
 | Need | Source | Note |
 |---|---|---|
 | Transcript tail reader | `D:\Projects\mcp-parallax-m1\src\traits\trajectory.rs` | Seek last 2 MiB, drop cut line, session-id match. |
-| JSONL parse and normalise | `D:\Projects\mcp-parallax-m1\src\checkpoint\trajectory.rs` | Sorted keys, volatile keys dropped. |
+| JSONL parse and normalize | `D:\Projects\mcp-parallax-m1\src\checkpoint\trajectory.rs` | Sorted keys, volatile keys dropped. |
 | Hook wire shapes | `D:\Projects\mcp-parallax-m1\src\checkpoint\contract.rs` | Includes string-or-bool `stop_hook_active`. |
 | Contradiction pre-filter | `D:\Projects\mcp-parallax-m1\src\checkpoint\review.rs` L183-240 | Deterministic half of the paid guard. Model hop replaced by DECISIONS.md lookup. |
-| Byte-level stdin, path normaliser, exit-0 contract | `D:\Projects\kaggle-playbook\tools\guard.py` | Port to Rust. |
+| Byte-level stdin, path normalizer, exit-0 contract | `D:\Projects\kaggle-playbook\tools\guard.py` | Port to Rust. |
 | Handoff file set, staleness guard | `D:\Projects\rawcell-agent\hooks\session-start.sh`, `pre-compact.sh` | Shapes only. |
 | Decision record fields | `D:\Projects\agent-harness-v2\specs\rawcell-extracted-patterns.md` | Trim to the eight fields above. |
 | Release matrix | `mcp-reasoning/.github/workflows/release.yml` | Add Windows as the only tested target. |

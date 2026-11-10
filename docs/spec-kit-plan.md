@@ -33,7 +33,7 @@ Why each flag:
 | `--integration claude` | Matches every other Spec Kit project on this machine. |
 | `--script ps` | Windows default; matches Parallax, residue and cutup. |
 | `--no-model-invocation` | Keeps the nine Spec Kit skill descriptions out of Claude's context. This machine has well over a hundred skills installed, and Spec Kit's docs warn the listing budget pushes other skills out. The skills still run when typed. |
-| `--events false` | Stops Spec Kit writing runtime-event hooks into this repo's `.claude/settings.json`. Hardcopy is a hooks product and the spikes measure hook behaviour in this repo; other hooks in the same file would contaminate them. |
+| `--events false` | Stops Spec Kit writing runtime-event hooks into this repo's `.claude/settings.json`. Hardcopy is a hooks product and the spikes measure hook behavior in this repo; other hooks in the same file would contaminate them. |
 | `extension add git` | Numbered feature branches (`001-hook-core`), matching the feature-branch-and-PR rule in the global CLAUDE.md. |
 
 Not adopted, with reason:
@@ -73,13 +73,13 @@ factual framing line, every line carries provenance, and injection stays inside 
 400-token default and 800-token hard cap. Secrets are redacted on write.
 
 VI. Windows first. Exec-form hooks pointing at a real .exe, no shell field, stdin
-read as bytes and decoded UTF-8 lossily, paths normalised the way guard.py does.
+read as bytes and decoded UTF-8 lossily, paths normalized the way guard.py does.
 Every feature is verified on Windows 11 with PowerShell 5.1 and 7, with and without
 Git Bash. Other platforms are built but unsupported.
 
 VII. Tests on real payloads (NON-NEGOTIABLE). Every hook handler is tested against
 recorded real Claude Code payloads. Every bug fix starts with a failing regression
-test. Detector precision and recall are measured on a labelled fixture and reported,
+test. Detector precision and recall are measured on a labeled fixture and reported,
 never asserted.
 
 VIII. Fixed free scope. Anything shipped in the free tier stays free; Kurodyne's
@@ -103,7 +103,7 @@ Five free-tier features in build order, one gated paid feature. Each is one bran
 | # | Feature | Delivers | Depends on | Brief sections |
 |---|---|---|---|---|
 | 001 | hook-core | Binary skeleton and subcommand dispatch, payload parsing for all seven events, exit-0 contract, trail JSONL with redact-on-write, `install`, `uninstall`, `doctor`, `show`, `purge`. The five spikes are answered in this feature's `research.md`. | none | 3, 4, 6, 7 spikes |
-| 002 | compaction-snapshot | PreCompact snapshot keyed by normalised cwd and the compactor instruction block, SessionStart re-injection on compact, clear and resume, PostCompact diff logging dropped decisions. | 001 | 3, 4 |
+| 002 | compaction-snapshot | PreCompact snapshot keyed by normalized cwd and the compactor instruction block, SessionStart re-injection on compact, clear and resume, PostCompact diff logging dropped decisions. | 001 | 3, 4 |
 | 003 | repo-ledger | Corroborated decision detector on prompts and Stop text, NOW.md and DECISIONS.md maintainers with caps and archive, `decide`, `promote`, `/now` and `/handoff` skill, gitignore on install. | 001, 002 | 4, 5 |
 | 004 | reversion-warning | PreToolUse Edit and Write handler that warns when an added line matches a line removed earlier in the same session. Free tier only. | 001 | 3, 5 |
 | 005 | release-and-launch | Release pipeline for the Windows target plus four unsupported targets, SHA-256 in notes, Scoop manifest, marketplace plugin with binary under `scripts/` and setup skill, README with disclaimer, `THIRD_PARTY_NOTICES.md`, `docs/provenance.md`, the launch measurement script, the waitlist section. | 001-004 | 7 weeks 2-3, 8, 9 |
@@ -122,7 +122,7 @@ Five free-tier features in build order, one gated paid feature. Each is one bran
 ```
 
 ```text
-/speckit-plan Rust single binary, edition 2024, crates serde, serde_json, dunce and one hashing crate only. Subcommands per hook event plus install, uninstall, doctor, show, purge. Port the transcript reader and payload contract from D:\Projects\mcp-parallax-m1\src (traits/trajectory.rs, checkpoint/trajectory.rs, checkpoint/contract.rs) and the byte-level stdin, path normaliser and exit-0 contract from D:\Projects\kaggle-playbook\tools\guard.py. Phase 0 research answers the five spikes in docs/v1-brief.md section 7 on this Windows 11 machine before the install design is fixed.
+/speckit-plan Rust single binary, edition 2024, crates serde, serde_json, dunce and one hashing crate only. Subcommands per hook event plus install, uninstall, doctor, show, purge. Port the transcript reader and payload contract from D:\Projects\mcp-parallax-m1\src (traits/trajectory.rs, checkpoint/trajectory.rs, checkpoint/contract.rs) and the byte-level stdin, path normalizer and exit-0 contract from D:\Projects\kaggle-playbook\tools\guard.py. Phase 0 research answers the five spikes in docs/v1-brief.md section 7 on this Windows 11 machine before the install design is fixed.
 ```
 
 **002 compaction-snapshot**
@@ -146,7 +146,7 @@ Five free-tier features in build order, one gated paid feature. Each is one bran
 **005 release-and-launch**
 
 ```text
-/speckit-specify Release and launch for Hardcopy, per docs/v1-brief.md sections 7, 8 and 9. A Windows developer installs Hardcopy from a GitHub release or Scoop in under a minute, or adds it as a Claude Code plugin, and the README states what it reads, where it writes, its limits and its non-affiliation. A reproducible script measures decisions honoured across five compactions with and without Hardcopy and publishes raw results. The README carries the paid waitlist.
+/speckit-specify Release and launch for Hardcopy, per docs/v1-brief.md sections 7, 8 and 9. A Windows developer installs Hardcopy from a GitHub release or Scoop in under a minute, or adds it as a Claude Code plugin, and the README states what it reads, where it writes, its limits and its non-affiliation. A reproducible script measures decisions honored across five compactions with and without Hardcopy and publishes raw results. The README carries the paid waitlist.
 ```
 
 ## 6. Where research and spikes go
@@ -154,7 +154,7 @@ Five free-tier features in build order, one gated paid feature. Each is one bran
 - `docs/v1-brief.md` is the design corpus. Principle I makes it binding.
 - `docs/research/` is evidence. Each feature's `plan.md` research phase cites it by file and section instead of re-researching.
 - The five spikes run during 001's `/speckit-plan` and their answers live in `specs/001-hook-core/research.md`. Any answer that changes the brief, such as exec form not resolving an extensionless path to `.exe`, is written back into the brief in the same PR.
-- The decision detector's labelled fixture belongs to 003's tests. Its precision and recall go into 003's `quickstart.md` and later the README.
+- The decision detector's labeled fixture belongs to 003's tests. Its precision and recall go into 003's `quickstart.md` and later the README.
 - Feature artifacts are kept after merge, as in every other Spec Kit project here.
 
 ## 7. Order of operations
@@ -169,4 +169,4 @@ Five free-tier features in build order, one gated paid feature. Each is one bran
 
 - Whether `--integration-options` accepts both `--no-model-invocation` and `--events false` together on v1.4.0. The Claude integration page shows exactly that combination, but it has not been run on this machine.
 - What runtime events Spec Kit would register in `.claude/settings.json` if `--events` were left on. Not checked; turned off on principle for a hooks test bed.
-- The git extension page on the docs site returned 404 today. Its behaviour here is taken from the quickstart and from Parallax's installed `speckit-git-*` skills.
+- The git extension page on the docs site returned 404 today. Its behavior here is taken from the quickstart and from Parallax's installed `speckit-git-*` skills.
