@@ -1,0 +1,14 @@
+{
+  "name": "hardcopy",
+  "description": "Hardcopy for Claude Code. Not affiliated with or endorsed by Anthropic.",
+  "owner": {
+    "name": "quanticsoul4772"
+  },
+  "plugins": [
+    {
+      "name": "hardcopy",
+      "source": "./plugins/hardcopy",
+      "description": "Working state for Claude Code that survives compaction and /clear: decisions, constraints, in-flight work and a reversion warning, captured from hook payloads with zero model tokens. Not affiliated with or endorsed by Anthropic."
+    }
+  ]
+}

@@ -91,6 +91,7 @@ pub fn check(inputs: &Inputs) -> Report {
             let text = text.unwrap_or_default();
             if let Some(v) = parse(&mut r, &user_shown, &text) {
                 layer_value(&mut r, &user_shown, &v, false);
+                double_registration(&mut r, &user_shown, &text, &v);
                 match settings::install_text(&text, &inputs.exe) {
                     Ok(None) => r.add(
                         Level::Ok,
@@ -197,6 +198,29 @@ fn layer(r: &mut Report, path: &Path, managed: bool) {
 }
 
 /// The file's text, `None` when it does not exist.
+/// Hardcopy's settings block and its enabled plugin together would run every hook twice
+/// (feature 005 research R4).
+fn double_registration(r: &mut Report, shown: &str, text: &str, v: &Value) {
+    let block = matches!(settings::uninstall_text(text), Ok(Some(_)));
+    if block && plugin_enabled(v) {
+        r.add(
+            Level::Problem,
+            format!(
+                "Hardcopy's hooks are registered twice: by the settings block in {shown} and by \
+                 the hardcopy plugin. Keep one: run hardcopy uninstall, or disable the plugin"
+            ),
+        );
+    }
+}
+
+/// Whether `enabledPlugins` turns on a plugin named `hardcopy` from any marketplace.
+fn plugin_enabled(settings: &Value) -> bool {
+    settings["enabledPlugins"].as_object().is_some_and(|m| {
+        m.iter()
+            .any(|(k, on)| k.starts_with("hardcopy@") && *on == true)
+    })
+}
+
 fn read(path: &Path) -> std::io::Result<Option<String>> {
     match std::fs::read_to_string(path) {
         Ok(t) => Ok(Some(t)),

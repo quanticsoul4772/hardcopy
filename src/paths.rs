@@ -125,6 +125,16 @@ mod tests {
     }
 
     #[test]
+    fn data_dir_ignores_claude_plugin_data() {
+        // Plugin and settings installs share one folder (feature 005 spec FR-002).
+        let home = std::env::var_os("USERPROFILE");
+        // SAFETY: tests in this module do not read CLAUDE_PLUGIN_DATA concurrently.
+        unsafe { std::env::set_var("CLAUDE_PLUGIN_DATA", r"C:\plugin-data") };
+        assert_eq!(data_dir(), data_dir_from(home));
+        unsafe { std::env::remove_var("CLAUDE_PLUGIN_DATA") };
+    }
+
+    #[test]
     fn data_dir_follows_userprofile() {
         assert_eq!(
             data_dir_from(Some(OsString::from(r"C:\U"))),

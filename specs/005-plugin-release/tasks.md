@@ -22,15 +22,15 @@ publishes a release (spec Clarifications).
 
 ## Phase 1: Setup
 
-- [ ] T001 [P] README "What it writes": drop the `${CLAUDE_PLUGIN_DATA}` alternatives from the trail, snapshot and error log rows; state that the plugin and the settings install share `%USERPROFILE%\.hardcopy` (spec FR-002, constitution IV)
-- [ ] T002 [P] Unit test in `src/paths.rs`: `data_dir` ignores `CLAUDE_PLUGIN_DATA` (keeps FR-002 true if someone adds it later)
+- [x] T001 [P] README "What it writes": drop the `${CLAUDE_PLUGIN_DATA}` alternatives from the trail, snapshot and error log rows; state that the plugin and the settings install share `%USERPROFILE%\.hardcopy` (spec FR-002, constitution IV)
+- [x] T002 [P] Unit test in `src/paths.rs`: `data_dir` ignores `CLAUDE_PLUGIN_DATA` (keeps FR-002 true if someone adds it later)
 
 ---
 
 ## Phase 2: Foundational
 
-- [ ] T003 [P] Binary test in `tests/cli.rs`: `hardcopy --version` prints `hardcopy <CARGO_PKG_VERSION>` and exits 0 (research R5)
-- [ ] T004 Implement `--version` in `src/main.rs` and list it in `USAGE`; pass T003
+- [x] T003 [P] Binary test in `tests/cli.rs`: `hardcopy --version` prints `hardcopy <CARGO_PKG_VERSION>` and exits 0 (research R5)
+- [x] T004 Implement `--version` in `src/main.rs` and list it in `USAGE`; pass T003
 
 ---
 
@@ -40,12 +40,12 @@ publishes a release (spec Clarifications).
 
 **Independent Test**: render the plugin, add it as a local marketplace in an isolated profile, run a session, check the trail and `/hardcopy:now`.
 
-- [ ] T005 [P] [US1] Test in `tests/packaging.rs`: `packaging/marketplace/plugins/hardcopy/hooks/hooks.json` holds exactly the events, matchers, subcommands and timeouts of `settings::EVENTS`, each exec form with command `${CLAUDE_PLUGIN_ROOT}/scripts/hardcopy.exe` and no `shell` field (research R2)
-- [ ] T006 [P] [US1] Unit tests in `src/doctor.rs`: a settings file with Hardcopy's block and `enabledPlugins` `{"hardcopy@hardcopy": true}` reports the double-registration problem; either alone, or the plugin set to `false`, does not (research R4, contracts/packaging.md)
-- [ ] T007 [US1] Create the templates in `packaging/marketplace/`: `.claude-plugin/marketplace.json`, `plugins/hardcopy/.claude-plugin/plugin.json` (version `0.0.0` placeholder, displayName "Hardcopy for Claude Code", description ending "Not affiliated with or endorsed by Anthropic."), `hooks/hooks.json`, `skills/now/SKILL.md`, `skills/handoff/SKILL.md` per research R2 and R3; pass T005
-- [ ] T008 [US1] Implement the double-registration check in `src/doctor.rs`; pass T006
-- [ ] T009 [US1] Write `scripts/package.ps1` (`-Exe`, `-Version`, `-ZipUrl`, `-Out`): builds the Windows zip (binary, README.md, LICENSE, THIRD_PARTY_NOTICES.md) and its SHA-256, renders `marketplace/` with the version and the binary under `plugins/hardcopy/scripts/`, plus README.md, LICENSE and THIRD_PARTY_NOTICES.md in the plugin, and renders `bucket/hardcopy.json` with the version, `-ZipUrl` and the hash (contracts/packaging.md); works in PowerShell 5.1 and 7
-- [ ] T010 [US1] Test in `tests/packaging.rs` (Windows, skipped with a message only when `pwsh`/`powershell` is missing, never silently): run `package.ps1` against the debug binary into a temp folder; check the zip's four files, the hash line, the plugin version, the binary's presence, no top-level `bin/`, and run `claude plugin validate` on the plugin when `claude` is on PATH, requiring "Validation passed" with no warnings
+- [x] T005 [P] [US1] Test in `tests/packaging.rs`: `packaging/marketplace/plugins/hardcopy/hooks/hooks.json` holds exactly the events, matchers, subcommands and timeouts of `settings::EVENTS`, each exec form with command `${CLAUDE_PLUGIN_ROOT}/scripts/hardcopy.exe` and no `shell` field (research R2)
+- [x] T006 [P] [US1] Unit tests in `src/doctor.rs`: a settings file with Hardcopy's block and `enabledPlugins` `{"hardcopy@hardcopy": true}` reports the double-registration problem; either alone, or the plugin set to `false`, does not (research R4, contracts/packaging.md)
+- [x] T007 [US1] Create the templates in `packaging/marketplace/`: `.claude-plugin/marketplace.json`, `plugins/hardcopy/.claude-plugin/plugin.json` (version `0.0.0` placeholder, displayName "Hardcopy for Claude Code", description ending "Not affiliated with or endorsed by Anthropic."), `hooks/hooks.json`, `skills/now/SKILL.md`, `skills/handoff/SKILL.md` per research R2 and R3; pass T005
+- [x] T008 [US1] Implement the double-registration check in `src/doctor.rs`; pass T006
+- [x] T009 [US1] Write `scripts/package.ps1` (`-Exe`, `-Version`, `-ZipUrl`, `-Out`): builds the Windows zip (binary, README.md, LICENSE, THIRD_PARTY_NOTICES.md) and its SHA-256, renders `marketplace/` with the version and the binary under `plugins/hardcopy/scripts/`, plus README.md, LICENSE and THIRD_PARTY_NOTICES.md in the plugin, and renders `bucket/hardcopy.json` with the version, `-ZipUrl` and the hash (contracts/packaging.md); works in PowerShell 5.1 and 7
+- [x] T010 [US1] Test in `tests/packaging.rs` (Windows, skipped with a message only when `pwsh`/`powershell` is missing, never silently): run `package.ps1` against the debug binary into a temp folder; check the zip's four files, the hash line, the plugin version, the binary's presence, no top-level `bin/`, and run `claude plugin validate` on the plugin when `claude` is on PATH, requiring "Validation passed" with no warnings
 - [ ] T011 [US1] Verify locally from PowerShell 5.1 and 7 (Git Bash present): add the rendered marketplace in an isolated profile, install the plugin, run one headless Haiku session in a scratch repository, check the trail under `%USERPROFILE%\.hardcopy`, run `/hardcopy:now` and `/hardcopy:handoff "Release check"`, and record results in `research.md`. Bills the account: ask the owner first
 
 ---
