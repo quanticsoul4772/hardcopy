@@ -15,8 +15,9 @@ a structure-only scan of a local transcript on 2026-11-11.
 - **Technical signal**: inline backticks, a path containing `\` or `/`, a snake_case, CamelCase or
   dotted identifier, a version, or a number with a unit (feature 002's exact-value extractor,
   `kept::exact_values`).
-- **Decision**: one commitment phrase plus a technical signal, or two different commitment
-  phrases, in the same sentence or message.
+- **Decision**: a sentence with a commitment phrase and a technical signal in that sentence; or
+  a sentence with a commitment phrase when the message holds two different commitment phrases
+  (spec FR-001). "use ... instead of" counts as a commitment phrase.
 - **Constraint**: never, don't, do not, must not, no new, don't add, do not add, must, always;
   recorded without needing a technical signal (spec FR-002). "must" and "always" carry over from
   feature 002's keyword pass, so positive requirements with exact values stay constraints.
@@ -58,8 +59,9 @@ reading the transcript, which loses those 2.5%.
 
 **Decision**: the repository is the nearest folder at or above the normalized working folder that
 holds `.git` (a folder, or a file as in worktrees, whose `gitdir:` line points at the git
-directory). Exclusion appends `.hardcopy/` to `<gitdir>/info/exclude` (creating `info/` if
-needed) when the line is absent and the repository is not shared. `hardcopy share` writes
+directory). Exclusion appends `.hardcopy/` to `info/exclude` in the common git directory (creating `info/` if
+needed; for a linked worktree, the directory its git folder names in `commondir`, because git reads
+`info/exclude` only from there) when the line is absent and the repository is not shared. `hardcopy share` writes
 `.hardcopy/shared` and removes the line; `hardcopy unshare` deletes the marker and adds it back.
 
 **Rationale**: owner decisions (spec Clarifications); worktrees keep `.git` as a file.

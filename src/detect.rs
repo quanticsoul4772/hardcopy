@@ -110,16 +110,50 @@ pub struct Detected {
     pub change: bool,
 }
 
+/// The sentences of `text`, split as the detector splits them.
+#[must_use]
+pub fn sentences(text: &str) -> Vec<String> {
+    crate::state::sentences(text)
+}
+
 /// Every decision and constraint in `text`, one per sentence, in order.
 #[must_use]
 pub fn detect(text: &str) -> Vec<Detected> {
-    crate::state::sentences(text)
-        .into_iter()
-        .filter_map(|s| judge(&s))
+    let sentences = crate::state::sentences(text);
+    // Two different commitment phrases anywhere in the message corroborate each other (FR-001).
+    let mut seen: Vec<&str> = Vec::new();
+    for s in &sentences {
+        for p in phrases_in(&s.to_lowercase()) {
+            if !seen.contains(&p) {
+                seen.push(p);
+            }
+        }
+    }
+    let corroborated = seen.len() >= 2;
+    sentences
+        .iter()
+        .filter_map(|s| judge(s, corroborated))
         .collect()
 }
 
-fn judge(sentence: &str) -> Option<Detected> {
+/// The commitment phrases in a lowercased sentence, counting "use ... instead of" as one.
+fn phrases_in(lower: &str) -> Vec<&'static str> {
+    let mut found: Vec<&'static str> = COMMIT
+        .iter()
+        .copied()
+        .filter(|p| committed(lower, p))
+        .collect();
+    let use_at = word_matches(lower, "use").next();
+    let instead_at = word_matches(lower, "instead of").next();
+    if let (Some(u), Some(i)) = (use_at, instead_at)
+        && u < i
+    {
+        found.push("use instead of");
+    }
+    found
+}
+
+fn judge(sentence: &str, corroborated: bool) -> Option<Detected> {
     if sentence.trim_end().ends_with('?') {
         return None;
     }
@@ -128,8 +162,8 @@ fn judge(sentence: &str) -> Option<Detected> {
         return None;
     }
     let scope = kept::exact_values(sentence);
-    let phrases = COMMIT.iter().filter(|p| committed(&lower, p)).count();
-    let kind = if phrases >= 2 || (phrases == 1 && !scope.is_empty()) {
+    let phrases = phrases_in(&lower).len();
+    let kind = if phrases >= 2 || (phrases >= 1 && (corroborated || !scope.is_empty())) {
         Kind::Decision
     } else if CONSTRAINT.iter().any(|w| has_word(&lower, w)) {
         Kind::Constraint
@@ -145,7 +179,7 @@ fn judge(sentence: &str) -> Option<Detected> {
         kind,
         status,
         text: crate::state::cap(sentence),
-        why: why(sentence, &lower),
+        why: why(sentence),
         scope,
         change: CHANGE.iter().any(|w| has_word(&lower, w)),
     })
@@ -172,12 +206,13 @@ fn committed(lower: &str, phrase: &str) -> bool {
 }
 
 /// The reason clause, up to the sentence end.
-fn why(sentence: &str, lower: &str) -> Option<String> {
+fn why(sentence: &str) -> Option<String> {
+    // ASCII lowercasing keeps byte offsets, so they are valid in the original sentence.
+    let lower = sentence.to_ascii_lowercase();
     ["because ", "since ", "so that "]
         .iter()
         .find_map(|marker| {
-            let at = word_matches(lower, marker.trim_end()).next()?;
-            // Lowercasing can change byte lengths outside ASCII: slice only where it is safe.
+            let at = word_matches(&lower, marker.trim_end()).next()?;
             let clause = sentence
                 .get(at..)?
                 .trim()
@@ -281,6 +316,34 @@ mod tests {
         assert!(detect("Should we use `sqlx` here?").is_empty());
         assert!(detect("The build finished in 4 minutes.").is_empty());
         assert!(detect("").is_empty());
+    }
+
+    #[test]
+    fn use_x_instead_of_y_is_a_decision_with_a_change() {
+        let d = one("Use `tokio` instead of `async-std`.");
+        assert_eq!(d.kind, Kind::Decision);
+        assert!(d.change);
+        assert!(
+            detect("It returned 5 instead of 6.").is_empty(),
+            "no imperative use"
+        );
+    }
+
+    #[test]
+    fn two_phrases_in_one_message_corroborate_each_other_across_sentences() {
+        let all = detect("We decided on the plan. Let's go with postgres for storage.");
+        assert_eq!(all.len(), 2, "both sentences hold a phrase: {all:?}");
+        assert!(all.iter().any(|d| d.text.contains("postgres")));
+        assert!(
+            detect("Let's go with postgres for storage.").is_empty(),
+            "one phrase alone is not enough"
+        );
+    }
+
+    #[test]
+    fn the_reason_survives_non_ascii_text_before_it() {
+        let d = one("Let's use `x` ȺȺ because SQLite locks.");
+        assert_eq!(d.why.as_deref(), Some("SQLite locks"));
     }
 
     #[test]

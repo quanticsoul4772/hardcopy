@@ -163,9 +163,14 @@ pub struct Ledger {
 impl Ledger {
     #[must_use]
     pub fn new(repo: &Repo) -> Self {
+        // Git reads info/exclude only from the common git folder; a linked worktree's own git
+        // folder names it in `commondir`.
+        let common = std::fs::read_to_string(repo.gitdir.join("commondir"))
+            .ok()
+            .map_or_else(|| repo.gitdir.clone(), |c| repo.gitdir.join(c.trim()));
         Self {
             dir: repo.root.join(".hardcopy"),
-            gitdir: repo.gitdir.clone(),
+            gitdir: common,
         }
     }
 
@@ -176,6 +181,16 @@ impl Ledger {
     /// Runs `f` holding `.hardcopy/.lock`, after making sure the folder exists and is excluded
     /// from git unless shared.
     fn locked<T>(&self, f: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+        self.with_lock(|| {
+            if !self.file("shared").exists() {
+                self.exclude(true)?;
+            }
+            f()
+        })
+    }
+
+    /// Runs `f` holding `.hardcopy/.lock` (001's bounded lock).
+    fn with_lock<T>(&self, f: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
         std::fs::create_dir_all(&self.dir)?;
         let lock = OpenOptions::new()
             .write(true)
@@ -183,9 +198,6 @@ impl Ledger {
             .truncate(false)
             .open(self.file(".lock"))?;
         crate::errlog::lock(&lock)?;
-        if !self.file("shared").exists() {
-            self.exclude(true)?;
-        }
         f()
     }
 
@@ -391,9 +403,10 @@ impl Ledger {
     /// # Errors
     /// Fails when the marker or the exclude file cannot be written.
     pub fn share(&self) -> io::Result<()> {
-        std::fs::create_dir_all(&self.dir)?;
-        std::fs::write(self.file("shared"), "")?;
-        self.exclude(false)
+        self.with_lock(|| {
+            std::fs::write(self.file("shared"), "")?;
+            self.exclude(false)
+        })
     }
 
     /// Opts back out: removes the marker and adds the exclude line again.
@@ -401,11 +414,13 @@ impl Ledger {
     /// # Errors
     /// Fails when the marker cannot be removed or the exclude file written.
     pub fn unshare(&self) -> io::Result<()> {
-        match std::fs::remove_file(self.file("shared")) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-            _ => {}
-        }
-        self.exclude(true)
+        self.with_lock(|| {
+            match std::fs::remove_file(self.file("shared")) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
+            self.exclude(true)
+        })
     }
 }
 
@@ -523,10 +538,16 @@ fn take_block(text: &mut String, id: u32) -> Option<String> {
         .match_indices(&prefix)
         .map(|(i, _)| i)
         .find(|&i| i == 0 || text.as_bytes()[i - 1] == b'\n')?;
-    let after = start + prefix.len();
-    let end = text[after..]
-        .find("\n## D-")
-        .map_or(text.len(), |n| after + n + 1);
+    // The heading, its field lines and the blank lines between them: text the developer added
+    // after the entry stays in DECISIONS.md.
+    let mut end = start;
+    for (n, line) in text[start..].split_inclusive('\n').enumerate() {
+        let field = line.starts_with("- ") || line.trim().is_empty();
+        if n > 0 && (!field || heading(line.trim_end()).is_some()) {
+            break;
+        }
+        end += line.len();
+    }
     let block: String = text.drain(start..end).collect();
     Some(block)
 }
@@ -861,6 +882,80 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(root.join(".hardcopy").join("NOW.md")).expect("file"),
             text
+        );
+    }
+
+    #[test]
+    fn in_a_linked_worktree_the_exclude_line_goes_to_the_common_git_folder() {
+        let main = temp_dir();
+        let common = main.join(".git");
+        let wt_gitdir = common.join("worktrees").join("w2");
+        std::fs::create_dir_all(&wt_gitdir).expect("worktree gitdir");
+        std::fs::write(wt_gitdir.join("commondir"), "../..\n").expect("commondir");
+        let wt = temp_dir();
+        std::fs::write(
+            wt.join(".git"),
+            format!("gitdir: {}\n", wt_gitdir.display()),
+        )
+        .expect("git file");
+        let led = Ledger::new(&find_repo(&wt).expect("worktree"));
+        led.record(&[new(
+            Kind::Constraint,
+            Found::Ratified,
+            "Never add new dependencies.",
+            &[],
+            false,
+        )])
+        .expect("record");
+        let exclude =
+            std::fs::read_to_string(common.join("info").join("exclude")).expect("common exclude");
+        assert!(exclude.contains(".hardcopy/"), "{exclude}");
+        assert!(
+            !wt_gitdir.join("info").join("exclude").exists(),
+            "not the worktree's own folder"
+        );
+    }
+
+    #[test]
+    fn archiving_leaves_the_developers_notes_in_place() {
+        let (root, ledger) = repo();
+        ledger
+            .record(&[new(
+                Kind::Decision,
+                Found::Ratified,
+                "Use `old` here.",
+                &["old"],
+                false,
+            )])
+            .expect("record");
+        let path = root.join(".hardcopy").join("DECISIONS.md");
+        let mut text = std::fs::read_to_string(&path).expect("read");
+        text.push_str("\nMy own note about the old choice.\n");
+        std::fs::write(&path, text).expect("write");
+        ledger
+            .record(&[new(
+                Kind::Decision,
+                Found::Ratified,
+                "Use `new` instead of `old`.",
+                &["new", "old"],
+                true,
+            )])
+            .expect("record");
+        for n in 0..199 {
+            let t = format!("Use `lib{n}` for part {n}.");
+            let lib = format!("lib{n}");
+            ledger
+                .record(&[new(Kind::Decision, Found::Ratified, &t, &[&lib], false)])
+                .expect("record");
+        }
+        let kept = std::fs::read_to_string(&path).expect("read");
+        assert!(
+            kept.contains("My own note about the old choice."),
+            "note stayed in DECISIONS.md"
+        );
+        assert!(
+            !kept.contains("## D-001 ·"),
+            "the superseded entry itself was archived"
         );
     }
 
