@@ -179,3 +179,14 @@ payload on stdin from the release build. Medians were 5.2 to 7.9 ms from Windows
 and 8.0 to 10.5 ms from PowerShell 7, with p95 at most 17.3 and 20.2 ms; the full table is in
 the README (SC-006). `hardcopy install` into an empty config folder took 21.8 ms from
 PowerShell 5.1 and 51.8 ms from PowerShell 7, far under the one-minute target (SC-001).
+
+## T056: Quickstart end to end
+
+**Result**: pass from Windows PowerShell 5.1.26100 and PowerShell 7.7.0, each in an isolated
+`USERPROFILE` and `CLAUDE_CONFIG_DIR` with headless Claude Code sessions on Haiku (a few cents in
+total). In each shell: install took 15 and 24 ms; `show` listed the recorded session; a prompt
+carrying the AWS documented example key showed `[REDACTED:aws]` and the key appeared in no file
+under `.hardcopy`; with write denied on the trail folder by `icacls`, the Write edit still
+happened, the session output carried four "Hardcopy could not record" messages and the error log
+four matching lines; `purge` without a scope exited 2 and `purge --session` removed the session;
+`doctor` exited 0; uninstall restored the pretty-printed settings file byte for byte.

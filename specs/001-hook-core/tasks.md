@@ -179,7 +179,7 @@ settings file byte for byte.
 - [x] T053 [P] Write `scripts/measure-latency.ps1` (modeled on the research.md spike 2 harness), measure every hook subcommand on this machine, and publish median and p95 in the README (spec SC-006)
 - [x] T054 [P] Add the redaction pattern list from plan.md and the tuned entropy threshold to the README (spec FR-005), and check the README states the profile-permissions rule (FR-017), the gap-entry limits (FR-010b) and both SC-005 exceptions
 - [x] T055 Time `hardcopy install` from a PowerShell 5.1 terminal and a PowerShell 7 terminal and confirm under one minute (spec SC-001)
-- [ ] T056 Run `quickstart.md` end to end from a PowerShell 5.1 terminal and a PowerShell 7 terminal, including the live session with write denied on the trail folder (spec SC-002). Live sessions bill the account in the environment: ask the owner before running
+- [x] T056 Run `quickstart.md` end to end from a PowerShell 5.1 terminal and a PowerShell 7 terminal, including the live session with write denied on the trail folder (spec SC-002). Live sessions bill the account in the environment: ask the owner before running
 - [x] T057 Run the full gate (fmt, clippy all + pedantic + nursery, test, `cargo deny check`, `leak-check`) and regenerate `THIRD_PARTY_NOTICES.md` with `cargo-about`
 
 ---
