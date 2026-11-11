@@ -272,8 +272,57 @@ mod show_and_purge {
         }
         let stop = lines[3];
         let summary = stop.split("stop").nth(1).expect("summary").trim();
-        assert!(summary.chars().count() <= 80, "{stop}");
+        assert_eq!(summary, format!("{}…", "m".repeat(79)), "{stop}");
+        assert!(
+            lines[6].contains("since 2026-11-11 09:00:00 until 2026-11-11 10:00:06"),
+            "{}",
+            lines[6]
+        );
         assert!(text.contains("1 invalid line skipped"), "{text}");
+    }
+
+    #[test]
+    fn show_counts_a_line_with_invalid_utf8_as_skipped_and_keeps_the_rest() {
+        let home = sandbox();
+        let work = home.join("work");
+        std::fs::create_dir_all(&work).expect("work");
+        let w = norm(&work);
+        let mut bytes = entry(
+            "z",
+            &w,
+            "2026-11-11T10:00:00.000Z",
+            "session_start",
+            &json!({"source": "startup"}),
+        )
+        .into_bytes();
+        bytes.extend_from_slice(b"\n{\"v\":1,\"text\":\"caf\xC3");
+        std::fs::write(trail(&home).join("z.jsonl"), bytes).expect("write");
+        let out = hc(&home, &work, &["show", "z"]);
+        let text = stdout(&out);
+        assert!(text.contains("session_start"), "{text}");
+        assert!(text.contains("1 invalid line skipped"), "{text}");
+    }
+
+    #[test]
+    fn post_compact_shows_the_trigger_and_up_to_80_summary_characters() {
+        let home = sandbox();
+        let work = home.join("work");
+        std::fs::create_dir_all(&work).expect("work");
+        let w = norm(&work);
+        let summary = "s".repeat(80);
+        write(
+            &trail(&home).join("p.jsonl"),
+            &[entry(
+                "p",
+                &w,
+                "2026-11-11T10:00:00.000Z",
+                "post_compact",
+                &json!({"trigger": "auto", "summary": {"text": summary, "truncated": false, "bytes": 80}}),
+            )],
+        );
+        let text = stdout(&hc(&home, &work, &["show", "p"]));
+        assert!(text.contains(&format!("auto: {summary}")), "{text}");
+        assert!(!text.contains('…'), "{text}");
     }
 
     #[test]

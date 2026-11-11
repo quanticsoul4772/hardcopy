@@ -23,10 +23,18 @@ impl Session {
         let mut entries = Vec::new();
         let mut skipped = 0;
         for file in &self.files {
-            let Ok(text) = std::fs::read_to_string(file) else {
+            let Ok(bytes) = std::fs::read(file) else {
                 continue;
             };
-            for line in text.lines().filter(|l| !l.trim().is_empty()) {
+            // Line by line, so one torn or non-UTF-8 line costs only itself.
+            for raw in bytes.split(|&b| b == b'\n') {
+                let Ok(line) = std::str::from_utf8(raw).map(str::trim_end) else {
+                    skipped += 1;
+                    continue;
+                };
+                if line.trim().is_empty() {
+                    continue;
+                }
                 match serde_json::from_str::<Value>(line) {
                     Ok(v) if v.get("event").is_some() => entries.push((line.to_string(), v)),
                     _ => skipped += 1,
@@ -141,11 +149,7 @@ fn summary(e: &Value) -> String {
             )
         }
         "pre_compact" => s(&e["trigger"]),
-        "post_compact" => short(&format!(
-            "{}: {}",
-            s(&e["trigger"]),
-            s(&e["summary"]["text"])
-        )),
+        "post_compact" => format!("{}: {}", s(&e["trigger"]), short(&s(&e["summary"]["text"]))),
         "gap" => format!(
             "since {} until {}, {} faults, {} cut off",
             local(&s(&e["gap"]["since"])),

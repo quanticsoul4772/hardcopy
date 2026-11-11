@@ -134,4 +134,10 @@ fn show_and_purge_write_nothing_and_delete_only_trail_files() {
         );
     }
     assert!(after.contains_key(&home.join("unrelated.txt")));
+    let trail_file = home
+        .join(".hardcopy")
+        .join("trail")
+        .join(format!("{id}.jsonl"));
+    assert!(before.contains_key(&trail_file), "the session was recorded");
+    assert!(!after.contains_key(&trail_file), "purge deleted it");
 }

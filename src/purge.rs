@@ -26,7 +26,8 @@ pub struct Report {
 }
 
 /// Deletes each scoped session's trail and rotated files, its lock file when no process holds
-/// it, and its markers older than 30 seconds. Keeps going past files it cannot delete.
+/// it (holding it meanwhile), and its markers older than 30 seconds. Keeps going past files it
+/// cannot delete.
 #[must_use]
 pub fn purge(dir: &Path, scope: &Scope) -> Report {
     let ids: Vec<String> = match scope {
@@ -43,12 +44,28 @@ pub fn purge(dir: &Path, scope: &Scope) -> Report {
     };
     let mut report = Report::default();
     for id in ids {
-        for path in deletable(dir, &id) {
+        let lock = dir.join(format!("{id}.lock"));
+        // Hold the session lock when it is free, so no hook appends or rotates while the files
+        // go; a held lock means a running hook, and its lock file stays.
+        let held = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&lock)
+            .ok()
+            .filter(|f| f.try_lock().is_ok());
+        let mut paths = deletable(dir, &id);
+        if held.is_some() {
+            paths.push(lock);
+        }
+        for path in paths {
             match std::fs::remove_file(&path) {
                 Ok(()) => report.deleted += 1,
+                // Already gone, for example a marker its own hook removed on exit.
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
                 Err(e) => report.failed.push((path, e)),
             }
         }
+        drop(held);
     }
     report
 }
@@ -71,10 +88,6 @@ fn all_ids(dir: &Path) -> Vec<String> {
 
 fn deletable(dir: &Path, id: &str) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = show::session(dir, id).map(|s| s.files).unwrap_or_default();
-    let lock = dir.join(format!("{id}.lock"));
-    if lock_is_free(&lock) {
-        out.push(lock);
-    }
     let prefix = format!("{id}.");
     if let Ok(entries) = std::fs::read_dir(dir) {
         for path in entries.filter_map(|e| e.ok().map(|e| e.path())) {
@@ -93,13 +106,4 @@ fn deletable(dir: &Path, id: &str) -> Vec<PathBuf> {
         }
     }
     out
-}
-
-/// Whether the lock file exists and no process holds it. The handle closes before deletion.
-fn lock_is_free(path: &Path) -> bool {
-    OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(path)
-        .is_ok_and(|f| f.try_lock().is_ok())
 }
