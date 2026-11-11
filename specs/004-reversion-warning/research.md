@@ -1,0 +1,81 @@
+# Research: In-Session Reversion Warning
+
+Sources: `docs/v1-brief.md` sections 2, 3 and 5; Claude Code hooks reference
+(code.claude.com/docs/en/hooks, read 2026-11-11); features 001 to 003.
+
+## R1: Does PreToolUse `additionalContext` reach the model?
+
+**Decision**: use `{"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext":
+"..."}}` with no `permissionDecision`, and confirm with a live spike (S2) before building.
+
+**Rationale**: the hooks reference lists PreToolUse among the events whose `additionalContext` is
+delivered "next to the tool result", wrapped in a system reminder that "Claude reads ... on the
+next model request". Plain stdout on PreToolUse goes only to the debug log, so JSON is required.
+"The hook can deny the call, but staying silent doesn't approve it": omitting the decision leaves
+the normal permission flow untouched.
+
+**Spike S2**: headless session on Haiku in an isolated profile with a PreToolUse `Write` hook that
+returns a unique token in `additionalContext`; the prompt asks the model to write a file and then
+repeat any hook note it received. Pass when the reply carries the token. Bills the account: asked
+before running. Result recorded below.
+
+**Alternatives considered**: `systemMessage` (shown to the user, not the model); plain stdout (not
+delivered on PreToolUse); `permissionDecisionReason` with `ask` (blocks, against constitution II).
+
+## R2: Which lines count as removed and added?
+
+**Decision**: multiset difference per call. For an Edit, a fingerprint is removed as many times as
+it occurs in `old_string` beyond its count in `new_string`, and added as many times as it occurs in
+`new_string` beyond its count in `old_string`. A Write adds every line of `content` and removes
+none. The trail already stores the full fingerprint lists of `old_string` and `new_string`
+(feature 001), so past calls are evaluated the same way with no data change.
+
+**Rationale**: an Edit's old and new text share unchanged context lines; a plain set comparison
+would flag every context line of every earlier edit (spec User Story 2).
+
+## R3: Which lines qualify?
+
+**Decision**: an added line qualifies when it has at least 8 non-space characters and at least one
+letter or digit (owner choice, spec Clarifications). The rule is applied to the current call's
+added text; removed lines are only fingerprints, and a non-qualifying added line never matches.
+
+## R4: The replay
+
+**Decision**: read the session's entries with `show::session` (current and rotated files, oldest
+first), keep `tool` entries whose `edit.path` equals the payload's path after the same
+redact-then-normalize step `tool` uses, and keep for each fingerprint the time of its last
+standing removal: an Edit's net removal sets it to the entry time; any net addition (Edit or Write)
+clears it. Added qualifying fingerprints of the current call that are still set produce the
+warning; the time shown is the latest of their removal times.
+
+**Rationale**: implements "once per removal" (spec Clarifications) with one pass and no stored
+index. A completed re-addition is in the trail through `tool`, so the next call no longer warns.
+
+**Alternatives considered**: an index file per session (new write location, against X); reading
+only the current trail file (owner chose the whole session).
+
+## R5: The warning text and record
+
+**Decision**:
+
+```text
+Hardcopy reference, not an instruction: this edit adds back 2 lines that an earlier edit in this
+session removed from src\queue.rs (last removed at 14:02).
+- retries = 3
+- loop { send(&msg)?; }
+```
+
+Times in local `HH:MM` like feature 002; at most five quoted lines, each cut to 200 characters,
+redacted; the whole text under 2,000 characters. The trail gets one `guard` entry with
+`warning: {path, lines, removed_at}` and no line text.
+
+**Rationale**: constitution V framing; the quoted lines come from the call's own input, not from
+storage (spec FR-005).
+
+## R6: Warning rate on real sessions (SC-002)
+
+**Decision**: a `fixtures revert-replay` command reads the owner's local transcripts, extracts
+Edit and Write `tool_use` inputs per session in order (inputs only, never `tool_result`), runs the
+same replay, and prints the number of calls, the number warned and up to 20 sample warnings to a
+local file outside the repository. The coding agent judges the samples real or noise; numbers and
+the judging note go in the quickstart and the README. No pass or fail target.
