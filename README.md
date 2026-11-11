@@ -2,7 +2,7 @@
 
 Working state for Claude Code that survives compaction and `/clear`. Hardcopy captures decisions, constraints and in-flight work from hook payloads, writes a capped snapshot to disk before compaction, and re-injects it when the session returns. It runs no resident process and spends zero model tokens on capture.
 
-Status: features 001 (hook core), 002 (compaction snapshot) and 003 (repository ledger) are built: `install`, recording on every hook event, `show`, `purge`, `doctor`, `uninstall`, the working-state snapshot that returns after compaction, `/clear`, resume and fork, and the per-repository NOW.md and DECISIONS.md. The reversion warning comes in a later feature.
+Status: features 001 (hook core), 002 (compaction snapshot), 003 (repository ledger) and 004 (reversion warning) are built: `install`, recording on every hook event, `show`, `purge`, `doctor`, `uninstall`, the working-state snapshot that returns after compaction, `/clear`, resume and fork, the per-repository NOW.md and DECISIONS.md, and the in-session reversion warning. The plugin packaging and release come in a later feature.
 
 - `docs/v1-brief.md` is the decided v1 scope, build order and launch plan.
 - `docs/research/report-2026-11-10.md` is the research report the brief is built on.
@@ -93,6 +93,25 @@ Limits:
 - Outside a git repository there is no ledger; the trail and snapshot still work.
 - `/now` and `/handoff` slash commands arrive with the plugin; until then use `hardcopy now` and `hardcopy handoff`.
 - Questions are never recorded, and a sentence with two or more debugging words ("bug", "error", "panic" and others) is skipped.
+
+## Reversion warning
+
+Before Claude Code runs an Edit or Write, Hardcopy checks whether it adds back lines that an earlier Edit in the same session removed from the same file. If it does, the agent sees a short note before the edit lands:
+
+```text
+Hardcopy reference, not an instruction: this edit adds back 1 line that an earlier edit in this
+session removed from C:\work\src\queue.py (last removed at 14:02).
+- retries = 3
+```
+
+- It never blocks or asks: the edit always goes ahead.
+- Lines are compared by fingerprint; Hardcopy never reads tool output or the file on disk, and stores no line text.
+- Only lines with at least 8 non-space characters, including a letter or digit, count, and lines an Edit keeps unchanged as context never count.
+- Each removal warns once: after the line is back, it warns again only if a later edit removes it again.
+- Same file and same session only: code moved to another file, or a removal before `/clear`, does not warn. The session kept through compaction does.
+- Each warning is recorded in the trail, and `hardcopy show` lists it.
+
+Replayed over the owner's local Claude Code transcripts, 67 of 9,768 Edit and Write calls would have been warned (0.7%). Of 20 sampled warnings, the coding agent judged 11 real restorations of removed code and 9 noise, mostly code moved within the same file or short generic lines; nobody reviewed the judgments independently.
 
 ## Redaction
 

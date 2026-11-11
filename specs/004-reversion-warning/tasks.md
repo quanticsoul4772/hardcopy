@@ -75,8 +75,8 @@ recorded Edit and Write payloads from `tests/fixtures/payloads/`, changing only 
 
 ## Phase 6: Polish and Cross-Cutting Concerns
 
-- [ ] T016 Add `revert-replay` to `tools/fixtures/src/main.rs` with unit tests (research.md R6): reads the owner's local transcripts, takes Edit and Write `tool_use` inputs only, replays them per session through `hardcopy::revert`, and writes the call count, warned count and up to 20 redacted sample warnings to a file outside the repository; run it, judge the samples, and publish the warning rate and the judging note in `specs/004-reversion-warning/quickstart.md` and `README.md` (SC-002)
-- [ ] T017 [P] README: a "Reversion warning" section (what triggers it, same file and session only, the 8-character rule, once per removal, never blocks, recorded in the trail) and the `guard` row in the "Working state" limits where relevant
+- [x] T016 Add `revert-replay` to `tools/fixtures/src/main.rs` with unit tests (research.md R6): reads the owner's local transcripts, takes Edit and Write `tool_use` inputs only, replays them per session through `hardcopy::revert`, and writes the call count, warned count and up to 20 redacted sample warnings to a file outside the repository; run it, judge the samples, and publish the warning rate and the judging note in `specs/004-reversion-warning/quickstart.md` and `README.md` (SC-002)
+- [x] T017 [P] README: a "Reversion warning" section (what triggers it, same file and session only, the 8-character rule, once per removal, never blocks, recorded in the trail) and the `guard` row in the "Working state" limits where relevant
 - [ ] T018 Seed `scripts/measure-latency.ps1` so the `guard` case replays a session with a recorded removal and the payload adds it back; re-measure from PowerShell 5.1 and 7 and update the README table (FR-009, SC-004)
 - [ ] T019 Run `quickstart.md` live in an isolated profile from PowerShell 5.1 and 7 and record results in `specs/004-reversion-warning/research.md`. Bills the account: ask the owner before running
 - [ ] T020 Independent review of the feature diff by a fresh subagent that traces every caller; fix confirmed findings test first

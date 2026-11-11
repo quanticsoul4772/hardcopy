@@ -41,4 +41,6 @@ queue.py"; `show` lists a `guard` entry; both edits landed.
 cargo run -p fixtures -- revert-replay <out-file>
 ```
 
-Judge the sample warnings per research.md R6 and publish the numbers in the README.
+Measured on 2026-11-11 (research.md R6): 67 of 9,768 Edit and Write calls warned (0.7%); of 20
+sampled warnings the coding agent judged 11 real restorations of removed code and 9 noise (code
+moved within the same file, or short generic lines). Nobody reviewed the judgments independently.

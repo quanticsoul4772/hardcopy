@@ -86,3 +86,11 @@ Edit and Write `tool_use` inputs per session in order (inputs only, never `tool_
 same replay, and prints the number of calls, the number warned and up to 20 sample warnings to a
 local file outside the repository. The coding agent judges the samples real or noise; numbers and
 the judging note go in the quickstart and the README. No pass or fail target.
+
+**Result** (2026-11-11, labels by the coding agent, not independently reviewed): 67 of 9,768 Edit
+and Write calls in the owner's local transcripts would have been warned (0.7%). Of 20 sampled
+warnings, 11 were real restorations of removed code (a reverted import or regex, a removed check or
+dictionary entry put back, an old function restored) and 9 were noise: code moved to another place
+in the same file (5) or short generic lines such as `return False`, `exclude,` and `pitch: -35,`
+(4). The replay takes every call as completed, because tool results are never read, so a failed
+edit can produce a warning the live guard would not.

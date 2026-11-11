@@ -39,9 +39,10 @@ fn main() -> ExitCode {
         ["leak-check", root] => run_leak_check(Path::new(root)),
         ["detect-sample", out] => run_detect_sample(Path::new(out)),
         ["detect-eval", file] => run_detect_eval(Path::new(file)),
+        ["revert-replay", out] => run_revert_replay(Path::new(out)),
         _ => {
             eprintln!(
-                "usage: fixtures record <event> <dir> | scrub <raw> <out> <cc-version> [FROM=TO ...] | leak-check [root] | detect-sample <out> | detect-eval <file>"
+                "usage: fixtures record <event> <dir> | scrub <raw> <out> <cc-version> [FROM=TO ...] | leak-check [root] | detect-sample <out> | detect-eval <file> | revert-replay <out>"
             );
             return ExitCode::from(2);
         }
@@ -539,6 +540,127 @@ fn run_detect_eval(file: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// The reversion guard replayed over local transcripts (feature 004 research.md R6).
+#[derive(Debug, Default)]
+struct Replay {
+    calls: usize,
+    warned: usize,
+    /// Up to the requested number of warnings, with the removing and the re-adding call, redacted.
+    samples: Vec<String>,
+}
+
+/// Replays every transcript's Edit and Write `tool_use` inputs, in order per file, through the
+/// guard's rules. Every call is taken as completed, because tool results are never read.
+fn replay(projects: &Path, max_samples: usize) -> Replay {
+    let mut out = Replay::default();
+    let mut warnings = Vec::new();
+    let mut stack = vec![projects.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for path in entries.filter_map(|e| e.ok().map(|e| e.path())) {
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().is_some_and(|x| x == "jsonl") {
+                replay_file(&path, &mut out, &mut warnings);
+            }
+        }
+    }
+    warnings.sort();
+    out.samples = pick(warnings, max_samples);
+    out
+}
+
+fn replay_file(path: &Path, out: &mut Replay, warnings: &mut Vec<String>) {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return;
+    };
+    let excerpt = |s: &str| hardcopy::redact::redact(&s.chars().take(300).collect::<String>()).text;
+    // Trail-shaped records; `ts` is the call's index so a removal time names its call.
+    let mut records: Vec<Value> = Vec::new();
+    let mut calls: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        if v["type"] != "assistant" {
+            continue;
+        }
+        let Some(blocks) = v["message"]["content"].as_array() else {
+            continue;
+        };
+        for b in blocks.iter().filter(|b| b["type"] == "tool_use") {
+            let (name, input) = (b["name"].as_str().unwrap_or_default(), &b["input"]);
+            let Some(file) = input["file_path"].as_str() else {
+                continue;
+            };
+            let (old, new) = match name {
+                "Edit" => (
+                    input["old_string"].as_str(),
+                    input["new_string"].as_str().unwrap_or_default(),
+                ),
+                "Write" => (None, input["content"].as_str().unwrap_or_default()),
+                _ => continue,
+            };
+            out.calls += 1;
+            let key = hardcopy::paths::normalize(file);
+            let standing = hardcopy::revert::standing_removals(&records, &key);
+            let returning: Vec<(&str, &str)> = hardcopy::revert::added_lines(old, new)
+                .into_iter()
+                .filter(|(_, t)| hardcopy::revert::qualifies(t))
+                .filter_map(|(f, t)| standing.get(&f).map(|ts| (t, ts.as_str())))
+                .collect();
+            if let Some(w) = hardcopy::revert::warning(file, &returning, &jiff::tz::TimeZone::UTC) {
+                out.warned += 1;
+                let removing = w
+                    .removed_at
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|i| calls.get(i))
+                    .cloned()
+                    .unwrap_or_default();
+                warnings.push(format!(
+                    "{}\n  removing call: {removing}\n  this call: {name} old={:?} new={:?}",
+                    hardcopy::redact::redact(&w.text).text,
+                    excerpt(old.unwrap_or_default()),
+                    excerpt(new)
+                ));
+            }
+            let lines = |s: Option<&str>| s.map(hardcopy::fingerprint::lines).unwrap_or_default();
+            records.push(serde_json::json!({"event": "tool", "ts": format!("{:08}", calls.len()),
+                "edit": {"tool": name, "path": key, "removed": lines(old), "added": lines(Some(new))}}));
+            calls.push(format!(
+                "{name} old={:?} new={:?}",
+                excerpt(old.unwrap_or_default()),
+                excerpt(new)
+            ));
+        }
+    }
+}
+
+fn run_revert_replay(out: &Path) -> Result<(), String> {
+    let home = std::env::var_os("USERPROFILE").ok_or("USERPROFILE is not set")?;
+    let r = replay(&Path::new(&home).join(".claude").join("projects"), 20);
+    let mut text = format!(
+        "# calls={} warned={}\n# Local only; never commit. Judge each sample real or noise (specs/004-reversion-warning/research.md R6).\n",
+        r.calls, r.warned
+    );
+    for s in &r.samples {
+        text.push_str("\n---\n");
+        text.push_str(s);
+        text.push('\n');
+    }
+    std::fs::write(out, text).map_err(|e| format!("write {}: {e}", out.display()))?;
+    eprintln!(
+        "{} of {} Edit and Write calls warned; samples in {}",
+        r.warned,
+        r.calls,
+        out.display()
+    );
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -747,5 +869,43 @@ mod tests {
             leak_values(Some("a, b ,c".to_string())).expect("values"),
             vec!["a".to_string(), "b".to_string(), "c".to_string()]
         );
+    }
+
+    #[test]
+    fn replay_warns_when_a_session_adds_back_a_removed_line_and_reads_inputs_only() {
+        let projects = temp_dir();
+        let p = projects.join("proj");
+        std::fs::create_dir_all(&p).expect("dir");
+        let call = |name: &str, input: serde_json::Value| {
+            serde_json::json!({"type": "assistant", "timestamp": "2026-11-11T14:00:00Z",
+                "message": {"content": [{"type": "tool_use", "name": name, "input": input}]}})
+        };
+        let f = r"C:\w\q.py";
+        let lines = [
+            call(
+                "Edit",
+                serde_json::json!({"file_path": f, "old_string": "    retries = 3\nkeep = 1", "new_string": "keep = 1"}),
+            ),
+            serde_json::json!({"type": "user", "message": {"content": [{"type": "tool_result", "content": "    retries = 3"}]}}),
+            call(
+                "Write",
+                serde_json::json!({"file_path": r"C:\w\other.py", "content": "    retries = 3"}),
+            ),
+            call(
+                "Edit",
+                serde_json::json!({"file_path": f, "old_string": "keep = 1", "new_string": "keep = 1\n    retries = 3"}),
+            ),
+            call(
+                "Edit",
+                serde_json::json!({"file_path": f, "old_string": "x", "new_string": "    retries = 3"}),
+            ),
+        ];
+        let text: String = lines.iter().map(|l| l.to_string() + "\n").collect();
+        std::fs::write(p.join("a.jsonl"), text).expect("write");
+        let r = replay(&projects, 20);
+        assert_eq!(r.calls, 4, "{r:?}");
+        assert_eq!(r.warned, 1, "once per removal, same file only: {r:?}");
+        assert_eq!(r.samples.len(), 1);
+        assert!(r.samples[0].contains("retries = 3"), "{:?}", r.samples);
     }
 }
