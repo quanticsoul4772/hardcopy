@@ -1,0 +1,108 @@
+# Research: Compaction Snapshot
+
+Evidence for the plan's decisions. Sources are `docs/research/notes/hooks_reference.md` (Claude
+Code hooks reference as of v2.1.322) and feature 001's `research.md`.
+
+## R1: How does SessionStart inject the block?
+
+**Decision**: print one JSON object:
+`{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"<block>"}}`, adding
+`"systemMessage"` in the same object when the invocation also has a fault.
+
+**Rationale**: `additionalContext` is injected as a system reminder that Claude reads as plain
+text, capped at 10,000 characters, and the reference recommends factual statements over
+imperatives (hooks_reference.md lines 91 to 97, 114). One object keeps 001's rule that stdout is a
+single JSON object.
+
+**Alternatives considered**: plain stdout, which also injects but is confused by stray output and
+cannot carry a fault message alongside.
+
+## R2: How does PreCompact hand instructions to the compactor, and where does a fault go?
+
+**Decision**: on success, print the instruction block as plain text. On a fault, print only 001's
+fault JSON. Spike S1 confirms the behavior before the PreCompact fault path is built.
+
+**Rationale**: "for `PreCompact` stdout becomes compaction instructions" when the hook exits 0
+(hooks_reference.md line 63), and "stdout parsed as JSON if it is a single JSON object, otherwise
+plain text" (line 61). A JSON object therefore is not passed through as instructions, and there is
+no documented PreCompact field for instructions inside JSON, so the two cannot share one output.
+Losing the instructions on a fault is acceptable: the snapshot path failed, and the fault is shown.
+
+**Spike S1** (in tasks, headless and billed, asked before running): a PreCompact hook that prints
+`{"systemMessage":"test"}` on a manual compaction. Record whether the message is shown, whether
+compaction proceeds, and whether the JSON text appears in the summary.
+
+**Alternatives considered**: print the instruction block plus the fault as plain text, which would
+put Hardcopy's fault text into the compactor's instructions and never show it to the user.
+
+## R3: How are tokens estimated without a model?
+
+**Decision**: estimated tokens = ceiling of characters / 3. The 800-token cap is 2,400
+characters and the 400-token target 1,200 characters.
+
+**Rationale**: English prose averages about 4 characters per token, code and paths fewer; 3 keeps
+real token counts under the cap with margin for paths, numbers and identifiers, which tokenize
+densely. Tests assert the character limits, so the rule is deterministic.
+
+**Alternatives considered**: characters / 4, which can exceed 800 real tokens on path-heavy blocks;
+bundling a tokenizer, which adds a large dependency (constitution X).
+
+## R4: What does the keyword pass match?
+
+**Decision**: split each prompt and final assistant message into sentences on `.`, `!`, `?` and
+line breaks. A sentence containing the word `chose` or `rejected` (case-insensitive, whole word) is
+a chosen or rejected option; otherwise one containing `never`, `do not`, `must` or `always` is a
+constraint. The sentence is stored whole, up to 300 characters, so exact values survive; a longer
+sentence is cut on a character boundary with a marker. Identical sentences keep only the newest.
+
+**Rationale**: the owner's keyword list (spec Clarifications), kept small because 003 replaces it.
+
+**Alternatives considered**: inflections (`choose`, `don't`), which widen recall and noise; left to
+003's detector.
+
+## R5: How is a reverted edit found?
+
+**Decision**: walking the session's `tool` entries in order, an entry whose `removed` fingerprints
+include a fingerprint that an earlier entry on the same path `added` marks that earlier change as
+reverted. The item reads "Edit to `<path>` at <time> was undone at <time>".
+
+**Rationale**: uses only 001's fingerprints (constitution VI). Other failure signals would need
+tool output.
+
+## R6: What counts as an exact value for the kept-item rule?
+
+**Decision**: from a saved item's text, exact values are: tokens containing a digit (numbers,
+versions, sizes such as `5s` or `10 MiB` joined with their unit), text in double quotes or
+backticks, tokens containing `\` or `/` (paths), tokens starting with `-` or `--` (flags), and
+identifiers with an inner capital, underscore or dot (`CamelCase`, `snake_case`, `serde_json`). An
+item is kept when every exact value appears in the summary, compared case-insensitively. With no
+exact values, it is kept when more than half its significant words (4 or more letters, not in a
+short stopword list) appear.
+
+**Rationale**: the owner's rule (spec Clarifications); deterministic and testable.
+
+## R7: Which session feeds the state, and how is it found quickly?
+
+**Decision**: `resume` and `compact` use the current session. `clear` and `fork` use the folder's
+most recent earlier session: among trail files whose first entry's `cwd` equals the current
+normalized folder, excluding the current session, the one whose active file was modified last.
+Only the first line of each candidate's oldest file is read, plus file metadata.
+
+**Rationale**: the owner's scope (spec Clarifications); bounded work at session start.
+
+## R8: Snapshot or trail?
+
+**Decision**: SessionStart uses the folder's snapshot when it belongs to the chosen session and
+was written at or after that session's last trail entry; otherwise it builds from the trail.
+
+**Rationale**: FR-009. The snapshot is a cache of the builder's output at compaction time, which
+also lets PostCompact compare against exactly what was saved.
+
+## R9: Automatic compaction
+
+**Decision**: the quickstart includes a live automatic compaction, asked before running because
+filling the context window bills noticeably more than the earlier runs. Code treats `trigger`
+`auto` and `manual` the same.
+
+**Rationale**: 001 deferred it (research.md spike 4); the payload shape is documented as identical
+apart from `custom_instructions` being null (hooks_reference.md line 42).

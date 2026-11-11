@@ -1,0 +1,34 @@
+# Contract: Hook Input and Output, changes in 002
+
+Everything in `specs/001-hook-core/contracts/hook-io.md` still holds: exit 0 always, faults in
+the `systemMessage` template, guard unchanged. This file lists what 002 adds.
+
+## session-start
+
+- Records the `session_start` entry first, as in 001.
+- Source `startup`: nothing more; stdout stays empty unless there is a fault.
+- Sources `compact`, `resume`, `clear`, `fork`: finds the session that feeds the state
+  (research.md R7), takes its snapshot when current or builds from its trail (R8), and, when there
+  is at least one item, prints:
+
+```json
+{ "hookSpecificOutput": { "hookEventName": "SessionStart", "additionalContext": "<block>" } }
+```
+
+- A fault while building adds `"systemMessage"` to the same object; if no block could be built,
+  the object holds only `systemMessage`, as in 001.
+- Nothing recorded for that session: no output.
+
+## pre-compact
+
+- Records the `pre_compact` entry first, as in 001.
+- Builds the current session's items, writes the folder's snapshot, and prints the instruction
+  block as plain text (no JSON) when there is at least one item.
+- On a fault: prints only 001's fault JSON and no instruction block (research.md R2, spike S1).
+- Never blocks compaction; never exits 2.
+
+## post-compact
+
+- Reads the folder's snapshot when it belongs to this session, compares `compact_summary` with its
+  constraints and options (research.md R6), and records the `post_compact` entry with `dropped`.
+- No output on success.
