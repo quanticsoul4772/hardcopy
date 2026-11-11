@@ -53,8 +53,8 @@ bundling a tokenizer, which adds a large dependency (constitution X).
 
 ## R4: What does the keyword pass match?
 
-**Decision**: split each prompt and final assistant message into sentences on `.`, `!`, `?` and
-line breaks. A sentence containing the word `chose` or `rejected` (case-insensitive, whole word) is
+**Decision**: split each prompt and final assistant message into sentences on line breaks, and on
+`.`, `!` or `?` followed by whitespace or the end, so decimals such as 2.5 and file names stay whole. A sentence containing the word `chose` or `rejected` (case-insensitive, whole word) is
 a chosen or rejected option; otherwise one containing `never`, `do not`, `must` or `always` is a
 constraint. The sentence is stored whole, up to 300 characters, so exact values survive; a longer
 sentence is cut on a character boundary with a marker. Identical sentences keep only the newest.
