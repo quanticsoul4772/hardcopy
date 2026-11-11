@@ -116,3 +116,23 @@ install-matrix job failed at its first check because the `ANTHROPIC_API_KEY` sec
 The independent review then found that the release did not wait for the install matrix, that the
 two leak checks shared one step, and that the Git-hiding step would fail on doctor's exit code;
 all three are fixed.
+
+## T015: Install matrix (SC-001, SC-004)
+
+**Result** (2026-11-11, run 43069980901 by `workflow_dispatch`, Claude Code from npm, Haiku, API
+key from the repository secret; owner-machine cells from T011 and T016): all 12 cells pass, each
+reaching the first recorded prompt in under 10 seconds.
+
+| Install | Shell | Git Bash present | Git Bash absent |
+|---|---|---|---|
+| Plugin | PowerShell 5.1 | 5.1 s (owner machine) | 4.5 s (CI) |
+| Plugin | PowerShell 7 | 5.0 s (owner machine) | 4.7 s (CI) |
+| Scoop | PowerShell 5.1 | 7.2 s (CI) | 6.6 s (CI) |
+| Scoop | PowerShell 7 | 5.7 s (CI) | 6.3 s (CI) |
+| Archive | PowerShell 5.1 | 3.9 s (owner machine) | 3.0 s (CI) |
+| Archive | PowerShell 7 | 4.0 s (owner machine) | 3.0 s (CI) |
+
+With `C:\Program Files\Git` renamed away, `cargo test` (skipping only `ledger_commands`, which runs
+`git`) passed. The first dispatch stopped because `doctor` reported `C:\Windows\System32\bash.exe`,
+the WSL launcher, as Git Bash; doctor now skips it (fixed test first). An earlier dispatch failed
+its key check because the secret was stored blank.

@@ -68,7 +68,7 @@ publishes a release (spec Clarifications).
 **Independent Test**: the `install-matrix` CI job and the local archive check.
 
 - [x] T014 [US3] Add job `install-matrix` to `release.yml` (tags and `workflow_dispatch`): on `windows-latest`, build release, run `package.ps1` with `-ZipUrl http://localhost:8765/<zip>`, serve the folder with `python -m http.server 8765`, install Scoop, `scoop install` the rendered manifest and run `hardcopy install` from PowerShell 5.1 and 7, timing each; then rename `C:\Program Files\Git`, confirm `bash` is gone, run `cargo test`, install Claude Code with npm, and run one headless Haiku session with `ANTHROPIC_API_KEY` from the repository secret against the plugin and against the settings install, checking the trail each time; fail when the secret is missing (research R6, R7)
-- [ ] T015 [US3] Give the owner the exact command to store the key (`gh secret set ANTHROPIC_API_KEY --repo quanticsoul4772/hardcopy`, which prompts for the value), then run `install-matrix` by `workflow_dispatch` and record the 12 matrix cells and timings in `research.md` (SC-001, SC-004). Bills the account: ask the owner first
+- [x] T015 [US3] Give the owner the exact command to store the key (`gh secret set ANTHROPIC_API_KEY --repo quanticsoul4772/hardcopy`, which prompts for the value), then run `install-matrix` by `workflow_dispatch` and record the 12 matrix cells and timings in `research.md` (SC-001, SC-004). Bills the account: ask the owner first
 - [x] T016 [US3] Verify the archive path locally from PowerShell 5.1 and 7: expand the zip, check the SHA-256 against the package output, run `hardcopy install` in an isolated profile, run one headless session, time it, record in `research.md`. Bills the account: ask with T011
 
 ---
