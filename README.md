@@ -17,8 +17,8 @@ This is the only list of places Hardcopy writes. Code writes nowhere else, and a
 | `~/.hardcopy/trail/`, or `${CLAUDE_PLUGIN_DATA}/trail/` when installed as a plugin | One trail file per session, up to five rotated older files, a lock file per session, and a short-lived in-progress marker per running hook | Free |
 | `~/.hardcopy/snapshot/`, or `${CLAUDE_PLUGIN_DATA}/snapshot/` as a plugin | One snapshot per working directory, and a short-lived temporary copy (`<key>.json.<pid>.tmp`) while a snapshot is written | Free |
 | `~/.hardcopy/errors.log`, or `${CLAUDE_PLUGIN_DATA}/errors.log` as a plugin | Hardcopy's own faults | Free |
-| `<repo>/.hardcopy/` | NOW.md, DECISIONS.md, DECISIONS.archive.md | Free |
-| `<repo>/.gitignore` | One `.hardcopy/` line, added by `install` unless `--shared` | Free |
+| `<repo>/.hardcopy/` | NOW.md, DECISIONS.md, DECISIONS.archive.md, handoff.json, a `shared` marker when the repository opts in to sharing, and a `.lock` file used while writing | Free |
+| `<gitdir>/info/exclude` (usually `<repo>/.git/info/exclude`) | One `.hardcopy/` line, added when a repository's ledger is first created unless the repository is shared; removed by `hardcopy share` | Free |
 | `~/.claude/settings.json`, or `settings.json` in `CLAUDE_CONFIG_DIR` when set | Hardcopy's own marked hooks block, added by `install` and removed by `uninstall` | Free |
 | `settings.json.hardcopy-tmp` beside that settings file | A temporary copy that exists only while install, uninstall or `doctor --fix` writes the settings file, then replaces it | Free |
 | `%LOCALAPPDATA%\hardcopy\` | The binary, placed by the paid installer | Paid |

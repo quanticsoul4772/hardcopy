@@ -22,8 +22,8 @@ samples stay split so `tests/no_secrets.rs` passes.
 
 ## Phase 1: Setup
 
-- [ ] T001 [P] Update `README.md` "What it writes": the `<repo>/.hardcopy/` row names DECISIONS.md, DECISIONS.archive.md, NOW.md, handoff.json, the `shared` marker and the `.lock` file; replace the `<repo>/.gitignore` row with `<gitdir>/info/exclude` ("one `.hardcopy/` line, added when a repository's ledger is first created unless the repository is shared") (constitution IV)
-- [ ] T002 [P] Credit code-decisions (MIT) in `docs/provenance.md` for the corroborated-phrase design, taken from its documented description with no code copied (constitution XI)
+- [x] T001 [P] Update `README.md` "What it writes": the `<repo>/.hardcopy/` row names DECISIONS.md, DECISIONS.archive.md, NOW.md, handoff.json, the `shared` marker and the `.lock` file; replace the `<repo>/.gitignore` row with `<gitdir>/info/exclude` ("one `.hardcopy/` line, added when a repository's ledger is first created unless the repository is shared") (constitution IV)
+- [x] T002 [P] Credit code-decisions (MIT) in `docs/provenance.md` for the corroborated-phrase design, taken from its documented description with no code copied (constitution XI)
 
 ---
 
