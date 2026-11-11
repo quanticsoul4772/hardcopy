@@ -23,6 +23,8 @@ $Exe = (Resolve-Path $Exe).Path
 $fixtures = Join-Path $PSScriptRoot '..\tests\fixtures\payloads'
 $cases = @(
     @('session-start', 'session-start-startup'),
+    @('session-start', 'session-start-resume'),
+    @('session-start', 'session-start-compact'),
     @('prompt', 'prompt'),
     @('guard', 'guard-edit'),
     @('tool', 'tool-edit'),
@@ -34,6 +36,21 @@ $cases = @(
 $sandbox = Join-Path ([IO.Path]::GetTempPath()) ("hardcopy-latency-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $sandbox | Out-Null
 
+# Seed one recorded session, so resume, compact and pre-compact have working state to build.
+foreach ($seed in @(@('prompt', 'prompt'), @('tool', 'tool-edit'), @('stop', 'stop'))) {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $Exe
+    $psi.Arguments = $seed[0]
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardInput = $true
+    $psi.EnvironmentVariables['USERPROFILE'] = $sandbox
+    $proc = [Diagnostics.Process]::Start($psi)
+    $bytes = [IO.File]::ReadAllBytes((Join-Path $fixtures ($seed[1] + '.json')))
+    $proc.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+    $proc.StandardInput.Close()
+    $proc.WaitForExit()
+}
+
 function Get-Percentile([double[]]$Sorted, [double]$P) {
     $index = [math]::Ceiling($P * $Sorted.Count) - 1
     return $Sorted[[math]::Max(0, $index)]
@@ -42,7 +59,7 @@ function Get-Percentile([double[]]$Sorted, [double]$P) {
 $edition = if ($PSVersionTable.PSEdition) { $PSVersionTable.PSEdition } else { 'Desktop' }
 Write-Output ("Spawned from PowerShell {0} ({1}), {2} runs per subcommand" -f $PSVersionTable.PSVersion, $edition, $Runs)
 Write-Output ''
-Write-Output '| Subcommand | Median | p95 | Max |'
+Write-Output '| Subcommand (payload) | Median | p95 | Max |'
 Write-Output '|---|---|---|---|'
 
 try {
@@ -73,7 +90,7 @@ try {
             $times.Add($watch.Elapsed.TotalMilliseconds)
         }
         $sorted = [double[]]($times | Sort-Object)
-        Write-Output ('| `{0}` | {1:N1} ms | {2:N1} ms | {3:N1} ms |' -f $sub,
+        Write-Output ('| `{0}` ({1}) | {2:N1} ms | {3:N1} ms | {4:N1} ms |' -f $sub, $case[1],
             (Get-Percentile $sorted 0.5), (Get-Percentile $sorted 0.95), $sorted[-1])
     }
 } finally {

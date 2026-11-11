@@ -2,7 +2,7 @@
 
 Working state for Claude Code that survives compaction and `/clear`. Hardcopy captures decisions, constraints and in-flight work from hook payloads, writes a capped snapshot to disk before compaction, and re-injects it when the session returns. It runs no resident process and spends zero model tokens on capture.
 
-Status: feature 001 (hook core) is built: `install`, recording on every hook event, `show`, `purge`, `doctor` and `uninstall`. Snapshots and re-injection come in later features.
+Status: features 001 (hook core) and 002 (compaction snapshot) are built: `install`, recording on every hook event, `show`, `purge`, `doctor`, `uninstall`, and the working-state snapshot that returns after compaction, `/clear`, resume and fork. The repository ledger (NOW.md and DECISIONS.md) and the reversion warning come in later features.
 
 - `docs/v1-brief.md` is the decided v1 scope, build order and launch plan.
 - `docs/research/report-2026-11-10.md` is the research report the brief is built on.
@@ -41,6 +41,25 @@ Hardcopy never writes `CLAUDE.md`, `MEMORY.md`, any other settings key, or your 
   settings file written on a single line comes back pretty-printed; Claude Code writes the file
   pretty-printed, and those files round-trip byte for byte.
 
+## Working state
+
+Before Claude Code compacts a session, Hardcopy saves that session's working state for the folder and gives the compactor a short list of items to keep word for word. When a session comes back, Hardcopy shows the agent that state as a dated reference block:
+
+| Session starts by | What is shown |
+|---|---|
+| Compaction | Constraints, chosen and rejected options, and the next task |
+| Resume | Everything below, from the same session |
+| `/clear` or fork | Everything below, from the folder's most recent earlier session |
+| A fresh start | Nothing |
+
+The full block holds, in order: constraints with their exact values, chosen and rejected options, edits that were later undone, files being edited, and one next task. Every line says where it came from and when ("from your prompt at 13:41"). The block targets about 400 tokens and never exceeds 800. After compaction, `hardcopy show <session-id>` lists any saved items the compactor's summary left out.
+
+Limits:
+
+- Constraints and options are found by keywords: a sentence with "never", "do not", "must" or "always" is a constraint, and one with "chose" or "rejected" is an option. A later feature replaces this with a stricter detector.
+- Failed attempts appear only as edits that a later edit undid, because Hardcopy never reads tool output.
+- Token counts are estimated from characters, at three characters per token.
+
 ## Redaction
 
 Before anything is written, Hardcopy scans prompts, final messages, compaction summaries, the working folder and edited file paths, and replaces each match with `[REDACTED:<kind>]`:
@@ -53,16 +72,18 @@ Before anything is written, Hardcopy scans prompts, final messages, compaction s
 
 ## Hook overhead
 
-Wall-clock time per hook event on Windows 11, measured with `scripts/measure-latency.ps1` (200 spawns per subcommand, release build, recorded payloads on stdin):
+Wall-clock time per hook event on Windows 11, measured with `scripts/measure-latency.ps1` (200 spawns per case, release build, recorded payloads on stdin, against one seeded session that grows as the runs add entries):
 
-| Subcommand | PowerShell 5.1 median | p95 | PowerShell 7 median | p95 |
+| Subcommand (payload) | PowerShell 5.1 median | p95 | PowerShell 7 median | p95 |
 |---|---|---|---|---|
-| `session-start` | 7.9 ms | 16.1 ms | 10.4 ms | 19.9 ms |
-| `prompt` | 7.7 ms | 14.7 ms | 10.1 ms | 16.0 ms |
-| `guard` | 5.2 ms | 11.4 ms | 8.0 ms | 17.0 ms |
-| `tool` | 7.6 ms | 17.3 ms | 10.1 ms | 20.2 ms |
-| `stop` | 7.6 ms | 14.3 ms | 10.5 ms | 18.9 ms |
-| `pre-compact` | 7.8 ms | 15.2 ms | 10.3 ms | 13.5 ms |
-| `post-compact` | 7.2 ms | 16.3 ms | 10.3 ms | 15.4 ms |
+| `session-start` (fresh start, nothing injected) | 8.2 ms | 14.2 ms | 10.4 ms | 15.9 ms |
+| `session-start` (resume, block injected) | 9.9 ms | 13.7 ms | 11.8 ms | 18.3 ms |
+| `session-start` (after compaction, block injected) | 10.5 ms | 18.1 ms | 12.4 ms | 19.8 ms |
+| `prompt` | 8.0 ms | 11.3 ms | 10.6 ms | 13.6 ms |
+| `guard` | 5.7 ms | 10.4 ms | 8.0 ms | 14.3 ms |
+| `tool` | 8.1 ms | 10.0 ms | 10.5 ms | 17.9 ms |
+| `stop` | 8.2 ms | 13.9 ms | 10.2 ms | 14.5 ms |
+| `pre-compact` (snapshot written) | 21.6 ms | 27.6 ms | 24.0 ms | 31.1 ms |
+| `post-compact` | 8.1 ms | 9.8 ms | 11.1 ms | 18.2 ms |
 
 Hardcopy is an independent project and is not affiliated with or endorsed by Anthropic.
