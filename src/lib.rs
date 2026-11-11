@@ -12,3 +12,4 @@ pub mod redact;
 pub mod session;
 pub mod settings;
 pub mod time;
+pub mod trail;

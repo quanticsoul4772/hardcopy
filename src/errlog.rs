@@ -145,7 +145,7 @@ fn size(lines: &[&str]) -> u64 {
 }
 
 /// Takes an exclusive lock, retrying every 10 ms for at most 2 seconds.
-fn lock(file: &File) -> io::Result<()> {
+pub(crate) fn lock(file: &File) -> io::Result<()> {
     let start = Instant::now();
     loop {
         match file.try_lock() {
@@ -156,7 +156,7 @@ fn lock(file: &File) -> io::Result<()> {
             Err(std::fs::TryLockError::WouldBlock) => {
                 return Err(io::Error::new(
                     io::ErrorKind::TimedOut,
-                    "error log lock not free after 2 seconds",
+                    "lock not free after 2 seconds",
                 ));
             }
             Err(std::fs::TryLockError::Error(e)) => return Err(e),
