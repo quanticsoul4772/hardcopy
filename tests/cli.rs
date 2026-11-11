@@ -85,6 +85,20 @@ fn no_subcommand_with_piped_stdin_exits_zero_silently() {
     assert!(out.stdout.is_empty());
 }
 
+// Feature 005 T003.
+#[test]
+fn version_prints_the_crate_version() {
+    for flag in ["--version", "-V"] {
+        let out = run(&[flag], b"");
+        assert_eq!(out.status.code(), Some(0), "{flag}");
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout).trim(),
+            format!("hardcopy {}", env!("CARGO_PKG_VERSION")),
+            "{flag}"
+        );
+    }
+}
+
 #[test]
 fn bad_arguments_to_a_user_command_are_a_usage_error() {
     let out = run(&["purge", "--bogus"], b"");
@@ -786,6 +800,48 @@ mod doctor_and_uninstall {
     fn library_healthy_inputs_have_no_problems() {
         let dir = sandbox();
         assert!(!doctor::check(&inputs(&dir)).has_problems());
+    }
+
+    /// Feature 005 T006: the user settings with `enabledPlugins` merged in.
+    fn with_plugins(inputs: &Inputs, block: bool, plugins: serde_json::Value) {
+        let base = if block {
+            std::fs::read_to_string(&inputs.user).expect("read")
+        } else {
+            "{}".to_string()
+        };
+        let mut v: serde_json::Value = serde_json::from_str(&base).expect("json");
+        v["enabledPlugins"] = plugins;
+        std::fs::write(&inputs.user, v.to_string()).expect("write");
+    }
+
+    #[test]
+    fn settings_block_and_enabled_plugin_together_are_a_problem() {
+        let dir = sandbox();
+        let i = inputs(&dir);
+        with_plugins(&i, true, serde_json::json!({"hardcopy@hardcopy": true}));
+        let r = doctor::check(&i);
+        assert!(r.has_problems(), "{}", r.text());
+        assert!(r.text().contains("registered twice"), "{}", r.text());
+
+        for (block, plugins) in [
+            (true, serde_json::json!({"hardcopy@hardcopy": false})),
+            (true, serde_json::json!({"other@market": true})),
+        ] {
+            with_plugins(&i, block, plugins);
+            assert!(!doctor::check(&i).text().contains("registered twice"));
+        }
+        with_plugins(&i, false, serde_json::json!({"hardcopy@hardcopy": true}));
+        assert!(!doctor::check(&i).text().contains("registered twice"));
+    }
+
+    #[test]
+    fn a_plugin_only_setup_is_not_told_to_run_install() {
+        let dir = sandbox();
+        let i = inputs(&dir);
+        with_plugins(&i, false, serde_json::json!({"hardcopy@hardcopy": true}));
+        let r = doctor::check(&i);
+        assert!(!r.has_problems(), "{}", r.text());
+        assert!(!r.text().contains("run hardcopy install"), "{}", r.text());
     }
 
     #[test]

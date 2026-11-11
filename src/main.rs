@@ -21,7 +21,8 @@ commands:
   promote <id>                 ratify a proposed decision, for example D-014
   now                          print this repository's NOW.md
   handoff [<phase>]            write a handoff block to NOW.md and print it
-  share | unshare              track the ledger in git, or exclude it again";
+  share | unshare              track the ledger in git, or exclude it again
+  --version                    print the version";
 
 /// A parsed user command.
 #[derive(Debug)]
@@ -62,6 +63,10 @@ fn main() -> ExitCode {
     };
     if let Some(event) = hook::Event::from_subcommand(first) {
         hook::run(event);
+        return ExitCode::SUCCESS;
+    }
+    if first == "--version" || first == "-V" {
+        println!("hardcopy {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
     if !matches!(

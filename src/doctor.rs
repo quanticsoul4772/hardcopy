@@ -91,25 +91,7 @@ pub fn check(inputs: &Inputs) -> Report {
             let text = text.unwrap_or_default();
             if let Some(v) = parse(&mut r, &user_shown, &text) {
                 layer_value(&mut r, &user_shown, &v, false);
-                match settings::install_text(&text, &inputs.exe) {
-                    Ok(None) => r.add(
-                        Level::Ok,
-                        format!("Hardcopy's hooks block is current in {user_shown}"),
-                    ),
-                    Ok(Some(_)) => {
-                        r.block_fixable = true;
-                        r.add(
-                            Level::Problem,
-                            format!(
-                                "Hardcopy's hooks block is missing or not current in {user_shown}; \
-                                 run hardcopy install or hardcopy doctor --fix"
-                            ),
-                        );
-                    }
-                    // Reported by the parse above or the mixed-group scan.
-                    Err(InstallError::InvalidJson { .. } | InstallError::MixedGroup { .. }) => {}
-                    Err(e) => r.add(Level::Problem, format!("{user_shown} {e}")),
-                }
+                hooks_block(&mut r, &user_shown, &text, &v, &inputs.exe);
             }
         }
     }
@@ -194,6 +176,58 @@ fn layer(r: &mut Report, path: &Path, managed: bool) {
             }
         }
     }
+}
+
+/// Reports on Hardcopy's hooks in the user settings. With the hardcopy plugin enabled, the hooks
+/// come from the plugin, so a missing settings block is expected and a present one would run
+/// every hook twice (feature 005 research R4).
+fn hooks_block(r: &mut Report, shown: &str, text: &str, v: &Value, exe: &str) {
+    let block = matches!(settings::uninstall_text(text), Ok(Some(_)));
+    if plugin_enabled(v) {
+        if block {
+            r.add(
+                Level::Problem,
+                format!(
+                    "Hardcopy's hooks are registered twice: by the settings block in {shown} and \
+                     by the hardcopy plugin. Keep one: run hardcopy uninstall, or disable the \
+                     plugin"
+                ),
+            );
+        } else {
+            r.add(
+                Level::Ok,
+                "Hardcopy's hooks come from the hardcopy plugin".to_string(),
+            );
+        }
+        return;
+    }
+    match settings::install_text(text, exe) {
+        Ok(None) => r.add(
+            Level::Ok,
+            format!("Hardcopy's hooks block is current in {shown}"),
+        ),
+        Ok(Some(_)) => {
+            r.block_fixable = true;
+            r.add(
+                Level::Problem,
+                format!(
+                    "Hardcopy's hooks block is missing or not current in {shown}; run hardcopy \
+                     install or hardcopy doctor --fix"
+                ),
+            );
+        }
+        // Reported by the parse above or the mixed-group scan.
+        Err(InstallError::InvalidJson { .. } | InstallError::MixedGroup { .. }) => {}
+        Err(e) => r.add(Level::Problem, format!("{shown} {e}")),
+    }
+}
+
+/// Whether `enabledPlugins` turns on a plugin named `hardcopy` from any marketplace.
+fn plugin_enabled(settings: &Value) -> bool {
+    settings["enabledPlugins"].as_object().is_some_and(|m| {
+        m.iter()
+            .any(|(k, on)| k.starts_with("hardcopy@") && *on == true)
+    })
 }
 
 /// The file's text, `None` when it does not exist.
@@ -299,7 +333,12 @@ pub fn git_bash(
     if exists(&default) {
         return Some(default);
     }
-    on_path("bash.exe", path_var, exists)
+    // The bash.exe in System32 is the WSL launcher, not Git Bash.
+    let not_system32 = |p: &Path| {
+        let dir = p.parent().map(|d| d.to_string_lossy().to_lowercase());
+        !dir.is_some_and(|d| d.trim_end_matches('\\').ends_with(r"\windows\system32")) && exists(p)
+    };
+    on_path("bash.exe", path_var, &not_system32)
 }
 
 /// PowerShell 5.1 under `%SystemRoot%`.
@@ -414,6 +453,21 @@ mod tests {
             Some(PathBuf::from(r"E:\other\bash.exe"))
         );
         assert_eq!(git_bash(None, &none, None), None);
+    }
+
+    #[test]
+    fn the_wsl_launcher_in_system32_is_not_git_bash() {
+        let wsl = |p: &Path| {
+            p == Path::new(r"C:\Windows\system32\bash.exe")
+                || p == Path::new(r"E:\git\bin\bash.exe")
+        };
+        let only_wsl = Some(OsString::from(r"C:\Windows\system32;D:\bin"));
+        assert_eq!(git_bash(None, &wsl, only_wsl), None);
+        let both = Some(OsString::from(r"C:\WINDOWS\System32;E:\git\bin"));
+        assert_eq!(
+            git_bash(None, &wsl, both),
+            Some(PathBuf::from(r"E:\git\bin\bash.exe"))
+        );
     }
 
     #[test]
