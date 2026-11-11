@@ -171,3 +171,11 @@ order: `session_start` (startup), `prompt` (key stored as `[REDACTED:aws]`), `to
 line added), `tool` Edit (one removed, one added), `stop`, `session_start` (resume),
 `pre_compact` (manual), `session_start` (compact), `post_compact` (manual). The key appeared
 nowhere in the trail file, and no error log was written.
+
+## T053 and T055: Hook overhead and install time
+
+**Result**: `scripts/measure-latency.ps1` spawned each hook subcommand 200 times with a recorded
+payload on stdin from the release build. Medians were 5.2 to 7.9 ms from Windows PowerShell 5.1
+and 8.0 to 10.5 ms from PowerShell 7, with p95 at most 17.3 and 20.2 ms; the full table is in
+the README (SC-006). `hardcopy install` into an empty config folder took 21.8 ms from
+PowerShell 5.1 and 51.8 ms from PowerShell 7, far under the one-minute target (SC-001).
