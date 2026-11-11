@@ -393,6 +393,15 @@ mod uninstall {
         assert_eq!(settings::uninstall_text("").expect("ok"), None);
     }
 
+    /// Documented exception (spec SC-005): a one-line object comes back pretty-printed.
+    #[test]
+    fn a_single_line_object_comes_back_pretty_printed() {
+        let out = settings::uninstall_text(&installed(r#"{"model": "x"}"#))
+            .expect("uninstall")
+            .expect("removed");
+        assert_eq!(out, "{\n  \"model\": \"x\"\n}");
+    }
+
     #[test]
     fn a_missing_or_empty_file_is_left_as_an_empty_object() {
         for before in ["", "  "] {

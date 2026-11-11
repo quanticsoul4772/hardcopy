@@ -482,8 +482,9 @@ run uninstall and compare the settings file to its pre-install state.
   deliberately invalid values shaped like each pattern, never real credentials.
 - **SC-005**: After install followed by uninstall, the settings file is byte-identical to its
   pre-install content, except that an empty `hooks` object or empty event array present before
-  install is removed, and that a settings file that was missing or empty before install is left
-  as `{}`.
+  install is removed, that a settings file that was missing or empty before install is left
+  as `{}`, and that a settings object written on a single line comes back pretty-printed (owner
+  decision, Parallax 82 vs 55; Claude Code writes its settings file pretty-printed).
 - **SC-006**: Hook overhead per event is measured on Windows 11 and published in the README. No
   numeric target is set; the published measurement is the criterion.
 - **SC-007**: Redaction changes none of the committed known non-secrets (git SHAs, UUIDs, SHA-256

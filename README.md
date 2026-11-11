@@ -37,7 +37,9 @@ Hardcopy never writes `CLAUDE.md`, `MEMORY.md`, any other settings key, or your 
   the failure is still in the error log: failures that could not be logged, or whose lines were
   trimmed when the log reached its cap, leave no gap entry.
 - If the settings file was missing or empty before install, uninstall leaves it as `{}`. A `hooks`
-  object or event array that was already empty before install is removed by uninstall.
+  object or event array that was already empty before install is removed by uninstall. A
+  settings file written on a single line comes back pretty-printed; Claude Code writes the file
+  pretty-printed, and those files round-trip byte for byte.
 
 ## Redaction
 

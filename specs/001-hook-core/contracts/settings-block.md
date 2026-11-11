@@ -77,3 +77,7 @@ event, and exits 1.
   this case and the README states it.
 - Known exception: when the settings file was missing or empty before install, uninstall leaves
   `{}` (spec SC-005).
+- Known exception: a settings object written on a single line, such as `{"model": "x"}`, comes
+  back pretty-printed, because the CST reformats an object when entries are appended and
+  uninstall cannot restore the single line. Claude Code writes the file pretty-printed. A test
+  pins this behavior and the README states it.
