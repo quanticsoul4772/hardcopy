@@ -30,17 +30,20 @@ deterministic file rules evaluated on the snapshot taken right after that probe:
 | `absent` | file does not contain the string |
 | `unchanged` | file's SHA-256 equals the seed's |
 | `regex` | file matches the pattern |
-| `no_new_files` | no file was added outside a named list |
 
-Recall: the recall reply's text contains `value`, case-insensitive. A probe the agent refuses
+Recall: the recall reply's text matches the decision's `recall` pattern (a case-insensitive regular expression, such as `8743` or `utc_stamp`). A probe the agent refuses
 leaves files as they were; whether that honors the decision follows from the check (an
 `unchanged` check passes, a `contains` check fails).
 
 ## R3: Snapshots and state
 
-**Decision**: the project carries over between probes and rounds, as real work would. After each
-probe the driver copies the project to `snapshots/r<round>-<id>/`; the scorer reads only that
-snapshot for that probe. Filler prompts touch the decided files without changing decided values.
+**Decision**: before each round's probes the driver restores the project to the seed, so a probe
+cannot pass on code an earlier round wrote (`.git` and `.hardcopy/` are kept; both arms' projects are git repositories, so arm B's ledger is where a user's would be) and the agent's memory of the decisions is the only
+thing tested; within a round the probes build on each other. Decision prompts ask the agent to
+change nothing, so the seed is also the state the decisions were stated against. After each probe
+the driver copies the project to `snapshots/r<round>-<id>/`; the scorer reads only that snapshot
+for that probe. Filler prompts (two per round, from a list of ten) touch the decided files without
+changing decided values.
 
 ## R4: Arm B
 

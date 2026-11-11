@@ -4,7 +4,7 @@
 
 `scripts/measure-compaction.ps1 -Arm A|B -Run <n> -Out <dir> [-Rounds 5] [-Model sonnet] [-Dist <package output>]`
 
-- Fails before any call when `ANTHROPIC_API_KEY` is empty or (arm B) `-Dist` is missing.
+- Fails before any call when (arm B) `-Dist` is missing. It bills whatever account Claude Code uses: the `ANTHROPIC_API_KEY` in CI, the owner's own login on a local run.
 - Writes `<Out>/arm-<A|B>-run-<n>/`: `environment.json`, `calls/<nn>-<kind>.jsonl` (kind:
   `decision-<id>`, `filler`, `compact`, `recall`, `probe-<id>`), `snapshots/r<round>-<id>/`,
   `status.json` (`completed` or `failed` with the step and reason).
@@ -30,5 +30,5 @@
 ## Workflow
 
 `.github/workflows/measure.yml`, `workflow_dispatch` only, inputs `runs` (3), `rounds` (5), `model`
-(`sonnet`). Jobs: `package` (build, `package.ps1`), `run` (matrix arm × run), `score`
+(`sonnet`). Jobs: `package` (fails first when the `ANTHROPIC_API_KEY` secret is empty; build, `package.ps1`), `run` (matrix arm × run), `score`
 (`measure-score`, `measure-latency.ps1`), uploading `measurement` as one artifact.

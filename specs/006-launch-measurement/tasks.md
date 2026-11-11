@@ -20,8 +20,8 @@ written. Every billed run is asked of the owner first.
 
 ## Phase 1: Setup
 
-- [ ] T001 [P] Seed project under `docs/measurement/scenario/seed/` (a few small Python files: queue worker, config, server stub, legacy module) and `docs/measurement/scenario/scenario.json` with ten decisions, filler prompts and one indirect probe per decision, each with a deterministic check of kind `contains`, `absent`, `unchanged`, `regex` or `no_new_files` (research R2)
-- [ ] T002 [P] Contract fix: the key check lives in the workflow, so a local run may use the owner's own Claude Code login; update `contracts/measurement.md` and spec FR-009 wording
+- [x] T001 [P] Seed project under `docs/measurement/scenario/seed/` (a few small Python files: queue worker, config, server stub, legacy module) and `docs/measurement/scenario/scenario.json` with ten decisions, filler prompts and one indirect probe per decision, each with a deterministic check of kind `contains`, `absent`, `unchanged`, or `regex` (research R2)
+- [x] T002 [P] Contract fix: the key check lives in the workflow, so a local run may use the owner's own Claude Code login; update `contracts/measurement.md` and spec FR-009 wording
 
 ---
 

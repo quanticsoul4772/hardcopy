@@ -75,7 +75,7 @@ The result also states what Hardcopy itself costs in a measured session: model t
 - The agent refuses or asks a question instead of doing a probe task: the probe's files are unchanged, so the decision is scored not honored unless the rules for that probe say an unchanged file honors it; the scoring rules state this per probe.
 - Hardcopy faults during arm B: faults appear in the raw data and the result; the run still counts.
 - The model or Claude Code version changes between arms: not allowed; all six runs of a published measurement use one Claude Code version and one model, recorded in the result.
-- The API key is missing or out of credit: the script stops before starting any arm.
+- The API key secret is missing: the workflow stops before starting any arm. Out of credit: the failing call fails its run.
 
 ## Requirements *(mandatory)*
 
@@ -90,7 +90,7 @@ The result also states what Hardcopy itself costs in a measured session: model t
 - **FR-006**: The result MUST include, per arm, run and round, honored and recalled counts out of ten; the Claude Code version, model, operating system, hardware and date; links to the raw transcripts; and the statement that it is one lab setup with no extrapolation (brief section 8).
 - **FR-007**: The result MUST state Hardcopy's own costs in arm B: zero capture tokens, characters injected at each session start, and median and p95 hook wall-clock per tool call; it MUST NOT compare against claude-mem (Clarifications).
 - **FR-008**: The same script MUST run on any Windows machine with Claude Code and an API key; the published run is a CI run on a disposable Windows runner billed through the `ANTHROPIC_API_KEY` repository secret, started only on manual dispatch (Clarifications).
-- **FR-009**: The script MUST stop before any session when the key is missing, and MUST mark a run failed, unscored, when a compaction or session fails.
+- **FR-009**: The CI workflow MUST stop before any session when the API key secret is missing (a local run may use the owner's own Claude Code login), and the script MUST mark a run failed, unscored, when a compaction or session fails.
 - **FR-010**: The README MUST gain a measurement section with the headline numbers, the method in brief, and links to the script, scenario, scoring rules and raw results.
 
 ### Key Entities
