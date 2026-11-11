@@ -129,15 +129,16 @@ Wall-clock time per hook event on Windows 11, measured with `scripts/measure-lat
 
 | Subcommand (payload) | PowerShell 5.1 median | p95 | PowerShell 7 median | p95 |
 |---|---|---|---|---|
-| `session-start` (fresh start, nothing injected) | 8.2 ms | 12.9 ms | 9.5 ms | 19.0 ms |
-| `session-start` (resume, block injected) | 9.8 ms | 14.8 ms | 11.5 ms | 19.7 ms |
-| `session-start` (after compaction, block injected) | 10.2 ms | 14.9 ms | 11.7 ms | 19.2 ms |
-| `prompt` (NOW.md rewritten) | 18.7 ms | 27.3 ms | 21.0 ms | 33.5 ms |
-| `guard` | 5.2 ms | 9.3 ms | 7.1 ms | 13.9 ms |
-| `tool` (NOW.md rewritten) | 20.3 ms | 28.0 ms | 22.5 ms | 36.2 ms |
-| `stop` (NOW.md rewritten) | 21.1 ms | 27.1 ms | 23.0 ms | 35.9 ms |
-| `pre-compact` (snapshot written) | 21.3 ms | 29.4 ms | 24.5 ms | 36.3 ms |
-| `post-compact` | 7.7 ms | 14.2 ms | 9.8 ms | 19.0 ms |
+| `session-start` (fresh start, nothing injected) | 7.5 ms | 15.4 ms | 9.5 ms | 14.5 ms |
+| `session-start` (resume, block injected) | 9.1 ms | 18.1 ms | 11.2 ms | 18.2 ms |
+| `session-start` (after compaction, block injected) | 9.8 ms | 19.0 ms | 11.5 ms | 18.4 ms |
+| `prompt` (NOW.md rewritten) | 16.8 ms | 30.7 ms | 20.7 ms | 27.4 ms |
+| `guard` (no qualifying line added) | 8.1 ms | 16.0 ms | 11.5 ms | 18.5 ms |
+| `guard` (session replayed, warning given and recorded) | 10.8 ms | 23.0 ms | 14.0 ms | 18.5 ms |
+| `tool` (NOW.md rewritten) | 19.9 ms | 34.3 ms | 24.2 ms | 34.0 ms |
+| `stop` (NOW.md rewritten) | 20.7 ms | 35.8 ms | 25.8 ms | 35.2 ms |
+| `pre-compact` (snapshot written) | 22.4 ms | 30.3 ms | 26.1 ms | 38.2 ms |
+| `post-compact` | 7.5 ms | 11.9 ms | 10.3 ms | 13.9 ms |
 
 Outside a git repository `prompt`, `tool` and `stop` skip the ledger and take about 8 ms (feature 002's measurement). The recorded `stop` payload names no real transcript, so these numbers leave out reading the assistant's text between tool calls, which reads at most the transcript's last 2 MiB.
 

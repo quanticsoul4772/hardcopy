@@ -29,6 +29,8 @@ $cases = @(
     @('session-start', 'session-start-compact'),
     @('prompt', 'prompt'),
     @('guard', 'guard-edit'),
+    # A guard call that adds back the line the last seed removed, so a warning is built and recorded.
+    @('guard', 'guard-edit', 'guard-edit, warning given', 'x', '    retries = 3'),
     @('tool', 'tool-edit'),
     @('stop', 'stop'),
     @('pre-compact', 'pre-compact-manual'),
@@ -44,26 +46,38 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "git init failed in $repo" }
 
     # The recorded payloads name a fixture folder; point them at the scratch repository instead.
-    function Read-Payload([string]$Name) {
+    # With -Old and -New, the payload's Edit text is replaced too.
+    function Read-Payload([string]$Name, [string]$Old, [string]$New) {
         $text = [IO.File]::ReadAllText((Join-Path $fixtures ($Name + '.json')))
         $text = $text.Replace('C:\\Users\\user\\hardcopy-fixture\\project', $repo.Replace('\', '\\'))
+        if ($PSBoundParameters.ContainsKey('New')) {
+            $o = $text | ConvertFrom-Json
+            $o.tool_input.old_string = $Old
+            $o.tool_input.new_string = $New
+            $text = $o | ConvertTo-Json -Depth 20 -Compress
+        }
         return [Text.Encoding]::UTF8.GetBytes($text)
     }
 
-    # Seed one recorded session, so resume, compact and pre-compact have working state to build.
-    foreach ($seed in @(@('prompt', 'prompt'), @('tool', 'tool-edit'), @('stop', 'stop'))) {
+    function Invoke-Seed([string]$Sub, [byte[]]$Bytes) {
         $psi = New-Object System.Diagnostics.ProcessStartInfo
         $psi.FileName = $Exe
-        $psi.Arguments = $seed[0]
+        $psi.Arguments = $Sub
         $psi.UseShellExecute = $false
         $psi.RedirectStandardInput = $true
         $psi.EnvironmentVariables['USERPROFILE'] = $sandbox
         $proc = [Diagnostics.Process]::Start($psi)
-        $bytes = Read-Payload $seed[1]
-        $proc.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+        $proc.StandardInput.BaseStream.Write($Bytes, 0, $Bytes.Length)
         $proc.StandardInput.Close()
         $proc.WaitForExit()
     }
+
+    # Seed one recorded session, so resume, compact and pre-compact have working state to build.
+    foreach ($seed in @(@('prompt', 'prompt'), @('tool', 'tool-edit'), @('stop', 'stop'))) {
+        Invoke-Seed $seed[0] (Read-Payload $seed[1])
+    }
+    # An Edit that removes a line, for the warning case of guard.
+    Invoke-Seed 'tool' (Read-Payload 'tool-edit' '    retries = 3' '')
 
     function Get-Percentile([double[]]$Sorted, [double]$P) {
         $index = [math]::Ceiling($P * $Sorted.Count) - 1
@@ -79,7 +93,12 @@ try {
     if (-not (Test-Path (Join-Path $repo '.hardcopy\NOW.md'))) { throw 'the seed runs wrote no ledger' }
     foreach ($case in $cases) {
         $sub = $case[0]
+        $label = $case[1]
         $payload = Read-Payload $case[1]
+        if ($case.Count -gt 2) {
+            $label = $case[2]
+            $payload = Read-Payload $case[1] $case[3] $case[4]
+        }
         $times = New-Object 'System.Collections.Generic.List[double]'
         for ($i = 0; $i -lt $Runs; $i++) {
             $psi = New-Object System.Diagnostics.ProcessStartInfo
@@ -95,16 +114,17 @@ try {
                 $proc.StandardInput.BaseStream.Write($payload, 0, $payload.Length)
                 $proc.StandardInput.Close()
             } catch [System.IO.IOException] {
-                # guard exits without reading stdin; a closed pipe is expected.
+                # a hook that exits before reading all of stdin closes the pipe; that is expected.
             }
-            $null = $proc.StandardOutput.ReadToEnd()
+            $out = $proc.StandardOutput.ReadToEnd()
             $proc.WaitForExit()
             $watch.Stop()
             if ($proc.ExitCode -ne 0) { throw "$sub exited $($proc.ExitCode)" }
+            if ($case.Count -gt 2 -and $out -notmatch 'additionalContext') { throw "$label gave no warning: $out" }
             $times.Add($watch.Elapsed.TotalMilliseconds)
         }
         $sorted = [double[]]($times | Sort-Object)
-        Write-Output ('| `{0}` ({1}) | {2:N1} ms | {3:N1} ms | {4:N1} ms |' -f $sub, $case[1],
+        Write-Output ('| `{0}` ({1}) | {2:N1} ms | {3:N1} ms | {4:N1} ms |' -f $sub, $label,
             (Get-Percentile $sorted 0.5), (Get-Percentile $sorted 0.95), $sorted[-1])
     }
 } finally {
