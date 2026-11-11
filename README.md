@@ -1,12 +1,45 @@
-# Hardcopy
+# Hardcopy for Claude Code
 
 Working state for Claude Code that survives compaction and `/clear`. Hardcopy captures decisions, constraints and in-flight work from hook payloads, writes a capped snapshot to disk before compaction, and re-injects it when the session returns. It runs no resident process and spends zero model tokens on capture.
 
-Status: features 001 (hook core), 002 (compaction snapshot), 003 (repository ledger) and 004 (reversion warning) are built: `install`, recording on every hook event, `show`, `purge`, `doctor`, `uninstall`, the working-state snapshot that returns after compaction, `/clear`, resume and fork, the per-repository NOW.md and DECISIONS.md, and the in-session reversion warning. The plugin packaging and release come in a later feature.
+Status: features 001 (hook core), 002 (compaction snapshot), 003 (repository ledger) and 004 (reversion warning) are built: `install`, recording on every hook event, `show`, `purge`, `doctor`, `uninstall`, the working-state snapshot that returns after compaction, `/clear`, resume and fork, the per-repository NOW.md and DECISIONS.md, the in-session reversion warning, and (005) the Claude Code plugin, the Scoop manifest and the release workflow. Nothing is published yet: the install commands below work once the repository and its releases are public.
 
 - `docs/v1-brief.md` is the decided v1 scope, build order and launch plan.
 - `docs/research/report-2026-11-10.md` is the research report the brief is built on.
 - `docs/research/notes/` holds the source notes behind that report.
+
+## Install
+
+Windows 11 is the supported platform. The Linux and macOS builds in each release are built but untested and unsupported. The binary is not code-signed; check its SHA-256 against the release notes.
+
+Pick one way. Using two (for example the plugin and `hardcopy install`) runs every hook twice; `hardcopy doctor` reports it.
+
+**Claude Code plugin** (no settings edits; adds `/hardcopy:now` and `/hardcopy:handoff`):
+
+```text
+claude plugin marketplace add quanticsoul4772/hardcopy-marketplace
+claude plugin install hardcopy@hardcopy
+```
+
+**Scoop:**
+
+```powershell
+scoop bucket add hardcopy https://github.com/quanticsoul4772/scoop-hardcopy
+scoop install hardcopy
+hardcopy install
+```
+
+**Release archive:** download `hardcopy-<version>-x86_64-pc-windows-msvc.zip` from the GitHub release, then:
+
+```powershell
+(Get-FileHash .\hardcopy-<version>-x86_64-pc-windows-msvc.zip -Algorithm SHA256).Hash   # compare with the release notes
+Expand-Archive .\hardcopy-<version>-x86_64-pc-windows-msvc.zip $env:LOCALAPPDATA\Programs\hardcopy
+& $env:LOCALAPPDATA\Programs\hardcopy\hardcopy.exe install
+```
+
+`hardcopy --version` prints the installed version. To remove the hooks, run `hardcopy uninstall` or uninstall the plugin; recorded data stays in `~/.hardcopy/` until `hardcopy purge --all`.
+
+The plugin only carries the hooks and the two slash commands. For `show`, `decide`, `promote`, `purge` and `doctor` from a terminal, install the binary with Scoop or the archive as well, but do not run `hardcopy install` then.
 
 ## What it writes
 
@@ -143,5 +176,16 @@ Wall-clock time per hook event on Windows 11, measured with `scripts/measure-lat
 | `post-compact` | 7.5 ms | 11.9 ms | 10.3 ms | 13.9 ms |
 
 Outside a git repository `prompt`, `tool` and `stop` skip the ledger and take about 8 ms (feature 002's measurement). The recorded `stop` payload names no real transcript, so these numbers leave out reading the assistant's text between tool calls, which reads at most the transcript's last 2 MiB.
+
+## Paid tier waitlist
+
+A paid tier, $29 one-time, will be built if enough people want it. It would add:
+
+- A cross-session decision guard: before an edit to a file that a ratified decision in DECISIONS.md covers, from any session, the agent sees the decision text; `hardcopy decide --supersedes D-014` records a change of mind in one command.
+- A Windows installer that downloads the binary, verifies its SHA-256, places it under `%LOCALAPPDATA%\hardcopy` and writes the settings block.
+- A status line showing the next task and the decision count.
+- Support through Kurodyne Relay.
+
+To join the waitlist, open a [Join the paid waitlist](../../issues/new?template=paid-waitlist.yml) issue and tick the features you would pay for. Your GitHub handle is the only contact detail collected.
 
 Hardcopy is an independent project and is not affiliated with or endorsed by Anthropic.

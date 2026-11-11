@@ -1,0 +1,20 @@
+name: Join the paid waitlist
+description: Tell us which paid features you would pay $29 (one-time) for. Your GitHub handle is the only contact detail collected.
+title: "Paid waitlist"
+labels: ["waitlist"]
+body:
+  - type: checkboxes
+    id: features
+    attributes:
+      label: Which paid features matter to you?
+      options:
+        - label: Cross-session decision guard (warns before an edit that a ratified decision covers, from any session)
+        - label: Windows installer (download, SHA-256 check, settings block)
+        - label: Status line with the next task and decision count
+        - label: Support through Kurodyne Relay
+  - type: textarea
+    id: comment
+    attributes:
+      label: Anything else? (optional)
+    validations:
+      required: false

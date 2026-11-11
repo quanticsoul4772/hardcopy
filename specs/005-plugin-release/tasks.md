@@ -56,7 +56,7 @@ publishes a release (spec Clarifications).
 
 **Independent Test**: push a test tag in the private repository and inspect the draft release and artifacts.
 
-- [ ] T012 [US2] Write `.github/workflows/release.yml` per research R1 and contracts/packaging.md: on `v*` tags and `workflow_dispatch`; job `gate` (Windows: fmt, clippy pedantic, test, deny, leak checks on fixtures and docs with the existing secret, tag equals crate version); job `build` (matrix of five targets, archives); job `release` (needs both: run `package.ps1` for the Windows zip, compute SHA-256 for all five, create a draft release with notes, upload archives, upload `marketplace/` and `bucket/` as artifacts)
+- [x] T012 [US2] Write `.github/workflows/release.yml` per research R1 and contracts/packaging.md: on `v*` tags and `workflow_dispatch`; job `gate` (Windows: fmt, clippy pedantic, test, deny, leak checks on fixtures and docs with the existing secret, tag equals crate version); job `build` (matrix of five targets, archives); job `release` (needs both: run `package.ps1` for the Windows zip, compute SHA-256 for all five, create a draft release with notes, upload archives, upload `marketplace/` and `bucket/` as artifacts)
 - [ ] T013 [US2] Run the workflow on a test tag `v0.1.0-rc.1` with the crate version set to match on a throwaway branch commit; check five archives, notes hashes equal `Get-FileHash` of the downloaded files, and both artifacts; then delete the draft release and the tag. Ask the owner before pushing the tag (it runs billed minutes on hosted runners for macOS)
 
 ---
@@ -67,7 +67,7 @@ publishes a release (spec Clarifications).
 
 **Independent Test**: the `install-matrix` CI job and the local archive check.
 
-- [ ] T014 [US3] Add job `install-matrix` to `release.yml` (tags and `workflow_dispatch`): on `windows-latest`, build release, run `package.ps1` with `-ZipUrl http://localhost:8765/<zip>`, serve the folder with `python -m http.server 8765`, install Scoop, `scoop install` the rendered manifest and run `hardcopy install` from PowerShell 5.1 and 7, timing each; then rename `C:\Program Files\Git`, confirm `bash` is gone, run `cargo test`, install Claude Code with npm, and run one headless Haiku session with `ANTHROPIC_API_KEY` from the repository secret against the plugin and against the settings install, checking the trail each time; fail when the secret is missing (research R6, R7)
+- [x] T014 [US3] Add job `install-matrix` to `release.yml` (tags and `workflow_dispatch`): on `windows-latest`, build release, run `package.ps1` with `-ZipUrl http://localhost:8765/<zip>`, serve the folder with `python -m http.server 8765`, install Scoop, `scoop install` the rendered manifest and run `hardcopy install` from PowerShell 5.1 and 7, timing each; then rename `C:\Program Files\Git`, confirm `bash` is gone, run `cargo test`, install Claude Code with npm, and run one headless Haiku session with `ANTHROPIC_API_KEY` from the repository secret against the plugin and against the settings install, checking the trail each time; fail when the secret is missing (research R6, R7)
 - [ ] T015 [US3] Give the owner the exact command to store the key (`gh secret set ANTHROPIC_API_KEY --repo quanticsoul4772/hardcopy`, which prompts for the value), then run `install-matrix` by `workflow_dispatch` and record the 12 matrix cells and timings in `research.md` (SC-001, SC-004). Bills the account: ask the owner first
 - [ ] T016 [US3] Verify the archive path locally from PowerShell 5.1 and 7: expand the zip, check the SHA-256 against the package output, run `hardcopy install` in an isolated profile, run one headless session, time it, record in `research.md`. Bills the account: ask with T011
 
@@ -75,9 +75,9 @@ publishes a release (spec Clarifications).
 
 ## Phase 6: User Story 4 - The README tells a newcomer everything needed (P2)
 
-- [ ] T017 [P] [US4] README: an "Install" section with the plugin, Scoop and archive commands (marked as available once published), the checksum check, the unsigned-binary note, and the double-registration warning; the status line names 005; wording "Hardcopy for Claude Code" (spec FR-009, FR-011)
-- [ ] T018 [P] [US4] README: a "Paid tier waitlist" section with the $29 one-time price, the four paid features of brief section 5, and a link to the issue form; add `.github/ISSUE_TEMPLATE/paid-waitlist.yml` per research R8
-- [ ] T019 [US4] Check README, plugin metadata and release notes text for "Claude Hardcopy", Anthropic branding and badges, and British spellings; fix any
+- [x] T017 [P] [US4] README: an "Install" section with the plugin, Scoop and archive commands (marked as available once published), the checksum check, the unsigned-binary note, and the double-registration warning; the status line names 005; wording "Hardcopy for Claude Code" (spec FR-009, FR-011)
+- [x] T018 [P] [US4] README: a "Paid tier waitlist" section with the $29 one-time price, the four paid features of brief section 5, and a link to the issue form; add `.github/ISSUE_TEMPLATE/paid-waitlist.yml` per research R8
+- [x] T019 [US4] Check README, plugin metadata and release notes text for "Claude Hardcopy", Anthropic branding and badges, and British spellings; fix any
 
 ---
 
