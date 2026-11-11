@@ -17,6 +17,8 @@ Each answer was scored with Parallax first; the owner chose.
 - Q: After a removed line has been added back once, does adding it again warn again? → A: once per removal: the line warns when it comes back, then stops counting until a later edit removes it again, so each remove-and-add cycle warns. Parallax 88 vs 47 (every re-addition) vs 34 (once per session).
 - Q: Does a line removed from one file warn when added to a different file? → A: same file only; moving code between files stays quiet. Parallax 82 vs 58 (plus long lines in any file) vs 34 (any file).
 - Q: What is the shortest line that can trigger a warning? → A: at least 8 non-space characters including a letter or digit. Parallax 88 vs 52 (three tokens) vs 47 (12 characters) vs 20 (any line with a letter).
+- Q: How much of the session's record does the guard read? → A: the whole session, the current trail file and every rotated file. Parallax 78 vs 70 (current file only) vs 55 (whole session with a budget).
+- Q: Is a warning recorded? → A: yes, as one entry in the session's trail naming the file, the number of returning lines and the removal time; no new write location. Parallax 78 vs 46 (write nothing).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -30,7 +32,7 @@ Earlier in the session the agent removed a line from a file, for example a retry
 
 **Acceptance Scenarios**:
 
-1. **Given** an earlier Edit in this session removed the line `retries = 3` from `src/queue.rs`, **When** an Edit to `src/queue.rs` adds `retries = 3` back, **Then** the agent receives a warning naming `src/queue.rs`, the time of the removal and the returning line, and the edit proceeds.
+1. **Given** an earlier Edit in this session removed the line `retries = 3` from `src/queue.rs`, **When** an Edit to `src/queue.rs` adds `retries = 3` back, **Then** the agent receives a warning naming `src/queue.rs`, the time of the removal and the returning line, the edit proceeds, and `hardcopy show` lists the warning.
 2. **Given** an earlier Edit removed a line, **When** a Write to the same file contains that line, **Then** the same warning is given.
 3. **Given** no earlier Edit in this session removed any of the added lines, **When** an Edit or Write runs, **Then** Hardcopy adds nothing to the session.
 4. **Given** the earlier removal happened in a different session (including the session before a `/clear`), **When** the line is added back, **Then** no warning is given.
@@ -86,16 +88,16 @@ If Hardcopy cannot read the session's record or the payload is malformed, the ed
 - **FR-003**: Only an added line with at least 8 non-space characters, including at least one letter or digit, MAY trigger a warning (Clarifications).
 - **FR-004**: The warning MUST name the file, the time of the most recent matching removal, the number of returning lines, and quote up to five of them, redacted, from the current call's own text; it MUST open with a factual framing line marking it as Hardcopy's reference, not an instruction (constitution V), and stay under 2,000 characters.
 - **FR-005**: Lines are compared by fingerprint only; Hardcopy MUST NOT read tool output or the file on disk (constitution VI), and MUST NOT store the text of removed lines.
-- **FR-006**: Only the current session's record counts: removals from other sessions, including the session before a `/clear`, do not trigger a warning; the session kept through a compaction does.
+- **FR-006**: The guard MUST read the session's whole record, the current trail file and every rotated file. Only the current session's record counts: removals from other sessions, including the session before a `/clear`, do not trigger a warning; the session kept through a compaction does.
 - **FR-007**: Every fault in the guard (malformed payload, unreadable record) MUST leave the call allowed, exit 0, and be shown and logged as in feature 001 (constitution II).
-- **FR-008**: The guard MUST write nothing new: it reads the session's existing record and the payload, and adds no write location (constitution IV).
+- **FR-008**: Each warning MUST be recorded as one entry in the session's trail naming the file, the number of returning lines and the removal time, with no line text; the guard adds no write location (constitution IV). A call with no warning writes nothing.
 - **FR-009**: The guard's overhead per call MUST be measured on Windows 11 and published in the README's hook overhead table.
 - **FR-010**: A removal stops counting once a later completed Edit or Write in the session adds that line back to the same file, and counts again when a later Edit removes it again (Clarifications).
 
 ### Key Entities
 
 - **Removal**: a line fingerprint that a completed Edit took out of a file in this session, with the file and the time.
-- **Reversion warning**: the reference text given to the agent before an Edit or Write that adds removed lines back: file, removal time, count and quoted lines.
+- **Reversion warning**: the reference text given to the agent before an Edit or Write that adds removed lines back: file, removal time, count and quoted lines; recorded in the trail without the quoted lines.
 
 ## Success Criteria *(mandatory)*
 
