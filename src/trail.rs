@@ -1,6 +1,7 @@
 //! The per-session trail (data-model.md "Trail"): one JSON line per event, appended in a single
 //! write under an exclusive lock, with partial-line repair and rotation into five older files.
 
+use crate::errlog::ErrLog;
 use serde::Serialize;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -28,6 +29,15 @@ pub struct Edit {
     pub added: Vec<String>,
 }
 
+/// Events missed between the previous entry and this invocation (data-model.md).
+#[derive(Debug, Clone, Serialize)]
+pub struct Gap {
+    pub since: String,
+    pub until: String,
+    pub faults: usize,
+    pub cut_off: usize,
+}
+
 /// One trail line. Field order follows data-model.md.
 #[derive(Debug, Clone, Serialize)]
 pub struct Entry {
@@ -49,6 +59,8 @@ pub struct Entry {
     pub trigger: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub summary: Option<Text>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gap: Option<Gap>,
     pub redactions: usize,
 }
 
@@ -67,6 +79,7 @@ impl Default for Entry {
             message: None,
             trigger: None,
             summary: None,
+            gap: None,
             redactions: 0,
         }
     }
@@ -98,9 +111,22 @@ impl Trail {
     /// Fails when the folder or files cannot be created, the lock is not free within 2 seconds,
     /// or a read, write or rename fails.
     pub fn append(&self, entry: &Entry) -> io::Result<()> {
-        let mut line = serde_json::to_string(entry)?;
-        line.push('\n');
-        if line.len() as u64 > self.cap {
+        self.write(entry, None)
+    }
+
+    /// Like [`Trail::append`], first adding a `gap` entry when `log` holds faults or cut-off
+    /// notices for this session newer than its last trail entry. The gap check is best effort:
+    /// an unreadable log adds no gap.
+    ///
+    /// # Errors
+    /// See [`Trail::append`].
+    pub fn append_after_gap(&self, entry: &Entry, log: &ErrLog) -> io::Result<()> {
+        self.write(entry, Some(log))
+    }
+
+    fn write(&self, entry: &Entry, log: Option<&ErrLog>) -> io::Result<()> {
+        let mut text = line(entry)?;
+        if text.len() as u64 > self.cap {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "entry is larger than the trail file limit",
@@ -118,14 +144,34 @@ impl Trail {
         let active = self.dir.join(format!("{session}.jsonl"));
         let mut file = open_rw(&active)?;
         repair_partial_line(&mut file)?;
+        if let Some(log) = log {
+            let last = self.last_ts(session, &mut file)?;
+            if let Some(gap) = gap_entry(entry, log, last.as_deref().unwrap_or("")) {
+                text.insert_str(0, &line(&gap)?);
+            }
+        }
         let len = file.metadata()?.len();
-        if len > 0 && len + line.len() as u64 > self.cap {
+        if len > 0 && len + text.len() as u64 > self.cap {
             drop(file);
             self.rotate(session)?;
             file = open_rw(&active)?;
         }
         file.seek(SeekFrom::End(0))?;
-        file.write_all(line.as_bytes())
+        // One write call, so a gap and its event land together.
+        file.write_all(text.as_bytes())
+    }
+
+    /// The `ts` of the session's last entry: the active file, or the newest rotated file when
+    /// the active one is empty.
+    fn last_ts(&self, session: &str, active: &mut File) -> io::Result<Option<String>> {
+        if let Some(ts) = last_line_ts(active)? {
+            return Ok(Some(ts));
+        }
+        match File::open(self.dir.join(format!("{session}.1.jsonl"))) {
+            Ok(mut f) => last_line_ts(&mut f),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e),
+        }
     }
 
     /// Shifts `.1` to `.2` and so on, drops the oldest, and makes the active file `.1`.
@@ -143,6 +189,57 @@ impl Trail {
         }
         std::fs::rename(self.dir.join(format!("{session}.jsonl")), rotated(1))
     }
+}
+
+fn line(entry: &Entry) -> io::Result<String> {
+    let mut text = serde_json::to_string(entry)?;
+    text.push('\n');
+    Ok(text)
+}
+
+fn gap_entry(entry: &Entry, log: &ErrLog, last_ts: &str) -> Option<Entry> {
+    let found = log.since(&entry.session, last_ts).ok()?;
+    if found.faults + found.cut_off == 0 {
+        return None;
+    }
+    Some(Entry {
+        ts: entry.ts.clone(),
+        event: "gap",
+        session: entry.session.clone(),
+        cwd: entry.cwd.clone(),
+        cwd_key: entry.cwd_key.clone(),
+        gap: Some(Gap {
+            since: found.first.unwrap_or_else(|| entry.ts.clone()),
+            until: entry.ts.clone(),
+            faults: found.faults,
+            cut_off: found.cut_off,
+        }),
+        ..Entry::default()
+    })
+}
+
+/// The `ts` of the last line of `file`, reading only its tail unless that line is longer.
+fn last_line_ts(file: &mut File) -> io::Result<Option<String>> {
+    const TAIL: u64 = 64 * 1024;
+    let len = file.metadata()?.len();
+    let start = len.saturating_sub(TAIL);
+    file.seek(SeekFrom::Start(start))?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    if start > 0 && !bytes.trim_ascii_end().contains(&b'\n') {
+        file.seek(SeekFrom::Start(0))?;
+        bytes.clear();
+        file.read_to_end(&mut bytes)?;
+    }
+    let body = bytes.strip_suffix(b"\n").unwrap_or(&bytes);
+    Ok(ts_of(
+        body.rsplit(|&b| b == b'\n').next().unwrap_or_default(),
+    ))
+}
+
+fn ts_of(line: &[u8]) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_slice(line).ok()?;
+    v.get("ts")?.as_str().map(str::to_string)
 }
 
 fn open_rw(path: &PathBuf) -> io::Result<File> {

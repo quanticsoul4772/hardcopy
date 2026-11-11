@@ -42,16 +42,22 @@ const VALID: &[u8] = br#"{"session_id":"test-session","cwd":"C:\\work","hook_eve
 
 #[test]
 fn every_hook_subcommand_exits_zero_with_empty_stdout() {
-    for sub in [
-        "session-start",
-        "prompt",
-        "guard",
-        "tool",
-        "stop",
-        "pre-compact",
-        "post-compact",
+    for (sub, fixture) in [
+        ("session-start", "session-start-startup"),
+        ("prompt", "prompt"),
+        ("guard", "guard-edit"),
+        ("tool", "tool-edit"),
+        ("stop", "stop"),
+        ("pre-compact", "pre-compact-manual"),
+        ("post-compact", "post-compact-manual"),
     ] {
-        let out = run(&[sub], VALID);
+        let payload = std::fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/payloads")
+                .join(format!("{fixture}.json")),
+        )
+        .expect("fixture");
+        let out = run(&[sub], &payload);
         assert_eq!(out.status.code(), Some(0), "{sub}");
         assert!(
             out.stdout.is_empty(),

@@ -347,3 +347,212 @@ fn the_recorded_large_paste_is_truncated() {
     let e = only_entry(&home, &session_of(&payload));
     assert_truncated(&e["prompt"], payload["prompt"].as_str().expect("prompt"));
 }
+
+// T040: fault injection. Every recording subcommand, every fault: exit 0, one JSON object with
+// the fault template on stdout, and an error log line when the log is writable.
+
+const RECORDING: [(&str, &str); 6] = [
+    ("session-start", "session-start-startup"),
+    ("prompt", "prompt"),
+    ("tool", "tool-edit"),
+    ("stop", "stop"),
+    ("pre-compact", "pre-compact-manual"),
+    ("post-compact", "post-compact-manual"),
+];
+
+const TRAIL_EVENT: [(&str, &str); 6] = [
+    ("session-start", "session_start"),
+    ("prompt", "prompt"),
+    ("tool", "tool"),
+    ("stop", "stop"),
+    ("pre-compact", "pre_compact"),
+    ("post-compact", "post_compact"),
+];
+
+fn trail_event(sub: &str) -> &'static str {
+    TRAIL_EVENT.iter().find(|(s, _)| *s == sub).expect("sub").1
+}
+
+fn error_log(home: &Path) -> PathBuf {
+    home.join(".hardcopy").join("errors.log")
+}
+
+/// The single `systemMessage` on stdout, checked against the contract's template.
+fn system_message(out: &Output, home: &Path) -> String {
+    let stdout = String::from_utf8(out.stdout.clone()).expect("utf-8 stdout");
+    let v: Value = serde_json::from_str(stdout.trim()).unwrap_or_else(|e| panic!("{e}: {stdout}"));
+    let obj = v.as_object().expect("one JSON object");
+    assert_eq!(obj.len(), 1, "{stdout}");
+    let msg = obj["systemMessage"]
+        .as_str()
+        .expect("systemMessage")
+        .to_string();
+    let tail = format!("Details in {}.", error_log(home).display());
+    for line in msg.lines() {
+        assert!(line.starts_with("Hardcopy could not record "), "{line}");
+        assert!(line.ends_with(&tail), "{line}");
+    }
+    msg
+}
+
+fn log_lines(home: &Path) -> Vec<Value> {
+    std::fs::read_to_string(error_log(home))
+        .unwrap_or_default()
+        .lines()
+        .map(|l| serde_json::from_str(l).expect("log line"))
+        .collect()
+}
+
+fn icacls(dir: &Path, args: &[&str]) {
+    let user = std::env::var("USERNAME").expect("USERNAME");
+    let mut cmd = Command::new("icacls");
+    cmd.arg(dir);
+    for a in args {
+        cmd.arg(a.replace("USER", &user));
+    }
+    let out = cmd.output().expect("icacls");
+    assert!(
+        out.status.success(),
+        "icacls: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+}
+
+/// Denies the current user write access to `dir` and everything under it until dropped.
+struct DenyWrite(PathBuf);
+
+impl DenyWrite {
+    fn new(dir: &Path) -> Self {
+        std::fs::create_dir_all(dir).expect("create");
+        icacls(dir, &["/deny", "USER:(OI)(CI)(W)"]);
+        Self(dir.to_path_buf())
+    }
+}
+
+impl Drop for DenyWrite {
+    fn drop(&mut self) {
+        icacls(&self.0, &["/remove:d", "USER"]);
+    }
+}
+
+#[test]
+fn a_denied_trail_folder_is_a_visible_logged_fault_every_time() {
+    for (sub, name) in RECORDING {
+        let home = sandbox();
+        let _deny = DenyWrite::new(&trail_dir(&home));
+        let session = session_of(&fixture_json(name));
+        for _ in 0..2 {
+            let out = run(&home, sub, &fixture(name));
+            let msg = system_message(&out, &home);
+            assert!(
+                msg.contains(&format!(
+                    "record {}: trail not writable (",
+                    trail_event(sub)
+                )),
+                "{msg}"
+            );
+        }
+        let log = log_lines(&home);
+        assert_eq!(log.len(), 2, "{sub}: one log line per fault");
+        for line in &log {
+            assert_eq!(line["session"], session.as_str());
+            assert_eq!(line["event"], trail_event(sub));
+            assert_eq!(line["kind"], "trail not writable");
+        }
+    }
+}
+
+#[test]
+fn malformed_and_bad_session_payloads_are_logged_with_an_empty_session() {
+    let cases: [(&[u8], &str); 3] = [
+        (b"not json", "payload is not valid JSON"),
+        (br#"{"cwd":"C:\\work"}"#, "payload has no session_id"),
+        (
+            br#"{"session_id":"../escape","cwd":"C:\\work"}"#,
+            "session_id is not 1 to 128 letters, digits, _ or -",
+        ),
+    ];
+    for (sub, _) in RECORDING {
+        for (stdin, kind) in cases {
+            let home = sandbox();
+            let msg = system_message(&run(&home, sub, stdin), &home);
+            assert!(msg.contains(kind), "{sub}: {msg}");
+            let log = log_lines(&home);
+            assert_eq!(log.len(), 1, "{sub}");
+            assert_eq!(log[0]["session"], "");
+            assert_eq!(log[0]["kind"], kind);
+        }
+    }
+}
+
+#[test]
+fn a_lock_held_past_two_seconds_is_a_fault() {
+    let threads: Vec<_> = RECORDING
+        .into_iter()
+        .map(|(sub, name)| {
+            std::thread::spawn(move || {
+                let home = sandbox();
+                let session = session_of(&fixture_json(name));
+                std::fs::create_dir_all(trail_dir(&home)).expect("trail dir");
+                let lock = std::fs::File::create(trail_dir(&home).join(format!("{session}.lock")))
+                    .expect("lock file");
+                lock.lock().expect("hold lock");
+                let msg = system_message(&run(&home, sub, &fixture(name)), &home);
+                assert!(
+                    msg.contains("trail lock busy for 2 seconds"),
+                    "{sub}: {msg}"
+                );
+                assert_eq!(log_lines(&home)[0]["session"], session.as_str());
+            })
+        })
+        .collect();
+    for t in threads {
+        t.join().expect("thread");
+    }
+}
+
+#[test]
+fn with_the_error_log_also_denied_the_message_still_appears() {
+    for (sub, name) in RECORDING {
+        let home = sandbox();
+        let _deny = DenyWrite::new(&home.join(".hardcopy"));
+        let msg = system_message(&run(&home, sub, &fixture(name)), &home);
+        assert!(msg.contains("trail not writable"), "{sub}: {msg}");
+        assert!(
+            log_lines(&home).is_empty(),
+            "{sub}: nothing could be logged"
+        );
+    }
+}
+
+#[test]
+fn fault_messages_and_the_error_log_hold_no_payload_text_or_secrets() {
+    let samples = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/secrets/samples.tsv"),
+    )
+    .expect("samples")
+    .replace("~~", "");
+    let rows: Vec<(String, String)> = samples
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+        .map(|l| {
+            let cols: Vec<&str> = l.split('\t').collect();
+            (cols[1].to_string(), cols[2].to_string())
+        })
+        .collect();
+    let mut payload = fixture_json("prompt");
+    let prompt: Vec<&str> = rows.iter().map(|(t, _)| t.as_str()).collect();
+    payload["prompt"] = Value::String(prompt.join("\n"));
+    let home = sandbox();
+    let _deny = DenyWrite::new(&trail_dir(&home));
+    let out = run(&home, "prompt", payload.to_string().as_bytes());
+    let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+    let log = std::fs::read_to_string(error_log(&home)).expect("log written");
+    for (text, secret) in &rows {
+        assert!(!log.contains(secret.as_str()) && !stdout.contains(secret.as_str()));
+        assert!(
+            !stdout.contains(text.as_str()),
+            "payload text in the message"
+        );
+    }
+}
