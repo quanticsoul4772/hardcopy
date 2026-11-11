@@ -124,6 +124,8 @@ mod install {
             std::process::id(),
             N.fetch_add(1, Ordering::SeqCst)
         ));
+        // Windows reuses process ids: start from an empty folder.
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp dir");
         dir
     }
@@ -430,6 +432,8 @@ mod uninstall {
             std::process::id(),
             N.fetch_add(1, Ordering::SeqCst)
         ));
+        // Windows reuses process ids: start from an empty folder.
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp dir");
         dir
     }

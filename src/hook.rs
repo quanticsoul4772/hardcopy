@@ -410,6 +410,8 @@ mod tests {
     #[test]
     fn a_panicking_handler_becomes_a_logged_fault() {
         let dir = std::env::temp_dir().join(format!("hardcopy-wrapper-{}", std::process::id()));
+        // Windows reuses process ids: start from an empty folder.
+        let _ = std::fs::remove_dir_all(&dir);
         let out = invoke(Event::Prompt, Some(dir.clone()), |_, ctx| {
             ctx.session = "s1".to_string();
             panic!("handler failed");
