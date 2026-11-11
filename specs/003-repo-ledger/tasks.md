@@ -1,0 +1,90 @@
+---
+
+description: "Task list for feature 003 repo ledger"
+---
+
+# Tasks: Repo Ledger
+
+**Input**: Design documents from `specs/003-repo-ledger/`
+
+**Prerequisites**: plan.md, spec.md, research.md, data-model.md, contracts/, quickstart.md
+
+**Tests**: Required (constitution VIII). Test tasks come first in every phase and must fail
+before implementation. Binary tests set `USERPROFILE` and `CLAUDE_CONFIG_DIR` to a per-test
+temporary folder and work in a temporary git repository created with `git init`. Synthetic secret
+samples stay split so `tests/no_secrets.rs` passes.
+
+**Organization**: by user story. US1 and US2 are P1 (the MVP), US3 P2, US4 P3.
+
+## Format: `[ID] [P?] [Story] Description`
+
+---
+
+## Phase 1: Setup
+
+- [ ] T001 [P] Update `README.md` "What it writes": the `<repo>/.hardcopy/` row names DECISIONS.md, DECISIONS.archive.md, NOW.md, handoff.json, the `shared` marker and the `.lock` file; replace the `<repo>/.gitignore` row with `<gitdir>/info/exclude` ("one `.hardcopy/` line, added when a repository's ledger is first created unless the repository is shared") (constitution IV)
+- [ ] T002 [P] Credit code-decisions (MIT) in `docs/provenance.md` for the corroborated-phrase design, taken from its documented description with no code copied (constitution XI)
+
+---
+
+## Phase 2: Foundational
+
+### Tests (write first, must fail)
+
+- [ ] T003 [P] Unit tests in `src/detect.rs` per research.md R1: a commitment phrase with a technical signal is a ratified decision; two different commitment phrases without a signal are one; one phrase without a signal is nothing ("let's go with lunch"); a suppressor ("go with your suggestion", "switching to the test file") and two debugging words cancel a match; constraint words ("never", "don't", "do not", "must not", "no new", "must", "always") give a constraint without needing a signal; a hedge ("maybe", "might", "not sure", "perhaps", "probably", "could", "i think") makes it proposed; `why` is the clause after "because", "since" or "so that"; `scope` is `kept::exact_values` of the sentence; a change phrase ("instead of", "switch from", "no longer", "replace … with", "drop", "stop using") is flagged
+- [ ] T004 [P] Unit tests in `src/transcript.rs` per research.md R2 on synthetic transcript lines: returns the `text` blocks of `assistant` entries after the last `user` entry with string content and `origin.kind` `human`, without the last one; ignores `tool_use`, `tool_result`, `thinking`, sidechain and meta entries; reads at most the last 2 MiB; a missing file or no human prompt returns nothing
+- [ ] T005 [P] Unit tests in `src/ledger.rs`: repository discovery finds `.git` as a folder or as a file with a `gitdir:` line and returns none outside a repository; an entry renders as data-model.md shows and parses back; ids continue past the highest id in DECISIONS.md and DECISIONS.archive.md; promote changes only the heading status and refuses unknown or non-proposed ids; supersede marks the most recent ratified entry sharing a scope item when the new entry has a change phrase; an already recorded decision text is not added again; past 200 entries the oldest superseded ones move unchanged to the archive; NOW.md renders within 60 lines keeping the next task; the exclude line is added once, not added when `shared` exists, and removed by share
+- [ ] T006 [P] Update the snapshot tests in `src/state.rs` and `tests/snapshot.rs` so constraints and options come from the detector (research.md R5): sample decisions carry a technical signal (for example `serde` in backticks), and a proposed entry is prefixed "Proposed: "
+
+### Implementation
+
+- [ ] T007 Implement `src/detect.rs` to pass T003
+- [ ] T008 [P] Implement `src/transcript.rs` to pass T004
+- [ ] T009 Implement `src/ledger.rs` to pass T005, holding `.hardcopy/.lock` (001's bounded lock) for every write
+- [ ] T010 Switch `src/state.rs` from the keyword pass to `src/detect.rs` to pass T006
+
+---
+
+## Phase 3: User Story 1 - Decisions are recorded (Priority: P1)
+
+- [ ] T011 [P] [US1] Binary tests in `tests/ledger.rs`: in a git repository, a `prompt` carrying a corroborated decision, a constraint, a hedged proposal and a casual phrase appends exactly three entries with `by: user` and the right statuses; a `stop` with a decision in `last_assistant_message` and another in a synthetic transcript's mid-turn text appends both with `by: assistant`; a change phrase sharing a scope supersedes the earlier entry; a planted secret sample never reaches DECISIONS.md; outside a repository nothing is written under the folder; `.git/info/exclude` gains `.hardcopy/` on first creation; with `.hardcopy/` denied by ACL the hook exits 0, the fault is shown and logged, and the trail entry is recorded; parallel prompts lose no entry
+- [ ] T012 [US1] Read `transcript_path` in `src/payload.rs` and wire detection into `prompt` and `stop` in `src/hook.rs` to pass T011
+
+## Phase 4: User Story 2 - NOW.md (Priority: P1)
+
+- [ ] T013 [P] [US2] Binary tests in `tests/ledger.rs`: after a prompt, an edit and a turn end with an open checkbox, NOW.md shows the pointer line, the next task, both edited files and the ratified constraints, within 60 lines; a long session stays within 60 lines with the next task kept
+- [ ] T014 [US2] Regenerate NOW.md from `prompt`, `tool` and `stop` in `src/hook.rs` to pass T013
+
+## Phase 5: User Story 3 - The developer steers the ledger (Priority: P2)
+
+- [ ] T015 [P] [US3] CLI tests in `tests/cli.rs` per contracts/cli.md: `decide` appends a developer entry and prints its id, with `--why` and `--scope`; empty text exits 2; `promote` ratifies a proposed entry and exits 1 for unknown or ratified ids; `now` prints NOW.md; `handoff "Building the queue"` writes the block and phase to NOW.md and prints it; every command outside a repository exits 1
+- [ ] T016 [US3] Implement `decide`, `promote`, `now` and `handoff` in `src/main.rs` to pass T015
+
+## Phase 6: User Story 4 - Sharing (Priority: P3)
+
+- [ ] T017 [P] [US4] CLI tests in `tests/cli.rs`: in a fresh repository `git status --porcelain` shows nothing from `.hardcopy/` after the ledger is created; after `share` it shows `.hardcopy/`, and after `unshare` nothing again; `share` survives later writes (the line is not re-added); extend `tests/write_locations.rs` to the new commands and hook ledger writes
+- [ ] T018 [US4] Implement `share` and `unshare` in `src/main.rs` and `src/ledger.rs` to pass T017
+
+---
+
+## Phase 7: Polish
+
+- [ ] T019 Add `detect-sample` and `detect-eval` to `tools/fixtures/src/main.rs` (research.md R6) with unit tests; sample about 300 sentences from the owner's local transcripts to a file outside the repository, label them against the rubric, run the evaluation, and publish precision and recall with how the labels were made in `specs/003-repo-ledger/quickstart.md` and `README.md`
+- [ ] T020 [P] Add a README section for the ledger: what is recorded and when, the commands, sharing, and the limits (detector rules, hedges, supersede rule, no ledger outside a repository, `/now` and `/handoff` arrive with the plugin)
+- [ ] T021 Re-measure hook overhead with `scripts/measure-latency.ps1` from PowerShell 5.1 and 7 inside a git repository and update the README table
+- [ ] T022 Run `quickstart.md` in an isolated profile and scratch repository from PowerShell 5.1 and 7 and record results in `specs/003-repo-ledger/research.md`. Bills the account: ask the owner before running
+- [ ] T023 Independent review of the feature diff by a fresh subagent that traces every caller; fix confirmed findings test first
+- [ ] T024 Run the full gate (fmt, clippy all + pedantic + nursery, test, `cargo deny check`, `leak-check`) and regenerate `THIRD_PARTY_NOTICES.md`
+
+---
+
+## Dependencies & Execution Order
+
+- Phase 2 gates every story. T007 gates T010 (snapshot uses the detector).
+- US1 gates US2's NOW.md content (constraints come from the ledger); US3 and US4 need Phase 2 only.
+- T019 needs T007; T022 needs a release build.
+
+## Implementation Strategy
+
+MVP first: Phase 2, then US1 and US2. Commit and push after each task group; one pull request
+when the feature is done.

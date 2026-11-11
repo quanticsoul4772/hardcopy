@@ -17,8 +17,9 @@ a structure-only scan of a local transcript on 2026-11-11.
   `kept::exact_values`).
 - **Decision**: one commitment phrase plus a technical signal, or two different commitment
   phrases, in the same sentence or message.
-- **Constraint**: never, don't, do not, must not, no new, don't add, do not add, always; recorded
-  without needing a technical signal (spec FR-002).
+- **Constraint**: never, don't, do not, must not, no new, don't add, do not add, must, always;
+  recorded without needing a technical signal (spec FR-002). "must" and "always" carry over from
+  feature 002's keyword pass, so positive requirements with exact values stay constraints.
 - **Suppressors**: a commitment phrase directly followed by "your", "that", "this" or "the" plus a
   generic noun (idea, plan, suggestion, file, branch, test, next, default, same, above, below,
   rest, other, first, second) does not count; a sentence with two or more debugging words (bug,
