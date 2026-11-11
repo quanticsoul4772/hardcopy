@@ -1,6 +1,6 @@
 //! Argument dispatch to the hook subcommands and the user commands (contracts/cli.md).
 
-use hardcopy::{hook, paths, session, settings};
+use hardcopy::{hook, paths, purge, session, settings, show};
 use std::io::IsTerminal;
 use std::process::ExitCode;
 
@@ -16,10 +16,7 @@ commands:
 
 /// A parsed user command.
 #[derive(Debug)]
-#[expect(
-    dead_code,
-    reason = "fields are read by the command bodies, T039 onward"
-)]
+#[expect(dead_code, reason = "doctor's fix flag is read by T051")]
 enum Command {
     Install,
     Uninstall,
@@ -29,7 +26,6 @@ enum Command {
 }
 
 #[derive(Debug)]
-#[expect(dead_code, reason = "fields are read by purge, T048")]
 enum Scope {
     Session(String),
     Dir(String),
@@ -112,11 +108,76 @@ fn valid_session(id: &str) -> Result<String, String> {
 /// The remaining command bodies arrive with their tasks (uninstall T052, doctor T051, show T047,
 /// purge T048); until then each reports that it is not built.
 fn run(command: &Command) -> ExitCode {
-    if matches!(command, Command::Install) {
-        return install();
+    match command {
+        Command::Install => install(),
+        Command::Show { session, json } => show_command(session.as_deref(), *json),
+        Command::Purge(scope) => purge_command(scope),
+        Command::Uninstall | Command::Doctor { .. } => {
+            eprintln!("hardcopy: {command:?} is not built yet in this version");
+            ExitCode::FAILURE
+        }
     }
-    eprintln!("hardcopy: {command:?} is not built yet in this version");
-    ExitCode::FAILURE
+}
+
+fn trail_dir() -> Option<std::path::PathBuf> {
+    let dir = paths::data_dir().map(|d| d.join("trail"));
+    if dir.is_none() {
+        eprintln!("hardcopy: USERPROFILE is not set, so the data folder is unknown");
+    }
+    dir
+}
+
+fn show_command(session: Option<&str>, json: bool) -> ExitCode {
+    let Some(dir) = trail_dir() else {
+        return ExitCode::FAILURE;
+    };
+    let Some(id) = session else {
+        let cwd = show::current_dir().unwrap_or_default();
+        let lines = show::list(&dir, &cwd);
+        if lines.is_empty() {
+            println!("No recorded sessions started in {cwd}");
+        }
+        for line in lines {
+            println!("{line}");
+        }
+        return ExitCode::SUCCESS;
+    };
+    let Some(s) = show::session(&dir, id) else {
+        eprintln!("hardcopy: no trail for session {id}");
+        return ExitCode::FAILURE;
+    };
+    if json {
+        for (raw, _) in s.read().0 {
+            println!("{raw}");
+        }
+    } else {
+        for line in show::print(&s) {
+            println!("{line}");
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+fn purge_command(scope: &Scope) -> ExitCode {
+    let Some(dir) = trail_dir() else {
+        return ExitCode::FAILURE;
+    };
+    let scope = match scope {
+        Scope::Session(id) => purge::Scope::Session(id),
+        Scope::Dir(path) => purge::Scope::Dir(path),
+        Scope::All => purge::Scope::All,
+    };
+    let report = purge::purge(&dir, &scope);
+    for (path, err) in &report.failed {
+        eprintln!("hardcopy: could not delete {} ({err})", path.display());
+    }
+    let s = if report.deleted == 1 { "" } else { "s" };
+    println!("Deleted {} file{s}.", report.deleted);
+    if report.failed.is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
 }
 
 fn install() -> ExitCode {

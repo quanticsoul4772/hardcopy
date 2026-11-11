@@ -140,13 +140,13 @@ purge without a scope removes nothing.
 
 ### Tests for User Story 3 (write first, must fail)
 
-- [ ] T045 [P] [US3] Show tests in `tests/cli.rs`: no arguments lists the sessions whose first entry's directory is the current directory, with id, start time and entry count including rotated files; a session that later moved directory stays listed under its first directory; with an id, rotated files are read oldest first, then the active file; each entry type prints its summary per FR-011 (session_start source, pre_compact trigger, post_compact trigger and summary, gap counts); with an id prints one line per entry (local time, event, summary of at most 80 characters, or edited path with removed and added counts) and the count of skipped invalid lines; `--json` prints raw entries; an unknown id exits 1; an invalid id exits 2
-- [ ] T046 [US3] Purge tests in `tests/cli.rs`: no scope deletes nothing and exits 2; an invalid session id exits 2; `--session`, `--dir` (sessions whose first entry's normalized directory is exactly that directory, not subdirectories) and `--all` delete active and rotated files, each lock file no process holds, and in-progress markers older than 30 seconds while leaving live ones; a file that cannot be deleted is named with its OS error while the rest are deleted, exit 1; extend `tests/write_locations.rs` to show and purge
+- [x] T045 [P] [US3] Show tests in `tests/cli.rs`: no arguments lists the sessions whose first entry's directory is the current directory, with id, start time and entry count including rotated files; a session that later moved directory stays listed under its first directory; with an id, rotated files are read oldest first, then the active file; each entry type prints its summary per FR-011 (session_start source, pre_compact trigger, post_compact trigger and summary, gap counts); with an id prints one line per entry (local time, event, summary of at most 80 characters, or edited path with removed and added counts) and the count of skipped invalid lines; `--json` prints raw entries; an unknown id exits 1; an invalid id exits 2
+- [x] T046 [US3] Purge tests in `tests/cli.rs`: no scope deletes nothing and exits 2; an invalid session id exits 2; `--session`, `--dir` (sessions whose first entry's normalized directory is exactly that directory, not subdirectories) and `--all` delete active and rotated files, each lock file no process holds, and in-progress markers older than 30 seconds while leaving live ones; a file that cannot be deleted is named with its OS error while the rest are deleted, exit 1; extend `tests/write_locations.rs` to show and purge
 
 ### Implementation for User Story 3
 
-- [ ] T047 [P] [US3] Implement `src/show.rs`
-- [ ] T048 [P] [US3] Implement `src/purge.rs`
+- [x] T047 [P] [US3] Implement `src/show.rs`
+- [x] T048 [P] [US3] Implement `src/purge.rs`
 
 **Checkpoint**: US3 passes independently of US4.
 

@@ -1,0 +1,180 @@
+//! `hardcopy show` (contracts/cli.md): list this folder's sessions, or print one session's trail.
+
+use crate::paths;
+use crate::time;
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+
+/// Longest summary shown per entry, in characters.
+const SUMMARY: usize = 80;
+
+/// One session's trail files and what they hold.
+#[derive(Debug)]
+pub struct Session {
+    pub id: String,
+    /// Rotated files oldest first, then the active file; only those that exist.
+    pub files: Vec<PathBuf>,
+}
+
+impl Session {
+    /// Every valid entry in order, with the raw line, and the count of invalid lines.
+    #[must_use]
+    pub fn read(&self) -> (Vec<(String, Value)>, usize) {
+        let mut entries = Vec::new();
+        let mut skipped = 0;
+        for file in &self.files {
+            let Ok(text) = std::fs::read_to_string(file) else {
+                continue;
+            };
+            for line in text.lines().filter(|l| !l.trim().is_empty()) {
+                match serde_json::from_str::<Value>(line) {
+                    Ok(v) if v.get("event").is_some() => entries.push((line.to_string(), v)),
+                    _ => skipped += 1,
+                }
+            }
+        }
+        (entries, skipped)
+    }
+
+    /// The normalized folder of the session's first entry.
+    #[must_use]
+    pub fn first_cwd(&self) -> Option<String> {
+        let (entries, _) = self.read();
+        entries
+            .first()
+            .and_then(|(_, v)| v["cwd"].as_str().map(str::to_string))
+    }
+}
+
+/// Every session with a trail file in `dir`, by id.
+#[must_use]
+pub fn sessions(dir: &Path) -> Vec<Session> {
+    let mut ids: Vec<String> = std::fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .filter_map(|e| e.ok()?.file_name().into_string().ok())
+                .filter(|n| {
+                    Path::new(n)
+                        .extension()
+                        .is_some_and(|x| x.eq_ignore_ascii_case("jsonl"))
+                })
+                .filter_map(|n| n.split('.').next().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    ids.sort();
+    ids.dedup();
+    ids.into_iter().filter_map(|id| session(dir, &id)).collect()
+}
+
+/// The session `id` in `dir`, or `None` when it has no trail file.
+#[must_use]
+pub fn session(dir: &Path, id: &str) -> Option<Session> {
+    let mut files: Vec<PathBuf> = (1..=crate::trail::KEEP)
+        .rev()
+        .map(|k| dir.join(format!("{id}.{k}.jsonl")))
+        .collect();
+    files.push(dir.join(format!("{id}.jsonl")));
+    files.retain(|f| f.is_file());
+    (!files.is_empty()).then(|| Session {
+        id: id.to_string(),
+        files,
+    })
+}
+
+/// Lines listing the sessions whose first entry's folder is `cwd` (normalized).
+#[must_use]
+pub fn list(dir: &Path, cwd: &str) -> Vec<String> {
+    let mut rows: Vec<(String, String)> = sessions(dir)
+        .into_iter()
+        .filter_map(|s| {
+            let (entries, _) = s.read();
+            let first = &entries.first()?.1;
+            if first["cwd"].as_str()? != cwd {
+                return None;
+            }
+            let ts = first["ts"].as_str().unwrap_or_default().to_string();
+            let line = format!("{}  {}  {} entries", s.id, local(&ts), entries.len());
+            Some((ts, line))
+        })
+        .collect();
+    rows.sort();
+    rows.into_iter().map(|(_, line)| line).collect()
+}
+
+/// One line per entry, then the skipped count when any line was invalid.
+#[must_use]
+pub fn print(session: &Session) -> Vec<String> {
+    let (entries, skipped) = session.read();
+    let mut lines: Vec<String> = entries
+        .iter()
+        .map(|(_, e)| {
+            let ts = e["ts"].as_str().unwrap_or_default();
+            let event = e["event"].as_str().unwrap_or_default();
+            format!("{}  {event}  {}", local(ts), summary(e))
+        })
+        .collect();
+    if skipped > 0 {
+        let s = if skipped == 1 { "" } else { "s" };
+        lines.push(format!("{skipped} invalid line{s} skipped"));
+    }
+    lines
+}
+
+fn local(ts: &str) -> String {
+    time::display_local(ts).unwrap_or_else(|| ts.to_string())
+}
+
+fn summary(e: &Value) -> String {
+    let s = |v: &Value| v.as_str().unwrap_or_default().to_string();
+    match e["event"].as_str().unwrap_or_default() {
+        "session_start" => s(&e["source"]),
+        "prompt" => short(&s(&e["prompt"]["text"])),
+        "stop" => short(&s(&e["message"]["text"])),
+        "tool" => {
+            let count = |k: &str| e["edit"][k].as_array().map_or(0, Vec::len);
+            format!(
+                "{} -{} +{}",
+                s(&e["edit"]["path"]),
+                count("removed"),
+                count("added")
+            )
+        }
+        "pre_compact" => s(&e["trigger"]),
+        "post_compact" => short(&format!(
+            "{}: {}",
+            s(&e["trigger"]),
+            s(&e["summary"]["text"])
+        )),
+        "gap" => format!(
+            "since {} until {}, {} faults, {} cut off",
+            local(&s(&e["gap"]["since"])),
+            local(&s(&e["gap"]["until"])),
+            e["gap"]["faults"],
+            e["gap"]["cut_off"]
+        ),
+        _ => String::new(),
+    }
+}
+
+/// One line of at most [`SUMMARY`] characters.
+fn short(text: &str) -> String {
+    let flat: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    if flat.chars().count() <= SUMMARY {
+        return flat;
+    }
+    let mut out: String = flat.chars().take(SUMMARY - 1).collect();
+    out.push('…');
+    out
+}
+
+/// The normalized current folder.
+#[must_use]
+pub fn current_dir() -> Option<String> {
+    std::env::current_dir()
+        .ok()
+        .map(|d| paths::normalize(&d.display().to_string()))
+}

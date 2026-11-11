@@ -91,3 +91,39 @@ fn install_and_hooks_write_only_to_listed_locations() {
             .any(|p| p.starts_with(home.join(".hardcopy").join("trail")))
     );
 }
+
+#[test]
+fn show_and_purge_write_nothing_and_delete_only_trail_files() {
+    let home = std::env::temp_dir().join(format!("hardcopy-writes-sp-{}", std::process::id()));
+    std::fs::create_dir_all(home.join(".claude")).expect("home");
+    std::fs::write(home.join("unrelated.txt"), "keep").expect("seed");
+    run(&home, &["prompt"], &fixture("prompt"));
+    let session: serde_json::Value = serde_json::from_slice(&fixture("prompt")).expect("json");
+    let id = session["session_id"].as_str().expect("id");
+    let mut before = BTreeMap::new();
+    snapshot(&home, &mut before);
+
+    run(&home, &["show"], b"");
+    run(&home, &["show", id], b"");
+    run(&home, &["show", id, "--json"], b"");
+    run(&home, &["purge", "--session", id], b"");
+
+    let mut after = BTreeMap::new();
+    snapshot(&home, &mut after);
+    for (p, meta) in &after {
+        assert_eq!(
+            before.get(p),
+            Some(meta),
+            "show or purge wrote {}",
+            p.display()
+        );
+    }
+    for p in before.keys().filter(|p| !after.contains_key(*p)) {
+        assert!(
+            p.starts_with(home.join(".hardcopy").join("trail")),
+            "purge deleted outside the trail folder: {}",
+            p.display()
+        );
+    }
+    assert!(after.contains_key(&home.join("unrelated.txt")));
+}
