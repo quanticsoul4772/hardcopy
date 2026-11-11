@@ -1,0 +1,46 @@
+# Contract: Hook Input and Output
+
+Claude Code runs Hardcopy once per hook event, in exec form, with the subcommand as the first
+argument and the event payload as JSON on stdin.
+
+## Subcommands and events
+
+| Subcommand | Claude Code event | Matcher | Mode | Trail event |
+|---|---|---|---|---|
+| `session-start` | SessionStart | `startup\|resume\|clear\|compact` | sync | `session_start` |
+| `prompt` | UserPromptSubmit | none | sync | `prompt` |
+| `guard` | PreToolUse | `Edit\|Write` | sync | `pre_tool` |
+| `tool` | PostToolUse | `Edit\|Write` | async | `tool` |
+| `stop` | Stop | none | sync | `stop` |
+| `pre-compact` | PreCompact | none | sync | `pre_compact` |
+| `post-compact` | PostCompact | none | async | `post_compact` |
+
+## Input
+
+- Read all of stdin as bytes; decode as UTF-8, replacing invalid sequences (spec FR-008).
+- Fields read: `session_id`, `cwd`, `hook_event_name`, and per event: `source`; `prompt`;
+  `tool_name` and `tool_input` (`file_path`, `old_string`, `new_string`, `content`);
+  `stop_hook_active` (string or boolean) and `last_assistant_message`; `trigger`;
+  `compact_summary`.
+- Unknown fields are ignored. A missing required field is a fault, not a crash.
+- `tool_response` is never read (spec FR-004).
+- Stop with `stop_hook_active` true records nothing and exits.
+
+## Output
+
+- **Normal case**: no stdout, exit code 0.
+- **Fault case**: exit code 0, and stdout is exactly one JSON object:
+
+```json
+{ "systemMessage": "Hardcopy could not record this event: <short reason>. Details in <data>\\errors.log." }
+```
+
+  The same fault is appended to the error log. This happens every time the fault occurs (spec
+  Clarifications).
+- Never exit code 2, never `permissionDecision`, never any other non-zero exit (constitution II).
+- Nothing else is ever printed to stdout, because Claude Code reads stdout as JSON.
+
+## Timing
+
+Timeouts in the hooks block: 5 seconds for sync hooks, 10 seconds for async. The trail lock waits
+at most 2 seconds, leaving the rest of the budget for parsing and writing.

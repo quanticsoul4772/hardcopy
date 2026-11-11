@@ -1,0 +1,112 @@
+# Research: Hook Core
+
+Phase 0 for feature 001. The five spikes from `docs/v1-brief.md` section 7 ran on the owner's
+Windows 11 machine on 2026-11-10 with Claude Code 2.1.322 and Rust 1.97.1. Spike code and logs
+stayed in the session scratchpad; nothing was committed or sent anywhere.
+
+## Spike 1: Does an exec-form hook resolve an extensionless path to the .exe?
+
+**Decision**: Yes. Hooks may point at the binary with or without `.exe`.
+
+**Evidence**: a throwaway project's `.claude/settings.json` registered two SessionStart hooks in
+exec form (`command` plus `args`, no `shell`), one pointing at `...\hcstub` and one at
+`...\hcstub.exe`. Both fired on `startup` and again on `resume`.
+
+**Consequence**: the plugin layout in feature 005 can point every hook at one extensionless path.
+The settings-file install in this feature writes the absolute `.exe` path.
+
+## Spike 2: How long does a Rust hook take on Windows 11?
+
+**Decision**: A stripped, LTO release binary meets the brief's budget with room to spare.
+
+**Evidence**: 200 spawns each of a 120 KB stub (reads stdin, appends one line, exits 0), payload
+piped on stdin, release profile `lto = "fat"`, `codegen-units = 1`, `strip = true`,
+`panic = "abort"`, `opt-level = "s"`:
+
+| Spawned from | Median | p95 | Max |
+|---|---|---|---|
+| PowerShell 5.1 harness | 7.2 ms | 11.1 ms | 69.6 ms |
+| PowerShell 7 harness | 10.5 ms | 20.4 ms | 33.0 ms |
+
+The brief estimated 15 to 30 ms. Real hooks add parsing, redaction, a lock and one append; the
+README latency table (SC-006) is measured on the finished binary.
+
+## Spike 3: How often does decision language appear mid-turn versus in the final message?
+
+**Decision**: Read the transcript tail at Stop for mid-turn text in feature 003, but treat it as
+a minor source; the final message carries most decisions.
+
+**Evidence**: 22 main-session transcripts, 8,300 turns, scanned locally with the corroborated rule
+(trigger phrase plus technical signal, or two trigger phrases); only counts were printed:
+
+| Measure | Count |
+|---|---|
+| Mid-turn assistant text blocks | 7,754 |
+| Decisions found mid-turn | 328 |
+| Final assistant messages | 8,300 |
+| Decisions found in final messages | 1,445 |
+| Turns whose only decision was mid-turn | 204 (2.5% of turns) |
+
+The same scan measured prompt sizes, which bears on the 16 KB cap chosen in the spec:
+
+| Measure | Value |
+|---|---|
+| Prompts | 10,728 |
+| Median | 94 bytes |
+| p95 | 8,686 bytes |
+| Max | 296,867 bytes |
+| Over 16 KB | 79 (0.7%) |
+
+Transcript file sizes across 4,392 files: median 0.46 MB, p95 1.7 MB, 9 files over 60 MB.
+Transcripts include tool output, which the trail never stores, so trails are smaller still. Five
+rotated 10 MB files per session should almost never delete anything.
+
+**Caveat**: the trigger list is the research list, not a tuned detector; feature 003 builds the
+labeled fixture and reports real precision and recall.
+
+## Spike 4: In what order do compaction events fire, and is CLAUDE.md re-read?
+
+**Decision**: SessionStart with `source=compact` fires before PostCompact, so re-injection in
+feature 002 cannot depend on PostCompact's output. CLAUDE.md is re-read after compaction.
+
+**Evidence**: a headless manual compaction (`claude -c -p "/compact"`, run with
+`MSYS_NO_PATHCONV=1` because Git Bash otherwise rewrites `/compact` into a file path) logged:
+
+1. PreCompact, `trigger=manual`
+2. SessionStart, `source=compact`
+3. PostCompact, `trigger=manual`
+4. InstructionsLoaded, `load_reason=compact`
+
+`claude -c` fired SessionStart once with `source=resume`, not `startup` then `resume`.
+
+**Not verified**: automatic compaction (`trigger=auto`) was not triggered.
+
+## Spike 5: Are the planned crates license-clean?
+
+**Decision**: Yes. No copyleft crate in the tree.
+
+**Evidence**: `cargo deny list` on a scratch project holding serde, serde_json, dunce and the three
+hashing candidates: every crate is MIT, Apache-2.0, CC0-1.0, MIT-0, BSL-1.0, Unlicense or
+Unicode-3.0. `cargo-about` is not installed; `cargo-deny` was used instead and is the tool the
+constitution names for CI.
+
+## Additional findings
+
+- **Concurrent writes interleave.** Parallel hook processes (several InstructionsLoaded hooks fire
+  within a millisecond) appending to one file with multiple writes produced mangled lines. The
+  trail needs a lock (decision below).
+- **Headless runs bill the API key.** `claude -p` used the `ANTHROPIC_API_KEY` in the environment,
+  not the claude.ai plan. Measurement scripts in feature 005 must say which account they bill.
+
+## Technical decisions made by the owner during planning
+
+| Question | Decision | Parallax scores |
+|---|---|---|
+| Hashing crate | `sha2` (SHA-256) | sha2 82, blake3 74, xxhash-rust 55 |
+| Editing `settings.json` | Format-preserving editor: `jsonc-parser` 0.34 with the `cst` feature (MIT, no dependencies), byte-identical round trip | 68, re-serialize 62, hand-written 55 |
+| Concurrent trail writes | Exclusive `std::fs::File` lock around each append and rotation, bounded wait, visible fault on timeout | 86, file per entry 58, single append 45 |
+
+`jsonc-parser` verification: crates.io lists 0.34.0, MIT, repository `dprint/jsonc-parser`; its
+`cst` module documentation states it "keeps every comment and every piece of whitespace, so a
+document can be edited and written back out". Whether removing appended entries restores the exact
+original bytes in every layout is not yet verified and is the first test in the tasks.

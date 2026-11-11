@@ -142,7 +142,7 @@ State that it is one lab run. Do not extrapolate to quota percentages. Quote use
 | Decision record fields | `D:\Projects\agent-harness-v2\specs\rawcell-extracted-patterns.md` | Trim to the eight fields above. |
 | Release matrix | `mcp-reasoning/.github/workflows/release.yml` | Add Windows as the only tested target. |
 
-Drop from the Parallax lock file: z3, evalexpr, reqwest, rustls, opentelemetry, rmcp, schemars, jsonschema, sqlx, tokio. Approved runtime crate set for v1 (constitution Principle X): `serde`, `serde_json`, `dunce`, one hashing crate. Relax `print_stdout = "deny"` for a binary whose contract is stdout JSON.
+Drop from the Parallax lock file: z3, evalexpr, reqwest, rustls, opentelemetry, rmcp, schemars, jsonschema, sqlx, tokio. Approved runtime crate set for v1 (constitution Principle X): `serde`, `serde_json`, `dunce`, `sha2` (chosen 2026-11-10 as the hashing crate), and `jsonc-parser` with the `cst` feature (added 2026-11-10 for byte-preserving settings edits; see `specs/001-hook-core/plan.md` Complexity Tracking). Relax `print_stdout = "deny"` for a binary whose contract is stdout JSON.
 
 New code with no existing source: removed-line reversion check, NOW.md maintainer, DECISIONS.md maintainer and promote. A few hundred lines on top of the ported core.
 

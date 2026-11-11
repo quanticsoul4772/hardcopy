@@ -231,8 +231,9 @@ run uninstall and compare the settings file to its pre-install state.
 - **SC-003**: Every injected fault produces a visible message in the session and an error log
   entry.
 - **SC-004**: Every planted sample from the known secret pattern set is absent from the trail.
-- **SC-005**: After install followed by uninstall, the settings file is identical to its
-  pre-install content.
+- **SC-005**: After install followed by uninstall, the settings file is byte-identical to its
+  pre-install content, except that an empty `hooks` object or empty event array present before
+  install is removed.
 - **SC-006**: Hook overhead per event is measured on Windows 11 and published in the README.
 
 ## Assumptions
