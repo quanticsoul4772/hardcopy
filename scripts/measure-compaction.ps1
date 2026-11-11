@@ -38,6 +38,15 @@ if ($Dist) { $Dist = (Resolve-Path $Dist).Path }
 
 New-Item -ItemType Directory -Force $Out | Out-Null
 $runDir = Join-Path (Resolve-Path $Out).Path "arm-$Arm-run-$Run"
+# Claude Code reads CLAUDE.md and .claude\CLAUDE.md in every parent folder of the project, so a
+# run under, for example, the user's profile would carry that user's instructions into both arms.
+$dir = Split-Path $runDir
+while ($dir) {
+    foreach ($f in 'CLAUDE.md', '.claude\CLAUDE.md') {
+        if (Test-Path (Join-Path $dir $f)) { throw "$(Join-Path $dir $f) would load into the measured sessions; choose an -Out folder with no CLAUDE.md above it" }
+    }
+    $dir = Split-Path $dir
+}
 if ((Test-Path $runDir) -and (Get-ChildItem -Force $runDir | Select-Object -First 1)) { throw "$runDir is not empty" }
 $profileDir = Join-Path $runDir 'profile'
 $project = Join-Path $runDir 'project'
