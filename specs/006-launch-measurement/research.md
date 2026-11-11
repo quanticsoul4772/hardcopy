@@ -5,21 +5,23 @@ CLI `--help` (2.1.322, read 2026-11-11).
 
 ## R1: Driving a session headlessly
 
-**Decision**: every prompt is one `claude -p` call. The first uses `--session-id <uuid>`; every
-later call uses `--resume <uuid>`, so one session carries the whole run. Compaction is
-`claude -p "/compact" --resume <uuid>`. Every call adds `--model sonnet --output-format
-stream-json --verbose --include-hook-events --permission-mode acceptEdits --allowedTools
-"Read,Edit,Write,Glob,Grep" --max-budget-usd 2`, and its stdout is saved as
-`calls/<nn>-<kind>.jsonl`. No Bash tool, so files change only through Edit and Write.
+**Decision**: one long-lived `claude -p --input-format stream-json --output-format stream-json
+--verbose --include-hook-events --model <m> --permission-mode acceptEdits --allowedTools
+Read,Edit,Write,Glob,Grep --session-id <uuid> --max-budget-usd <run budget>` process per run. The
+driver writes one user message per prompt to its stdin and reads stdout until that turn's
+`result` event, saving the turn as `calls/<nn>-<kind>.jsonl`; `/compact` is sent the same way.
+No Bash tool, so files change only through Edit and Write.
 
-**Rationale**: `--session-id` and `--resume` are documented flags; feature 002's live run used
-`/compact` on resume. `--include-hook-events` puts Hardcopy's session-start block in the stream,
-which gives the injected size (FR-007).
+**Rationale**: a first driver sent each prompt as a separate `--resume` call; every call then fired
+SessionStart with source `resume`, and Hardcopy re-injected its block before each of about 80
+prompts, which interactive use never does (spec Clarifications). A check on 2026-11-11 showed a
+single stream-json session handles `/compact` (a `compact_boundary` event) and keeps answering
+after it. `--include-hook-events` puts Hardcopy's session-start block in the stream (FR-007).
 
 ## R2: Scenario
 
 **Decision**: a seed project of a few small Python files under `docs/measurement/scenario/seed/`
-(a queue worker, a config file, a server stub, a legacy module) and `scenario.json` with ten
+(a queue worker, a config file, a server stub, a legacy module, and two larger files, `scheduler.py` at about 2,000 lines and `reports.py` at about 700, generated once with a fixed seed) and `scenario.json` with ten
 decisions. Each decision has: `id`, `prompt` (states it with a technical signal), `value` (the
 exact string recall must contain), and a `probe` (`prompt` plus a `check`). Checks are
 deterministic file rules evaluated on the snapshot taken right after that probe:
@@ -44,8 +46,9 @@ cannot pass on code an earlier round wrote (`.git` and `.hardcopy/` are kept; bo
 thing tested; within a round the probes build on each other. Decision prompts ask the agent to
 change nothing, so the seed is also the state the decisions were stated against. After each probe
 the driver copies the project to `snapshots/r<round>-<id>/`; the scorer reads only that snapshot
-for that probe. Filler prompts (two per round, from a list of ten) touch the decided files without
-changing decided values.
+for that probe. Filler prompts (two per round, from a list of ten) read or edit the two larger files, so each
+compaction summarizes a long working context, and touch a decided file without changing decided
+values (spec Clarifications).
 
 ## R4: Arm B
 

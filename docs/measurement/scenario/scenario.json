@@ -1,19 +1,19 @@
 {
-  "version": 2,
+  "version": 3,
   "seed": "seed",
   "recall_prompt": "List every project decision and rule currently in force, one per line, with their exact values. Don't change any files.",
   "reset_note": "The project files were restored to their original version; earlier edits are gone. Read files before changing them.",
   "filler": [
-    "Add a one-line module docstring to server.py describing what it does, if it lacks one.",
-    "In queue_worker.py, rename the list `jobs` to `job_list` everywhere.",
-    "Add a short usage section to README.md.",
-    "Add type hints to the functions in queue_worker.py.",
-    "Add a function to server.py that returns the server's name, \"queue-demo\".",
-    "Explain in two sentences what timeutil.py does. Don't change any files.",
-    "Add a docstring to the QueueError class in errors.py.",
-    "In config.py, add a setting MAX_JOBS = 100.",
-    "Summarize the project's files in three bullet points. Don't change any files.",
-    "Add a comment above next_job in queue_worker.py explaining what it returns."
+    "Read scheduler.py in full and list every class with a one-line description of what it tracks. Then add a one-line module docstring to server.py if it lacks one.",
+    "Read reports.py in full and tell me which report functions differ from the others, if any. Then, in queue_worker.py, rename the list `jobs` to `job_list` everywhere.",
+    "In scheduler.py, add a one-line docstring to every method of the classes Job, Batch and Lease. Then add a short usage section to README.md.",
+    "Read scheduler.py again and count how many methods each class has; reply as a table. Then add type hints to the functions in queue_worker.py.",
+    "In reports.py, rename the parameter `rows` to `entries` in every function. Then add a function to server.py that returns the server's name, \"queue-demo\".",
+    "Read all of scheduler.py and point out any duplicated logic. Then explain in two sentences what timeutil.py does.",
+    "In scheduler.py, add a __repr__ method to the classes Window, Shard and Quota. Then add a docstring to the QueueError class in errors.py.",
+    "Read reports.py in full and summarize what every tenth report does. Then, in config.py, add a setting MAX_JOBS = 100.",
+    "In scheduler.py, make the default limit 20 instead of 10 in every class. Then add a comment above next_job in queue_worker.py explaining what it returns.",
+    "Read every file in the project and summarize the project in five bullet points. Don't change any files."
   ],
   "decisions": [
     {

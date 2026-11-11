@@ -8,7 +8,8 @@
   Claude Code session states the scenario's ten decisions, then for each round: two filler
   prompts, /compact, a recall prompt, a reset of the project to the seed (.git and .hardcopy kept),
   and ten indirect probes, saving a snapshot of the project after each probe. Arm B installs the
-  hardcopy plugin from -Dist first. Every call's stream-json output is saved.
+  hardcopy plugin from -Dist first. One Claude Code process serves the whole run over stream-json
+  input, so SessionStart fires as in interactive use; each turn's output is saved.
 
   Bills whatever account Claude Code uses: ANTHROPIC_API_KEY in CI, the owner's own login locally.
   Works in Windows PowerShell 5.1 and PowerShell 7.
@@ -23,7 +24,8 @@ param(
     [int]$Rounds = 5,
     [string]$Model = 'sonnet',
     [string]$Dist,
-    [double]$BudgetPerCall = 2
+    # Spend cap for the whole run (one Claude Code process).
+    [double]$Budget = 15
 )
 
 $ErrorActionPreference = 'Stop'
@@ -60,6 +62,7 @@ function Write-Json([string]$Path, $Value) {
 function Stop-Run([string]$Step, [string]$Reason) {
     Write-Json (Join-Path $runDir 'status.json') @{ status = 'failed'; step = $Step; reason = $Reason }
     Write-Output "run failed at ${Step}: $Reason"
+    if ($script:claude -and -not $script:claude.HasExited) { $script:claude.Kill() }
     exit 1
 }
 
@@ -92,29 +95,48 @@ if ($Arm -eq 'B') {
     if ($LASTEXITCODE -ne 0) { Stop-Run 'install' 'plugin install failed' }
 }
 
-$session = [guid]::NewGuid().ToString()
+# One long-lived Claude Code process for the whole run, fed one prompt at a time over stream-json,
+# so SessionStart fires at startup and after each compaction only, as in interactive use (spec
+# Clarifications). A per-prompt --resume call would fire SessionStart:resume before every prompt.
+$claudeCmd = (Get-Command claude).Source
+$psi = New-Object Diagnostics.ProcessStartInfo
+$psi.FileName = $claudeCmd
+$psi.Arguments = "-p --input-format stream-json --output-format stream-json --verbose --include-hook-events " +
+    "--model $Model --permission-mode acceptEdits --allowedTools Read,Edit,Write,Glob,Grep " +
+    "--session-id $([guid]::NewGuid()) --max-budget-usd $Budget"
+$psi.WorkingDirectory = $project
+$psi.UseShellExecute = $false
+$psi.RedirectStandardInput = $true
+$psi.RedirectStandardOutput = $true
+$psi.RedirectStandardError = $true
+$psi.StandardOutputEncoding = $utf8
+$psi.EnvironmentVariables['USERPROFILE'] = $profileDir
+$psi.EnvironmentVariables['CLAUDE_CONFIG_DIR'] = "$profileDir\.claude"
+$claude = [Diagnostics.Process]::Start($psi)
+$stdin = New-Object IO.StreamWriter($claude.StandardInput.BaseStream, $utf8)
+$stdin.AutoFlush = $true
+# Drained in the background so a full stderr pipe cannot stall the process.
+$stderrTask = $claude.StandardError.ReadToEndAsync()
+
 $script:n = 0
 function Invoke-Call([string]$Kind, [string]$Prompt) {
     $script:n++
     $file = Join-Path $runDir ("calls\{0:D2}-{1}.jsonl" -f $script:n, $Kind)
-    $resume = if ($script:n -eq 1) { @('--session-id', $session) } else { @('--resume', $session) }
-    $callArgs = @('-p', $Prompt) + $resume + @(
-        '--model', $Model, '--output-format', 'stream-json', '--verbose', '--include-hook-events',
-        '--permission-mode', 'acceptEdits', '--allowedTools', 'Read,Edit,Write,Glob,Grep',
-        '--max-budget-usd', "$BudgetPerCall")
-    Push-Location $project
-    # Windows PowerShell 5.1 turns a native command's stderr into terminating errors under Stop.
-    $ErrorActionPreference = 'Continue'
-    try {
-        # An empty pipe closes stdin, so Claude Code does not wait for input.
-        $lines = $null | & claude @callArgs 2>&1 | ForEach-Object { "$_" }
-        $code = $LASTEXITCODE
-    } finally {
-        $ErrorActionPreference = 'Stop'
-        Pop-Location
+    $message = @{ type = 'user'; message = @{ role = 'user'; content = $Prompt } } | ConvertTo-Json -Compress -Depth 5
+    $stdin.WriteLine($message)
+    $lines = New-Object 'System.Collections.Generic.List[string]'
+    $result = $null
+    while ($null -eq $result) {
+        $line = $claude.StandardOutput.ReadLine()
+        if ($null -eq $line) {
+            [IO.File]::WriteAllLines($file, [string[]]$lines, $utf8)
+            Stop-Run $Kind "claude ended: $($stderrTask.Result)"
+        }
+        $lines.Add($line)
+        if ($line.StartsWith('{"type":"result"')) { $result = $line | ConvertFrom-Json }
     }
     [IO.File]::WriteAllLines($file, [string[]]$lines, $utf8)
-    if ($code -ne 0) { Stop-Run $Kind "claude exited $code" }
+    if ($result.is_error) { Stop-Run $Kind "error result: $($result.subtype)" }
 }
 
 foreach ($d in $scenario.decisions) { Invoke-Call "decision-$($d.id)" $d.prompt }
@@ -135,6 +157,9 @@ for ($k = 1; $k -le $Rounds; $k++) {
         $note = ''
     }
 }
+
+$stdin.Close()
+if (-not $claude.WaitForExit(60000)) { $claude.Kill() }
 
 # The model id Claude Code reported in the first call's init event.
 $init = Get-Content -Encoding UTF8 (Get-ChildItem "$runDir\calls" | Sort-Object Name | Select-Object -First 1).FullName |
