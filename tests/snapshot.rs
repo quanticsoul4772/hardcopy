@@ -457,3 +457,99 @@ fn a_folder_with_nothing_recorded_gets_nothing() {
         );
     }
 }
+
+// User Story 3: dropped items.
+
+fn post_compact(home: &Path, session: &str, summary: &str) -> Output {
+    run(
+        home,
+        "post-compact",
+        &json!({"session_id": session, "cwd": CWD, "trigger": "manual", "compact_summary": summary}),
+    )
+}
+
+fn last_post_compact(home: &Path, session: &str) -> Value {
+    std::fs::read_to_string(home.join(format!(".hardcopy/trail/{session}.jsonl")))
+        .expect("trail")
+        .lines()
+        .rev()
+        .map(|l| serde_json::from_str::<Value>(l).expect("entry"))
+        .find(|e| e["event"] == "post_compact")
+        .expect("a post_compact entry")
+}
+
+#[test]
+fn post_compact_records_exactly_the_items_the_summary_dropped() {
+    let home = sandbox();
+    worked(&home, "s1");
+    pre_compact(&home, "s1");
+    post_compact(&home, "s1", "We agreed the timeout stays at 5 seconds.");
+    let dropped = last_post_compact(&home, "s1")["dropped"].clone();
+    let texts: Vec<&str> = dropped
+        .as_array()
+        .expect("dropped list")
+        .iter()
+        .filter_map(|d| d["text"].as_str())
+        .collect();
+    assert_eq!(texts.len(), 2, "{texts:?}");
+    assert!(
+        texts.iter().any(|t| t.contains("new dependencies")),
+        "{texts:?}"
+    );
+    assert!(texts.iter().any(|t| t.contains("serde")), "{texts:?}");
+}
+
+#[test]
+fn a_summary_that_keeps_everything_records_an_empty_list() {
+    let home = sandbox();
+    worked(&home, "s1");
+    pre_compact(&home, "s1");
+    post_compact(
+        &home,
+        "s1",
+        "The timeout is 5 seconds; never add new dependencies; we chose serde over miniserde.",
+    );
+    assert_eq!(last_post_compact(&home, "s1")["dropped"], json!([]));
+}
+
+#[test]
+fn without_a_snapshot_dropped_is_absent() {
+    let home = sandbox();
+    prompt(&home, "s1", "hello");
+    post_compact(&home, "s1", "summary");
+    assert!(last_post_compact(&home, "s1").get("dropped").is_none());
+}
+
+#[test]
+fn an_unreadable_snapshot_at_post_compact_is_shown_logged_and_recorded_without_dropped() {
+    let home = sandbox();
+    worked(&home, "s1");
+    pre_compact(&home, "s1");
+    std::fs::write(snapshot_path(&home), "{ not json").expect("corrupt");
+    let out = post_compact(&home, "s1", "summary");
+    let v: Value = serde_json::from_str(stdout(&out).trim()).expect("fault JSON");
+    assert!(
+        v["systemMessage"]
+            .as_str()
+            .expect("message")
+            .contains("snapshot unreadable")
+    );
+    assert!(last_post_compact(&home, "s1").get("dropped").is_none());
+    let log = std::fs::read_to_string(home.join(".hardcopy/errors.log")).expect("log");
+    assert!(log.contains("snapshot unreadable"), "{log}");
+}
+
+#[test]
+fn the_recorded_post_compact_fixture_runs_without_a_fault() {
+    let home = sandbox();
+    let payload: Value = serde_json::from_slice(
+        &std::fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/payloads/post-compact-manual.json"),
+        )
+        .expect("fixture"),
+    )
+    .expect("json");
+    let out = run(&home, "post-compact", &payload);
+    assert!(stdout(&out).trim().is_empty(), "{}", stdout(&out));
+}

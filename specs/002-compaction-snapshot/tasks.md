@@ -100,11 +100,11 @@ instruction block names them, and the injected block shows each with provenance 
 
 ### Tests (write first, must fail)
 
-- [ ] T018 [P] [US3] Binary tests in `tests/snapshot.rs`: `post-compact` with this session's snapshot and a summary that omits a known set of constraints and options records exactly that set in the entry's `dropped`; a summary keeping every item records `dropped: []`; with no snapshot for the session the field is absent; the recorded `post-compact-manual` fixture runs without a fault; with the snapshot unreadable, `post-compact` exits 0, shows and logs the fault, and records its entry without `dropped`
-- [ ] T019 [P] [US3] CLI tests in `tests/cli.rs`: `show <id>` ends a `post_compact` line with "dropped N" and lists each dropped item on an indented line of at most 80 characters; `purge --session` deletes the snapshot whose `session` is that id, `--dir` that folder's snapshot, `--all` every snapshot; an undeletable snapshot is named with its OS error and exit 1; extend `tests/write_locations.rs` so pre-compact and session-start write only under `<data>/snapshot/` besides 001's locations
-- [ ] T020 [US3] Implement the comparison in `post-compact` in `src/hook.rs` using `src/kept.rs` to pass T018
-- [ ] T021 [P] [US3] Implement the dropped-item lines in `src/show.rs` to pass T019
-- [ ] T022 [P] [US3] Implement snapshot deletion in `src/purge.rs` to pass T019
+- [x] T018 [P] [US3] Binary tests in `tests/snapshot.rs`: `post-compact` with this session's snapshot and a summary that omits a known set of constraints and options records exactly that set in the entry's `dropped`; a summary keeping every item records `dropped: []`; with no snapshot for the session the field is absent; the recorded `post-compact-manual` fixture runs without a fault; with the snapshot unreadable, `post-compact` exits 0, shows and logs the fault, and records its entry without `dropped`
+- [x] T019 [P] [US3] CLI tests in `tests/cli.rs`: `show <id>` ends a `post_compact` line with "dropped N" and lists each dropped item on an indented line of at most 80 characters; `purge --session` deletes the snapshot whose `session` is that id, `--dir` that folder's snapshot, `--all` every snapshot; an undeletable snapshot is named with its OS error and exit 1; extend `tests/write_locations.rs` so pre-compact and session-start write only under `<data>/snapshot/` besides 001's locations
+- [x] T020 [US3] Implement the comparison in `post-compact` in `src/hook.rs` using `src/kept.rs` to pass T018
+- [x] T021 [P] [US3] Implement the dropped-item lines in `src/show.rs` to pass T019
+- [x] T022 [P] [US3] Implement snapshot deletion in `src/purge.rs` to pass T019
 
 **Checkpoint**: all three stories pass.
 

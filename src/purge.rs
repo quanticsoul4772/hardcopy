@@ -58,16 +58,53 @@ pub fn purge(dir: &Path, scope: &Scope) -> Report {
             paths.push(lock);
         }
         for path in paths {
-            match std::fs::remove_file(&path) {
-                Ok(()) => report.deleted += 1,
-                // Already gone, for example a marker its own hook removed on exit.
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                Err(e) => report.failed.push((path, e)),
-            }
+            remove(&mut report, path);
         }
         drop(held);
     }
+    for path in snapshots(dir, scope) {
+        remove(&mut report, path);
+    }
     report
+}
+
+fn remove(report: &mut Report, path: PathBuf) {
+    match std::fs::remove_file(&path) {
+        Ok(()) => report.deleted += 1,
+        // Already gone, for example a marker its own hook removed on exit.
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => report.failed.push((path, e)),
+    }
+}
+
+/// Feature 002 snapshots in scope, from the `snapshot` folder beside the trail folder: the one
+/// whose `session` is the id, the folder's own, or all of them.
+fn snapshots(trail_dir: &Path, scope: &Scope) -> Vec<PathBuf> {
+    let Some(dir) = trail_dir.parent().map(|d| d.join("snapshot")) else {
+        return Vec::new();
+    };
+    if let Scope::Dir(path) = scope {
+        let key = crate::paths::cwd_key(&crate::paths::normalize(path));
+        let p = crate::snapshot::path(&dir, &key);
+        return if p.is_file() { vec![p] } else { Vec::new() };
+    }
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| {
+            p.extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("json"))
+        })
+        .filter(|p| match scope {
+            Scope::Session(id) => std::fs::read(p)
+                .ok()
+                .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+                .is_some_and(|v| v["session"] == *id),
+            _ => true,
+        })
+        .collect()
 }
 
 /// Every session id with any file in `dir`: the file name up to its first dot.
