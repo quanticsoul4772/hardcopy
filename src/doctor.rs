@@ -333,7 +333,12 @@ pub fn git_bash(
     if exists(&default) {
         return Some(default);
     }
-    on_path("bash.exe", path_var, exists)
+    // The bash.exe in System32 is the WSL launcher, not Git Bash.
+    let not_system32 = |p: &Path| {
+        let dir = p.parent().map(|d| d.to_string_lossy().to_lowercase());
+        !dir.is_some_and(|d| d.trim_end_matches('\\').ends_with(r"\windows\system32")) && exists(p)
+    };
+    on_path("bash.exe", path_var, &not_system32)
 }
 
 /// PowerShell 5.1 under `%SystemRoot%`.
@@ -448,6 +453,21 @@ mod tests {
             Some(PathBuf::from(r"E:\other\bash.exe"))
         );
         assert_eq!(git_bash(None, &none, None), None);
+    }
+
+    #[test]
+    fn the_wsl_launcher_in_system32_is_not_git_bash() {
+        let wsl = |p: &Path| {
+            p == Path::new(r"C:\Windows\system32\bash.exe")
+                || p == Path::new(r"E:\git\bin\bash.exe")
+        };
+        let only_wsl = Some(OsString::from(r"C:\Windows\system32;D:\bin"));
+        assert_eq!(git_bash(None, &wsl, only_wsl), None);
+        let both = Some(OsString::from(r"C:\WINDOWS\System32;E:\git\bin"));
+        assert_eq!(
+            git_bash(None, &wsl, both),
+            Some(PathBuf::from(r"E:\git\bin\bash.exe"))
+        );
     }
 
     #[test]
