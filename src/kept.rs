@@ -126,20 +126,30 @@ fn is_identifier(t: &str) -> bool {
     let inner_capital =
         t.chars().skip(1).any(char::is_uppercase) && t.chars().any(char::is_lowercase);
     let joined = t.trim_matches(|c: char| c == '_' || c == '.');
-    inner_capital
-        || joined.contains('_')
-        || (joined.contains('.')
-            && joined
-                .chars()
-                .all(|c| c.is_alphanumeric() || c == '.' || c == '_'))
+    // Dotted names need two or more characters per part, so "e.g" and "i.e" are not values.
+    let dotted = joined.contains('.')
+        && joined.split('.').all(|part| {
+            part.chars().count() >= 2 && part.chars().all(|c| c.is_alphanumeric() || c == '_')
+        });
+    inner_capital || joined.contains('_') || dotted
 }
 
 /// Whether `needle` occurs in `hay` with no letter or digit on either side.
+/// A `.`, `,` or `-` touching a digit joins it to the match, so "5" is not found in "1.5", "-5"
+/// or "5.5"; a sentence-ending period still counts as a boundary.
 fn present(hay: &str, needle: &str) -> bool {
     hay.match_indices(needle).any(|(i, _)| {
-        let before = hay[..i].chars().next_back();
-        let after = hay[i + needle.len()..].chars().next();
-        !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
+        let before: Vec<char> = hay[..i].chars().rev().take(2).collect();
+        let mut after = hay[i + needle.len()..].chars();
+        let (a1, a2) = (after.next(), after.next());
+        let joins = |c: char| matches!(c, '.' | ',' | '-');
+        let digit = |c: Option<&char>| c.is_some_and(char::is_ascii_digit);
+        let bad_before = before.first().is_some_and(|c| {
+            c.is_alphanumeric() || (joins(*c) && (*c == '-' || digit(before.get(1))))
+        });
+        let bad_after =
+            a1.is_some_and(|c| c.is_alphanumeric() || (joins(c) && c != '-' && digit(a2.as_ref())));
+        !bad_before && !bad_after
     })
 }
 
@@ -165,6 +175,27 @@ mod tests {
             assert!(v.iter().any(|x| x == want), "missing {want}: {v:?}");
         }
         assert!(!v.iter().any(|x| x == "timeout"), "{v:?}");
+    }
+
+    #[test]
+    fn a_number_inside_a_decimal_or_after_a_minus_is_not_kept() {
+        let item = "The timeout must be 5 seconds.";
+        assert!(!is_kept(item, "The timeout is now 1.5 seconds."));
+        assert!(!is_kept("Use 5 workers.", "Use -5 workers."));
+        assert!(
+            is_kept(item, "Timeout: 5 seconds."),
+            "a sentence end still matches"
+        );
+    }
+
+    #[test]
+    fn abbreviations_are_not_exact_values() {
+        assert!(exact_values("Never use globals, e.g. statics, i.e. none.").is_empty());
+        assert!(
+            exact_values("Use serde.json here.")
+                .iter()
+                .any(|v| v == "serde.json")
+        );
     }
 
     #[test]

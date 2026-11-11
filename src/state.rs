@@ -121,7 +121,8 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
     let mut sentences: Vec<Item> = Vec::new();
     let mut files: Vec<Item> = Vec::new();
     let mut reverted: Vec<Item> = Vec::new();
-    let mut added: HashMap<String, Vec<(String, HashSet<String>)>> = HashMap::new();
+    let mut changes: HashMap<String, Vec<Change>> = HashMap::new();
+    let trivial = trivial_lines();
     let mut latest_prompt: Option<(String, String)> = None;
     let mut latest_reply: Option<(String, String)> = None;
 
@@ -150,23 +151,39 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
                         })
                         .unwrap_or_default()
                 };
-                let removed = set("removed");
-                let earlier = added.entry(path.clone()).or_default();
-                earlier.retain(|(when, lines)| {
-                    if lines.is_disjoint(&removed) {
+                let (removed, added) = (set("removed"), set("added"));
+                let earlier = changes.entry(path.clone()).or_default();
+                earlier.retain(|c| {
+                    // Undone: this edit removes lines that change introduced and brings back
+                    // lines it replaced.
+                    if c.introduced.is_disjoint(&removed) || c.replaced.is_disjoint(&added) {
                         return true;
                     }
-                    let at = crate::time::display_local(when)
-                        .map_or_else(|| when.clone(), |t| t.chars().skip(11).take(5).collect());
                     reverted.push(Item::new(
                         Kind::Reverted,
-                        format!("Change to {path} made at {at} was undone"),
+                        format!(
+                            "Edit to {path} at {} was undone at {}",
+                            hhmm(&c.ts),
+                            hhmm(ts)
+                        ),
                         Source::Edit,
                         ts,
                     ));
                     false
                 });
-                earlier.push((ts.to_string(), set("added")));
+                // Lines on both sides are unchanged context; blank and bracket-only lines say
+                // nothing about intent.
+                let meaningful = |a: &HashSet<String>, b: &HashSet<String>| -> HashSet<String> {
+                    a.difference(b)
+                        .filter(|f| !trivial.contains(*f))
+                        .cloned()
+                        .collect()
+                };
+                earlier.push(Change {
+                    ts: ts.to_string(),
+                    introduced: meaningful(&added, &removed),
+                    replaced: meaningful(&removed, &added),
+                });
                 files.retain(|f| f.text != path);
                 files.push(Item::new(Kind::File, path, Source::Edit, ts));
             }
@@ -193,6 +210,28 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
         out.push(next);
     }
     out
+}
+
+/// One Edit or Write on a path, for revert detection.
+struct Change {
+    ts: String,
+    introduced: HashSet<String>,
+    replaced: HashSet<String>,
+}
+
+/// Fingerprints of lines too common to show intent.
+fn trivial_lines() -> HashSet<String> {
+    [
+        "", "}", "{", ")", "(", "]", "[", "};", ");", "});", "},", "],",
+    ]
+    .iter()
+    .map(|l| crate::fingerprint::line(l))
+    .collect()
+}
+
+fn hhmm(ts: &str) -> String {
+    crate::time::display_local(ts)
+        .map_or_else(|| ts.to_string(), |t| t.chars().skip(11).take(5).collect())
 }
 
 /// The last unchecked checkbox in the latest reply, otherwise the first line of the latest prompt.
@@ -357,23 +396,63 @@ mod tests {
     }
 
     #[test]
-    fn a_later_edit_removing_added_lines_marks_a_revert() {
+    fn a_later_edit_restoring_what_an_earlier_edit_replaced_is_a_revert() {
         let items = from_entries(&[
-            edit("2026-11-11T10:00:00.000Z", r"c:\w\a.rs", &[], &["f1", "f2"]),
-            edit("2026-11-11T10:05:00.000Z", r"c:\w\b.rs", &["f1"], &[]),
-            edit("2026-11-11T10:09:00.000Z", r"c:\w\a.rs", &["f2"], &["f3"]),
+            edit(
+                "2026-11-11T10:00:00.000Z",
+                r"c:\w\a.rs",
+                &["old1"],
+                &["new1"],
+            ),
+            edit(
+                "2026-11-11T10:05:00.000Z",
+                r"c:\w\b.rs",
+                &["new1"],
+                &["old1"],
+            ),
+            edit(
+                "2026-11-11T10:09:00.000Z",
+                r"c:\w\a.rs",
+                &["new1"],
+                &["old1"],
+            ),
         ]);
         let r = of(&items, Kind::Reverted);
         assert_eq!(r.len(), 1, "{items:?}");
         assert!(
-            r[0].text.contains(r"c:\w\a.rs") && r[0].text.contains("undone"),
+            r[0].text.starts_with(r"Edit to c:\w\a.rs at "),
             "{}",
             r[0].text
         );
+        assert!(r[0].text.contains(" was undone at "), "{}", r[0].text);
         assert_eq!(
             (r[0].source, r[0].ts.as_str()),
             (Source::Edit, "2026-11-11T10:09:00.000Z")
         );
+    }
+
+    #[test]
+    fn refining_a_line_or_touching_shared_context_is_not_a_revert() {
+        let brace = crate::fingerprint::line("}");
+        let blank = crate::fingerprint::line("");
+        let items = from_entries(&[
+            // Edit 1: context `ctx`, a brace and a blank line around `x` -> `y`.
+            edit(
+                "t1",
+                r"c:\w\a.rs",
+                &["ctx", &brace, &blank, "x"],
+                &["ctx", &brace, &blank, "y"],
+            ),
+            // Edit 2 removes the shared context, the brace and the blank line, and refines `y`.
+            edit("t2", r"c:\w\a.rs", &["ctx", &brace, &blank, "y"], &["z"]),
+        ]);
+        assert!(of(&items, Kind::Reverted).is_empty(), "{items:?}");
+        // A trivial line restored is not a revert either.
+        let items = from_entries(&[
+            edit("t1", r"c:\w\a.rs", &[&brace], &["n"]),
+            edit("t2", r"c:\w\a.rs", &["n"], &[&brace]),
+        ]);
+        assert!(of(&items, Kind::Reverted).is_empty(), "{items:?}");
     }
 
     #[test]

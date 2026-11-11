@@ -553,3 +553,24 @@ fn the_recorded_post_compact_fixture_runs_without_a_fault() {
     let out = run(&home, "post-compact", &payload);
     assert!(stdout(&out).trim().is_empty(), "{}", stdout(&out));
 }
+
+#[test]
+fn a_current_snapshot_is_used_instead_of_the_trail() {
+    let home = sandbox();
+    worked(&home, "s1");
+    let key = hardcopy::paths::cwd_key(&hardcopy::paths::normalize(CWD));
+    std::fs::create_dir_all(home.join(".hardcopy").join("snapshot")).expect("dir");
+    std::fs::write(
+        home.join(".hardcopy").join("snapshot").join(format!("{key}.json")),
+        json!({"v": 1, "written": "2099-01-01T00:00:00.000Z", "session": "s1", "cwd": "unused",
+               "items": [{"kind": "constraint", "text": "Only in the snapshot, the limit must be 7.", "source": "prompt", "ts": "2026-11-11T10:00:00.000Z"}]})
+            .to_string(),
+    )
+    .expect("snapshot");
+    let block = context(&session_start(&home, "s1", "compact")).expect("a block");
+    assert!(block.contains("Only in the snapshot"), "{block}");
+    assert!(
+        !block.contains("5 seconds"),
+        "the trail was not used: {block}"
+    );
+}

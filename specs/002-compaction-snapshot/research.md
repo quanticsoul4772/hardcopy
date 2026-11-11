@@ -66,19 +66,22 @@ sentence is cut on a character boundary with a marker. Identical sentences keep 
 
 ## R5: How is a reverted edit found?
 
-**Decision**: walking the session's `tool` entries in order, an entry whose `removed` fingerprints
-include a fingerprint that an earlier entry on the same path `added` marks that earlier change as
-reverted. The item reads "Edit to `<path>` at <time> was undone at <time>".
+**Decision**: for each Edit or Write, the lines it introduced are its `added` fingerprints minus
+its `removed` ones, and the lines it replaced are `removed` minus `added`; fingerprints of blank
+and bracket-only lines are ignored. A later `tool` entry on the same path undoes that change when
+it removes some introduced line and brings back some replaced line. The item reads "Edit to
+`<path>` at <time> was undone at <time>".
 
-**Rationale**: uses only 001's fingerprints (constitution VI). Other failure signals would need
-tool output.
+**Rationale**: uses only 001's fingerprints (constitution VI). Requiring both sides keeps ordinary
+follow-up edits, refinements and shared context lines from showing as undone (independent review
+finding). Other failure signals would need tool output.
 
 ## R6: What counts as an exact value for the kept-item rule?
 
 **Decision**: from a saved item's text, exact values are: tokens containing a digit (numbers,
 versions, sizes such as `5s` or `10 MiB` joined with their unit), text in double quotes or
 backticks, tokens containing `\` or `/` (paths), tokens starting with `-` or `--` (flags), and
-identifiers with an inner capital, underscore or dot (`CamelCase`, `snake_case`, `serde_json`). An
+identifiers with an inner capital, an underscore, or dots between parts of two or more characters (`CamelCase`, `snake_case`, `serde.json`, but not `e.g`). A `.`, `,` or `-` touching a digit belongs to the number, so "5" is not found in "1.5" or "-5". An
 item is kept when every exact value appears in the summary, compared case-insensitively. With no
 exact values, it is kept when more than half its significant words (4 or more letters, not in a
 short stopword list) appear.

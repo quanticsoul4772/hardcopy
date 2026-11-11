@@ -529,8 +529,14 @@ mod show_and_purge {
 
         let (home, work) = recorded();
         let (sa, sb) = snapshots(&home, &work);
+        let leftover = snapshot_dir(&home).join("k.json.4242.tmp");
+        std::fs::write(&leftover, "partial").expect("leftover");
         assert_eq!(hc(&home, &work, &["purge", "--all"]).status.code(), Some(0));
         assert!(!sa.exists() && !sb.exists(), "--all deletes every snapshot");
+        assert!(
+            !leftover.exists(),
+            "--all deletes leftover temporary snapshot files"
+        );
     }
 
     #[test]

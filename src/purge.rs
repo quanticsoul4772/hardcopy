@@ -94,8 +94,9 @@ fn snapshots(trail_dir: &Path, scope: &Scope) -> Vec<PathBuf> {
     entries
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| {
-            p.extension()
-                .is_some_and(|x| x.eq_ignore_ascii_case("json"))
+            let ext = |e: &str| p.extension().is_some_and(|x| x.eq_ignore_ascii_case(e));
+            // --all also clears a temporary file a cut-off snapshot write left behind.
+            ext("json") || (matches!(scope, Scope::All) && ext("tmp"))
         })
         .filter(|p| match scope {
             Scope::Session(id) => std::fs::read(p)
