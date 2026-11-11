@@ -24,8 +24,8 @@ pub struct Inputs {
     /// The current folder, for `.claude\settings.json` and `.claude\settings.local.json`.
     pub project: PathBuf,
     pub managed_dir: PathBuf,
-    /// Each policy source's name and its `Settings` value, when present.
-    pub policies: Vec<(String, Option<String>)>,
+    /// Each policy source's name and its `Settings` value: absent, present or unreadable.
+    pub policies: Vec<(String, Result<Option<String>, String>)>,
     /// This binary's path, as install writes it.
     pub exe: String,
     pub shells: Shells,
@@ -90,7 +90,7 @@ pub fn check(inputs: &Inputs) -> Report {
         Ok(text) => {
             let text = text.unwrap_or_default();
             if let Some(v) = parse(&mut r, &user_shown, &text) {
-                switches(&mut r, &user_shown, &v, false);
+                layer_value(&mut r, &user_shown, &v, false);
                 match settings::install_text(&text, &inputs.exe) {
                     Ok(None) => r.add(
                         Level::Ok,
@@ -106,7 +106,8 @@ pub fn check(inputs: &Inputs) -> Report {
                             ),
                         );
                     }
-                    Err(InstallError::InvalidJson { .. }) => {}
+                    // Reported by the parse above or the mixed-group scan.
+                    Err(InstallError::InvalidJson { .. } | InstallError::MixedGroup { .. }) => {}
                     Err(e) => r.add(Level::Problem, format!("{user_shown} {e}")),
                 }
             }
@@ -114,11 +115,15 @@ pub fn check(inputs: &Inputs) -> Report {
     }
 
     let claude = inputs.project.join(".claude");
+    let user_key = crate::paths::normalize(&user_shown);
     for path in [
         claude.join("settings.json"),
         claude.join("settings.local.json"),
     ] {
-        layer(&mut r, &path, false);
+        // Run from the profile folder, the project file is the user file already checked.
+        if crate::paths::normalize(&path.display().to_string()) != user_key {
+            layer(&mut r, &path, false);
+        }
     }
 
     layer(
@@ -126,28 +131,41 @@ pub fn check(inputs: &Inputs) -> Report {
         &inputs.managed_dir.join("managed-settings.json"),
         true,
     );
-    let mut drop_ins: Vec<PathBuf> =
-        std::fs::read_dir(inputs.managed_dir.join("managed-settings.d"))
-            .map(|entries| {
-                entries
-                    .filter_map(|e| e.ok().map(|e| e.path()))
-                    .filter(|p| {
-                        p.extension()
-                            .is_some_and(|x| x.eq_ignore_ascii_case("json"))
-                    })
-                    .collect()
+    let drop_in_dir = inputs.managed_dir.join("managed-settings.d");
+    let mut drop_ins: Vec<PathBuf> = match std::fs::read_dir(&drop_in_dir) {
+        Ok(entries) => entries
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| {
+                p.extension()
+                    .is_some_and(|x| x.eq_ignore_ascii_case("json"))
             })
-            .unwrap_or_default();
+            .collect(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => {
+            r.add(
+                Level::Problem,
+                format!("cannot read {} ({e})", drop_in_dir.display()),
+            );
+            Vec::new()
+        }
+    };
     drop_ins.sort();
     for path in drop_ins {
         layer(&mut r, &path, true);
     }
 
     for (name, value) in &inputs.policies {
-        if let Some(text) = value
-            && let Some(v) = parse(&mut r, &format!("the {name} Settings value"), text)
-        {
-            switches(&mut r, name, &v, true);
+        match value {
+            Err(e) => r.add(
+                Level::Problem,
+                format!("cannot read the {name} Settings value ({e})"),
+            ),
+            Ok(Some(text)) => {
+                if let Some(v) = parse(&mut r, &format!("the {name} Settings value"), text) {
+                    layer_value(&mut r, name, &v, true);
+                }
+            }
+            Ok(None) => {}
         }
     }
 
@@ -172,7 +190,7 @@ fn layer(r: &mut Report, path: &Path, managed: bool) {
         Ok(None) => {}
         Ok(Some(text)) => {
             if let Some(v) = parse(r, &shown, &text) {
-                switches(r, &shown, &v, managed);
+                layer_value(r, &shown, &v, managed);
             }
         }
     }
@@ -202,6 +220,20 @@ fn parse(r: &mut Report, shown: &str, text: &str) -> Option<Value> {
             );
             None
         }
+    }
+}
+
+/// The hook switches and any mixed groups in one settings layer.
+fn layer_value(r: &mut Report, source: &str, v: &Value, managed: bool) {
+    switches(r, source, v, managed);
+    for (event, index) in settings::mixed_groups(v) {
+        r.add(
+            Level::Problem,
+            format!(
+                "{source} has {event} hook group {} mixing Hardcopy with other commands",
+                index + 1
+            ),
+        );
     }
 }
 
@@ -297,24 +329,18 @@ pub fn on_path(
 }
 
 /// Doctor's inputs from this machine.
-#[must_use]
-pub fn machine_inputs(user: PathBuf, exe: String) -> Inputs {
+///
+/// # Errors
+/// Fails when the current folder cannot be read.
+pub fn machine_inputs(user: PathBuf, exe: String) -> std::io::Result<Inputs> {
     let exists = |p: &Path| p.is_file();
     let policies = POLICY_KEYS
         .iter()
-        .map(|(name, key)| {
-            let value = std::process::Command::new("reg.exe")
-                .args(["query", key, "/v", "Settings"])
-                .output()
-                .ok()
-                .filter(|o| o.status.success())
-                .and_then(|o| parse_reg_query(&String::from_utf8_lossy(&o.stdout)));
-            ((*name).to_string(), value)
-        })
+        .map(|(name, key)| ((*name).to_string(), reg_settings(key)))
         .collect();
-    Inputs {
+    Ok(Inputs {
         user,
-        project: std::env::current_dir().unwrap_or_default(),
+        project: std::env::current_dir()?,
         managed_dir: PathBuf::from(MANAGED_DIR),
         policies,
         exe,
@@ -327,6 +353,24 @@ pub fn machine_inputs(user: PathBuf, exe: String) -> Inputs {
             powershell5: powershell5(std::env::var_os("SystemRoot"), &exists),
             pwsh7: on_path("pwsh.exe", std::env::var_os("PATH"), &exists),
         },
+    })
+}
+
+/// The `Settings` value under a policy key: `Ok(None)` when absent, `Err` when it cannot be
+/// read.
+fn reg_settings(key: &str) -> Result<Option<String>, String> {
+    let out = std::process::Command::new("reg.exe")
+        .args(["query", key, "/v", "Settings"])
+        .output()
+        .map_err(|e| format!("cannot run reg.exe: {e}"))?;
+    if out.status.success() {
+        return Ok(parse_reg_query(&String::from_utf8_lossy(&out.stdout)));
+    }
+    let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    if err.contains("unable to find") {
+        Ok(None)
+    } else {
+        Err(err)
     }
 }
 

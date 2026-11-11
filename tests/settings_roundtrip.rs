@@ -373,6 +373,18 @@ mod uninstall {
     }
 
     #[test]
+    fn a_real_mixed_group_is_kept() {
+        let hc = serde_json::to_string(HARDCOPY).expect("json string");
+        let original = format!(
+            "{{\n  \"hooks\": {{\n    \"Notification\": [\n      {{ \"hooks\": [{{ \"type\": \"command\", \"command\": \"x.exe\" }}, {{ \"type\": \"command\", \"command\": {hc}, \"args\": [\"stop\"] }}] }}\n    ]\n  }}\n}}"
+        );
+        let out = settings::uninstall_text(&installed(&original))
+            .expect("uninstall")
+            .expect("removed");
+        assert_eq!(out, original);
+    }
+
+    #[test]
     fn not_installed_changes_nothing() {
         assert_eq!(
             settings::uninstall_text(r#"{"model": "x"}"#).expect("ok"),

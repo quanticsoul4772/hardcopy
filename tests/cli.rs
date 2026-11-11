@@ -708,7 +708,7 @@ mod doctor_and_uninstall {
         let mut i = inputs(&dir);
         i.policies = vec![(
             "HKLM policy".to_string(),
-            Some(r#"{"disableAllHooks": true}"#.to_string()),
+            Ok(Some(r#"{"disableAllHooks": true}"#.to_string())),
         )];
         let r = doctor::check(&i);
         assert!(
@@ -718,6 +718,100 @@ mod doctor_and_uninstall {
         );
         assert!(
             r.text().contains("cannot be changed locally"),
+            "{}",
+            r.text()
+        );
+    }
+
+    fn mixed(event: &str) -> String {
+        format!(
+            r#"{{"hooks":{{"{event}":[{{"hooks":[{{"type":"command","command":"x.exe"}},{{"type":"command","command":"C:\\hc\\hardcopy.exe","args":["stop"]}}]}}]}}}}"#
+        )
+    }
+
+    #[test]
+    fn mixed_groups_on_any_event_and_in_any_layer_are_problems() {
+        let dir = sandbox();
+        let i = inputs(&dir);
+        let mut user: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&i.user).expect("read")).expect("json");
+        let extra: serde_json::Value = serde_json::from_str(&mixed("Notification")).expect("json");
+        user["hooks"]["Notification"] = extra["hooks"]["Notification"].clone();
+        std::fs::write(&i.user, user.to_string()).expect("write");
+        let r = doctor::check(&i);
+        assert!(
+            r.has_problems() && r.text().contains("Notification"),
+            "{}",
+            r.text()
+        );
+
+        let i2 = inputs(&dir);
+        std::fs::create_dir_all(i2.project.join(".claude")).expect("project");
+        std::fs::write(
+            i2.project.join(".claude").join("settings.json"),
+            mixed("Stop"),
+        )
+        .expect("w");
+        let r = doctor::check(&i2);
+        assert!(
+            r.has_problems() && r.text().contains("mixing"),
+            "{}",
+            r.text()
+        );
+    }
+
+    #[test]
+    fn a_policy_that_cannot_be_read_is_a_problem() {
+        let dir = sandbox();
+        let mut i = inputs(&dir);
+        i.policies = vec![(
+            "HKLM policy".to_string(),
+            Err("Access is denied.".to_string()),
+        )];
+        let r = doctor::check(&i);
+        assert!(
+            r.has_problems() && r.text().contains("HKLM policy"),
+            "{}",
+            r.text()
+        );
+    }
+
+    #[test]
+    fn an_unreadable_drop_in_folder_is_a_problem() {
+        let dir = sandbox();
+        let i = inputs(&dir);
+        std::fs::create_dir_all(&i.managed_dir).expect("managed");
+        std::fs::write(
+            i.managed_dir.join("managed-settings.d"),
+            "a file, not a folder",
+        )
+        .expect("w");
+        let r = doctor::check(&i);
+        assert!(
+            r.has_problems() && r.text().contains("managed-settings.d"),
+            "{}",
+            r.text()
+        );
+    }
+
+    #[test]
+    fn the_user_file_is_checked_once_when_the_project_is_its_parent() {
+        let dir = sandbox();
+        let mut i = inputs(&dir);
+        let claude = dir.join("home").join(".claude");
+        std::fs::create_dir_all(&claude).expect("dirs");
+        let user = claude.join("settings.json");
+        std::fs::copy(&i.user, &user).expect("copy");
+        let mut v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&user).expect("read")).expect("json");
+        v["disableAllHooks"] = serde_json::json!(true);
+        std::fs::write(&user, v.to_string()).expect("write");
+        i.user = user;
+        i.project = dir.join("home");
+        let r = doctor::check(&i);
+        assert_eq!(
+            r.text().matches("disableAllHooks").count(),
+            1,
             "{}",
             r.text()
         );

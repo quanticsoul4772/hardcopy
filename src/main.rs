@@ -258,7 +258,13 @@ fn doctor_command(fix: bool) -> ExitCode {
         Ok(v) => v,
         Err(code) => return code,
     };
-    let inputs = doctor::machine_inputs(path, exe);
+    let inputs = match doctor::machine_inputs(path, exe) {
+        Ok(i) => i,
+        Err(e) => {
+            eprintln!("hardcopy: doctor cannot run: cannot read the current folder ({e})");
+            return ExitCode::FAILURE;
+        }
+    };
     let report = doctor::check(&inputs);
     print!("{}", report.text());
     if !fix || !report.block_fixable {

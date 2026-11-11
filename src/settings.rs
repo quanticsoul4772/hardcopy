@@ -363,6 +363,25 @@ fn read_or_empty(path: &Path) -> Result<Vec<u8>, Error> {
     }
 }
 
+/// Every group, on any event, that mixes Hardcopy with other commands: (event, 0-based index).
+#[must_use]
+pub fn mixed_groups(settings: &Value) -> Vec<(String, usize)> {
+    let Some(hooks) = settings.get("hooks").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    hooks
+        .iter()
+        .filter_map(|(event, groups)| Some((event, groups.as_array()?)))
+        .flat_map(|(event, groups)| {
+            groups
+                .iter()
+                .enumerate()
+                .filter(|(_, g)| matches!(classify(g), Kind::Mixed))
+                .map(move |(i, _)| (event.clone(), i))
+        })
+        .collect()
+}
+
 enum Kind {
     Hardcopy,
     Mixed,
