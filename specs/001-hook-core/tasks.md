@@ -29,12 +29,12 @@ MVP; US3 and US4 are P2. Sizes are binary (KiB, MiB) as in data-model.md.
 
 **Purpose**: Workspace, tooling and CI so every later task runs under the constitution's gate.
 
-- [ ] T001 Create the Cargo workspace in `Cargo.toml`: members `.` (package `hardcopy`, binary, edition 2024, `rust-version = "1.97"`) and `tools/fixtures` (`publish = false`), with `default-members = [".", "tools/fixtures"]` so the gate commands cover both; runtime dependencies `serde` (derive), `serde_json`, `dunce`, `sha2`, `jsonc-parser` (feature `cst` only), `jiff`; release profile `lto = "fat"`, `codegen-units = 1`, `strip = true`, `panic = "unwind"`, `opt-level = "s"`
-- [ ] T002 [P] Add the lint policy to `Cargo.toml` `[lints]`: clippy `all`, `pedantic` and `nursery` at warn, with CI denying warnings (constitution quality gate)
-- [ ] T003 [P] Write `deny.toml`: license allow list (MIT, Apache-2.0, Apache-2.0 WITH LLVM-exception, BSL-1.0, CC0-1.0, MIT-0, Unicode-3.0, Unlicense), copyleft denied, and banned networking crates (`reqwest`, `hyper`, `ureq`, `curl`, `isahc`, `surf`, `attohttpc`, `tokio`, `async-std`, `native-tls`, `rustls`)
-- [ ] T004 [P] Write `clippy.toml` with `disallowed-types` for `std::net::TcpStream`, `std::net::TcpListener` and `std::net::UdpSocket` (spec FR-015)
-- [ ] T005 [P] Write `.github/workflows/ci.yml` on `windows-latest`: `cargo fmt --all -- --check`; `cargo clippy --all-targets --all-features -- -W clippy::all -W clippy::pedantic -W clippy::nursery -D warnings`; `cargo test`; `cargo deny check`. The leak-check step is added in T026, when the helper exists
-- [ ] T006 [P] Create `tools/fixtures/Cargo.toml` and an empty `tools/fixtures/src/main.rs` that builds
+- [x] T001 Create the Cargo workspace in `Cargo.toml`: members `.` (package `hardcopy`, binary, edition 2024, `rust-version = "1.97"`) and `tools/fixtures` (`publish = false`), with `default-members = [".", "tools/fixtures"]` so the gate commands cover both; runtime dependencies `serde` (derive), `serde_json`, `dunce`, `sha2`, `jsonc-parser` (feature `cst` only), `jiff`; release profile `lto = "fat"`, `codegen-units = 1`, `strip = true`, `panic = "unwind"`, `opt-level = "s"`
+- [x] T002 [P] Add the lint policy to `Cargo.toml` `[lints]`: clippy `all`, `pedantic` and `nursery` at warn, with CI denying warnings (constitution quality gate)
+- [x] T003 [P] Write `deny.toml`: license allow list (MIT, Apache-2.0, Apache-2.0 WITH LLVM-exception, BSL-1.0, CC0-1.0, MIT-0, Unicode-3.0, Unlicense), copyleft denied, and banned networking crates (`reqwest`, `hyper`, `ureq`, `curl`, `isahc`, `surf`, `attohttpc`, `tokio`, `async-std`, `native-tls`, `rustls`)
+- [x] T004 [P] Write `clippy.toml` with `disallowed-types` for `std::net::TcpStream`, `std::net::TcpListener` and `std::net::UdpSocket` (spec FR-015)
+- [x] T005 [P] Write `.github/workflows/ci.yml` on `windows-latest`: `cargo fmt --all -- --check`; `cargo clippy --all-targets --all-features -- -W clippy::all -W clippy::pedantic -W clippy::nursery -D warnings`; `cargo test`; `cargo deny check`. The leak-check step is added in T026, when the helper exists
+- [x] T006 [P] Create `tools/fixtures/Cargo.toml` and an empty `tools/fixtures/src/main.rs` that builds
 - [ ] T007 [P] Install `cargo-about` as a development tool (ask the owner before installing) and generate `THIRD_PARTY_NOTICES.md` with it, with each crate's SPDX license, copyright line and license text; commit its configuration (`about.toml` and template)
 
 **Checkpoint**: `cargo build` and the CI workflow pass on an empty binary.

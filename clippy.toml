@@ -1,0 +1,6 @@
+# Hardcopy makes no network calls (spec FR-015, constitution XII).
+disallowed-types = [
+    { path = "std::net::TcpStream", reason = "Hardcopy makes no network calls (spec FR-015)" },
+    { path = "std::net::TcpListener", reason = "Hardcopy makes no network calls (spec FR-015)" },
+    { path = "std::net::UdpSocket", reason = "Hardcopy makes no network calls (spec FR-015)" },
+]

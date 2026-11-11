@@ -1,0 +1,12 @@
+[package]
+name = "fixtures"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+description = "Records, scrubs and leak-checks Hardcopy test fixtures. Never shipped."
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true
