@@ -357,16 +357,20 @@ fn sample(projects: &Path, max_hits: usize, max_misses: usize) -> Sample {
                     continue;
                 };
                 for t in prose(&v) {
+                    // Judge the whole message, as the hooks do: two phrases in different
+                    // sentences corroborate each other.
+                    let t = hardcopy::redact::redact(&t).text;
+                    let found: Vec<String> = hardcopy::detect::detect(&t)
+                        .into_iter()
+                        .map(|d| d.text)
+                        .collect();
                     for s in hardcopy::detect::sentences(&t) {
-                        let s = hardcopy::redact::redact(s.trim()).text.replace('\t', " ");
                         if !(15..=300).contains(&s.chars().count()) {
                             continue;
                         }
-                        if hardcopy::detect::detect(&s).is_empty() {
-                            misses.push(s);
-                        } else {
-                            hits.push(s);
-                        }
+                        let hit = found.contains(&s);
+                        let s = s.replace('\t', " ");
+                        if hit { hits.push(s) } else { misses.push(s) }
                     }
                 }
             }

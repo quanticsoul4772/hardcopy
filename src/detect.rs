@@ -30,9 +30,8 @@ const COMMIT: &[&str] = &[
     "prefer",
 ];
 
-const CONSTRAINT: &[&str] = &[
-    "never", "don't", "do not", "must not", "no new", "must", "always",
-];
+/// Imperative openings that make a sentence a constraint; "must" anywhere also does.
+const CONSTRAINT_OPENINGS: &[&str] = &["never", "don't", "do not", "always", "no new"];
 
 const HEDGE: &[&str] = &[
     "maybe", "might", "not sure", "perhaps", "probably", "could", "i think",
@@ -165,7 +164,7 @@ fn judge(sentence: &str, corroborated: bool) -> Option<Detected> {
     let phrases = phrases_in(&lower).len();
     let kind = if phrases >= 2 || (phrases >= 1 && (corroborated || !scope.is_empty())) {
         Kind::Decision
-    } else if CONSTRAINT.iter().any(|w| has_word(&lower, w)) {
+    } else if is_constraint(&lower) {
         Kind::Constraint
     } else {
         return None;
@@ -183,6 +182,31 @@ fn judge(sentence: &str, corroborated: bool) -> Option<Detected> {
         scope,
         change: CHANGE.iter().any(|w| has_word(&lower, w)),
     })
+}
+
+/// Whether a lowercased sentence opens with an imperative constraint word, after leading
+/// markdown and a bold label, or contains "must". Narrative uses ("it was never pushed") are not
+/// constraints (owner decision, research.md R1).
+fn is_constraint(lower: &str) -> bool {
+    if has_word(lower, "must") {
+        return true;
+    }
+    let mut rest =
+        lower.trim_start_matches(|c: char| c.is_whitespace() || ">|-#\u{25c6}".contains(c));
+    if let Some(end) = label_end(rest) {
+        rest = &rest[end..];
+    }
+    rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == ':' || c == '*');
+    CONSTRAINT_OPENINGS
+        .iter()
+        .any(|w| word_matches(rest, w).next() == Some(w.len()))
+}
+
+/// The end of a leading `**label:**` or `**label**:`, if the sentence has one.
+fn label_end(text: &str) -> Option<usize> {
+    let inner = text.strip_prefix("**")?;
+    let close = inner.find("**")?;
+    (inner[..close].ends_with(':') || inner[close + 2..].starts_with(':')).then_some(close + 4)
 }
 
 /// Whether `phrase` occurs as a commitment, not followed by a casual object ("the idea").
@@ -293,11 +317,28 @@ mod tests {
     }
 
     #[test]
+    fn narrative_sentences_with_constraint_words_are_not_constraints() {
+        for text in [
+            "It was never pushed, so nothing changed.",
+            "I don't know when the credits arrive.",
+            "The PC is set to never sleep on AC power.",
+            "We don't need to repost.",
+        ] {
+            assert!(detect(text).is_empty(), "{text}");
+        }
+        assert_eq!(
+            one("- **Rule:** never commit secrets.").kind,
+            Kind::Constraint,
+            "markup before the imperative"
+        );
+    }
+
+    #[test]
     fn hedges_make_entries_proposed() {
         for text in [
             "Maybe we should switch to `redis` later.",
             "I think we'll use `axum` here.",
-            "We might never need the cache.",
+            "Never add the cache, probably.",
         ] {
             assert_eq!(one(text).status, Status::Proposed, "{text}");
         }
