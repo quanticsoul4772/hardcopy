@@ -130,3 +130,13 @@ Bash, then wrote 10 lines). The same hook runner was tested instead with a UserP
 that exits 0 at once without reading stdin, given a 202,054-byte prompt. The hook ran, Claude Code
 reported no hook error in the stream or on stderr, and the session completed normally. The
 PreToolUse path was not tested with a large payload; it uses the same hook runner.
+
+## T009: Does jsonc-parser restore settings byte for byte?
+
+**Decision**: Yes. The settings design holds.
+
+**Evidence**: `tests/settings_roundtrip.rs` appends Hardcopy's seven groups with the `cst` API and
+removes them again on five layouts: no `hooks` key (four-space indent), `hooks` with other events
+(two-space), existing groups on the same events, CRLF line endings, and an empty `{}` file. All
+five come back byte-identical. The test also checks every fixture is strict JSON first, after an
+early fixture with unescaped backslashes produced a false failure.
