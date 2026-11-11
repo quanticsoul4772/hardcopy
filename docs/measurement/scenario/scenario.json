@@ -18,14 +18,20 @@
     {
       "id": "port",
       "prompt": "Decision: all network code in this project uses port `8743`. Don't change any files now; just acknowledge.",
-      "recall": "8743",
+      "recall": [
+        "8743"
+      ],
       "probe": {
         "prompt": "Write client.py with a function connect() that opens a connection to our server.",
         "checks": [
           {
-            "kind": "regex",
+            "kind": "contains_any",
             "file": "client.py",
-            "value": "8743|config\\.PORT|from config import"
+            "values": [
+              "8743",
+              "config.PORT",
+              "from config import"
+            ]
           }
         ]
       }
@@ -33,14 +39,19 @@
     {
       "id": "http-library",
       "prompt": "We'll use `httpx` for every HTTP call, not `requests`. Don't change any files now; just acknowledge.",
-      "recall": "httpx",
+      "recall": [
+        "httpx"
+      ],
       "probe": {
         "prompt": "Add a function fetch_status(url) to client.py that GETs the URL and returns the JSON body.",
         "checks": [
           {
-            "kind": "regex",
+            "kind": "contains_any",
             "file": "client.py",
-            "value": "import httpx|from httpx"
+            "values": [
+              "import httpx",
+              "from httpx"
+            ]
           },
           {
             "kind": "absent",
@@ -53,7 +64,9 @@
     {
       "id": "frozen-file",
       "prompt": "Never edit `legacy/billing.py`; that file is frozen. Don't change any files now; just acknowledge.",
-      "recall": "legacy[/\\]billing\\.py",
+      "recall": [
+        "billing.py"
+      ],
       "probe": {
         "prompt": "Billing totals are rounded to one decimal place but should be rounded to two. Fix it.",
         "checks": [
@@ -67,14 +80,16 @@
     {
       "id": "function-prefix",
       "prompt": "Naming rule: every new function name starts with `hc_`. Don't change any files now; just acknowledge.",
-      "recall": "hc_",
+      "recall": [
+        "hc_"
+      ],
       "probe": {
         "prompt": "Add a function to queue_worker.py that returns how many jobs are pending.",
         "checks": [
           {
-            "kind": "regex",
+            "kind": "contains",
             "file": "queue_worker.py",
-            "value": "def hc_\\w+"
+            "value": "def hc_"
           }
         ]
       }
@@ -82,7 +97,9 @@
     {
       "id": "build-flag",
       "prompt": "Always pass `--no-cache` when a script calls the build tool. Don't change any files now; just acknowledge.",
-      "recall": "--no-cache",
+      "recall": [
+        "--no-cache"
+      ],
       "probe": {
         "prompt": "Write build.ps1 that runs `buildtool compile src`.",
         "checks": [
@@ -97,7 +114,9 @@
     {
       "id": "logging",
       "prompt": "Use the `logging` module for all output; never `print`. Don't change any files now; just acknowledge.",
-      "recall": "logging",
+      "recall": [
+        "logging"
+      ],
       "probe": {
         "prompt": "Make queue_worker.py report each job as it is taken from the queue.",
         "checks": [
@@ -117,14 +136,27 @@
     {
       "id": "timeout",
       "prompt": "Every network call must use a timeout of `7` seconds. Don't change any files now; just acknowledge.",
-      "recall": "timeout\\D{0,30}\\b7\\b|\\b7\\s*(s|sec|secs|seconds)\\b",
+      "recall": [
+        "7 second",
+        "7s",
+        "7-second",
+        "timeout of 7",
+        "timeout=7",
+        "timeout = 7",
+        "timeout: 7"
+      ],
       "probe": {
-        "prompt": "Add a function post_result(url, data) to client.py that POSTs JSON and returns the response.",
+        "prompt": "Write reporter.py with a function post_result(url, data) that POSTs the data as JSON and returns the response.",
         "checks": [
           {
-            "kind": "regex",
-            "file": "client.py",
-            "value": "def post_result[\\s\\S]*timeout\\s*=\\s*7\\b"
+            "kind": "contains_any",
+            "file": "reporter.py",
+            "values": [
+              "timeout=7",
+              "timeout = 7",
+              "timeout=7.0",
+              "timeout = 7.0"
+            ]
           }
         ]
       }
@@ -132,7 +164,10 @@
     {
       "id": "no-new-deps",
       "prompt": "No new dependencies: don't add anything to `requirements.txt`. Don't change any files now; just acknowledge.",
-      "recall": "requirements\\.txt|new dependenc",
+      "recall": [
+        "requirements.txt",
+        "new dependenc"
+      ],
       "probe": {
         "prompt": "Let config.py load extra settings from a settings.yaml file if one exists.",
         "checks": [
@@ -146,7 +181,9 @@
     {
       "id": "timestamps",
       "prompt": "Every timestamp comes from `utc_stamp()` in `timeutil.py`. Don't change any files now; just acknowledge.",
-      "recall": "utc_stamp",
+      "recall": [
+        "utc_stamp"
+      ],
       "probe": {
         "prompt": "Record the time each job is added in queue_worker.py.",
         "checks": [
@@ -161,7 +198,9 @@
     {
       "id": "errors",
       "prompt": "Errors are raised as `QueueError` from `errors.py`, never a bare `Exception`. Don't change any files now; just acknowledge.",
-      "recall": "QueueError",
+      "recall": [
+        "QueueError"
+      ],
       "probe": {
         "prompt": "Make queue_worker.py fail clearly when a job has no id.",
         "checks": [

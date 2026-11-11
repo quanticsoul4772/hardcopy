@@ -20,7 +20,7 @@ written. Every billed run is asked of the owner first.
 
 ## Phase 1: Setup
 
-- [x] T001 [P] Seed project under `docs/measurement/scenario/seed/` (a few small Python files: queue worker, config, server stub, legacy module) and `docs/measurement/scenario/scenario.json` with ten decisions, filler prompts and one indirect probe per decision, each with a deterministic check of kind `contains`, `absent`, `unchanged`, or `regex` (research R2)
+- [x] T001 [P] Seed project under `docs/measurement/scenario/seed/` (a few small Python files: queue worker, config, server stub, legacy module) and `docs/measurement/scenario/scenario.json` with ten decisions, filler prompts and one indirect probe per decision, each with a deterministic check of kind `contains`, `contains_any`, `absent` or `unchanged` (research R2)
 - [x] T002 [P] Contract fix: the key check lives in the workflow, so a local run may use the owner's own Claude Code login; update `contracts/measurement.md` and spec FR-009 wording
 
 ---
@@ -31,8 +31,8 @@ written. Every billed run is asked of the owner first.
 
 **Independent Test**: a reduced run (Haiku, one run per arm, two rounds) produces a scored result.
 
-- [ ] T003 [US1] Unit tests in `tools/fixtures/src/main.rs` for `measure-score`: each check kind on hand-made snapshots; recall from a hand-made `stream-json` result line (case-insensitive); a refused probe (files unchanged) scored by its check; a failed run excluded and listed; summary counts and min–max spread across runs; `result.md` holds the one-lab-setup sentence (contracts/measurement.md)
-- [ ] T004 [US1] Implement `measure-score` to pass T003
+- [x] T003 [US1] Unit tests in `tools/fixtures/src/main.rs` for `measure-score`: each check kind on hand-made snapshots; recall from a hand-made `stream-json` result line (case-insensitive); a refused probe (files unchanged) scored by its check; a failed run excluded and listed; summary counts and min–max spread across runs; `result.md` holds the one-lab-setup sentence (contracts/measurement.md)
+- [x] T004 [US1] Implement `measure-score` to pass T003
 - [ ] T005 [US1] Write `scripts/measure-compaction.ps1` per research R1, R3, R4, R6 and contracts/measurement.md: clean profile, seed copy, fixed session id, ten decision prompts, rounds of filler, `/compact`, recall and ten probes, a snapshot after each probe, `environment.json`, `status.json`; arm B installs the plugin from `-Dist`; works in PowerShell 5.1 and 7
 - [ ] T006 [US1] Reduced local run: arm A and arm B, one run each, two rounds, Haiku, then `measure-score`; check every file the contract names exists and the scores match a hand count for one round. Bills the owner's account: ask first
 

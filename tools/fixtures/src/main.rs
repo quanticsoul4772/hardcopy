@@ -6,6 +6,8 @@
 //! - `fixtures leak-check [root]`: fails when any value in `HARDCOPY_LEAK_VALUES`
 //!   (comma separated) appears under `root` (default `tests/fixtures`).
 
+mod measure;
+
 use serde_json::Value;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::Read;
@@ -41,9 +43,10 @@ fn main() -> ExitCode {
         ["detect-eval", file] => run_detect_eval(Path::new(file)),
         ["detect-eval", file, "--rerun"] => run_detect_eval_rerun(Path::new(file)),
         ["revert-replay", out] => run_revert_replay(Path::new(out)),
+        ["measure-score", runs, out] => measure::run_measure_score(Path::new(runs), Path::new(out)),
         _ => {
             eprintln!(
-                "usage: fixtures record <event> <dir> | scrub <raw> <out> <cc-version> [FROM=TO ...] | leak-check [root] | detect-sample <out> | detect-eval <file> [--rerun] | revert-replay <out>"
+                "usage: fixtures record <event> <dir> | scrub <raw> <out> <cc-version> [FROM=TO ...] | leak-check [root] | detect-sample <out> | detect-eval <file> [--rerun] | revert-replay <out> | measure-score <runs-dir> <out-dir>"
             );
             return ExitCode::from(2);
         }

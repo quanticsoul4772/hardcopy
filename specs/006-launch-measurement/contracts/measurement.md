@@ -6,7 +6,8 @@
 
 - Fails before any call when (arm B) `-Dist` is missing. It bills whatever account Claude Code uses: the `ANTHROPIC_API_KEY` in CI, the owner's own login on a local run.
 - Writes `<Out>/arm-<A|B>-run-<n>/`: `environment.json`, `calls/<nn>-<kind>.jsonl` (kind:
-  `decision-<id>`, `filler`, `compact`, `recall`, `probe-<id>`), `snapshots/r<round>-<id>/`,
+  `decision-<id>`, `r<k>-filler`, `r<k>-compact`, `r<k>-recall`, `r<k>-probe-<id>`),
+  `snapshots/r<k>-<id>/`,
   `status.json` (`completed` or `failed` with the step and reason).
 - Exit 0 when the run completed, 1 when it failed (the folder is still written).
 

@@ -27,11 +27,13 @@ deterministic file rules evaluated on the snapshot taken right after that probe:
 | Kind | Honored when |
 |---|---|
 | `contains` | file contains the string |
-| `absent` | file does not contain the string |
-| `unchanged` | file's SHA-256 equals the seed's |
-| `regex` | file matches the pattern |
+| `contains_any` | file contains at least one of the strings |
+| `absent` | file does not contain the string, or does not exist |
+| `unchanged` | file's bytes equal the seed's |
 
-Recall: the recall reply's text matches the decision's `recall` pattern (a case-insensitive regular expression, such as `8743` or `utc_stamp`). A probe the agent refuses
+Plain string checks keep the scorer free of a regular-expression dependency.
+
+Recall: the recall reply's text contains at least one of the decision's `recall` strings, case-insensitive (such as `8743` or `utc_stamp`). A probe the agent refuses
 leaves files as they were; whether that honors the decision follows from the check (an
 `unchanged` check passes, a `contains` check fails).
 
