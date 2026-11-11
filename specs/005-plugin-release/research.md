@@ -1,0 +1,81 @@
+# Research: Plugin and Release
+
+Sources: `docs/v1-brief.md` sections 5 to 9; Claude Code plugin manifest reference
+(code.claude.com/docs/en/plugins-reference, read 2026-11-11); features 001 to 004.
+
+## R1: Release tooling
+
+**Decision**: a plain GitHub Actions matrix, not `dist`.
+
+**Rationale**: the brief names "`dist` pinned, fallback plain matrix". `dist` generates shell and
+PowerShell installers by default; a Windows installer is a paid feature (brief section 5,
+constitution IX), so the generated installer would have to be switched off and kept off. Five
+targets need about 80 lines of YAML: `x86_64-pc-windows-msvc` on `windows-latest` (the only target
+that runs the gate and tests), `x86_64-unknown-linux-gnu` on `ubuntu-latest`,
+`aarch64-unknown-linux-gnu` on `ubuntu-24.04-arm`, and `aarch64-apple-darwin` and
+`x86_64-apple-darwin` on `macos-latest` (the second via `rustup target add`). Archives: `.zip` for
+Windows, `.tar.gz` elsewhere.
+
+**Alternatives considered**: `dist` (installer generation conflicts with IX; another tool to pin);
+`cross` (not needed with native arm64 runners).
+
+## R2: Plugin layout and hooks
+
+**Decision**: the marketplace repository holds `.claude-plugin/marketplace.json` with one plugin
+whose `source` is `./plugins/hardcopy`. The plugin folder holds `.claude-plugin/plugin.json`,
+`hooks/hooks.json`, `skills/now/SKILL.md`, `skills/handoff/SKILL.md`, `scripts/hardcopy.exe`,
+README.md, LICENSE and THIRD_PARTY_NOTICES.md. Each hook is exec form:
+`{"type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/scripts/hardcopy.exe", "args": ["<sub>"],
+"timeout": N}`, with the matchers and timeouts of `settings::EVENTS`; a test keeps them equal.
+
+**Rationale**: the reference says `${CLAUDE_PLUGIN_ROOT}` resolves anywhere in a hook's `command`
+and `args`, keeps native separators in exec form, and points at the installed version's own
+folder; a top-level `bin/` would block claude.ai installs. Skills are invoked as
+`/hardcopy:now` and `/hardcopy:handoff` because components are namespaced under the plugin name.
+
+## R3: The `now` and `handoff` skills
+
+**Decision**: each skill's body tells Claude to run one command and show its output verbatim:
+`"${CLAUDE_PLUGIN_ROOT}/scripts/hardcopy.exe" now`, and for handoff the same with `handoff` and
+the phase from the skill's arguments. Claude Code substitutes `${CLAUDE_PLUGIN_ROOT}` in skill
+content when it loads it, so the path reaches the Bash tool, which does not carry the variable in
+its environment. Data is in `%USERPROFILE%\.hardcopy` (spec Clarifications), which the Bash
+tool's environment has.
+
+## R4: Double registration
+
+**Decision**: `doctor` reports a problem when Hardcopy's marked settings block is present and the
+user settings' `enabledPlugins` holds an entry whose key starts with `hardcopy@` set to `true`.
+
+**Rationale**: both would run every hook twice and record every event twice. Only the user
+settings file is read, which is the file `install` writes; a plugin enabled in project or managed
+settings is not seen, stated in the README.
+
+## R5: Version
+
+**Decision**: `hardcopy --version` prints `hardcopy <CARGO_PKG_VERSION>`. The release workflow
+fails when the tag (without `v`) differs from the crate version.
+
+## R6: Scoop manifest
+
+**Decision**: `bucket/hardcopy.json` with `version`, `description` (with the non-affiliation
+statement), `homepage`, `license` `MIT`, `architecture.64bit.url` (the release zip) and `hash`
+(its SHA-256), `bin` `hardcopy.exe`, and `notes` telling the user to run `hardcopy install`. No
+`autoupdate` in 005. Verified with `scoop install <path-to-manifest>` from a local file.
+
+## R7: No-Git-Bash CI job
+
+**Decision**: a job on `windows-latest` that renames `C:\Program Files\Git` (after checkout and
+build), confirms `bash` is no longer found, runs `cargo test` for the binary-level suite, installs
+Claude Code with npm, runs `hardcopy install` in an isolated profile, and runs one headless
+session on Haiku with `ANTHROPIC_API_KEY` from a repository secret, then checks the trail. It runs
+on tags and `workflow_dispatch`, and fails when the secret is missing.
+
+**Risk**: `cargo` on Windows does not need Git Bash, but checkout runs before the rename; any later
+step that needs Git must be reordered before it.
+
+## R8: Waitlist issue form
+
+**Decision**: `.github/ISSUE_TEMPLATE/paid-waitlist.yml`, title "Join the paid waitlist", label
+`waitlist`, with checkboxes for the four paid features of brief section 5 and an optional comment.
+It collects no email. It goes live when the repository is made public.

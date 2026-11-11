@@ -20,20 +20,21 @@ Each answer was scored with Parallax first; the owner chose.
 - Q: Do the plugin's hooks run the binary in place or a copy made by a setup command? → A: in place, from the plugin's own folder; no setup step. Parallax 83 vs 52 (first-run launcher) vs 34 (setup copies). Named deviation: the brief's `/hardcopy:setup` copying the binary to the plugin data folder is not built; each plugin version has its own folder, so a running binary does not block an update, and a copy would leave hooks failing until setup ran and stale after each update.
 - Q: How does a reader join the paid waitlist? → A: a GitHub issue form in the main repository ("Join the paid waitlist") asking which paid features matter; the GitHub handle is the contact. It goes live when the repository is made public. Parallax 88 vs 66 (pinned discussion) vs 24 (email address) vs 21 (external form).
 - Q: How are the no-Git-Bash cells verified? → A: in CI, on a disposable GitHub-hosted Windows runner with Git for Windows renamed away: the binary test suite plus one headless Claude Code session on Haiku, billed through an Anthropic API key the owner stores as a repository secret. It runs on release tags and on manual dispatch, not on every pull request. Parallax 82 vs 68 (binary tests only) vs 40 (manual at publish) vs 28 (rename Git locally).
+- Q (planning): where does plugin-mode data live? → A: always `%USERPROFILE%\.hardcopy`, for the plugin and the settings install alike, so every command finds the same data; the README row promising `${CLAUDE_PLUGIN_DATA}` is corrected. Claude Code does not pass `CLAUDE_PLUGIN_DATA` to commands run through the Bash tool and deletes that folder on uninstall. Parallax 78 vs 55 (plugin data plus a pointer file) vs 38 (plugin data, passed explicitly).
 
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Install Hardcopy as a Claude Code plugin (Priority: P1)
 
-A developer adds the Hardcopy marketplace and installs the `hardcopy` plugin. Without editing any settings, the next session records events, keeps the snapshot and ledger, and shows the reversion warning, exactly as after `hardcopy install`. The plugin's `/hardcopy:now` and `/hardcopy:handoff` commands print NOW.md and write a handoff. Uninstalling the plugin removes its hooks; recorded data follows Claude Code's plugin data rules.
+A developer adds the Hardcopy marketplace and installs the `hardcopy` plugin. Without editing any settings, the next session records events, keeps the snapshot and ledger, and shows the reversion warning, exactly as after `hardcopy install`, with data in the same `%USERPROFILE%\.hardcopy` folder. The plugin's `/hardcopy:now` and `/hardcopy:handoff` commands print NOW.md and write a handoff. Uninstalling the plugin removes its hooks; recorded data stays until `hardcopy purge`.
 
 **Why this priority**: the plugin is the main discovery and install path for Claude Code users (brief section 9) and the only way `/now` and `/handoff` arrive as slash commands (features 003 and 004 deferred them here).
 
-**Independent Test**: build the plugin folder from a release build, add it as a local marketplace in an isolated profile, run a headless session, and check that the trail is written under the plugin's data folder, that `claude plugin validate` passes, and that `/hardcopy:now` prints NOW.md.
+**Independent Test**: build the plugin folder from a release build, add it as a local marketplace in an isolated profile, run a headless session, and check that the trail is written under `%USERPROFILE%\.hardcopy`, that `claude plugin validate` passes, and that `/hardcopy:now` prints NOW.md.
 
 **Acceptance Scenarios**:
 
-1. **Given** the plugin is installed and enabled, **When** a session starts, prompts, edits and stops, **Then** every hook runs from the plugin's own binary and the trail, snapshot and error log are written under the plugin's data folder.
+1. **Given** the plugin is installed and enabled, **When** a session starts, prompts, edits and stops, **Then** every hook runs from the plugin's own binary and the trail, snapshot and error log are written under `%USERPROFILE%\.hardcopy`.
 2. **Given** the plugin is installed, **When** the developer runs `/hardcopy:now` or `/hardcopy:handoff <phase>` in a repository, **Then** NOW.md is printed or the handoff is written and printed, as `hardcopy now` and `hardcopy handoff` do.
 3. **Given** both the plugin and `hardcopy install`'s settings block are active, **When** `hardcopy doctor` runs, **Then** it reports the double registration as a problem and says how to keep one.
 4. **Given** the plugin folder, **When** `claude plugin validate` runs on it, **Then** it passes with no errors and no naming warning.
@@ -90,7 +91,6 @@ A developer who has never seen Hardcopy reads the README and learns how to insta
 ### Edge Cases
 
 - The plugin updates while a hook is running: the running binary keeps working; the next hook uses the new version's binary.
-- `CLAUDE_PLUGIN_DATA` is set but empty or unwritable: hooks exit 0 and show and log the fault as in feature 001.
 - A developer used `hardcopy install` first and then installs the plugin: each hook would run twice; doctor reports it (User Story 1 scenario 3).
 - The release runs without the leak-check secret: the workflow fails rather than skipping the check.
 - A non-Windows binary is downloaded: the README and release notes state it is built but untested and unsupported.
@@ -102,7 +102,7 @@ A developer who has never seen Hardcopy reads the README and learns how to insta
 ### Functional Requirements
 
 - **FR-001**: The marketplace plugin MUST register all seven hooks in exec form, pointing at the plugin's own copy of the binary, with the same matchers, subcommands and timeouts as `hardcopy install` (brief sections 3 and 6). The binary runs in place from the plugin folder; there is no setup step (Clarifications).
-- **FR-002**: When `CLAUDE_PLUGIN_DATA` is set and non-empty, Hardcopy's data folder MUST be `${CLAUDE_PLUGIN_DATA}` instead of `%USERPROFILE%\.hardcopy`, as the README's write locations already state (constitution IV).
+- **FR-002**: Hardcopy's data folder MUST be `%USERPROFILE%\.hardcopy` however it is installed; `CLAUDE_PLUGIN_DATA` is not used, and the README's write locations MUST drop the `${CLAUDE_PLUGIN_DATA}` alternatives (constitution IV; Clarifications).
 - **FR-003**: The plugin MUST provide `/hardcopy:now` and `/hardcopy:handoff [phase]`, which run `hardcopy now` and `hardcopy handoff` and show their output.
 - **FR-004**: `hardcopy doctor` MUST report a problem when Hardcopy's hooks are registered both by the settings block and by the plugin.
 - **FR-005**: The plugin folder MUST pass `claude plugin validate`, with the name `hardcopy`, a version equal to the release version, a description that carries the non-affiliation statement, and no top-level `bin/` folder.
