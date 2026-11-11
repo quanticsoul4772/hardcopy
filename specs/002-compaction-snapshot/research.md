@@ -19,21 +19,25 @@ cannot carry a fault message alongside.
 
 ## R2: How does PreCompact hand instructions to the compactor, and where does a fault go?
 
-**Decision**: on success, print the instruction block as plain text. On a fault, print only 001's
-fault JSON. Spike S1 confirms the behavior before the PreCompact fault path is built.
+**Decision**: print plain text only: the instruction block when there are items, followed by any
+fault as one line in 001's fault template. Faults are also logged as in 001. This replaces 001's
+fault JSON for this one hook (owner decision after spike S1, Parallax 82 vs 45 vs 40).
 
 **Rationale**: "for `PreCompact` stdout becomes compaction instructions" when the hook exits 0
-(hooks_reference.md line 63), and "stdout parsed as JSON if it is a single JSON object, otherwise
-plain text" (line 61). A JSON object therefore is not passed through as instructions, and there is
-no documented PreCompact field for instructions inside JSON, so the two cannot share one output.
-Losing the instructions on a fault is acceptable: the snapshot path failed, and the fault is shown.
+(hooks_reference.md line 63). Spike S1 showed that JSON does not help: a PreCompact hook printing
+`{"systemMessage": "..."}` had the message shown to the user only inside the hook's completion
+line after `/compact`, and its text was passed to the compactor as "Additional Instructions" and
+appeared in the summary. Plain text reaches the same two places, keeps the instruction block when
+only part of the work failed (for example the snapshot write), and keeps stdout to one format.
 
-**Spike S1** (in tasks, headless and billed, asked before running): a PreCompact hook that prints
-`{"systemMessage":"test"}` on a manual compaction. Record whether the message is shown, whether
-compaction proceeds, and whether the JSON text appears in the summary.
+**Spike S1 evidence** (2026-11-11, Claude Code 2.1.322, headless manual compaction on Haiku in an
+isolated config): the `/compact` result carried "PreCompact [...] completed successfully:
+{\"systemMessage\": \"SPIKE-S1-MESSAGE from PreCompact\"}"; compaction completed; the
+summary twice said the compaction's additional instructions held only "SPIKE-S1-MESSAGE from
+PreCompact".
 
-**Alternatives considered**: print the instruction block plus the fault as plain text, which would
-put Hardcopy's fault text into the compactor's instructions and never show it to the user.
+**Alternatives considered**: fault JSON only, which drops the instruction block on any fault;
+faults to the error log only, which hides them from the user (constitution II).
 
 ## R3: How are tokens estimated without a model?
 

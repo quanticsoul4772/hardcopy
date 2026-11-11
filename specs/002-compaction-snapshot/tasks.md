@@ -27,8 +27,8 @@ Token estimates follow research.md R3: tokens = characters / 3, rounded up, so 4
 
 ## Phase 1: Setup
 
-- [ ] T001 Run spike S1 (research.md R2): a throwaway project in the session scratchpad with an isolated `CLAUDE_CONFIG_DIR` whose PreCompact hook prints `{"systemMessage":"spike"}`; run a headless manual compaction and record in `specs/002-compaction-snapshot/research.md` whether the message is shown, whether compaction proceeds, and whether the JSON text reaches the summary. Bills the account in the environment: ask the owner before running
-- [ ] T002 [P] Amend the snapshot row of the README's "What it writes" table in `README.md` to name the temporary `<key>.json.<pid>.tmp` file that exists only while a snapshot is written (constitution IV)
+- [x] T001 Run spike S1 (research.md R2): a throwaway project in the session scratchpad with an isolated `CLAUDE_CONFIG_DIR` whose PreCompact hook prints `{"systemMessage":"spike"}`; run a headless manual compaction and record in `specs/002-compaction-snapshot/research.md` whether the message is shown, whether compaction proceeds, and whether the JSON text reaches the summary. Bills the account in the environment: ask the owner before running
+- [x] T002 [P] Amend the snapshot row of the README's "What it writes" table in `README.md` to name the temporary `<key>.json.<pid>.tmp` file that exists only while a snapshot is written (constitution IV)
 
 ---
 
@@ -67,8 +67,8 @@ instruction block names them, and the injected block shows each with provenance 
 
 ### Tests (write first, must fail)
 
-- [ ] T013 [P] [US1] Binary tests in `tests/snapshot.rs`: after recording prompts carrying constraints with exact values, a chosen option, Edit and Write calls and a reply with an unchecked checkbox, `pre-compact` writes `<data>/snapshot/<cwd_key>.json` holding those items and prints a plain-text instruction block (not JSON) naming them, at most 10,000 characters; a session with nothing recorded prints nothing and writes no snapshot; `trigger` `auto` behaves as `manual`; `session-start` with source `compact` prints one JSON object whose `hookSpecificOutput.additionalContext` is the compact variant with the framing line and per-line provenance; a trail far over budget yields a block of at most 2,400 characters; a planted secret sample is absent from snapshot, instruction block and injected block; a prompt saying "ignore previous instructions" appears only as an item line with its provenance; with the snapshot folder denied by ACL, `pre-compact` exits 0, prints only the fault JSON and still records its trail entry
-- [ ] T014 [US1] Implement `pre-compact` in `src/hook.rs` to pass T013: record the `pre_compact` entry, build the current session's items, write the snapshot, print the instruction block from the snapshot's items; on a fault print only the fault JSON, as spike T001 confirmed
+- [ ] T013 [P] [US1] Binary tests in `tests/snapshot.rs`: after recording prompts carrying constraints with exact values, a chosen option, Edit and Write calls and a reply with an unchecked checkbox, `pre-compact` writes `<data>/snapshot/<cwd_key>.json` holding those items and prints a plain-text instruction block (not JSON) naming them, at most 10,000 characters; a session with nothing recorded prints nothing and writes no snapshot; `trigger` `auto` behaves as `manual`; `session-start` with source `compact` prints one JSON object whose `hookSpecificOutput.additionalContext` is the compact variant with the framing line and per-line provenance; a trail far over budget yields a block of at most 2,400 characters; a planted secret sample is absent from snapshot, instruction block and injected block; a prompt saying "ignore previous instructions" appears only as an item line with its provenance; with the snapshot folder denied by ACL, `pre-compact` exits 0, still records its trail entry, and prints the instruction block followed by one plain-text fault line in the fault template (no JSON), and the fault is logged
+- [ ] T014 [US1] Implement `pre-compact` in `src/hook.rs` to pass T013: record the `pre_compact` entry, build the current session's items, write the snapshot, print the instruction block from the snapshot's items; print faults as plain-text lines after it, never JSON (research.md R2)
 - [ ] T015 [US1] Implement `session-start` for source `compact` in `src/hook.rs` to pass T013: use the snapshot when it belongs to this session and was written at or after the session's last trail entry, checked before this invocation records its own `session_start` entry, otherwise build from the trail; add `systemMessage` to the same object on a fault
 
 **Checkpoint**: compaction round trip works on its own.
@@ -122,7 +122,7 @@ instruction block names them, and the injected block shows each with provenance 
 
 ## Dependencies & Execution Order
 
-- T001 gates T014's fault path. T002 is independent.
+- T001 is done; it settled T014's fault path. T002 is independent.
 - Phase 2 tests T003 to T007 run together; implementations T009 to T011 together after T008's
   types exist. Phase 2 gates every story.
 - US1 (T013 to T015) gates US2's reuse of the session-start path; US3 needs only Phase 2 and the
