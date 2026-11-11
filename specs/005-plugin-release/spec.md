@@ -19,6 +19,7 @@ Each answer was scored with Parallax first; the owner chose.
 - Q: Is the launch measurement (decisions honored after five compactions) part of 005? → A: no, it becomes feature 006. Parallax 85 vs 58 (build in 005, run in 006) vs 35 (both in 005). Named deviation: docs/spec-kit-plan.md lists it under 005.
 - Q: Do the plugin's hooks run the binary in place or a copy made by a setup command? → A: in place, from the plugin's own folder; no setup step. Parallax 83 vs 52 (first-run launcher) vs 34 (setup copies). Named deviation: the brief's `/hardcopy:setup` copying the binary to the plugin data folder is not built; each plugin version has its own folder, so a running binary does not block an update, and a copy would leave hooks failing until setup ran and stale after each update.
 - Q: How does a reader join the paid waitlist? → A: a GitHub issue form in the main repository ("Join the paid waitlist") asking which paid features matter; the GitHub handle is the contact. It goes live when the repository is made public. Parallax 88 vs 66 (pinned discussion) vs 24 (email address) vs 21 (external form).
+- Q: How are the no-Git-Bash cells verified? → A: in CI, on a disposable GitHub-hosted Windows runner with Git for Windows renamed away: the binary test suite plus one headless Claude Code session on Haiku, billed through an Anthropic API key the owner stores as a repository secret. It runs on release tags and on manual dispatch, not on every pull request. Parallax 82 vs 68 (binary tests only) vs 40 (manual at publish) vs 28 (rename Git locally).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -109,7 +110,7 @@ A developer who has never seen Hardcopy reads the README and learns how to insta
 - **FR-007**: The same workflow MUST produce the marketplace repository contents (marketplace manifest and plugin folder with the Windows binary) and a Scoop manifest pointing at the release archive with its SHA-256, as workflow artifacts.
 - **FR-008**: The binary MUST report its version (`hardcopy --version`), equal to the tag.
 - **FR-009**: The README MUST give exact install commands for the plugin, Scoop and the release archive, a waitlist section with the $29 price and the four paid features (brief section 5), and the non-affiliation statement; the wording is "Hardcopy for Claude Code", never "Claude Hardcopy" (brief section 9). Readers join the waitlist through a "Join the paid waitlist" GitHub issue form that asks which paid features matter; the GitHub handle is the contact (Clarifications).
-- **FR-010**: Before release, the full matrix MUST pass on Windows 11: plugin install, Scoop install and archive install, each under PowerShell 5.1 and 7, with Git Bash present and with Git Bash absent (constitution VII).
+- **FR-010**: Before release, the full matrix MUST pass on Windows 11: plugin install, Scoop install and archive install, each under PowerShell 5.1 and 7, with Git Bash present (on the owner's machine) and with Git Bash absent (in CI on a disposable Windows runner with Git renamed away, including one headless Claude Code session; Clarifications) (constitution VII). The CI job fails, rather than skips, when the API key secret is missing.
 - **FR-011**: No Anthropic branding or badges appear in the README, plugin metadata or release notes (brief section 9).
 
 ### Key Entities
