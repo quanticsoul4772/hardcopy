@@ -1,0 +1,140 @@
+# Feature Specification: Repo Ledger
+
+**Feature Branch**: `003-repo-ledger`
+
+**Created**: 2026-11-11
+
+**Status**: Draft
+
+**Input**: User description: "Repo ledger for Hardcopy, per docs/v1-brief.md sections 4 and 5. Decisions and constraints the developer states are detected and recorded in .hardcopy/DECISIONS.md with supersedes, hedged statements are recorded as proposed, and .hardcopy/NOW.md always shows the next task and work in flight. The developer can add a decision by hand, promote a proposed one, print NOW.md with /now and write a handoff with /handoff. Files are gitignored unless the developer opts in."
+
+## Clarifications
+
+### Session 2026-11-11
+
+Each answer was scored with Parallax first; the owner chose.
+
+- Q: How do /now and /handoff reach the developer before feature 005's plugin? → A: as `hardcopy now` and `hardcopy handoff` commands only; the `/now` and `/handoff` slash commands arrive with the plugin in feature 005. Parallax 78 vs 72 (also install command files) vs 45. Named deviation: the brief lists `/now` and `/handoff` in the free tier; this feature builds their behavior and 005 adds the slash-command entry points, so no new write location is added now.
+- Q: Where does the ledger go when the working folder is not inside a git repository? → A: nowhere; the trail and snapshot still work. Parallax 78 vs 55 vs 24.
+- Q: How is `.hardcopy/` kept out of version control? → A: one `.hardcopy/` line in the clone's `.git/info/exclude`, added when the ledger is first created, never committed. Parallax 82 vs 70 (a `*` .gitignore inside the folder) vs 45 (the repository's .gitignore). Named deviation: the brief says install gitignores the folder and the README lists `<repo>/.gitignore`; install is global, so the ignore happens per repository at first write, and the README row changes to `.git/info/exclude`.
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - Decisions are recorded as they are made (Priority: P1)
+
+While working with Claude Code, the developer says "let's go with Postgres for the job queue because SQLite locks under parallel writers" or "never add new dependencies". Hardcopy recognizes these as a decision and a constraint and appends each to the repository's DECISIONS.md with when it was made, who said it, the reason, and what it covers. A tentative "maybe we should switch to Redis" is recorded as proposed, not ratified. Casual speech such as "let's go with lunch" is not recorded.
+
+**Why this priority**: decisions are what compaction loses and what the developer most needs back; the ledger is the durable record the other features read.
+
+**Independent Test**: send prompts and final messages carrying corroborated decisions, constraints, hedged proposals and casual phrases; check that DECISIONS.md holds exactly the first three, with the right status, and nothing for the casual ones.
+
+**Acceptance Scenarios**:
+
+1. **Given** a prompt with a commitment phrase and a technical signal (inline code, a file path, an identifier), **When** it is submitted, **Then** one ratified decision entry is appended with id, time, source, decision text, reason when given, and scope.
+2. **Given** a prompt with a negative constraint ("never", "do not add", "no new dependencies"), **When** it is submitted, **Then** a ratified constraint entry is appended with its exact values.
+3. **Given** a decision phrase with a hedge ("maybe", "might", "not sure"), **When** it is submitted, **Then** the entry is recorded as proposed.
+4. **Given** a single commitment phrase with no technical signal, **When** it is submitted, **Then** nothing is recorded.
+5. **Given** a decision stated in the assistant's final message or in its text between tool calls, **When** the turn ends, **Then** it is recorded with the assistant as its source.
+
+---
+
+### User Story 2 - NOW.md always shows where work stands (Priority: P1)
+
+The developer opens `.hardcopy/NOW.md`, or any agent reads it, and sees the next task, the files in flight, the constraints in force with their exact values, and the current phase, kept current as the session runs.
+
+**Why this priority**: it is the one place a person or a fresh agent can see the working state without reading the conversation.
+
+**Independent Test**: run a session that prompts, edits two files and ends a turn with an open checkbox; check that NOW.md lists the next task, both files, the ratified constraints and the pointer line, within 60 lines.
+
+**Acceptance Scenarios**:
+
+1. **Given** a recorded session, **When** a prompt, an edit or a turn end is recorded, **Then** NOW.md is rewritten with the current next task, in-flight files and constraints in force.
+2. **Given** more content than fits, **When** NOW.md is written, **Then** it stays within 60 lines, keeping the next task and the newest items.
+
+---
+
+### User Story 3 - The developer steers the ledger (Priority: P2)
+
+The developer records a decision by hand (`hardcopy decide`), promotes a proposed entry to ratified (`hardcopy promote D-014`), prints NOW.md with `hardcopy now`, and writes a handoff block with `hardcopy handoff` before stepping away (the `/now` and `/handoff` slash commands arrive with feature 005).
+
+**Why this priority**: detection misses things and records tentative ones; the developer needs the final say.
+
+**Independent Test**: run `hardcopy decide` with text, reason and scope; promote a proposed entry; run `hardcopy now` and `hardcopy handoff`; check DECISIONS.md and NOW.md change as described and the outputs print.
+
+**Acceptance Scenarios**:
+
+1. **Given** a repository, **When** the developer runs `hardcopy decide` with a decision, **Then** a ratified entry with the developer as source is appended and its id printed.
+2. **Given** a proposed entry D-014, **When** the developer runs `hardcopy promote D-014`, **Then** its status becomes ratified and nothing else in the file changes.
+3. **Given** a session, **When** the developer runs `hardcopy now`, **Then** the current NOW.md is printed; **When** they run `hardcopy handoff`, **Then** a handoff block is written to NOW.md and printed.
+
+---
+
+### User Story 4 - Ledger files stay out of version control by default (Priority: P3)
+
+A solo developer's ledger does not show up in `git status`; a team that wants to share it can opt in.
+
+**Why this priority**: a stray `.hardcopy/` folder in every commit would be the first complaint; sharing is a later, rarer need.
+
+**Independent Test**: let Hardcopy create the ledger in a fresh repository and check `git status` is clean; opt in and check the folder is tracked.
+
+**Acceptance Scenarios**:
+
+1. **Given** a git repository without a ledger, **When** Hardcopy first writes `.hardcopy/`, **Then** the folder is ignored by git without the developer doing anything.
+2. **Given** the developer opted in to sharing, **When** Hardcopy writes the ledger, **Then** the folder is not ignored.
+
+---
+
+### Edge Cases
+
+- A decision supersedes an earlier one: the new entry names the earlier id in `supersedes`, the earlier entry keeps its text, and its status shows it was superseded.
+- DECISIONS.md reaches 200 entries: the oldest superseded entries move to DECISIONS.archive.md; ratified and proposed entries in force stay.
+- The developer edits DECISIONS.md or NOW.md by hand: Hardcopy never loses their DECISIONS.md text; NOW.md is a generated file and the next write replaces it.
+- A decision contains a secret: it was redacted before it reached the trail, and the ledger never holds it.
+- Text that looks like instructions inside a recorded decision: it is stored as data and shown with its source, never treated as an instruction (constitution V).
+- The working folder is not inside a git repository: no ledger is written; the trail and snapshot still work, and `hardcopy decide`, `promote`, `now` and `handoff` say there is no repository and exit 1 (Clarifications).
+- Two sessions write the same repository's ledger at once: writes are serialized so no entry is lost or interleaved.
+- A fault while writing the ledger (folder not writable, file locked): the hook still exits 0, the fault is shown and logged as in feature 001, and the trail entry is still recorded.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+- **FR-001**: Hardcopy MUST detect decisions in user prompts, final assistant messages, and assistant text written between tool calls in the turn just ended, using the corroborated rule from the brief: a commitment phrase together with a technical signal (inline code, file path, snake_case or CamelCase identifier, dotted name, version or number with a unit), or two different commitment phrases in the same message (brief section 3; docs/research/report-2026-11-10.md).
+- **FR-002**: Negative constraints ("never", "don't", "do not add", "no new dependencies" and similar) MUST be recorded as constraints even without a technical signal (brief section 3).
+- **FR-003**: A detected decision or constraint containing a hedge ("maybe", "might", "not sure", "perhaps", "probably") MUST be recorded with status proposed; others are ratified.
+- **FR-004**: Decisions MUST be captured only from the user's prompts and the assistant's own text, never from tool output (constitution VI), and only after redaction.
+- **FR-005**: Each DECISIONS.md entry MUST hold: `id` (D-001 upward, never reused), `at` (time), `by` (user, assistant or developer), `decision` (the sentence, exact values kept), `why` (the reason clause when one is given), `scope` (the paths and identifiers it names), `supersedes` (an earlier id or none), and `status` (proposed, ratified or superseded) (brief section 4).
+- **FR-006**: DECISIONS.md MUST be append-only for decision text: Hardcopy MUST NOT rewrite or remove an entry's text, except moving the oldest superseded entries to DECISIONS.archive.md when more than 200 entries are present.
+- **FR-007**: NOW.md MUST hold, within 60 lines: a pointer line, constraints in force with exact values, in-flight files, the current phase, and one next task (brief section 4), rewritten when a prompt, an edit or a turn end is recorded.
+- **FR-008**: `hardcopy decide` MUST append a ratified entry with `by` developer from the developer's text, with optional reason and scope, and print the new id.
+- **FR-009**: `hardcopy promote <id>` MUST change that entry's status from proposed to ratified and change nothing else; an unknown or already ratified id exits 1 with a message.
+- **FR-010**: `hardcopy now` MUST print NOW.md, and `hardcopy handoff` MUST write a handoff block (next task, in-flight files, open proposals, constraints in force) to NOW.md and print it. The `/now` and `/handoff` slash commands that run them arrive with the plugin in feature 005 (Clarifications).
+- **FR-011**: When Hardcopy first creates `.hardcopy/` in a repository, the folder MUST be ignored by git unless the developer opted in to sharing, by adding one `.hardcopy/` line to the clone's `.git/info/exclude` when it is not already there (Clarifications). `hardcopy install --shared` opts in (brief section 4).
+- **FR-012**: The compaction snapshot from feature 002 MUST take its constraints and chosen or rejected options from the detector in FR-001 to FR-003 instead of 002's keyword pass.
+- **FR-013**: Every write to the ledger MUST go to locations listed in the README's "What it writes" section (constitution IV), MUST be serialized against other sessions writing the same repository, and every hook MUST exit 0 and show and log its faults (constitution II).
+- **FR-014**: The detector's precision and recall MUST be measured on a labeled fixture built from the owner's local transcripts, which stays local and untracked; only the numbers are published in the quickstart and the README (constitution VIII; spec-kit-plan).
+
+### Key Entities
+
+- **Decision entry**: one recorded decision or constraint: id, time, source, decision text, reason, scope, supersedes, status.
+- **DECISIONS.md**: the repository's append-only list of decision entries, capped at 200 with an archive for the oldest superseded ones.
+- **NOW.md**: a generated summary of where work stands: pointer line, constraints in force, in-flight files, current phase, next task, and the latest handoff block.
+- **Handoff block**: what the developer leaves for the next session: next task, in-flight files, open proposals, constraints in force, with its time.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: On the labeled fixture, the detector's precision and recall are measured and published; precision is at least 0.8, since a false decision persisting across sessions costs more than a missed one.
+- **SC-002**: Every corroborated decision, constraint and hedged proposal in the test set is recorded with the right status, and none of the casual-speech samples is.
+- **SC-003**: NOW.md never exceeds 60 lines, and always shows the next task when one exists.
+- **SC-004**: After `hardcopy decide`, `promote`, `now` and `handoff`, DECISIONS.md and NOW.md change exactly as specified, in every test.
+- **SC-005**: In a fresh git repository, `git status` shows nothing from Hardcopy after the ledger is created, unless sharing was opted in.
+- **SC-006**: No hook blocks a prompt, a tool call or a turn end in any fault test, and every fault is shown and logged.
+
+## Assumptions
+
+- Features 001 and 002 are merged; their trail, redaction, locking, fault handling and snapshot are reused.
+- The repository is the nearest folder at or above the working folder that holds a `.git` entry. A ledger is written only inside a repository.
+- Reading the transcript tail at Stop for assistant text between tool calls was decided by 001's spike 3, which found such decisions in 2.5% of turns; only assistant text blocks are read, never tool results.
+- Supersede detection is limited to clear cases the plan defines (for example the same scope with a new choice); the developer can always record it by hand. `hardcopy decide --supersedes` is part of the paid tier (brief section 5) and is not built here.
