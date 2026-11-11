@@ -2,7 +2,7 @@
 //! leaving every other byte of a settings file unchanged (research.md, spec SC-005).
 
 use jsonc_parser::ParseOptions;
-use jsonc_parser::cst::{CstInputValue, CstRootNode};
+use jsonc_parser::cst::CstRootNode;
 use std::path::Path;
 
 const HARDCOPY: &str = r"C:\Users\example\AppData\Local\hardcopy\hardcopy.exe";
@@ -22,32 +22,6 @@ const EVENTS: [(&str, Option<&str>, &str, u32); 7] = [
     ("PreCompact", None, "pre-compact", 10),
     ("PostCompact", None, "post-compact", 10),
 ];
-
-fn group(matcher: Option<&str>, subcommand: &str, timeout: u32) -> CstInputValue {
-    let hook = CstInputValue::Object(vec![
-        ("type".into(), "command".into()),
-        ("command".into(), HARDCOPY.into()),
-        ("args".into(), CstInputValue::Array(vec![subcommand.into()])),
-        ("timeout".into(), timeout.into()),
-    ]);
-    let mut fields = Vec::new();
-    if let Some(m) = matcher {
-        fields.push(("matcher".into(), m.into()));
-    }
-    fields.push(("hooks".into(), CstInputValue::Array(vec![hook])));
-    CstInputValue::Object(fields)
-}
-
-fn install(text: &str) -> String {
-    let root = CstRootNode::parse(text, &ParseOptions::default()).expect("parse");
-    let hooks = root.object_value_or_set().object_value_or_set("hooks");
-    for (event, matcher, subcommand, timeout) in EVENTS {
-        hooks
-            .array_value_or_set(event)
-            .append(group(matcher, subcommand, timeout));
-    }
-    root.to_string()
-}
 
 fn is_hardcopy_group(node: &jsonc_parser::cst::CstNode) -> bool {
     let Some(obj) = node.as_object() else {
@@ -103,7 +77,9 @@ fn assert_round_trip(name: &str, original: &str) {
     // Claude Code settings files are strict JSON; a fixture that is not would prove nothing.
     serde_json::from_str::<serde_json::Value>(original)
         .unwrap_or_else(|e| panic!("{name}: fixture is not valid JSON: {e}"));
-    let installed = install(original);
+    let installed = hardcopy::settings::install_text(original, HARDCOPY)
+        .expect("install")
+        .expect("changed");
     assert_ne!(installed, original, "{name}: install changed nothing");
     serde_json::from_str::<serde_json::Value>(&installed)
         .unwrap_or_else(|e| panic!("{name}: installed text is not valid JSON: {e}\n{installed}"));
@@ -145,4 +121,254 @@ fn round_trip_crlf_line_endings() {
 #[test]
 fn round_trip_empty_object() {
     assert_round_trip("empty-object", &fixture("empty-object.json"));
+}
+
+// T031: install (contracts/settings-block.md, contracts/cli.md).
+
+mod install {
+    use super::{EVENTS, HARDCOPY, fixture};
+    use hardcopy::settings::{self, InstallError, Outcome};
+    use serde_json::{Value, json};
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    fn expected_group(matcher: Option<&str>, sub: &str, timeout: u32) -> Value {
+        let hook =
+            json!({"type": "command", "command": HARDCOPY, "args": [sub], "timeout": timeout});
+        matcher.map_or_else(
+            || json!({"hooks": [hook]}),
+            |m| json!({"matcher": m, "hooks": [hook]}),
+        )
+    }
+
+    fn is_hardcopy(group: &Value) -> bool {
+        group["hooks"].as_array().is_some_and(|hooks| {
+            hooks.iter().all(|h| {
+                h["command"]
+                    .as_str()
+                    .is_some_and(|c| c.to_lowercase().ends_with("hardcopy.exe"))
+            })
+        })
+    }
+
+    /// Every event holds exactly one Hardcopy group, equal to what the contract specifies.
+    fn assert_installed(text: &str) {
+        let v: Value = serde_json::from_str(text).expect("installed text is JSON");
+        for (event, matcher, sub, timeout) in EVENTS {
+            let groups: Vec<&Value> = v["hooks"][event]
+                .as_array()
+                .unwrap_or_else(|| panic!("{event} missing"))
+                .iter()
+                .filter(|g| is_hardcopy(g))
+                .collect();
+            assert_eq!(groups.len(), 1, "{event}: {groups:?}");
+            assert_eq!(*groups[0], expected_group(matcher, sub, timeout), "{event}");
+        }
+    }
+
+    fn temp_dir() -> PathBuf {
+        static N: AtomicU32 = AtomicU32::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "hardcopy-install-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::SeqCst)
+        ));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        dir
+    }
+
+    #[test]
+    fn adds_the_seven_groups_exactly_as_the_contract() {
+        let out = settings::install_text(&fixture("other-events-2space.json"), HARDCOPY)
+            .expect("install")
+            .expect("changed");
+        assert_installed(&out);
+    }
+
+    #[test]
+    fn is_idempotent() {
+        let once = settings::install_text("{}", HARDCOPY)
+            .expect("install")
+            .expect("changed");
+        assert_eq!(
+            settings::install_text(&once, HARDCOPY).expect("again"),
+            None
+        );
+    }
+
+    #[test]
+    fn empty_text_is_treated_as_an_empty_object() {
+        let out = settings::install_text("  \r\n", HARDCOPY)
+            .expect("install")
+            .expect("changed");
+        assert_installed(&out);
+    }
+
+    #[test]
+    fn replaces_groups_with_an_old_binary_path_or_timeout() {
+        let old = settings::install_text("{}", r"C:\old\hardcopy.exe")
+            .expect("install")
+            .expect("changed");
+        let out = settings::install_text(&old, HARDCOPY)
+            .expect("install")
+            .expect("changed");
+        assert_installed(&out);
+        assert!(!out.contains(r"C:\\old"), "{out}");
+    }
+
+    #[test]
+    fn invalid_json_is_refused_with_its_position() {
+        let err =
+            settings::install_text("{\n  \"a\": 1,\n  oops\n}", HARDCOPY).expect_err("invalid");
+        let InstallError::InvalidJson { line, column, .. } = err else {
+            panic!("wrong error: {err:?}");
+        };
+        assert_eq!((line, column), (3, 3));
+    }
+
+    #[test]
+    fn other_groups_are_left_untouched() {
+        let original = fixture("same-events.json");
+        let out = settings::install_text(&original, HARDCOPY)
+            .expect("install")
+            .expect("changed");
+        let before: Value = serde_json::from_str(&original).expect("json");
+        let after: Value = serde_json::from_str(&out).expect("json");
+        for (event, groups) in before["hooks"].as_object().expect("hooks") {
+            for g in groups.as_array().expect("array") {
+                assert!(
+                    after["hooks"][event].as_array().expect("array").contains(g),
+                    "{event} lost {g}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_mixed_group_holding_hardcopy_is_refused() {
+        let text = format!(
+            r#"{{"hooks":{{"Stop":[{{"hooks":[{{"type":"command","command":"other.exe"}},{{"type":"command","command":{},"args":["stop"]}}]}}]}}}}"#,
+            serde_json::to_string(HARDCOPY).expect("json string")
+        );
+        let err = settings::install_text(&text, HARDCOPY).expect_err("mixed");
+        assert!(
+            matches!(&err, InstallError::MixedGroup { event, index: 0 } if event == "Stop"),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    fn install_file_creates_a_missing_file_through_the_temporary_file() {
+        let dir = temp_dir();
+        let path = dir.join("settings.json");
+        let mut saw_tmp = false;
+        let outcome = settings::install_file_with(&path, HARDCOPY, || {
+            saw_tmp |= dir.join("settings.json.hardcopy-tmp").exists();
+        })
+        .expect("install");
+        assert_eq!(outcome, Outcome::Installed);
+        assert!(saw_tmp, "write went through settings.json.hardcopy-tmp");
+        assert!(
+            !dir.join("settings.json.hardcopy-tmp").exists(),
+            "temporary file removed"
+        );
+        assert_installed(&std::fs::read_to_string(&path).expect("read"));
+        assert_eq!(
+            settings::install_file(&path, HARDCOPY).expect("again"),
+            Outcome::Current
+        );
+    }
+
+    #[test]
+    fn a_change_during_the_edit_starts_over_once() {
+        let dir = temp_dir();
+        let path = dir.join("settings.json");
+        std::fs::write(&path, "{}").expect("write");
+        let mut calls = 0;
+        settings::install_file_with(&path, HARDCOPY, || {
+            calls += 1;
+            if calls == 1 {
+                std::fs::write(&path, r#"{"model": "x"}"#).expect("concurrent write");
+            }
+        })
+        .expect("install after one retry");
+        let text = std::fs::read_to_string(&path).expect("read");
+        assert!(
+            text.contains(r#""model": "x""#),
+            "the concurrent change is kept: {text}"
+        );
+        assert_installed(&text);
+    }
+
+    #[test]
+    fn a_second_change_during_the_edit_is_refused() {
+        let dir = temp_dir();
+        let path = dir.join("settings.json");
+        std::fs::write(&path, "{}").expect("write");
+        let mut n = 0;
+        let err = settings::install_file_with(&path, HARDCOPY, || {
+            n += 1;
+            std::fs::write(&path, format!(r#"{{"n": {n}}}"#)).expect("concurrent write");
+        })
+        .expect_err("refused");
+        assert!(matches!(err, settings::Error::Changed), "{err:?}");
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), r#"{"n": 2}"#);
+        assert!(
+            !dir.join("settings.json.hardcopy-tmp").exists(),
+            "temporary file removed"
+        );
+    }
+
+    fn run_install(config_dir: &Path) -> std::process::Output {
+        Command::new(env!("CARGO_BIN_EXE_hardcopy"))
+            .arg("install")
+            .env("CLAUDE_CONFIG_DIR", config_dir)
+            .env("USERPROFILE", temp_dir())
+            .output()
+            .expect("run hardcopy install")
+    }
+
+    #[test]
+    fn cli_install_honors_claude_config_dir_and_prints_the_path() {
+        let dir = temp_dir();
+        let out = run_install(&dir);
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let path = dir.join("settings.json");
+        assert!(String::from_utf8_lossy(&out.stdout).contains(&path.display().to_string()));
+        let text = std::fs::read_to_string(&path).expect("settings written");
+        let v: Value = serde_json::from_str(&text).expect("json");
+        let exe = v["hooks"]["Stop"][0]["hooks"][0]["command"]
+            .as_str()
+            .expect("command");
+        assert!(Path::new(exe).is_absolute(), "{exe}");
+    }
+
+    #[test]
+    fn cli_install_refuses_invalid_json_and_changes_nothing() {
+        let dir = temp_dir();
+        let path = dir.join("settings.json");
+        std::fs::write(&path, "{ oops").expect("write");
+        let out = run_install(&dir);
+        assert_eq!(out.status.code(), Some(1));
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.contains("line 1"), "{err}");
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), "{ oops");
+    }
+
+    #[test]
+    fn cli_install_names_an_unwritable_settings_folder() {
+        let dir = temp_dir();
+        let blocker = dir.join("not-a-folder");
+        std::fs::write(&blocker, "a file where the folder should be").expect("write");
+        let out = run_install(&blocker);
+        assert_eq!(out.status.code(), Some(1));
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.contains("not-a-folder"), "{err}");
+    }
 }

@@ -1,0 +1,297 @@
+//! The hooks block in the Claude Code settings file (contracts/settings-block.md).
+//!
+//! Strict validity check with `serde_json`, byte-preserving edits with `jsonc-parser`'s CST, and
+//! an atomic write through `settings.json.hardcopy-tmp` with a SHA-256 change check.
+
+use jsonc_parser::ParseOptions;
+use jsonc_parser::cst::{CstInputValue, CstRootNode};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::fmt;
+use std::io;
+use std::path::{Path, PathBuf};
+
+/// (event, matcher, subcommand, timeout in seconds), as the contract specifies.
+pub const EVENTS: [(&str, Option<&str>, &str, u32); 7] = [
+    (
+        "SessionStart",
+        Some("startup|resume|clear|compact|fork"),
+        "session-start",
+        5,
+    ),
+    ("UserPromptSubmit", None, "prompt", 5),
+    ("PreToolUse", Some("Edit|Write"), "guard", 5),
+    ("PostToolUse", Some("Edit|Write"), "tool", 10),
+    ("Stop", None, "stop", 10),
+    ("PreCompact", None, "pre-compact", 10),
+    ("PostCompact", None, "post-compact", 10),
+];
+
+/// Why the settings text cannot be edited.
+#[derive(Debug, PartialEq, Eq)]
+pub enum InstallError {
+    /// Not strict JSON; position is 1-based.
+    InvalidJson {
+        line: usize,
+        column: usize,
+        message: String,
+    },
+    /// The file is not UTF-8.
+    NotUtf8,
+    /// The named value is not a JSON object.
+    NotAnObject(&'static str),
+    /// The named event's value is not an array.
+    NotAnArray(String),
+    /// A group on `event` mixes Hardcopy with other commands; `index` is 0-based.
+    MixedGroup { event: String, index: usize },
+}
+
+impl fmt::Display for InstallError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidJson {
+                line,
+                column,
+                message,
+            } => write!(
+                f,
+                "is not valid JSON at line {line}, column {column}: {message}"
+            ),
+            Self::NotUtf8 => write!(f, "is not UTF-8 text"),
+            Self::NotAnObject(what) => write!(f, "has {what} that is not a JSON object"),
+            Self::NotAnArray(event) => write!(f, "has hooks.{event} that is not an array"),
+            Self::MixedGroup { event, index } => write!(
+                f,
+                "has {event} hook group {} mixing Hardcopy with other commands; remove Hardcopy \
+                 from that group, then run install again",
+                index + 1
+            ),
+        }
+    }
+}
+
+/// What `install_file` did.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Installed,
+    Current,
+}
+
+/// Why `install_file` changed nothing.
+#[derive(Debug)]
+pub enum Error {
+    Settings(InstallError),
+    /// The file changed during the edit twice in a row.
+    Changed,
+    Io {
+        path: PathBuf,
+        source: io::Error,
+    },
+}
+
+impl From<InstallError> for Error {
+    fn from(e: InstallError) -> Self {
+        Self::Settings(e)
+    }
+}
+
+/// Adds or replaces Hardcopy's groups in `text`. Returns `None` when they are already current.
+///
+/// # Errors
+/// Fails when the text is not strict JSON, has an unexpected shape, or holds a mixed group.
+pub fn install_text(text: &str, exe: &str) -> Result<Option<String>, InstallError> {
+    let text = if text.trim().is_empty() { "{}" } else { text };
+    let value: Value = serde_json::from_str(text).map_err(|e| InstallError::InvalidJson {
+        line: e.line(),
+        column: e.column(),
+        message: e.to_string(),
+    })?;
+    let root = value
+        .as_object()
+        .ok_or(InstallError::NotAnObject("a top level"))?;
+    let hooks = match root.get("hooks") {
+        None => None,
+        Some(Value::Object(h)) => Some(h),
+        Some(_) => return Err(InstallError::NotAnObject("a hooks value")),
+    };
+
+    let mut current = true;
+    let mut ours: Vec<Vec<usize>> = Vec::new();
+    for (event, matcher, sub, timeout) in EVENTS {
+        let groups: &[Value] = match hooks.and_then(|h| h.get(event)) {
+            None => &[],
+            Some(Value::Array(a)) => a,
+            Some(_) => return Err(InstallError::NotAnArray(event.to_string())),
+        };
+        let mut mine = Vec::new();
+        for (index, group) in groups.iter().enumerate() {
+            match classify(group) {
+                Kind::Hardcopy => mine.push(index),
+                Kind::Mixed => {
+                    return Err(InstallError::MixedGroup {
+                        event: event.to_string(),
+                        index,
+                    });
+                }
+                Kind::Other => {}
+            }
+        }
+        let expected = expected_value(matcher, sub, timeout, exe);
+        current &= mine.len() == 1 && groups[mine[0]] == expected;
+        ours.push(mine);
+    }
+    if current {
+        return Ok(None);
+    }
+
+    let root = CstRootNode::parse(text, &ParseOptions::default()).map_err(|e| {
+        InstallError::InvalidJson {
+            line: 0,
+            column: 0,
+            message: e.to_string(),
+        }
+    })?;
+    let hooks = root.object_value_or_set().object_value_or_set("hooks");
+    for ((event, matcher, sub, timeout), mine) in EVENTS.into_iter().zip(ours) {
+        let array = hooks.array_value_or_set(event);
+        let elements = array.elements();
+        // The CST elements are in the same order as the serde array classified above.
+        for index in mine {
+            elements[index].clone().remove();
+        }
+        array.append(group_input(matcher, sub, timeout, exe));
+    }
+    Ok(Some(root.to_string()))
+}
+
+/// Installs into the settings file at `path`, creating it and its folder when missing.
+///
+/// # Errors
+/// See [`Error`]; nothing is changed on any error.
+pub fn install_file(path: &Path, exe: &str) -> Result<Outcome, Error> {
+    install_file_with(path, exe, || {})
+}
+
+/// [`install_file`] with `between` called after the temporary file is written and before the
+/// change check, so tests can simulate a concurrent write.
+///
+/// # Errors
+/// See [`install_file`].
+pub fn install_file_with(
+    path: &Path,
+    exe: &str,
+    mut between: impl FnMut(),
+) -> Result<Outcome, Error> {
+    let dir = path.parent().unwrap_or_else(|| Path::new("."));
+    std::fs::create_dir_all(dir).map_err(|source| Error::Io {
+        path: dir.to_path_buf(),
+        source,
+    })?;
+    let mut tmp_name = path.file_name().unwrap_or_default().to_os_string();
+    tmp_name.push(".hardcopy-tmp");
+    let tmp = dir.join(tmp_name);
+
+    for _attempt in 0..2 {
+        let original = read_or_empty(path)?;
+        let text = std::str::from_utf8(&original).map_err(|_| InstallError::NotUtf8)?;
+        let Some(new_text) = install_text(text, exe)? else {
+            return Ok(Outcome::Current);
+        };
+        std::fs::write(&tmp, new_text).map_err(|source| Error::Io {
+            path: tmp.clone(),
+            source,
+        })?;
+        between();
+        let now = match read_or_empty(path) {
+            Ok(b) => b,
+            Err(e) => {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(e);
+            }
+        };
+        if Sha256::digest(&now) != Sha256::digest(&original) {
+            let _ = std::fs::remove_file(&tmp);
+            continue;
+        }
+        return std::fs::rename(&tmp, path)
+            .map(|()| Outcome::Installed)
+            .map_err(|source| {
+                let _ = std::fs::remove_file(&tmp);
+                Error::Io {
+                    path: path.to_path_buf(),
+                    source,
+                }
+            });
+    }
+    Err(Error::Changed)
+}
+
+fn read_or_empty(path: &Path) -> Result<Vec<u8>, Error> {
+    match std::fs::read(path) {
+        Ok(b) => Ok(b),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(source) => Err(Error::Io {
+            path: path.to_path_buf(),
+            source,
+        }),
+    }
+}
+
+enum Kind {
+    Hardcopy,
+    Mixed,
+    Other,
+}
+
+/// A group is Hardcopy's when every hook names a Hardcopy binary with a Hardcopy subcommand.
+fn classify(group: &Value) -> Kind {
+    let hooks = group
+        .get("hooks")
+        .and_then(Value::as_array)
+        .map_or(&[][..], Vec::as_slice);
+    let ours = hooks.iter().filter(|h| is_hardcopy_hook(h)).count();
+    match ours {
+        0 => Kind::Other,
+        n if n == hooks.len() => Kind::Hardcopy,
+        _ => Kind::Mixed,
+    }
+}
+
+fn is_hardcopy_hook(hook: &Value) -> bool {
+    let binary = hook
+        .get("command")
+        .and_then(Value::as_str)
+        .and_then(|c| c.rsplit(['\\', '/']).next())
+        .is_some_and(|name| {
+            name.eq_ignore_ascii_case("hardcopy") || name.eq_ignore_ascii_case("hardcopy.exe")
+        });
+    let subcommand = hook
+        .get("args")
+        .and_then(|a| a.get(0))
+        .and_then(Value::as_str)
+        .is_some_and(|s| EVENTS.iter().any(|(_, _, sub, _)| *sub == s));
+    binary && subcommand
+}
+
+fn expected_value(matcher: Option<&str>, sub: &str, timeout: u32, exe: &str) -> Value {
+    let hook = json!({"type": "command", "command": exe, "args": [sub], "timeout": timeout});
+    matcher.map_or_else(
+        || json!({"hooks": [hook]}),
+        |m| json!({"matcher": m, "hooks": [hook]}),
+    )
+}
+
+fn group_input(matcher: Option<&str>, sub: &str, timeout: u32, exe: &str) -> CstInputValue {
+    let hook = CstInputValue::Object(vec![
+        ("type".into(), "command".into()),
+        ("command".into(), exe.into()),
+        ("args".into(), CstInputValue::Array(vec![sub.into()])),
+        ("timeout".into(), timeout.into()),
+    ]);
+    let mut fields = Vec::new();
+    if let Some(m) = matcher {
+        fields.push(("matcher".into(), m.into()));
+    }
+    fields.push(("hooks".into(), CstInputValue::Array(vec![hook])));
+    CstInputValue::Object(fields)
+}

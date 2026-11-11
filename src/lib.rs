@@ -10,4 +10,5 @@ pub mod paths;
 pub mod payload;
 pub mod redact;
 pub mod session;
+pub mod settings;
 pub mod time;

@@ -1,6 +1,6 @@
 //! Argument dispatch to the hook subcommands and the user commands (contracts/cli.md).
 
-use hardcopy::{hook, session};
+use hardcopy::{hook, paths, session, settings};
 use std::io::IsTerminal;
 use std::process::ExitCode;
 
@@ -109,9 +109,57 @@ fn valid_session(id: &str) -> Result<String, String> {
     }
 }
 
-/// Command bodies arrive with their tasks (install T039, uninstall T052, doctor T051, show T047,
+/// The remaining command bodies arrive with their tasks (uninstall T052, doctor T051, show T047,
 /// purge T048); until then each reports that it is not built.
 fn run(command: &Command) -> ExitCode {
+    if matches!(command, Command::Install) {
+        return install();
+    }
     eprintln!("hardcopy: {command:?} is not built yet in this version");
     ExitCode::FAILURE
+}
+
+fn install() -> ExitCode {
+    let Some(path) = paths::settings_path() else {
+        eprintln!(
+            "hardcopy: neither CLAUDE_CONFIG_DIR nor USERPROFILE is set; nothing was changed"
+        );
+        return ExitCode::FAILURE;
+    };
+    let exe = match std::env::current_exe().and_then(dunce::canonicalize) {
+        Ok(p) => p.display().to_string(),
+        Err(e) => {
+            eprintln!("hardcopy: cannot find this binary's path ({e}); nothing was changed");
+            return ExitCode::FAILURE;
+        }
+    };
+    let shown = path.display();
+    match settings::install_file(&path, &exe) {
+        Ok(settings::Outcome::Installed) => {
+            println!("Installed Hardcopy's hooks in {shown}");
+            ExitCode::SUCCESS
+        }
+        Ok(settings::Outcome::Current) => {
+            println!("Hardcopy's hooks are already current in {shown}");
+            ExitCode::SUCCESS
+        }
+        Err(settings::Error::Settings(e)) => {
+            eprintln!("hardcopy: {shown} {e}. Nothing was changed.");
+            ExitCode::FAILURE
+        }
+        Err(settings::Error::Changed) => {
+            eprintln!(
+                "hardcopy: {shown} changed twice while it was being edited. Nothing was changed; \
+                 run install again."
+            );
+            ExitCode::FAILURE
+        }
+        Err(settings::Error::Io { path, source }) => {
+            eprintln!(
+                "hardcopy: cannot write {} ({source}). Nothing was changed.",
+                path.display()
+            );
+            ExitCode::FAILURE
+        }
+    }
 }
