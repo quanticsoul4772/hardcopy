@@ -47,7 +47,7 @@ For each event, one matcher group appended to that event's array, creating the a
 ```
 
 - `matcher` is omitted for events without one (UserPromptSubmit, Stop, PreCompact, PostCompact)
-  and is `startup|resume|clear|compact` for SessionStart.
+  and is `startup|resume|clear|compact|fork` for SessionStart.
 - Timeouts follow the brief: `"timeout": 5` for SessionStart, UserPromptSubmit and PreToolUse;
   `"timeout": 10` for Stop, PreCompact, PostToolUse and PostCompact.
 - PostToolUse and PostCompact hooks carry `"async": true`, unless the async-message spike shows

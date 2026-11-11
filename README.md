@@ -34,8 +34,9 @@ Hardcopy never writes `CLAUDE.md`, `MEMORY.md`, any other settings key, or your 
   write, that change can be lost.
 - Hardcopy sends nothing anywhere: no telemetry, no network calls.
 - When Hardcopy fails to record events, the next successful write adds a gap entry, but only if
-  the failure could be written to the error log; failures that could not be logged leave no gap
-  entry.
-- If install created the settings file, uninstall leaves it as `{}`.
+  the failure is still in the error log: failures that could not be logged, or whose lines were
+  trimmed when the log reached its cap, leave no gap entry.
+- If the settings file was missing or empty before install, uninstall leaves it as `{}`. A `hooks`
+  object or event array that was already empty before install is removed by uninstall.
 
 Hardcopy is an independent project and is not affiliated with or endorsed by Anthropic.

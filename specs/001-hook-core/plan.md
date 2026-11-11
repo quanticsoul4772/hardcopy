@@ -44,12 +44,12 @@ same session trail.
 
 ## Constitution Check
 
-*Checked before Phase 0 and again after Phase 1 design. Result both times: pass, with one
-justified entry in Complexity Tracking.*
+*Checked before Phase 0 and again after Phase 1 design. Result both times: pass, with every
+runtime dependency justified in Complexity Tracking.*
 
 | Principle | How this plan complies |
 |---|---|
-| I. Brief Fidelity | Implements brief sections 3, 4 and 6 and the 001 row of the feature map in `docs/spec-kit-plan.md`. Deviation: one crate added (`jsonc-parser`), recorded below; the brief's approved crate list is amended in this PR. Later additions: `jiff` (Complexity Tracking). Deviation named: the brief's path normalizer expanded environment variables; this feature does not, because every input is already expanded (owner decision C2), and the brief is amended. |
+| I. Brief Fidelity | Implements brief sections 3, 4 and 6 and the 001 row of the feature map in `docs/spec-kit-plan.md`. Deviation: one crate added (`jsonc-parser`), recorded below; the brief's approved crate list is amended in this PR. Later additions: `jiff` (Complexity Tracking). Deviation named: automatic compaction (`trigger: auto`, brief spike 4) is verified in feature 002, not here (owner decision G2). Deviation named: the brief's path normalizer expanded environment variables; this feature does not, because every input is already expanded (owner decision C2), and the brief is amended. |
 | II. Never Block, Fail Visibly | `contracts/hook-io.md`: exit 0 always, `systemMessage` on every fault, error log entry, no exit 2 or `permissionDecision`. |
 | III. Architecture Limits | Free tier only: no daemon, network, model or database. |
 | IV. Declared Write Locations | Writes only `~/.hardcopy/trail/` (trail, rotated, lock and in-progress marker files), `~/.hardcopy/errors.log`, the settings block, and the settings temporary file `settings.json.hardcopy-tmp`, in `~/.claude` or `CLAUDE_CONFIG_DIR`; all listed in the README. |
@@ -58,7 +58,7 @@ justified entry in Complexity Tracking.*
 | VII. Windows First | Built and verified on this Windows 11 machine under PowerShell 5.1 and 7; no-Git-Bash check is per release (feature 005). |
 | VIII. Tests on Real Payloads | Fixtures recorded from real sessions, scrubbed by the `fixtures` helper crate, stamped with Claude Code version; its leak check in CI reads identity values from a secret; failing test first for each behavior. |
 | IX. Free and Paid Boundary | Everything here is on the brief's free list. |
-| X. Simplicity | Runtime crates limited to the five above; scanners, time formatting and argument parsing hand-written over std. |
+| X. Simplicity | Runtime crates limited to the six above, each with a Complexity Tracking row; scanners, time formatting and argument parsing hand-written over std. |
 | XI. Licensing | `deny.toml` denies copyleft; spike 5 found none; `THIRD_PARTY_NOTICES.md` added with the crate licenses; `docs/provenance.md` written in this feature, listing each ported source and confirming no AGPL code was used. |
 | XII. No Telemetry | No network code at all, enforced in CI: `deny.toml` bans networking crates and `clippy.toml` lists `std::net` types as disallowed for the hardcopy crate. |
 | Quality gate | `.github/workflows/ci.yml` on `windows-latest`: fmt, clippy all + pedantic + nursery with `-D warnings`, test, `cargo deny check`, and `cargo run -p fixtures -- leak-check`. |
@@ -79,6 +79,7 @@ specs/001-hook-core/
 │   ├── cli.md
 │   └── settings-block.md
 ├── checklists/requirements.md
+├── checklists/release-gate.md
 └── tasks.md             # from /speckit-tasks, not created here
 ```
 
@@ -146,5 +147,9 @@ Settled on 2026-11-10 after Parallax scored each:
 
 | Addition | Why Needed | Simpler Alternative Rejected Because |
 |---|---|---|
+| `serde` (derive) | Typed parsing of hook payloads and trail entries. MIT/Apache-2.0. In the brief's approved set. | Hand-parsing JSON fields is longer and more error-prone. |
+| `serde_json` | Reading payloads, writing trail entries, strict validity check of settings. MIT/Apache-2.0. In the brief's approved set. | No JSON support in std. |
+| `dunce` | Canonicalizes Windows paths without the `\\?\` prefix that `std::fs::canonicalize` adds. CC0/MIT-0/Apache-2.0. In the brief's approved set. | Stripping the prefix by hand repeats a known-correct crate. |
+| `sha2` | Line fingerprints and `cwd_key` (owner choice, Parallax 82). MIT/Apache-2.0. | `blake3` needs a C toolchain or a feature flag (74); `xxhash-rust` is not cryptographic (55). |
 | `jiff` | Show must print local time with correct daylight saving for past entries (spec FR-011); std has no time-zone support. Unlicense/MIT; pulls `jiff-core`, `jiff-tzdb`, `jiff-tzdb-platform`, `windows-link` and `portable-atomic`, all MIT, Unlicense or Apache-2.0. Owner chose it (Parallax 68). | Showing UTC changes FR-011 (Parallax 55); a hand-written Win32 offset call is wrong for past daylight-saving periods (Parallax 52). |
 | `jsonc-parser` 0.34 (`cst` feature) | SC-005 requires uninstall to restore the settings file byte for byte; its CST keeps every comment and whitespace while inserting and removing properties. MIT, no dependencies with `cst` alone. Owner chose it (Parallax 68). | Re-serializing with `serde_json` changes formatting (Parallax 62); a hand-written text editor risks corrupting the user's settings (Parallax 55). |

@@ -7,9 +7,9 @@ argument and the event payload as JSON on stdin.
 
 | Subcommand | Claude Code event | Matcher | Mode | Trail event |
 |---|---|---|---|---|
-| `session-start` | SessionStart | `startup\|resume\|clear\|compact` | sync | `session_start` |
+| `session-start` | SessionStart | `startup\|resume\|clear\|compact\|fork` | sync | `session_start` |
 | `prompt` | UserPromptSubmit | none | sync | `prompt` |
-| `guard` | PreToolUse | `Edit\|Write` | sync | none in 001; exits 0 at once (feature 004 adds the warning) |
+| `guard` | PreToolUse | `Edit\|Write` | sync | none in 001; exits 0 at once without reading stdin and is exempt from payload validation (feature 004 adds the warning) |
 | `tool` | PostToolUse | `Edit\|Write` | async | `tool` |
 | `stop` | Stop | none | sync | `stop` |
 | `pre-compact` | PreCompact | none | sync | `pre_compact` |

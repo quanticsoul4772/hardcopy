@@ -42,7 +42,6 @@ One JSON object per line, UTF-8, written in a single write call under the lock.
 | `session` | string | always | Claude Code `session_id` |
 | `cwd` | string | always | Normalized working directory |
 | `cwd_key` | string | always | First 16 bytes of SHA-256 of `cwd`, hex |
-| `cc_version` | string | when known | Claude Code version, if the payload or environment carries it |
 | `source` | string | `session_start` | `startup`, `resume`, `clear`, `compact` or `fork` |
 | `prompt` | object | `prompt` | `text` (redacted), `truncated` (bool), `bytes` (original size) |
 | `edit` | object | `tool` | `tool` (`Edit` or `Write`), `path` (normalized), `removed` and `added` (arrays of line fingerprints) |

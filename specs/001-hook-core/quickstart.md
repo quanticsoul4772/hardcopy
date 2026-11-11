@@ -22,7 +22,7 @@ The settings file is `settings.json` in `$env:CLAUDE_CONFIG_DIR` when that is se
 ```powershell
 $settings = if ($env:CLAUDE_CONFIG_DIR) { Join-Path $env:CLAUDE_CONFIG_DIR 'settings.json' } else { "$HOME\.claude\settings.json" }
 if (Test-Path $settings) { Copy-Item $settings $env:TEMP\settings.before.json }
-Measure-Command { .\target\release\hardcopy.exe install }
+Measure-Command { .\target\release\hardcopy.exe install | Out-Default }
 ```
 
 Expected: install prints the settings file it used and finishes in under one minute.

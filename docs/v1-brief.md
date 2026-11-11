@@ -27,7 +27,7 @@ All hooks are exec form pointing at the absolute path of `hardcopy.exe`, no `she
 
 | Event | Matcher | Subcommand | Does | Mode |
 |---|---|---|---|---|
-| SessionStart | `startup\|resume\|clear\|compact` | `session-start` | Finds snapshot by normalized `cwd`, emits `additionalContext` block. Shorter variant on `compact` (CLAUDE.md and auto memory are already re-read then). | sync |
+| SessionStart | `startup\|resume\|clear\|compact\|fork` | `session-start` | Finds snapshot by normalized `cwd`, emits `additionalContext` block. Shorter variant on `compact` (CLAUDE.md and auto memory are already re-read then). | sync |
 | UserPromptSubmit | none | `prompt` | Appends prompt to trail. Runs corroborated decision detector (trigger phrase plus technical signal, or two trigger phrases). Negative constraints (`never`, `do not add`, `no new dependencies`) recorded as constraints. Hedged phrases recorded as `proposed`. | sync |
 | PreToolUse | `Edit\|Write` | `guard` | Free: hash each line of `old_string`/`new_string`; if an added line matches a line removed earlier this session, emit `additionalContext` warning with the timestamp of the removal. Paid: also match `file_path` against ratified DECISIONS.md scopes. Never `permissionDecision`. | sync |
 | PostToolUse | `Edit\|Write` | `tool` | Appends path and line hashes to trail. Updates in-flight file list in NOW.md. | async |
@@ -85,7 +85,7 @@ Settings block written by `install`:
 ```json
 {
   "hooks": {
-    "SessionStart": [{ "matcher": "startup|resume|clear|compact",
+    "SessionStart": [{ "matcher": "startup|resume|clear|compact|fork",
       "hooks": [{ "type": "command", "command": "C:\\Users\\<user>\\AppData\\Local\\hardcopy\\hardcopy.exe", "args": ["session-start"], "timeout": 5 }] }],
     "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "<same>", "args": ["prompt"], "timeout": 5 }] }],
     "PreToolUse": [{ "matcher": "Edit|Write",
