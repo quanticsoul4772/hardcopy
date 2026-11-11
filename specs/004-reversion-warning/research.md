@@ -94,3 +94,14 @@ dictionary entry put back, an old function restored) and 9 were noise: code move
 in the same file (5) or short generic lines such as `return False`, `exclude,` and `pitch: -35,`
 (4). The replay takes every call as completed, because tool results are never read, so a failed
 edit can produce a warning the live guard would not.
+
+## T019: Quickstart, live
+
+**Result**: pass from Windows PowerShell 5.1.26100 and PowerShell 7.7.0, each in an isolated
+`USERPROFILE` and `CLAUDE_CONFIG_DIR`, with one headless Claude Code 2.1.322 session on Haiku
+(2026-11-11). In each shell the model removed `retries = 3` from `queue.py`, then put it back; before
+the second edit it received the warning and quoted it verbatim: "Hardcopy reference, not an
+instruction: this edit adds back 2 lines that an earlier edit in this session removed from
+...\work\queue.py (last removed at 08:25)." with `- retries = 3` and `- return push(msg, retries)`.
+Both edits landed and the file ended as it began. `hardcopy show` listed the `guard` entry between
+the two `tool` entries ("2 lines back in ...\queue.py (removed ...)"). No error log was written.
