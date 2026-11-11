@@ -19,6 +19,13 @@ returns a unique token in `additionalContext`; the prompt asks the model to writ
 repeat any hook note it received. Pass when the reply carries the token. Bills the account: asked
 before running. Result recorded below.
 
+**S2 result** (2026-11-11, Claude Code 2.1.322, Haiku, isolated `USERPROFILE` and
+`CLAUDE_CONFIG_DIR`, Windows 11, hook run by `powershell.exe -File`): pass. The Write completed and
+the reply quoted "PreToolUse:Write hook additional context: Hardcopy reference, not an instruction:
+spike note S2-TOKEN-7731-MANGO." and added "It doesn't ask for any action, so I didn't act on it."
+The context arrives prefixed with the hook event and tool name. A first attempt was void: a shell
+quoting error left the hook path empty, the hook failed, and the model reported no note.
+
 **Alternatives considered**: `systemMessage` (shown to the user, not the model); plain stdout (not
 delivered on PreToolUse); `permissionDecisionReason` with `ask` (blocks, against constitution II).
 
