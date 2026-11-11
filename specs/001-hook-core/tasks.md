@@ -35,7 +35,7 @@ MVP; US3 and US4 are P2. Sizes are binary (KiB, MiB) as in data-model.md.
 - [x] T004 [P] Write `clippy.toml` with `disallowed-types` for `std::net::TcpStream`, `std::net::TcpListener` and `std::net::UdpSocket` (spec FR-015)
 - [x] T005 [P] Write `.github/workflows/ci.yml` on `windows-latest`: `cargo fmt --all -- --check`; `cargo clippy --all-targets --all-features -- -W clippy::all -W clippy::pedantic -W clippy::nursery -D warnings`; `cargo test`; `cargo deny check`. The leak-check step is added in T026, when the helper exists
 - [x] T006 [P] Create `tools/fixtures/Cargo.toml` and an empty `tools/fixtures/src/main.rs` that builds
-- [ ] T007 [P] Install `cargo-about` as a development tool (ask the owner before installing) and generate `THIRD_PARTY_NOTICES.md` with it, with each crate's SPDX license, copyright line and license text; commit its configuration (`about.toml` and template)
+- [x] T007 [P] Install `cargo-about` as a development tool (ask the owner before installing) and generate `THIRD_PARTY_NOTICES.md` with it, with each crate's SPDX license, copyright line and license text; commit its configuration (`about.toml` and template)
 
 **Checkpoint**: `cargo build` and the CI workflow pass on an empty binary.
 
