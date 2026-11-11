@@ -160,6 +160,12 @@ fn summary(e: &Value) -> String {
             )
         }
         "pre_compact" => s(&e["trigger"]),
+        "guard" => format!(
+            "{} lines back in {} (removed {})",
+            e["warning"]["lines"],
+            s(&e["warning"]["path"]),
+            local(&s(&e["warning"]["removed_at"]))
+        ),
         "post_compact" => format!("{}: {}", s(&e["trigger"]), short(&s(&e["summary"]["text"]))),
         "gap" => format!(
             "since {} until {}, {} faults, {} cut off",

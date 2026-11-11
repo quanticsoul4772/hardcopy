@@ -18,7 +18,7 @@ rotation and redaction apply).
 | `warning.removed_at` | RFC 3339 UTC time of the latest of those removals |
 
 No line text and no fingerprints are stored. `hardcopy show` lists the entry as
-`guard: <lines> lines back in <path> (removed <local time>)`. The snapshot and NOW.md ignore it.
+`guard` with `<lines> lines back in <path> (removed <local time>)`. The snapshot and NOW.md ignore it.
 
 ## Removal (derived, never stored)
 

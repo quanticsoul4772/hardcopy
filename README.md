@@ -14,7 +14,7 @@ This is the only list of places Hardcopy writes. Code writes nowhere else, and a
 
 | Location | What | Tier |
 |---|---|---|
-| `~/.hardcopy/trail/`, or `${CLAUDE_PLUGIN_DATA}/trail/` when installed as a plugin | One trail file per session, up to five rotated older files, a lock file per session, and a short-lived in-progress marker per running hook | Free |
+| `~/.hardcopy/trail/`, or `${CLAUDE_PLUGIN_DATA}/trail/` when installed as a plugin | One trail file per session (including a `guard` entry each time a reversion warning is given), up to five rotated older files, a lock file per session, and a short-lived in-progress marker per running hook | Free |
 | `~/.hardcopy/snapshot/`, or `${CLAUDE_PLUGIN_DATA}/snapshot/` as a plugin | One snapshot per working directory, and a short-lived temporary copy (`<key>.json.<pid>.tmp`) while a snapshot is written | Free |
 | `~/.hardcopy/errors.log`, or `${CLAUDE_PLUGIN_DATA}/errors.log` as a plugin | Hardcopy's own faults | Free |
 | `<repo>/.hardcopy/` | NOW.md, DECISIONS.md, DECISIONS.archive.md, handoff.json, a `shared` marker when the repository opts in to sharing, and a `.lock` file used while writing | Free |

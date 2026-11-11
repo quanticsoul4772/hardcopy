@@ -12,11 +12,12 @@ use crate::ledger::{self, Ledger, NewEntry, NowInput};
 use crate::paths;
 use crate::payload::{self, Payload};
 use crate::redact;
+use crate::revert;
 use crate::session;
 use crate::snapshot::{self, Snapshot};
 use crate::state;
 use crate::time;
-use crate::trail::{Dropped, Edit, Entry, Text, Trail};
+use crate::trail::{Dropped, Edit, Entry, Text, Trail, Warning};
 use crate::transcript;
 use std::io::{self, Write};
 use std::panic::AssertUnwindSafe;
@@ -82,6 +83,7 @@ pub enum Fault {
     SnapshotWrite(io::Error),
     SnapshotRead(String),
     Ledger(io::Error),
+    TrailRead(io::Error),
 }
 
 impl Fault {
@@ -102,6 +104,7 @@ impl Fault {
             Self::SnapshotWrite(_) => "snapshot not writable".into(),
             Self::SnapshotRead(_) => "snapshot unreadable".into(),
             Self::Ledger(_) => "ledger not writable".into(),
+            Self::TrailRead(_) => "trail not readable".into(),
         }
     }
 
@@ -109,9 +112,11 @@ impl Fault {
     fn detail(&self) -> Option<String> {
         let raw = match self {
             Self::Write(e) if e.kind() == io::ErrorKind::TimedOut => return None,
-            Self::ReadStdin(e) | Self::Write(e) | Self::SnapshotWrite(e) | Self::Ledger(e) => {
-                e.to_string()
-            }
+            Self::ReadStdin(e)
+            | Self::Write(e)
+            | Self::SnapshotWrite(e)
+            | Self::Ledger(e)
+            | Self::TrailRead(e) => e.to_string(),
             Self::SnapshotRead(message) => message.clone(),
             Self::Malformed(e) => format!("line {}, column {}", e.line(), e.column()),
             Self::Clock(e) => e.to_string(),
@@ -223,12 +228,10 @@ impl Ctx {
 }
 
 /// Runs one hook invocation and prints any fault message. Always returns, so the process exits
-/// 0. `guard` returns at once without reading stdin.
+/// 0.
 pub fn run(event: Event) {
-    if event == Event::Guard {
-        return;
-    }
-    if let Some(out) = invoke(event, paths::data_dir(), record) {
+    let handler = if event == Event::Guard { guard } else { record };
+    if let Some(out) = invoke(event, paths::data_dir(), handler) {
         // A closed stdout must not turn into a non-zero exit.
         let _ = writeln!(io::stdout(), "{out}");
     }
@@ -269,9 +272,15 @@ fn invoke(
     }
     let mut out = serde_json::Map::new();
     if let Some(block) = ctx.context {
+        // Reference context only: never a permission decision (constitution II).
+        let name = if event == Event::Guard {
+            "PreToolUse"
+        } else {
+            "SessionStart"
+        };
         out.insert(
             "hookSpecificOutput".into(),
-            serde_json::json!({ "hookEventName": "SessionStart", "additionalContext": block }),
+            serde_json::json!({ "hookEventName": name, "additionalContext": block }),
         );
     }
     if !ctx.messages.is_empty() {
@@ -323,6 +332,84 @@ fn record(event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
         }
     }
     Ok(())
+}
+
+/// Feature 004: before an Edit or Write, warns when it adds back lines an earlier Edit in this
+/// session removed from the same file, and records the warning. Creates no in-progress marker.
+fn guard(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
+    let bytes = payload::read_stdin().map_err(Fault::ReadStdin)?;
+    let p = payload::parse(&bytes).map_err(Fault::Malformed)?;
+    let tool = p.tool_name.as_deref().unwrap_or_default();
+    if tool != "Edit" && tool != "Write" {
+        return Ok(()); // the matcher sends only Edit and Write
+    }
+    let session = p
+        .session_id
+        .as_deref()
+        .ok_or(Fault::Missing("session_id"))?;
+    if !session::is_valid(session) {
+        return Err(Fault::BadSessionId);
+    }
+    ctx.session = session.to_string();
+    let input = p.tool_input.as_ref().ok_or(Fault::Missing("tool_input"))?;
+    let raw_path = required(input.file_path.as_ref(), "tool_input.file_path")?;
+    let added = if tool == "Edit" {
+        revert::added_lines(
+            input.old_string.as_deref(),
+            input.new_string.as_deref().unwrap_or_default(),
+        )
+    } else {
+        revert::added_lines(None, input.content.as_deref().unwrap_or_default())
+    };
+    let qualifying: Vec<_> = added
+        .into_iter()
+        .filter(|(_, text)| revert::qualifies(text))
+        .collect();
+    if qualifying.is_empty() {
+        return Ok(());
+    }
+    let data = ctx.data.clone().ok_or(Fault::NoDataDir)?;
+    let trail_dir = data.join("trail");
+    let entries: Vec<serde_json::Value> = match crate::show::session(&trail_dir, session) {
+        Some(s) => {
+            for file in &s.files {
+                std::fs::File::open(file).map_err(Fault::TrailRead)?;
+            }
+            s.read().0.into_iter().map(|(_, v)| v).collect()
+        }
+        None => Vec::new(),
+    };
+    let mut redactions = 0;
+    // Stored exactly as `tool` stores `edit.path`, so the two compare equal.
+    let path = redacted_path(raw_path, &mut redactions);
+    let standing = revert::standing_removals(&entries, &path);
+    let returning: Vec<(&str, &str)> = qualifying
+        .iter()
+        .filter_map(|(f, text)| standing.get(f).map(|ts| (*text, ts.as_str())))
+        .collect();
+    let shown = redact::redact(raw_path).text;
+    let Some(w) = revert::warning(&shown, &returning, &jiff::tz::TimeZone::system()) else {
+        return Ok(());
+    };
+    ctx.context = Some(w.text);
+    let raw_cwd = p.cwd.as_deref().unwrap_or_default();
+    let entry = Entry {
+        ts: time::now().map_err(Fault::Clock)?,
+        event: Event::Guard.trail_name(),
+        session: session.to_string(),
+        cwd_key: paths::cwd_key(&paths::normalize(raw_cwd)),
+        cwd: redacted_path(raw_cwd, &mut redactions),
+        warning: Some(Warning {
+            path,
+            lines: w.lines,
+            removed_at: w.removed_at,
+        }),
+        redactions,
+        ..Entry::default()
+    };
+    Trail::new(trail_dir)
+        .append_after_gap(&entry, &ErrLog::new(data.join("errors.log")))
+        .map_err(Fault::Write)
 }
 
 /// Feature 003: records detected decisions and regenerates NOW.md. A failure is shown and

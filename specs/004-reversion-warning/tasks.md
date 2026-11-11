@@ -23,17 +23,17 @@ recorded Edit and Write payloads from `tests/fixtures/payloads/`, changing only 
 
 ## Phase 1: Setup
 
-- [ ] T001 [P] Update `README.md` "What it writes": the trail row also covers a `guard` entry written when a reversion warning is given (constitution IV)
-- [ ] T002 [P] Update `specs/001-hook-core/contracts/hook-io.md`'s `guard` row to point at `specs/004-reversion-warning/contracts/hook-io.md`
+- [x] T001 [P] Update `README.md` "What it writes": the trail row also covers a `guard` entry written when a reversion warning is given (constitution IV)
+- [x] T002 [P] Update `specs/001-hook-core/contracts/hook-io.md`'s `guard` row to point at `specs/004-reversion-warning/contracts/hook-io.md`
 
 ---
 
 ## Phase 2: Foundational
 
-- [ ] T003 [P] Unit tests in `src/revert.rs` for `net_lines(old, new)`: shared context lines count as neither removed nor added; a line in `old` twice and `new` once is removed once; Write (no old) adds every line (research.md R2)
-- [ ] T004 [P] Unit tests in `src/revert.rs` for `qualifies(line)`: `retries = 3`, `import os` and `return Ok(());` qualify; `}`, `} else {`, `#[test]`, `pass`, `x = 1`, blank and `--------` do not ("at least 8 non-space characters, at least one letter or digit", research.md R3)
-- [ ] T005 Implement `net_lines` and `qualifies` in `src/revert.rs` to pass T003 and T004, reusing `fingerprint::line`; register the module in `src/lib.rs`
-- [ ] T006 Add `warning: Option<Warning>` (`path`, `lines`, `removed_at`) to `trail::Entry` in `src/trail.rs` per data-model.md, skipped when `None`
+- [x] T003 [P] Unit tests in `src/revert.rs` for `net_lines(old, new)`: shared context lines count as neither removed nor added; a line in `old` twice and `new` once is removed once; Write (no old) adds every line (research.md R2)
+- [x] T004 [P] Unit tests in `src/revert.rs` for `qualifies(line)`: `retries = 3`, `import os` and `return Ok(());` qualify; `}`, `} else {`, `#[test]`, `pass`, `x = 1`, blank and `--------` do not ("at least 8 non-space characters, at least one letter or digit", research.md R3)
+- [x] T005 Implement `net_lines` and `qualifies` in `src/revert.rs` to pass T003 and T004, reusing `fingerprint::line`; register the module in `src/lib.rs`
+- [x] T006 Add `warning: Option<Warning>` (`path`, `lines`, `removed_at`) to `trail::Entry` in `src/trail.rs` per data-model.md, skipped when `None`
 
 ---
 
@@ -43,11 +43,11 @@ recorded Edit and Write payloads from `tests/fixtures/payloads/`, changing only 
 
 **Independent Test**: record a `tool` Edit that removes `retries = 3`, then run `guard` with an Edit adding it back; output is PreToolUse `additionalContext` naming the file, removal time and line; the trail holds a `guard` entry; no permission decision.
 
-- [ ] T007 [P] [US1] Unit tests in `src/revert.rs` for `standing_removals(entries, path)` and `warning(...)`: a removal then a matching added line warns with the removal time; a later `tool` entry that re-adds the line clears it (once per removal); a second removal re-arms it; a removal in another path does not count; the latest removal time is shown; five quoted lines at most, each cut to 200 characters, redacted, total under 2,000 characters, opening "Hardcopy reference, not an instruction:" (spec FR-001, FR-004, FR-010; research.md R4, R5)
-- [ ] T008 [US1] Binary tests in `tests/guard.rs`: Edit removes a line then `guard` with an Edit or a Write adding it back prints exactly one JSON object `{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":...}}` with no `permissionDecision`, exits 0, and appends one `guard` trail entry with `warning.path`, `warning.lines` and `warning.removed_at` and no line text; `guard` with nothing to warn prints nothing and writes nothing; a removal in a different session (a `/clear`) does not warn; a `file_path` differing only in letter case or slash style still matches; `hardcopy show` lists the guard entry
-- [ ] T009 [US1] Implement `standing_removals` and `warning` in `src/revert.rs` to pass T007, reading entries as `serde_json::Value` like `state.rs`
-- [ ] T010 [US1] In `src/hook.rs`, run `guard` through `invoke` with a `guard` handler: read and validate the payload (session id, `tool_name`, `tool_input.file_path`), compute the path exactly as `edit()` does (redact then normalize), read the session with `show::session` (current and rotated files), build the warning, append the `guard` entry with `Trail::append_after_gap`, and emit PreToolUse `additionalContext`; no in-progress marker (contracts/hook-io.md). Pass T008
-- [ ] T011 [US1] List `guard` entries in `src/show.rs` as `guard: <lines> lines back in <path> (removed <local time>)` (data-model.md)
+- [x] T007 [P] [US1] Unit tests in `src/revert.rs` for `standing_removals(entries, path)` and `warning(...)`: a removal then a matching added line warns with the removal time; a later `tool` entry that re-adds the line clears it (once per removal); a second removal re-arms it; a removal in another path does not count; the latest removal time is shown; five quoted lines at most, each cut to 200 characters, redacted, total under 2,000 characters, opening "Hardcopy reference, not an instruction:" (spec FR-001, FR-004, FR-010; research.md R4, R5)
+- [x] T008 [US1] Binary tests in `tests/guard.rs`: Edit removes a line then `guard` with an Edit or a Write adding it back prints exactly one JSON object `{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":...}}` with no `permissionDecision`, exits 0, and appends one `guard` trail entry with `warning.path`, `warning.lines` and `warning.removed_at` and no line text; `guard` with nothing to warn prints nothing and writes nothing; a removal in a different session (a `/clear`) does not warn; a `file_path` differing only in letter case or slash style still matches; `hardcopy show` lists the guard entry
+- [x] T009 [US1] Implement `standing_removals` and `warning` in `src/revert.rs` to pass T007, reading entries as `serde_json::Value` like `state.rs`
+- [x] T010 [US1] In `src/hook.rs`, run `guard` through `invoke` with a `guard` handler: read and validate the payload (session id, `tool_name`, `tool_input.file_path`), compute the path exactly as `edit()` does (redact then normalize), read the session with `show::session` (current and rotated files), build the warning, append the `guard` entry with `Trail::append_after_gap`, and emit PreToolUse `additionalContext`; no in-progress marker (contracts/hook-io.md). Pass T008
+- [x] T011 [US1] List `guard` entries in `src/show.rs` with the summary `<lines> lines back in <path> (removed <local time>)` (data-model.md)
 
 ---
 
@@ -57,8 +57,8 @@ recorded Edit and Write payloads from `tests/fixtures/payloads/`, changing only 
 
 **Independent Test**: record Edits with shared context and trivial changes, add those lines back, and check that `guard` prints nothing.
 
-- [ ] T012 [US2] Binary tests in `tests/guard.rs`: an earlier Edit whose old and new text share `fn main() {` then a later Edit adding `fn main() {` prints nothing; an earlier removal of only `}` and a blank line then their re-addition prints nothing; a line removed and already added back once does not warn again until removed again (spec User Story 2, SC-003)
-- [ ] T013 [US2] Fix any failure from T012 in `src/revert.rs` (the rules are in T005 and T009)
+- [x] T012 [US2] Binary tests in `tests/guard.rs`: an earlier Edit whose old and new text share `fn main() {` then a later Edit adding `fn main() {` prints nothing; an earlier removal of only `}` and a blank line then their re-addition prints nothing; a line removed and already added back once does not warn again until removed again (spec User Story 2, SC-003)
+- [x] T013 [US2] Fix any failure from T012 in `src/revert.rs` (the rules are in T005 and T009)
 
 ---
 
@@ -68,8 +68,8 @@ recorded Edit and Write payloads from `tests/fixtures/payloads/`, changing only 
 
 **Independent Test**: run `guard` with a malformed payload and with an unreadable trail.
 
-- [ ] T014 [US3] Binary tests in `tests/guard.rs`: malformed JSON, a missing `session_id`, and a missing `file_path` each exit 0, print a `systemMessage` naming the fault and no `permissionDecision`, and write an error log line; a `tool_name` other than Edit or Write prints nothing; an unwritable trail still returns the warning plus a `systemMessage` (contracts/hook-io.md)
-- [ ] T015 [US3] Implement the fault paths in `src/hook.rs` so `invoke` returns the warning and the fault message in one JSON object; pass T014
+- [x] T014 [US3] Binary tests in `tests/guard.rs`: malformed JSON, a missing `session_id`, and a missing `file_path` each exit 0, print a `systemMessage` naming the fault and no `permissionDecision`, and write an error log line; a `tool_name` other than Edit or Write prints nothing; an unwritable trail still returns the warning plus a `systemMessage` (contracts/hook-io.md)
+- [x] T015 [US3] Implement the fault paths in `src/hook.rs` so `invoke` returns the warning and the fault message in one JSON object; pass T014
 
 ---
 

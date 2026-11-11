@@ -36,6 +36,14 @@ pub struct Dropped {
     pub text: String,
 }
 
+/// A reversion warning given before an Edit or Write (feature 004 data-model.md); no line text.
+#[derive(Debug, Clone, Serialize)]
+pub struct Warning {
+    pub path: String,
+    pub lines: usize,
+    pub removed_at: String,
+}
+
 /// Events missed between the previous entry and this invocation (data-model.md).
 #[derive(Debug, Clone, Serialize)]
 pub struct Gap {
@@ -71,6 +79,9 @@ pub struct Entry {
     /// On `post_compact`: saved items the compaction summary did not keep (feature 002).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dropped: Option<Vec<Dropped>>,
+    /// On `guard`: a reversion warning that was given (feature 004).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warning: Option<Warning>,
     pub redactions: usize,
 }
 
@@ -91,6 +102,7 @@ impl Default for Entry {
             summary: None,
             gap: None,
             dropped: None,
+            warning: None,
             redactions: 0,
         }
     }
