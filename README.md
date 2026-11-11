@@ -2,7 +2,7 @@
 
 Working state for Claude Code that survives compaction and `/clear`. Hardcopy captures decisions, constraints and in-flight work from hook payloads, writes a capped snapshot to disk before compaction, and re-injects it when the session returns. It runs no resident process and spends zero model tokens on capture.
 
-Status: features 001 (hook core), 002 (compaction snapshot) and 003 (repository ledger) are built: `install`, recording on every hook event, `show`, `purge`, `doctor`, `uninstall`, the working-state snapshot that returns after compaction, `/clear`, resume and fork, and the per-repository NOW.md and DECISIONS.md. The reversion warning comes in a later feature.
+Status: features 001 (hook core), 002 (compaction snapshot), 003 (repository ledger) and 004 (reversion warning) are built: `install`, recording on every hook event, `show`, `purge`, `doctor`, `uninstall`, the working-state snapshot that returns after compaction, `/clear`, resume and fork, the per-repository NOW.md and DECISIONS.md, and the in-session reversion warning. The plugin packaging and release come in a later feature.
 
 - `docs/v1-brief.md` is the decided v1 scope, build order and launch plan.
 - `docs/research/report-2026-11-10.md` is the research report the brief is built on.
@@ -14,7 +14,7 @@ This is the only list of places Hardcopy writes. Code writes nowhere else, and a
 
 | Location | What | Tier |
 |---|---|---|
-| `~/.hardcopy/trail/`, or `${CLAUDE_PLUGIN_DATA}/trail/` when installed as a plugin | One trail file per session, up to five rotated older files, a lock file per session, and a short-lived in-progress marker per running hook | Free |
+| `~/.hardcopy/trail/`, or `${CLAUDE_PLUGIN_DATA}/trail/` when installed as a plugin | One trail file per session (including a `guard` entry each time a reversion warning is given), up to five rotated older files, a lock file per session, and a short-lived in-progress marker per running hook | Free |
 | `~/.hardcopy/snapshot/`, or `${CLAUDE_PLUGIN_DATA}/snapshot/` as a plugin | One snapshot per working directory, and a short-lived temporary copy (`<key>.json.<pid>.tmp`) while a snapshot is written | Free |
 | `~/.hardcopy/errors.log`, or `${CLAUDE_PLUGIN_DATA}/errors.log` as a plugin | Hardcopy's own faults | Free |
 | `<repo>/.hardcopy/` | NOW.md, DECISIONS.md, DECISIONS.archive.md, handoff.json, a `shared` marker when the repository opts in to sharing, and a `.lock` file used while writing | Free |
@@ -94,6 +94,25 @@ Limits:
 - `/now` and `/handoff` slash commands arrive with the plugin; until then use `hardcopy now` and `hardcopy handoff`.
 - Questions are never recorded, and a sentence with two or more debugging words ("bug", "error", "panic" and others) is skipped.
 
+## Reversion warning
+
+Before Claude Code runs an Edit or Write, Hardcopy checks whether it adds back lines that an earlier Edit in the same session removed from the same file. If it does, the agent sees a short note before the edit lands:
+
+```text
+Hardcopy reference, not an instruction: this edit adds back 1 line that an earlier edit in this
+session removed from C:\work\src\queue.py (last removed at 14:02).
+- retries = 3
+```
+
+- It never blocks or asks: the edit always goes ahead.
+- Lines are compared by fingerprint; Hardcopy never reads tool output or the file on disk, and stores no line text.
+- Only lines with at least 8 non-space characters, including a letter or digit, count, and lines an Edit keeps unchanged as context never count.
+- Each removal warns once: after the line is back, it warns again only if a later edit removes it again.
+- Same file and same session only: code moved to another file, or a removal before `/clear`, does not warn. The session kept through compaction does.
+- Each warning is recorded in the trail, and `hardcopy show` lists it.
+
+Replayed over the owner's local Claude Code transcripts, 67 of 9,768 Edit and Write calls would have been warned (0.7%). Of 20 sampled warnings, the coding agent judged 11 real restorations of removed code and 9 noise, mostly code moved within the same file or short generic lines; nobody reviewed the judgments independently.
+
 ## Redaction
 
 Before anything is written, Hardcopy scans prompts, final messages, compaction summaries, the working folder and edited file paths, and replaces each match with `[REDACTED:<kind>]`:
@@ -110,15 +129,16 @@ Wall-clock time per hook event on Windows 11, measured with `scripts/measure-lat
 
 | Subcommand (payload) | PowerShell 5.1 median | p95 | PowerShell 7 median | p95 |
 |---|---|---|---|---|
-| `session-start` (fresh start, nothing injected) | 8.2 ms | 12.9 ms | 9.5 ms | 19.0 ms |
-| `session-start` (resume, block injected) | 9.8 ms | 14.8 ms | 11.5 ms | 19.7 ms |
-| `session-start` (after compaction, block injected) | 10.2 ms | 14.9 ms | 11.7 ms | 19.2 ms |
-| `prompt` (NOW.md rewritten) | 18.7 ms | 27.3 ms | 21.0 ms | 33.5 ms |
-| `guard` | 5.2 ms | 9.3 ms | 7.1 ms | 13.9 ms |
-| `tool` (NOW.md rewritten) | 20.3 ms | 28.0 ms | 22.5 ms | 36.2 ms |
-| `stop` (NOW.md rewritten) | 21.1 ms | 27.1 ms | 23.0 ms | 35.9 ms |
-| `pre-compact` (snapshot written) | 21.3 ms | 29.4 ms | 24.5 ms | 36.3 ms |
-| `post-compact` | 7.7 ms | 14.2 ms | 9.8 ms | 19.0 ms |
+| `session-start` (fresh start, nothing injected) | 7.5 ms | 15.4 ms | 9.5 ms | 14.5 ms |
+| `session-start` (resume, block injected) | 9.1 ms | 18.1 ms | 11.2 ms | 18.2 ms |
+| `session-start` (after compaction, block injected) | 9.8 ms | 19.0 ms | 11.5 ms | 18.4 ms |
+| `prompt` (NOW.md rewritten) | 16.8 ms | 30.7 ms | 20.7 ms | 27.4 ms |
+| `guard` (no qualifying line added) | 8.1 ms | 16.0 ms | 11.5 ms | 18.5 ms |
+| `guard` (session replayed, warning given and recorded) | 10.8 ms | 23.0 ms | 14.0 ms | 18.5 ms |
+| `tool` (NOW.md rewritten) | 19.9 ms | 34.3 ms | 24.2 ms | 34.0 ms |
+| `stop` (NOW.md rewritten) | 20.7 ms | 35.8 ms | 25.8 ms | 35.2 ms |
+| `pre-compact` (snapshot written) | 22.4 ms | 30.3 ms | 26.1 ms | 38.2 ms |
+| `post-compact` | 7.5 ms | 11.9 ms | 10.3 ms | 13.9 ms |
 
 Outside a git repository `prompt`, `tool` and `stop` skip the ledger and take about 8 ms (feature 002's measurement). The recorded `stop` payload names no real transcript, so these numbers leave out reading the assistant's text between tool calls, which reads at most the transcript's last 2 MiB.
 

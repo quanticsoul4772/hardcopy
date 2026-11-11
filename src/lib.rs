@@ -15,6 +15,7 @@ pub mod paths;
 pub mod payload;
 pub mod purge;
 pub mod redact;
+pub mod revert;
 pub mod session;
 pub mod settings;
 pub mod show;

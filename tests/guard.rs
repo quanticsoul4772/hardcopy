@@ -1,0 +1,346 @@
+//! Feature 004 binary tests: the `PreToolUse` reversion warning, driven by recorded Edit and Write
+//! payloads with only the file and text fields changed.
+
+use serde_json::{Value, json};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+fn temp() -> PathBuf {
+    static N: AtomicU32 = AtomicU32::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "hardcopy-guard-it-{}-{}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::SeqCst)
+    ));
+    // Windows reuses process ids: start from an empty folder.
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp");
+    dir
+}
+
+fn fixture(name: &str) -> Value {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/payloads")
+        .join(format!("{name}.json"));
+    serde_json::from_str(&std::fs::read_to_string(path).expect("fixture")).expect("json")
+}
+
+fn run_raw(home: &Path, sub: &str, stdin: &[u8]) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_hardcopy"))
+        .arg(sub)
+        .env("USERPROFILE", home)
+        .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn");
+    let _ = child.stdin.take().expect("stdin").write_all(stdin);
+    let out = child.wait_with_output().expect("wait");
+    assert_eq!(out.status.code(), Some(0), "{sub} exit code");
+    out
+}
+
+const SESSION: &str = "s-guard";
+const FILE: &str = r"C:\work\src\queue.py";
+
+/// A recorded `Edit` payload for `event` (`guard-edit` or `tool-edit`) with new fields.
+fn edit(event: &str, session: &str, file: &str, old: &str, new: &str) -> Value {
+    let mut p = fixture(event);
+    p["session_id"] = json!(session);
+    p["tool_input"]["file_path"] = json!(file);
+    p["tool_input"]["old_string"] = json!(old);
+    p["tool_input"]["new_string"] = json!(new);
+    p
+}
+
+fn write(event: &str, session: &str, file: &str, content: &str) -> Value {
+    let mut p = fixture(event);
+    p["session_id"] = json!(session);
+    p["tool_input"]["file_path"] = json!(file);
+    p["tool_input"]["content"] = json!(content);
+    p
+}
+
+fn run(home: &Path, sub: &str, payload: &Value) -> Output {
+    run_raw(home, sub, payload.to_string().as_bytes())
+}
+
+fn trail(home: &Path, session: &str) -> Vec<Value> {
+    std::fs::read_to_string(
+        home.join(".hardcopy/trail")
+            .join(format!("{session}.jsonl")),
+    )
+    .unwrap_or_default()
+    .lines()
+    .map(|l| serde_json::from_str(l).expect("line"))
+    .collect()
+}
+
+fn guards(home: &Path, session: &str) -> Vec<Value> {
+    trail(home, session)
+        .into_iter()
+        .filter(|e| e["event"] == "guard")
+        .collect()
+}
+
+/// Records an Edit that removes `retries = 3` from `FILE`.
+fn remove_retries(home: &Path) {
+    run(
+        home,
+        "tool",
+        &edit(
+            "tool-edit",
+            SESSION,
+            FILE,
+            "def send(msg):\n    retries = 3\n    return push(msg, retries)",
+            "def send(msg):\n    return push(msg, 0)",
+        ),
+    );
+}
+
+fn context(out: &Output) -> String {
+    let v: Value = serde_json::from_slice(&out.stdout).expect("one JSON object");
+    assert!(
+        v["hookSpecificOutput"].get("permissionDecision").is_none(),
+        "{v}"
+    );
+    assert_eq!(
+        v["hookSpecificOutput"]["hookEventName"], "PreToolUse",
+        "{v}"
+    );
+    v["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .expect("additionalContext")
+        .to_string()
+}
+
+// User Story 1.
+
+#[test]
+fn an_edit_adding_back_a_removed_line_is_warned_and_recorded() {
+    let home = temp();
+    remove_retries(&home);
+    let out = run(
+        &home,
+        "guard",
+        &edit(
+            "guard-edit",
+            SESSION,
+            FILE,
+            "    return push(msg, 0)",
+            "    retries = 3\n    return push(msg, retries)",
+        ),
+    );
+    let text = context(&out);
+    assert!(
+        text.starts_with("Hardcopy reference, not an instruction:"),
+        "{text}"
+    );
+    assert!(
+        text.contains("adds back 2 lines") && text.contains("queue.py"),
+        "{text}"
+    );
+    assert!(text.contains("- retries = 3"), "{text}");
+
+    let g = guards(&home, SESSION);
+    assert_eq!(g.len(), 1, "{g:?}");
+    assert_eq!(
+        g[0]["warning"]["lines"], 2,
+        "retries and the push line that used it"
+    );
+    assert!(
+        g[0]["warning"]["path"]
+            .as_str()
+            .expect("path")
+            .ends_with("queue.py")
+    );
+    let removed_at = &trail(&home, SESSION)[0]["ts"];
+    assert_eq!(&g[0]["warning"]["removed_at"], removed_at);
+    assert!(
+        !g[0].to_string().contains("retries"),
+        "no line text stored: {}",
+        g[0]
+    );
+
+    let show = Command::new(env!("CARGO_BIN_EXE_hardcopy"))
+        .args(["show", SESSION])
+        .env("USERPROFILE", &home)
+        .output()
+        .expect("show");
+    let listed = String::from_utf8_lossy(&show.stdout);
+    assert!(listed.contains("guard  2 lines back in"), "{listed}");
+}
+
+#[test]
+fn a_write_adding_back_a_removed_line_is_warned() {
+    let home = temp();
+    remove_retries(&home);
+    let out = run(
+        &home,
+        "guard",
+        &write(
+            "guard-write",
+            SESSION,
+            FILE,
+            "def send(msg):\n    retries = 3\n    return 1\n",
+        ),
+    );
+    assert!(context(&out).contains("- retries = 3"));
+}
+
+#[test]
+fn a_path_in_another_case_or_slash_style_still_matches() {
+    let home = temp();
+    remove_retries(&home);
+    let out = run(
+        &home,
+        "guard",
+        &edit(
+            "guard-edit",
+            SESSION,
+            "c:/WORK/src/Queue.py",
+            "x",
+            "    retries = 3",
+        ),
+    );
+    assert!(context(&out).contains("retries = 3"));
+}
+
+#[test]
+fn nothing_to_warn_prints_and_writes_nothing() {
+    let home = temp();
+    remove_retries(&home);
+    let before = trail(&home, SESSION).len();
+    for payload in [
+        edit("guard-edit", SESSION, FILE, "a", "    timeout = 5000"),
+        edit(
+            "guard-edit",
+            SESSION,
+            r"C:\work\src\other.py",
+            "a",
+            "    retries = 3",
+        ),
+        edit("guard-edit", "s-after-clear", FILE, "a", "    retries = 3"),
+    ] {
+        let out = run(&home, "guard", &payload);
+        assert!(
+            out.stdout.is_empty(),
+            "{}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+    }
+    assert_eq!(trail(&home, SESSION).len(), before);
+    assert!(trail(&home, "s-after-clear").is_empty());
+}
+
+// User Story 2.
+
+#[test]
+fn context_lines_and_trivial_lines_never_warn() {
+    let home = temp();
+    run(
+        &home,
+        "tool",
+        &edit(
+            "tool-edit",
+            SESSION,
+            FILE,
+            "fn main() {\n    let a = 1;\n}\n\n",
+            "fn main() {\n    let a = 2;\n",
+        ),
+    );
+    let out = run(
+        &home,
+        "guard",
+        &edit("guard-edit", SESSION, FILE, "x", "fn main() {\n}\n\n"),
+    );
+    assert!(
+        out.stdout.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+}
+
+#[test]
+fn a_line_already_added_back_does_not_warn_again_until_removed_again() {
+    let home = temp();
+    remove_retries(&home);
+    let back = edit("tool-edit", SESSION, FILE, "x", "    retries = 3");
+    run(&home, "tool", &back);
+    let again = edit("guard-edit", SESSION, FILE, "x", "    retries = 3");
+    assert!(run(&home, "guard", &again).stdout.is_empty());
+    remove_retries(&home);
+    assert!(context(&run(&home, "guard", &again)).contains("retries = 3"));
+}
+
+// User Story 3.
+
+#[test]
+fn faults_are_shown_and_logged_and_never_block() {
+    let home = temp();
+    let mut no_session = edit("guard-edit", SESSION, FILE, "a", "b");
+    no_session
+        .as_object_mut()
+        .expect("object")
+        .remove("session_id");
+    let mut no_path = edit("guard-edit", SESSION, FILE, "a", "b");
+    no_path["tool_input"]
+        .as_object_mut()
+        .expect("object")
+        .remove("file_path");
+    for stdin in [
+        b"{not json".to_vec(),
+        no_session.to_string().into_bytes(),
+        no_path.to_string().into_bytes(),
+    ] {
+        let out = run_raw(&home, "guard", &stdin);
+        let v: Value = serde_json::from_slice(&out.stdout).expect("json");
+        assert!(
+            v["systemMessage"]
+                .as_str()
+                .is_some_and(|m| m.contains("Hardcopy")),
+            "{v}"
+        );
+        assert!(v.get("hookSpecificOutput").is_none(), "{v}");
+    }
+    let log = std::fs::read_to_string(home.join(".hardcopy/errors.log")).expect("log");
+    assert_eq!(
+        log.lines().filter(|l| l.contains("guard")).count(),
+        3,
+        "{log}"
+    );
+}
+
+#[test]
+fn another_tool_prints_nothing() {
+    let home = temp();
+    let mut p = edit("guard-edit", SESSION, FILE, "a", "    retries = 3");
+    p["tool_name"] = json!("Read");
+    assert!(run(&home, "guard", &p).stdout.is_empty());
+}
+
+#[test]
+fn an_unwritable_trail_still_returns_the_warning_with_the_fault() {
+    let home = temp();
+    remove_retries(&home);
+    // A folder where the session's lock file belongs makes the append fail.
+    let lock = home.join(".hardcopy/trail").join(format!("{SESSION}.lock"));
+    let _ = std::fs::remove_file(&lock);
+    std::fs::create_dir_all(&lock).expect("block lock");
+    let out = run(
+        &home,
+        "guard",
+        &edit("guard-edit", SESSION, FILE, "x", "    retries = 3"),
+    );
+    let v: Value = serde_json::from_slice(&out.stdout).expect("json");
+    assert!(
+        v["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .is_some_and(|t| t.contains("retries = 3")),
+        "{v}"
+    );
+    assert!(v["systemMessage"].as_str().is_some(), "{v}");
+}
