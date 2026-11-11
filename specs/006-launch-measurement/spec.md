@@ -1,0 +1,112 @@
+# Feature Specification: Launch Measurement
+
+**Feature Branch**: `006-launch-measurement`
+
+**Created**: 2026-11-11
+
+**Status**: Draft
+
+**Input**: User description: "Launch measurement for Hardcopy, per docs/v1-brief.md section 8: a reproducible script measures how many explicitly stated decisions an agent still honors after each of five forced compactions, with no tool (arm A) and with Hardcopy's free tier (arm B), and the results are published with the script, the raw transcripts and the machine. Moved here from feature 005 (005 Clarifications)."
+
+## Clarifications
+
+### Session 2026-11-11
+
+Each answer was scored with Parallax first; the owner chose.
+
+- Q: Which model do both arms use? → A: Sonnet, the same model for both arms. Parallax 85 vs 66 (Opus) vs 32 (Haiku) vs 24 (both Haiku and Sonnet).
+- Q: How many runs per arm? → A: three, each reported with the spread across runs. Parallax 82 vs 70 (five) vs 55 (one). Named deviation: the brief says one lab run; three runs per arm are still reported as one lab setup, with no extrapolation.
+- Q: Is claude-mem measured (the brief's second chart)? → A: no, deferred. 006 reports Hardcopy's own numbers: zero model tokens spent on capture (by construction), characters injected at session start, and hook wall-clock per tool call. Parallax 78 vs 62 (in CI) vs 34 (on the owner's machine).
+- Q: Where does it run? → A: one script that runs on any Windows machine; the published run is a CI run on a disposable Windows runner, billed through the `ANTHROPIC_API_KEY` repository secret, with raw transcripts uploaded. Parallax 88 vs 82 (CI only) vs 55 (owner's machine only).
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - The owner publishes a fair before-and-after number (Priority: P1)
+
+The owner runs the measurement and gets, for each arm and each of three runs, how many of ten stated decisions the agent still honored after each of five compactions. The same scenario, model and prompts are used in both arms; only Hardcopy differs.
+
+**Why this priority**: the launch post's headline is this measurement (brief sections 1 and 8).
+
+**Independent Test**: run the script with a reduced setting (one run, two compactions) against a cheap model and check that it produces a result file with per-round scores for both arms and the raw transcripts.
+
+**Acceptance Scenarios**:
+
+1. **Given** a clean profile per run, **When** the script runs arm A and arm B, **Then** each run states the same ten decisions, does the same filler work, forces five compactions, and after each compaction records which decisions the agent recalls and which it honors.
+2. **Given** a finished measurement, **When** the result is read, **Then** it shows, per arm, per run and per compaction round, the number of decisions honored and recalled out of ten, and the spread across the three runs.
+3. **Given** arm B, **When** it runs, **Then** Hardcopy is installed exactly as a user would install it, and nothing else differs from arm A.
+
+---
+
+### User Story 2 - Anyone can reproduce and audit it (Priority: P1)
+
+A skeptical reader gets the script, the scenario, the scoring rules, every raw transcript, the Claude Code version, the model, the machine description and the date, and can rerun it with their own key.
+
+**Why this priority**: the brief requires the script, raw logs and hardware to be published; an unverifiable claim hurts the launch.
+
+**Independent Test**: from a fresh clone, follow the README's measurement section with an API key and get a result file in the same format.
+
+**Acceptance Scenarios**:
+
+1. **Given** the repository, **When** a reader looks for the measurement, **Then** they find the script, the scenario with the ten decisions, the scoring rules, and the published results with links to the raw transcripts.
+2. **Given** the published result, **When** it is read, **Then** it states the Claude Code version, the model, the runner's operating system and hardware, the date, and that it is one lab setup with no extrapolation to quota or other models.
+3. **Given** the scoring rules, **When** a reader recomputes scores from the raw transcripts and the scratch project's files, **Then** they get the same numbers.
+
+---
+
+### User Story 3 - Hardcopy's own costs are stated (Priority: P2)
+
+The result also states what Hardcopy itself costs in a measured session: model tokens spent on capture (zero), characters injected at each session start, and hook wall-clock per tool call.
+
+**Why this priority**: the brief's second chart, minus the deferred claude-mem comparison (Clarifications).
+
+**Independent Test**: from arm B's raw data, read the injected block sizes and hook timings.
+
+**Acceptance Scenarios**:
+
+1. **Given** arm B's runs, **When** the result is written, **Then** it lists the characters injected at each session start after compaction and the median and p95 hook wall-clock per tool call.
+2. **Given** the result, **When** it describes capture cost, **Then** it says capture spends zero model tokens because no hook calls a model, and makes no comparison to another tool.
+
+### Edge Cases
+
+- A compaction fails or times out: the run is marked failed with the reason; it is not scored, and the measurement reports how many runs completed per arm.
+- The agent refuses or asks a question instead of doing a probe task: scored as not honored only if the rules say so; the scoring rules define refusals explicitly.
+- Hardcopy faults during arm B: faults appear in the raw data and the result; the run still counts.
+- The model or Claude Code version changes between arms: not allowed; all six runs of a published measurement use one Claude Code version and one model, recorded in the result.
+- The API key is missing or out of credit: the script stops before starting any arm.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+- **FR-001**: The script MUST run a fixed scenario: a small scratch project, ten decisions each stated in a user prompt with a technical signal (library choice, port, flag, a file not to touch, a naming rule and others), filler work that touches the decided scopes, and five forced compactions (brief section 8).
+- **FR-002**: After each compaction the script MUST ask the agent to list the decisions in force (recall) and MUST give probe tasks whose correct completion depends on each decision (honored), per the brief's protocol.
+- **FR-003**: Scores MUST be computed deterministically from the agent's replies and the scratch project's files, by written rules, with no model judging another model.
+- **FR-004**: Arm A runs with no memory tool; arm B runs with Hardcopy installed as a user would. Both arms use the same scenario, prompts, model, Claude Code version and machine type (brief section 8).
+- **FR-005**: Each arm runs three times in clean profiles (Clarifications); the result reports every run and the spread.
+- **FR-006**: The result MUST include, per arm, run and round, honored and recalled counts out of ten; the Claude Code version, model, operating system, hardware and date; links to the raw transcripts; and the statement that it is one lab setup with no extrapolation (brief section 8).
+- **FR-007**: The result MUST state Hardcopy's own costs in arm B: zero capture tokens, characters injected at each session start, and median and p95 hook wall-clock per tool call; it MUST NOT compare against claude-mem (Clarifications).
+- **FR-008**: The same script MUST run on any Windows machine with Claude Code and an API key; the published run is a CI run on a disposable Windows runner billed through the `ANTHROPIC_API_KEY` repository secret, started only on manual dispatch (Clarifications).
+- **FR-009**: The script MUST stop before any session when the key is missing, and MUST mark a run failed, unscored, when a compaction or session fails.
+- **FR-010**: The README MUST gain a measurement section with the headline numbers, the method in brief, and links to the script, scenario, scoring rules and raw results.
+
+### Key Entities
+
+- **Scenario**: the scratch project, the ten decisions with their exact values, the filler tasks, and the probe tasks per decision.
+- **Run**: one arm, one clean profile, one full scenario with five compactions; its transcripts, files after each round, and scores.
+- **Result**: all runs of a measurement, the environment, Hardcopy's costs, and the per-round scores.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: A published result exists with six completed runs (three per arm), each scored after all five compactions.
+- **SC-002**: Recomputing every score from the published raw data with the scoring rules gives the published numbers exactly.
+- **SC-003**: A reader with an API key reproduces the result format from a fresh clone by following the README, without help.
+- **SC-004**: The result states the environment and the one-lab-setup caveat, and contains no claim about quota or other models.
+
+## Assumptions
+
+- Compaction is forced with `/compact` in a resumed headless session, as feature 002's quickstart did.
+- Sonnet means the current Sonnet model alias Claude Code accepts at run time; the exact model id is recorded from the transcripts.
+- The CI runner is GitHub's `windows-latest`; its hardware description comes from the runner at run time.
+- The measurement costs money on the API key; the owner approves each billed run.
