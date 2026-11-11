@@ -1,0 +1,27 @@
+{
+  "_fixture_cc_version": "2.1.322",
+  "cwd": "C:\\Users\\user\\hardcopy-fixture\\project",
+  "duration_ms": 41,
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "PostToolUse",
+  "permission_mode": "default",
+  "prompt_id": "27405d11-280a-4eb0-9790-c1c162f9804b",
+  "session_id": "4c07a359-249c-34a1-087a-d74a9a198444",
+  "tool_input": {
+    "content": "09abb\n",
+    "file_path": "C:\\Users\\user\\hardcopy-fixture\\project\\notes.txt"
+  },
+  "tool_name": "Write",
+  "tool_response": {
+    "content": "09abb\n",
+    "filePath": "3265d47caae39d843265d47caae39d843265d47caae39d843265d47caae39d843265d47caae39d843265d47caae39d843265d47caae39d843265d47caae39d84",
+    "originalFile": null,
+    "structuredPatch": [],
+    "type": "1ae181",
+    "userModified": false
+  },
+  "tool_use_id": "toolu_7269c5ba19239db3",
+  "transcript_path": "C:\\Users\\user\\hardcopy-fixture\\cc-config\\projects\\C--Users-user-hardcopy-fixture-project\\4c07a359-249c-34a1-087a-d74a9a198444.jsonl"
+}

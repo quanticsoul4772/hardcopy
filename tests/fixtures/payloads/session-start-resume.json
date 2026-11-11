@@ -1,0 +1,12 @@
+{
+  "_fixture_cc_version": "2.1.322",
+  "context_tokens": 24555,
+  "cwd": "C:\\Users\\user\\hardcopy-fixture\\project",
+  "estimated_cache_write_usd": 0.0031,
+  "hook_event_name": "SessionStart",
+  "prompt_cache_likely_expired": false,
+  "seconds_since_last_response": 19,
+  "session_id": "4c07a359-249c-34a1-087a-d74a9a198444",
+  "source": "resume",
+  "transcript_path": "C:\\Users\\user\\hardcopy-fixture\\cc-config\\projects\\C--Users-user-hardcopy-fixture-project\\4c07a359-249c-34a1-087a-d74a9a198444.jsonl"
+}

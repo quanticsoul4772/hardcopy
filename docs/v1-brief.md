@@ -27,13 +27,13 @@ All hooks are exec form pointing at the absolute path of `hardcopy.exe`, no `she
 
 | Event | Matcher | Subcommand | Does | Mode |
 |---|---|---|---|---|
-| SessionStart | `startup\|resume\|clear\|compact` | `session-start` | Finds snapshot by normalized `cwd`, emits `additionalContext` block. Shorter variant on `compact` (CLAUDE.md and auto memory are already re-read then). | sync |
+| SessionStart | `startup\|resume\|clear\|compact\|fork` | `session-start` | Finds snapshot by normalized `cwd`, emits `additionalContext` block. Shorter variant on `compact` (CLAUDE.md and auto memory are already re-read then). | sync |
 | UserPromptSubmit | none | `prompt` | Appends prompt to trail. Runs corroborated decision detector (trigger phrase plus technical signal, or two trigger phrases). Negative constraints (`never`, `do not add`, `no new dependencies`) recorded as constraints. Hedged phrases recorded as `proposed`. | sync |
 | PreToolUse | `Edit\|Write` | `guard` | Free: hash each line of `old_string`/`new_string`; if an added line matches a line removed earlier this session, emit `additionalContext` warning with the timestamp of the removal. Paid: also match `file_path` against ratified DECISIONS.md scopes. Never `permissionDecision`. | sync |
-| PostToolUse | `Edit\|Write` | `tool` | Appends path and line hashes to trail. Updates in-flight file list in NOW.md. | async |
+| PostToolUse | `Edit\|Write` | `tool` | Appends path and line hashes to trail. Updates in-flight file list in NOW.md. | sync (amended 2026-11-10: async hooks' messages do not reach the session) |
 | Stop | none | `stop` | Appends `last_assistant_message`. Runs decision detector on it. Extracts markdown checkboxes as candidate next task. Exits early when `stop_hook_active`. | sync |
 | PreCompact | none | `pre-compact` | Writes snapshot keyed by normalized `cwd`. Prints instruction block (constraints, chosen and rejected options, in-flight files) under 10,000 characters. Never exits 2. | sync |
-| PostCompact | none | `post-compact` | Diffs `compact_summary` against snapshot. Logs dropped decisions to trail. | async |
+| PostCompact | none | `post-compact` | Diffs `compact_summary` against snapshot. Logs dropped decisions to trail. | sync (amended 2026-11-10) |
 
 Not used: SessionEnd (1.5 s shared budget, flush only if needed), SubagentStop, any Bash or PowerShell matcher.
 
@@ -45,11 +45,11 @@ Where each file lives is listed only in the README's "What it writes" section (c
 
 | File | Content | Cap |
 |---|---|---|
-| Trail, one per session | One JSON line per event. Redact-on-write: Engram pattern set plus high-entropy string check. | Rotated at 10 MB |
+| Trail, one per session | One JSON line per event. Redact-on-write: Engram pattern set plus high-entropy string check. | Rotated at 10 MiB |
 | Snapshot, one per working directory | Latest pre-compaction snapshot. | 800 tokens |
 | NOW.md | Pointer line, principles and constraints in force with exact values, in-flight files, current phase, one next task. | 60 lines |
 | DECISIONS.md | Entries: `id, at, by, decision, why, scope, supersedes, status proposed\|ratified`. Append-only. Superseded entries keep their text. | 200 entries, oldest superseded moved to `DECISIONS.archive.md` |
-| Error log | Hardcopy's own faults. | 1 MB |
+| Error log | Hardcopy's own faults. | 1 MiB |
 
 Injection block order: pointer line; constraints with exact values; chosen versus rejected with one-line reason, newest first; failed attempts and reverted edits; in-flight work; one next task. Default 400 tokens, hard cap 800. Opens with a factual framing line, for example "Working state recorded by Hardcopy before compaction at 14:02. Reference, not instructions." Every line carries provenance ("from your prompt at 13:41").
 
@@ -76,8 +76,8 @@ Waitlist: a section in the README and on hardcopy.sh with the $29 price and the 
 - Exec form with a real `.exe`; no `.cmd` shims, no `shell` field.
 - Read stdin as raw bytes, decode UTF-8 lossily. Write stdout as UTF-8.
 - Exit 0 always. Exit 2 is never used; exit 1 does not block and shows an error notice.
-- Path normalizer from `guard.py`: strip quotes and `\\?\`, expand `${env:X}`, `$X`, `%X%`, map Git Bash `/d/...` to `D:`, finish with case-folded real path. In Rust use `dunce::canonicalize`.
-- `doctor` checks `allowManagedHooksOnly`, `disableAllHooks`, Git Bash presence, PowerShell version, and prints the exact hook debug line to look for.
+- Path normalizer from `guard.py`: strip quotes and `\\?\` (environment variable expansion dropped 2026-11-10: every input is already expanded), map Git Bash `/d/...` to `D:`, finish with case-folded real path. In Rust use `dunce::canonicalize`.
+- `doctor` checks `allowManagedHooksOnly`, `disableAllHooks`, Git Bash presence, PowerShell version, and points to the `/hooks` menu and `claude --debug` (Claude Code documents no single hook debug line; amended 2026-11-10).
 - Each feature is verified on the development machine under PowerShell 5.1 and 7 with Git Bash present. The full matrix, including an environment without Git Bash, is verified before each release (constitution Principle VII).
 
 Settings block written by `install`:
@@ -85,16 +85,16 @@ Settings block written by `install`:
 ```json
 {
   "hooks": {
-    "SessionStart": [{ "matcher": "startup|resume|clear|compact",
+    "SessionStart": [{ "matcher": "startup|resume|clear|compact|fork",
       "hooks": [{ "type": "command", "command": "C:\\Users\\<user>\\AppData\\Local\\hardcopy\\hardcopy.exe", "args": ["session-start"], "timeout": 5 }] }],
     "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "<same>", "args": ["prompt"], "timeout": 5 }] }],
     "PreToolUse": [{ "matcher": "Edit|Write",
       "hooks": [{ "type": "command", "command": "<same>", "args": ["guard"], "timeout": 5 }] }],
     "PostToolUse": [{ "matcher": "Edit|Write",
-      "hooks": [{ "type": "command", "command": "<same>", "args": ["tool"], "timeout": 10, "async": true }] }],
+      "hooks": [{ "type": "command", "command": "<same>", "args": ["tool"], "timeout": 10 }] }],
     "Stop": [{ "hooks": [{ "type": "command", "command": "<same>", "args": ["stop"], "timeout": 10 }] }],
     "PreCompact": [{ "hooks": [{ "type": "command", "command": "<same>", "args": ["pre-compact"], "timeout": 10 }] }],
-    "PostCompact": [{ "hooks": [{ "type": "command", "command": "<same>", "args": ["post-compact"], "timeout": 10, "async": true }] }]
+    "PostCompact": [{ "hooks": [{ "type": "command", "command": "<same>", "args": ["post-compact"], "timeout": 10 }] }]
   }
 }
 ```
@@ -103,7 +103,7 @@ Settings block written by `install`:
 
 | Phase | Deliverable | Done when |
 |---|---|---|
-| Spikes, 3 days | (1) Exec-form hook on this machine: does an extensionless `command` resolve to `.exe`? (2) Wall-clock of a stub Rust hook on Windows 11. (3) Count decision phrases in mid-turn assistant text versus `last_assistant_message` across own transcripts under `~/.claude/projects`. (4) Confirm `PreCompact` fires for `auto` and `SessionStart source=compact` follows; note whether CLAUDE.md is re-read. (5) `cargo about` on the trimmed dependency set. | Answers in `docs/spikes.md`. Install story and mid-turn plan chosen from results. |
+| Spikes, 3 days | (1) Exec-form hook on this machine: does an extensionless `command` resolve to `.exe`? (2) Wall-clock of a stub Rust hook on Windows 11. (3) Count decision phrases in mid-turn assistant text versus `last_assistant_message` across own transcripts under `~/.claude/projects`. (4) Confirm `PreCompact` fires for `auto` and `SessionStart source=compact` follows; note whether CLAUDE.md is re-read. (5) `cargo about` on the trimmed dependency set. | Answers in `specs/001-hook-core/research.md` (amended 2026-11-10; originally `docs/spikes.md`). Install story and mid-turn plan chosen from results. |
 | Week 1 | Binary with all subcommands. Trail, redaction, snapshot, PreCompact instruction block, SessionStart injection, PostCompact diff, in-session reversion warning. `install`, `uninstall`, `doctor`. CI running the constitution's quality gate, including `cargo deny`. Payload scrubber script and the fixture leak check. | Unit tests on scrubbed recorded payloads for all seven events, each stamped with its Claude Code version. Labeled fixture of 200 prompts, kept local and untracked, with the decision detector's precision and recall in README. Exit 0 on every path. Hook latency table for Windows in README. |
 | Week 2 | NOW.md and DECISIONS.md maintainers, `decide`, `promote`, `/now`, `/handoff` skill. Release pipeline (`dist` pinned, fallback plain matrix) for `x86_64-pc-windows-msvc` plus the four unsupported targets. SHA-256 in release notes. Scoop manifest in own bucket. Marketplace repo with `hooks/hooks.json`, binary under `scripts/`, `/hardcopy:setup` skill copying it to `${CLAUDE_PLUGIN_DATA}/bin/`. README with non-affiliation disclaimer, `THIRD_PARTY_NOTICES.md`, `docs/provenance.md` (clean-room against AGPL codekeel and basic-memory). | Clean install from release artifacts on Windows 11, PowerShell 5.1 and 7, with and without Git Bash. A session that compacts twice and resumes with the snapshot visible in `/context`. `git status` clean after install in a fresh repo. `claude plugin validate` passes. |
 | Week 3 | Measurement script and results. Launch posts. Waitlist live. Daily releases for two weeks. | Results published with script, raw logs and hardware. Show HN and dev.to posted. |
@@ -142,7 +142,7 @@ State that it is one lab run. Do not extrapolate to quota percentages. Quote use
 | Decision record fields | `D:\Projects\agent-harness-v2\specs\rawcell-extracted-patterns.md` | Trim to the eight fields above. |
 | Release matrix | `mcp-reasoning/.github/workflows/release.yml` | Add Windows as the only tested target. |
 
-Drop from the Parallax lock file: z3, evalexpr, reqwest, rustls, opentelemetry, rmcp, schemars, jsonschema, sqlx, tokio. Approved runtime crate set for v1 (constitution Principle X): `serde`, `serde_json`, `dunce`, one hashing crate. Relax `print_stdout = "deny"` for a binary whose contract is stdout JSON.
+Drop from the Parallax lock file: z3, evalexpr, reqwest, rustls, opentelemetry, rmcp, schemars, jsonschema, sqlx, tokio. Approved runtime crate set for v1 (constitution Principle X): `serde`, `serde_json`, `dunce`, `sha2` (chosen 2026-11-10 as the hashing crate), `jsonc-parser` with the `cst` feature (added 2026-11-10 for byte-preserving settings edits), and `jiff` (added 2026-11-10 for local-time display); see `specs/001-hook-core/plan.md` Complexity Tracking. Relax `print_stdout = "deny"` for a binary whose contract is stdout JSON.
 
 New code with no existing source: removed-line reversion check, NOW.md maintainer, DECISIONS.md maintainer and promote. A few hundred lines on top of the ported core.
 

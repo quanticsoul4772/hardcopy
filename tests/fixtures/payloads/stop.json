@@ -1,0 +1,16 @@
+{
+  "_fixture_cc_version": "2.1.322",
+  "background_tasks": [],
+  "cwd": "C:\\Users\\user\\hardcopy-fixture\\project",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "Stop",
+  "last_assistant_message": "80",
+  "permission_mode": "default",
+  "prompt_id": "27405d11-280a-4eb0-9790-c1c162f9804b",
+  "session_crons": [],
+  "session_id": "4c07a359-249c-34a1-087a-d74a9a198444",
+  "stop_hook_active": false,
+  "transcript_path": "C:\\Users\\user\\hardcopy-fixture\\cc-config\\projects\\C--Users-user-hardcopy-fixture-project\\4c07a359-249c-34a1-087a-d74a9a198444.jsonl"
+}

@@ -1,0 +1,81 @@
+<#
+.SYNOPSIS
+  Measures Hardcopy's hook overhead per event on this machine (spec SC-006).
+
+.DESCRIPTION
+  Spawns each hook subcommand -Runs times with a recorded payload on stdin, the way Claude Code
+  runs an exec-form hook, against a temporary USERPROFILE so no real data is touched. Prints the
+  median, p95 and max wall-clock time per subcommand as a Markdown table. Works in Windows
+  PowerShell 5.1 and PowerShell 7.
+
+.EXAMPLE
+  cargo build --release
+  powershell -NoProfile -File scripts\measure-latency.ps1
+  pwsh -NoProfile -File scripts\measure-latency.ps1 -Runs 500
+#>
+param(
+    [string]$Exe = (Join-Path $PSScriptRoot '..\target\release\hardcopy.exe'),
+    [int]$Runs = 200
+)
+
+$ErrorActionPreference = 'Stop'
+$Exe = (Resolve-Path $Exe).Path
+$fixtures = Join-Path $PSScriptRoot '..\tests\fixtures\payloads'
+$cases = @(
+    @('session-start', 'session-start-startup'),
+    @('prompt', 'prompt'),
+    @('guard', 'guard-edit'),
+    @('tool', 'tool-edit'),
+    @('stop', 'stop'),
+    @('pre-compact', 'pre-compact-manual'),
+    @('post-compact', 'post-compact-manual')
+)
+
+$sandbox = Join-Path ([IO.Path]::GetTempPath()) ("hardcopy-latency-" + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $sandbox | Out-Null
+
+function Get-Percentile([double[]]$Sorted, [double]$P) {
+    $index = [math]::Ceiling($P * $Sorted.Count) - 1
+    return $Sorted[[math]::Max(0, $index)]
+}
+
+$edition = if ($PSVersionTable.PSEdition) { $PSVersionTable.PSEdition } else { 'Desktop' }
+Write-Output ("Spawned from PowerShell {0} ({1}), {2} runs per subcommand" -f $PSVersionTable.PSVersion, $edition, $Runs)
+Write-Output ''
+Write-Output '| Subcommand | Median | p95 | Max |'
+Write-Output '|---|---|---|---|'
+
+try {
+    foreach ($case in $cases) {
+        $sub = $case[0]
+        $payload = [IO.File]::ReadAllBytes((Join-Path $fixtures ($case[1] + '.json')))
+        $times = New-Object 'System.Collections.Generic.List[double]'
+        for ($i = 0; $i -lt $Runs; $i++) {
+            $psi = New-Object System.Diagnostics.ProcessStartInfo
+            $psi.FileName = $Exe
+            $psi.Arguments = $sub
+            $psi.UseShellExecute = $false
+            $psi.RedirectStandardInput = $true
+            $psi.RedirectStandardOutput = $true
+            $psi.EnvironmentVariables['USERPROFILE'] = $sandbox
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            $proc = [Diagnostics.Process]::Start($psi)
+            try {
+                $proc.StandardInput.BaseStream.Write($payload, 0, $payload.Length)
+                $proc.StandardInput.Close()
+            } catch [System.IO.IOException] {
+                # guard exits without reading stdin; a closed pipe is expected.
+            }
+            $null = $proc.StandardOutput.ReadToEnd()
+            $proc.WaitForExit()
+            $watch.Stop()
+            if ($proc.ExitCode -ne 0) { throw "$sub exited $($proc.ExitCode)" }
+            $times.Add($watch.Elapsed.TotalMilliseconds)
+        }
+        $sorted = [double[]]($times | Sort-Object)
+        Write-Output ('| `{0}` | {1:N1} ms | {2:N1} ms | {3:N1} ms |' -f $sub,
+            (Get-Percentile $sorted 0.5), (Get-Percentile $sorted 0.95), $sorted[-1])
+    }
+} finally {
+    Remove-Item -Recurse -Force $sandbox
+}

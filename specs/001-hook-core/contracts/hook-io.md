@@ -1,0 +1,70 @@
+# Contract: Hook Input and Output
+
+Claude Code runs Hardcopy once per hook event, in exec form, with the subcommand as the first
+argument and the event payload as JSON on stdin.
+
+## Subcommands and events
+
+| Subcommand | Claude Code event | Matcher | Mode | Trail event |
+|---|---|---|---|---|
+| `session-start` | SessionStart | `startup\|resume\|clear\|compact\|fork` | sync | `session_start` |
+| `prompt` | UserPromptSubmit | none | sync | `prompt` |
+| `guard` | PreToolUse | `Edit\|Write` | sync | none in 001; exits 0 at once without reading stdin and is exempt from payload validation (feature 004 adds the warning) |
+| `tool` | PostToolUse | `Edit\|Write` | sync | `tool` |
+| `stop` | Stop | none | sync | `stop` |
+| `pre-compact` | PreCompact | none | sync | `pre_compact` |
+| `post-compact` | PostCompact | none | sync | `post_compact` |
+
+## Input
+
+- Read all of stdin as bytes; decode as UTF-8, replacing invalid sequences (spec FR-008).
+- Fields read: `session_id`, `cwd`, `hook_event_name`, and per event: `source`; `prompt`;
+  `tool_name` and `tool_input` (`file_path`, `old_string`, `new_string`, `content`);
+  `stop_hook_active` (string or boolean) and `last_assistant_message`; `trigger`;
+  `compact_summary`.
+- Unknown fields are ignored. A missing required field is a fault, not a crash; a missing
+  `session_id` is always a fault.
+- The subcommand decides the handler; `hook_event_name` is not used to choose it. An unknown
+  subcommand records nothing, prints nothing and exits 0 whenever stdin is not a console
+  (`std::io::IsTerminal`); it is a usage error (exit 2) only when stdin is a console.
+- `session_id` must be 1 to 128 characters of letters, digits, `_` and `-`; anything else is a
+  fault and nothing is written.
+- Recording subcommands with a valid session id create their in-progress marker first; `guard`
+  creates none.
+- `tool_response` is never read (spec FR-004).
+- Stop with `stop_hook_active` true records nothing and exits.
+
+## Output
+
+- **Normal case**: no stdout, exit code 0.
+- **Fault case**: exit code 0, and stdout is exactly one JSON object:
+
+```json
+{ "systemMessage": "Hardcopy could not record <event>: <fault kind> (<OS error message>). Details in <data>\\errors.log." }
+```
+
+  The message holds only the event, the fault kind, the OS error message after redaction, and the
+  error log path; never prompt, message or summary text. The same fault is appended to the error
+  log with the session id. This happens every time the fault occurs (spec Clarifications).
+- **Cut-off case**: when an invocation finds another invocation's in-progress marker older than
+  30 seconds, it outputs the fault template with event "earlier event" and kind "cut off before
+  finishing" and no OS error ("Hardcopy could not record earlier event: cut off before finishing.
+  Details in <data>\\errors.log."); it is logged with kind `cut_off`, and the invocation continues
+  its own work.
+- **Several messages**: when one invocation has more than one message (for example a cut-off
+  notice and its own fault), they are joined into one `systemMessage`, one per line, so stdout
+  stays a single JSON object.
+- **Panics**: the release build unwinds on panic and every hook invocation runs inside
+  `catch_unwind`; a caught panic is handled as a fault with kind "internal error".
+- **Recovery**: the first successful write after faults appends a `gap` entry before the event's
+  own entry; nothing extra is printed.
+- A hook invocation never exits 2, never emits `permissionDecision`, and never exits with any
+  other non-zero code (constitution II). Exit 2 for an unknown subcommand applies only when stdin
+  is a console, which never happens for a hook.
+- Nothing else is ever printed to stdout, because Claude Code reads stdout as JSON.
+
+## Timing
+
+Timeouts in the hooks block follow the brief: 5 seconds for SessionStart, UserPromptSubmit and
+PreToolUse; 10 seconds for Stop, PreCompact, PostToolUse and PostCompact. The trail lock waits
+at most 2 seconds, leaving the rest of the budget for parsing and writing.

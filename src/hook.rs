@@ -1,0 +1,451 @@
+//! The seven hook subcommands (contracts/hook-io.md).
+//!
+//! Every invocation returns normally so the process exits 0 (constitution II). A [`Fault`] or a
+//! caught panic becomes a `systemMessage` on stdout and an error log line, every time.
+
+use crate::errlog::{Entry as LogEntry, ErrLog};
+use crate::fingerprint;
+use crate::paths;
+use crate::payload::{self, Payload};
+use crate::redact;
+use crate::session;
+use crate::time;
+use crate::trail::{Edit, Entry, Text, Trail};
+use std::io::{self, Write};
+use std::panic::AssertUnwindSafe;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// Longest stored prompt, message or summary text, marker included: 16 KiB.
+pub const MAX_TEXT: usize = 16 * 1024;
+
+/// A hook subcommand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Event {
+    SessionStart,
+    Prompt,
+    Guard,
+    Tool,
+    Stop,
+    PreCompact,
+    PostCompact,
+}
+
+impl Event {
+    /// The event for a subcommand name, or `None` when it is not a hook subcommand.
+    #[must_use]
+    pub fn from_subcommand(name: &str) -> Option<Self> {
+        Some(match name {
+            "session-start" => Self::SessionStart,
+            "prompt" => Self::Prompt,
+            "guard" => Self::Guard,
+            "tool" => Self::Tool,
+            "stop" => Self::Stop,
+            "pre-compact" => Self::PreCompact,
+            "post-compact" => Self::PostCompact,
+            _ => return None,
+        })
+    }
+
+    /// The trail `event` value.
+    const fn trail_name(self) -> &'static str {
+        match self {
+            Self::SessionStart => "session_start",
+            Self::Prompt => "prompt",
+            Self::Guard => "guard",
+            Self::Tool => "tool",
+            Self::Stop => "stop",
+            Self::PreCompact => "pre_compact",
+            Self::PostCompact => "post_compact",
+        }
+    }
+}
+
+/// Why an invocation recorded nothing.
+#[derive(Debug)]
+pub enum Fault {
+    ReadStdin(io::Error),
+    Malformed(serde_json::Error),
+    Missing(&'static str),
+    BadSessionId,
+    NoDataDir,
+    Clock(jiff::Error),
+    Write(io::Error),
+    Panic,
+}
+
+impl Fault {
+    /// The fault kind shown in the message and stored in the error log.
+    fn kind(&self) -> String {
+        match self {
+            Self::ReadStdin(_) => "stdin not readable".into(),
+            Self::Malformed(_) => "payload is not valid JSON".into(),
+            Self::Missing(field) => format!("payload has no {field}"),
+            Self::BadSessionId => "session_id is not 1 to 128 letters, digits, _ or -".into(),
+            Self::NoDataDir => "USERPROFILE is not set".into(),
+            Self::Clock(_) => "system clock out of range".into(),
+            Self::Write(e) if e.kind() == io::ErrorKind::TimedOut => {
+                "trail lock busy for 2 seconds".into()
+            }
+            Self::Write(_) => "trail not writable".into(),
+            Self::Panic => "internal error".into(),
+        }
+    }
+
+    /// The OS error after redaction, or a parse position; never payload text.
+    fn detail(&self) -> Option<String> {
+        let raw = match self {
+            Self::Write(e) if e.kind() == io::ErrorKind::TimedOut => return None,
+            Self::ReadStdin(e) | Self::Write(e) => e.to_string(),
+            Self::Malformed(e) => format!("line {}, column {}", e.line(), e.column()),
+            Self::Clock(e) => e.to_string(),
+            _ => return None,
+        };
+        Some(redact::redact(&raw).text)
+    }
+}
+
+/// A marker older than this belongs to an invocation that was cut off.
+const STALE: Duration = Duration::from_secs(30);
+
+/// One invocation's state: who to report for, what to clean up, what to say.
+struct Ctx {
+    data: Option<PathBuf>,
+    session: String,
+    marker: Option<PathBuf>,
+    messages: Vec<String>,
+}
+
+impl Ctx {
+    fn log_path(&self) -> Option<PathBuf> {
+        self.data.as_ref().map(|d| d.join("errors.log"))
+    }
+
+    /// Adds a line in the fault template (contracts/hook-io.md).
+    fn message(&mut self, event: &str, kind: &str, detail: Option<&str>) {
+        let detail = detail.map(|d| format!(" ({d})")).unwrap_or_default();
+        let details = self
+            .log_path()
+            .map(|p| format!(" Details in {}.", p.display()))
+            .unwrap_or_default();
+        self.messages.push(format!(
+            "Hardcopy could not record {event}: {kind}{detail}.{details}"
+        ));
+    }
+
+    /// Appends to the error log; a log that cannot be written is skipped, the message stays.
+    fn log(&self, ts: String, event: &str, kind: &str, detail: String) {
+        if let Some(path) = self.log_path() {
+            let _ = ErrLog::new(path).append(&LogEntry {
+                ts,
+                session: self.session.clone(),
+                event: event.to_string(),
+                kind: kind.to_string(),
+                detail,
+            });
+        }
+    }
+
+    fn fault(&mut self, event: &str, fault: &Fault) {
+        let kind = fault.kind();
+        let detail = fault.detail();
+        self.message(event, &kind, detail.as_deref());
+        self.log(
+            time::now().unwrap_or_default(),
+            event,
+            &kind,
+            detail.unwrap_or_default(),
+        );
+    }
+
+    /// Reports and deletes this session's markers older than [`STALE`], other than `own`.
+    /// Best effort: an unreadable folder or marker is skipped.
+    /// Runs before this invocation creates its own marker, so a stale marker left under a reused
+    /// process id is still reported.
+    fn cut_offs(&mut self, dir: &Path, session: &str) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        let prefix = format!("{session}.");
+        for path in entries.filter_map(|e| e.ok().map(|e| e.path())) {
+            let is_marker = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .and_then(|n| n.strip_prefix(&prefix))
+                .and_then(|rest| rest.strip_suffix(".running"))
+                .is_some_and(|pid| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()));
+            if !is_marker {
+                continue;
+            }
+            let Ok(mtime) = std::fs::metadata(&path).and_then(|m| m.modified()) else {
+                continue;
+            };
+            if mtime.elapsed().unwrap_or_default() <= STALE {
+                continue; // a live sibling
+            }
+            // Only the invocation whose delete succeeds reports it, so parallel siblings that
+            // both saw the marker report it once.
+            if std::fs::remove_file(&path).is_err() {
+                continue;
+            }
+            self.message("earlier event", "cut off before finishing", None);
+            // Logged now so the next gap counts it; the detail keeps the marker's time, which
+            // the gap uses as its start.
+            let started = time::rfc3339_utc(mtime).unwrap_or_default();
+            self.log(
+                time::now().unwrap_or_default(),
+                "earlier event",
+                "cut_off",
+                started,
+            );
+        }
+    }
+}
+
+/// Runs one hook invocation and prints any fault message. Always returns, so the process exits
+/// 0. `guard` returns at once without reading stdin.
+pub fn run(event: Event) {
+    if event == Event::Guard {
+        return;
+    }
+    if let Some(out) = invoke(event, paths::data_dir(), record) {
+        // A closed stdout must not turn into a non-zero exit.
+        let _ = writeln!(io::stdout(), "{out}");
+    }
+}
+
+/// Runs `handler` inside `catch_unwind`, removes the invocation's marker, and turns a fault or
+/// panic into a message and an error log line. Returns the stdout JSON, if any.
+fn invoke(
+    event: Event,
+    data: Option<PathBuf>,
+    handler: impl FnOnce(Event, &mut Ctx) -> Result<(), Fault>,
+) -> Option<String> {
+    let mut ctx = Ctx {
+        data,
+        session: String::new(),
+        marker: None,
+        messages: Vec::new(),
+    };
+    let result = std::panic::catch_unwind(AssertUnwindSafe(|| handler(event, &mut ctx)));
+    if let Some(marker) = ctx.marker.take() {
+        let _ = std::fs::remove_file(marker);
+    }
+    let fault = match result {
+        Ok(Ok(())) => None,
+        Ok(Err(f)) => Some(f),
+        Err(_) => Some(Fault::Panic),
+    };
+    if let Some(f) = fault {
+        ctx.fault(event.trail_name(), &f);
+    }
+    if ctx.messages.is_empty() {
+        return None;
+    }
+    Some(serde_json::json!({ "systemMessage": ctx.messages.join("\n") }).to_string())
+}
+
+fn record(event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
+    let bytes = payload::read_stdin().map_err(Fault::ReadStdin)?;
+    let p = payload::parse(&bytes).map_err(Fault::Malformed)?;
+    let session = p
+        .session_id
+        .as_deref()
+        .ok_or(Fault::Missing("session_id"))?;
+    if !session::is_valid(session) {
+        return Err(Fault::BadSessionId);
+    }
+    ctx.session = session.to_string();
+    let data = ctx.data.clone().ok_or(Fault::NoDataDir)?;
+    let trail_dir = data.join("trail");
+    ctx.cut_offs(&trail_dir, session);
+    ctx.marker = Some(create_marker(&trail_dir, session).map_err(Fault::Write)?);
+    if event == Event::Stop && p.stop_hook_active {
+        return Ok(()); // a Stop hook's continuation, not a new turn end
+    }
+    let Some(entry) = build(event, &p, session)? else {
+        return Ok(());
+    };
+    Trail::new(trail_dir)
+        .append_after_gap(&entry, &ErrLog::new(data.join("errors.log")))
+        .map_err(Fault::Write)
+}
+
+/// Creates `<session>.<pid>.running` in the trail folder.
+fn create_marker(dir: &Path, session: &str) -> io::Result<PathBuf> {
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join(format!("{session}.{}.running", std::process::id()));
+    std::fs::File::create(&path)?;
+    Ok(path)
+}
+
+/// Builds the trail entry for `event`, or `None` when the payload is not one Hardcopy records.
+fn build(event: Event, p: &Payload, session: &str) -> Result<Option<Entry>, Fault> {
+    let raw_cwd = required(p.cwd.as_ref(), "cwd")?;
+    let mut redactions = 0;
+    let mut entry = Entry {
+        ts: time::now().map_err(Fault::Clock)?,
+        event: event.trail_name(),
+        session: session.to_string(),
+        // The key hashes the unredacted folder so sessions in it stay linked.
+        cwd_key: paths::cwd_key(&paths::normalize(raw_cwd)),
+        cwd: redacted_path(raw_cwd, &mut redactions),
+        ..Entry::default()
+    };
+    match event {
+        Event::SessionStart => {
+            entry.source = Some(required(p.source.as_ref(), "source")?.clone());
+        }
+        Event::Prompt => {
+            entry.prompt = Some(store(
+                required(p.prompt.as_ref(), "prompt")?,
+                &mut redactions,
+            ));
+        }
+        Event::Tool => {
+            let Some(edit) = edit(p, &mut redactions)? else {
+                return Ok(None);
+            };
+            entry.edit = Some(edit);
+        }
+        Event::Stop => {
+            let text = required(p.last_assistant_message.as_ref(), "last_assistant_message")?;
+            entry.message = Some(store(text, &mut redactions));
+        }
+        Event::PreCompact => {
+            entry.trigger = Some(required(p.trigger.as_ref(), "trigger")?.clone());
+        }
+        Event::PostCompact => {
+            entry.trigger = Some(required(p.trigger.as_ref(), "trigger")?.clone());
+            let text = required(p.compact_summary.as_ref(), "compact_summary")?;
+            entry.summary = Some(store(text, &mut redactions));
+        }
+        Event::Guard => return Ok(None),
+    }
+    entry.redactions = redactions;
+    Ok(Some(entry))
+}
+
+/// The Edit or Write record: the path normalized then redacted, and fingerprints of the removed
+/// and added lines. Fingerprints are generated, so they are never redacted.
+fn edit(p: &Payload, redactions: &mut usize) -> Result<Option<Edit>, Fault> {
+    let tool = required(p.tool_name.as_ref(), "tool_name")?;
+    let input = p.tool_input.as_ref().ok_or(Fault::Missing("tool_input"))?;
+    let path = redacted_path(
+        required(input.file_path.as_ref(), "tool_input.file_path")?,
+        redactions,
+    );
+    let lines = |s: Option<&String>| s.map(|t| fingerprint::lines(t)).unwrap_or_default();
+    let (removed, added) = match tool.as_str() {
+        "Edit" => (
+            lines(input.old_string.as_ref()),
+            lines(input.new_string.as_ref()),
+        ),
+        "Write" => (Vec::new(), lines(input.content.as_ref())),
+        _ => return Ok(None), // the matcher sends only Edit and Write
+    };
+    Ok(Some(Edit {
+        tool: tool.clone(),
+        path,
+        removed,
+        added,
+    }))
+}
+
+/// Redacts a path before normalizing it, because normalizing lowercases and case-sensitive key
+/// formats would then be missed. A path with no secret is normalized as is.
+fn redacted_path(raw: &str, redactions: &mut usize) -> String {
+    let r = redact::redact(raw);
+    *redactions += r.count;
+    if r.count == 0 {
+        paths::normalize(raw)
+    } else {
+        paths::normalize(&r.text)
+    }
+}
+
+fn required<'a>(value: Option<&'a String>, name: &'static str) -> Result<&'a String, Fault> {
+    value.ok_or(Fault::Missing(name))
+}
+
+/// Redacts, then truncates, user or assistant text. `bytes` is the original size.
+fn store(raw: &str, redactions: &mut usize) -> Text {
+    let redacted = redact::redact(raw);
+    *redactions += redacted.count;
+    let (text, truncated) = truncate(&redacted.text);
+    Text {
+        text,
+        truncated,
+        bytes: raw.len(),
+    }
+}
+
+/// Keeps the beginning and end of text over [`MAX_TEXT`], joined by a marker naming the bytes
+/// removed, so the whole result is at most [`MAX_TEXT`] with both cuts on character boundaries.
+fn truncate(text: &str) -> (String, bool) {
+    if text.len() <= MAX_TEXT {
+        return (text.to_string(), false);
+    }
+    let marker = |n: usize| format!("\n[hardcopy: {n} bytes removed]\n");
+    // The marker for the full length has at least as many digits as the final one.
+    let room = MAX_TEXT - marker(text.len()).len();
+    let mut head = room / 2;
+    while !text.is_char_boundary(head) {
+        head -= 1;
+    }
+    let mut tail = text.len() - (room - head);
+    while !text.is_char_boundary(tail) {
+        tail += 1;
+    }
+    (
+        format!("{}{}{}", &text[..head], marker(tail - head), &text[tail..]),
+        true,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_panicking_handler_becomes_a_logged_fault() {
+        let dir = std::env::temp_dir().join(format!("hardcopy-wrapper-{}", std::process::id()));
+        let out = invoke(Event::Prompt, Some(dir.clone()), |_, ctx| {
+            ctx.session = "s1".to_string();
+            panic!("handler failed");
+        })
+        .expect("a message");
+        let v: serde_json::Value = serde_json::from_str(&out).expect("one JSON object");
+        let log = dir.join("errors.log");
+        assert_eq!(
+            v["systemMessage"],
+            format!(
+                "Hardcopy could not record prompt: internal error. Details in {}.",
+                log.display()
+            )
+        );
+        let text = std::fs::read_to_string(&log).expect("logged");
+        assert!(
+            text.contains(r#""session":"s1""#) && text.contains("internal error"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn short_text_is_kept_whole() {
+        assert_eq!(truncate("abc"), ("abc".to_string(), false));
+        let exact = "a".repeat(MAX_TEXT);
+        assert_eq!(truncate(&exact), (exact.clone(), false));
+    }
+
+    #[test]
+    fn long_text_fits_the_limit_on_char_boundaries() {
+        for extra in [1, 2, 3, 1000, 100_000] {
+            let text = "😀".repeat((MAX_TEXT + extra) / 4 + 1);
+            let (out, truncated) = truncate(&text);
+            assert!(truncated);
+            assert!(out.len() <= MAX_TEXT, "{} bytes", out.len());
+            assert!(out.starts_with('😀') && out.ends_with('😀'));
+        }
+    }
+}

@@ -1,0 +1,862 @@
+//! T019: dispatch. Hook subcommands always exit 0; unknown subcommands with piped stdin exit 0
+//! silently; bad arguments to a user command are a usage error. Every run uses a temporary
+//! `USERPROFILE` and `CLAUDE_CONFIG_DIR`, so no test touches real data.
+
+use std::io::Write;
+use std::path::PathBuf;
+use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+fn sandbox() -> PathBuf {
+    static N: AtomicU32 = AtomicU32::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "hardcopy-cli-{}-{}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::SeqCst)
+    ));
+    std::fs::create_dir_all(dir.join(".claude")).expect("sandbox");
+    dir
+}
+
+fn run(args: &[&str], stdin: &[u8]) -> Output {
+    let home = sandbox();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_hardcopy"))
+        .args(args)
+        .env("USERPROFILE", &home)
+        .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn hardcopy");
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(stdin)
+        .expect("write stdin");
+    child.wait_with_output().expect("wait")
+}
+
+const VALID: &[u8] = br#"{"session_id":"test-session","cwd":"C:\\work","hook_event_name":"UserPromptSubmit","prompt":"hello"}"#;
+
+#[test]
+fn every_hook_subcommand_exits_zero_with_empty_stdout() {
+    for (sub, fixture) in [
+        ("session-start", "session-start-startup"),
+        ("prompt", "prompt"),
+        ("guard", "guard-edit"),
+        ("tool", "tool-edit"),
+        ("stop", "stop"),
+        ("pre-compact", "pre-compact-manual"),
+        ("post-compact", "post-compact-manual"),
+    ] {
+        let payload = std::fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/payloads")
+                .join(format!("{fixture}.json")),
+        )
+        .expect("fixture");
+        let out = run(&[sub], &payload);
+        assert_eq!(out.status.code(), Some(0), "{sub}");
+        assert!(
+            out.stdout.is_empty(),
+            "{sub} printed: {}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+    }
+}
+
+#[test]
+fn unknown_subcommand_with_piped_stdin_exits_zero_silently() {
+    for stdin in [&b""[..], b"not json", VALID] {
+        let out = run(&["frobnicate"], stdin);
+        assert_eq!(out.status.code(), Some(0));
+        assert!(out.stdout.is_empty());
+    }
+}
+
+#[test]
+fn no_subcommand_with_piped_stdin_exits_zero_silently() {
+    let out = run(&[], VALID);
+    assert_eq!(out.status.code(), Some(0));
+    assert!(out.stdout.is_empty());
+}
+
+#[test]
+fn bad_arguments_to_a_user_command_are_a_usage_error() {
+    let out = run(&["purge", "--bogus"], b"");
+    assert_eq!(out.status.code(), Some(2));
+}
+
+// T045, T046: show and purge against trail files written directly.
+
+mod show_and_purge {
+    use super::sandbox;
+    use serde_json::{Value, json};
+    use std::path::{Path, PathBuf};
+    use std::process::{Command, Output};
+    use std::time::{Duration, SystemTime};
+
+    fn trail(home: &Path) -> PathBuf {
+        let dir = home.join(".hardcopy").join("trail");
+        std::fs::create_dir_all(&dir).expect("trail dir");
+        dir
+    }
+
+    fn norm(dir: &Path) -> String {
+        hardcopy::paths::normalize(&dir.display().to_string())
+    }
+
+    fn entry(session: &str, cwd: &str, ts: &str, event: &str, extra: &Value) -> String {
+        let mut e = json!({
+            "v": 1, "ts": ts, "event": event, "session": session, "cwd": cwd,
+            "cwd_key": hardcopy::paths::cwd_key(cwd), "redactions": 0
+        });
+        for (k, v) in extra.as_object().expect("object") {
+            e[k] = v.clone();
+        }
+        e.to_string()
+    }
+
+    fn write(path: &Path, lines: &[String]) {
+        let mut text = lines.join("\n");
+        text.push('\n');
+        std::fs::write(path, text).expect("write trail file");
+    }
+
+    fn hc(home: &Path, cwd: &Path, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_hardcopy"))
+            .args(args)
+            .env("USERPROFILE", home)
+            .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+            .env("TZ", "UTC")
+            .current_dir(cwd)
+            .output()
+            .expect("run hardcopy")
+    }
+
+    fn stdout(out: &Output) -> String {
+        String::from_utf8_lossy(&out.stdout).to_string()
+    }
+
+    /// A home with a work folder, session `a` (started in work, moved later, rotated once),
+    /// session `b` (started elsewhere) and session `c` (in a subfolder of work).
+    fn recorded() -> (PathBuf, PathBuf) {
+        let home = sandbox();
+        let work = home.join("work");
+        let sub = work.join("sub");
+        std::fs::create_dir_all(&sub).expect("dirs");
+        let (w, s, other) = (norm(&work), norm(&sub), norm(&home));
+        let t = trail(&home);
+        write(
+            &t.join("a.1.jsonl"),
+            &[
+                entry(
+                    "a",
+                    &w,
+                    "2026-11-11T10:00:00.000Z",
+                    "session_start",
+                    &json!({"source": "startup"}),
+                ),
+                entry(
+                    "a",
+                    &w,
+                    "2026-11-11T10:00:01.000Z",
+                    "prompt",
+                    &json!({"prompt": {"text": "first prompt", "truncated": false, "bytes": 12}}),
+                ),
+            ],
+        );
+        write(
+            &t.join("a.jsonl"),
+            &[
+                entry(
+                    "a",
+                    &other,
+                    "2026-11-11T10:00:02.000Z",
+                    "tool",
+                    &json!({"edit": {"tool": "Edit", "path": r"c:\work\main.rs", "removed": ["x"], "added": ["y", "z"]}}),
+                ),
+                "{ not a valid line".to_string(),
+                entry(
+                    "a",
+                    &other,
+                    "2026-11-11T10:00:03.000Z",
+                    "stop",
+                    &json!({"message": {"text": "m".repeat(200), "truncated": false, "bytes": 200}}),
+                ),
+                entry(
+                    "a",
+                    &other,
+                    "2026-11-11T10:00:04.000Z",
+                    "pre_compact",
+                    &json!({"trigger": "manual"}),
+                ),
+                entry(
+                    "a",
+                    &other,
+                    "2026-11-11T10:00:05.000Z",
+                    "post_compact",
+                    &json!({"trigger": "auto", "summary": {"text": "the summary", "truncated": false, "bytes": 11}}),
+                ),
+                entry(
+                    "a",
+                    &other,
+                    "2026-11-11T10:00:06.000Z",
+                    "gap",
+                    &json!({"gap": {"since": "2026-11-11T09:00:00.000Z", "until": "2026-11-11T10:00:06.000Z", "faults": 2, "cut_off": 1}}),
+                ),
+            ],
+        );
+        write(
+            &t.join("b.jsonl"),
+            &[entry(
+                "b",
+                &other,
+                "2026-11-11T11:00:00.000Z",
+                "session_start",
+                &json!({"source": "startup"}),
+            )],
+        );
+        write(
+            &t.join("c.jsonl"),
+            &[entry(
+                "c",
+                &s,
+                "2026-11-11T12:00:00.000Z",
+                "session_start",
+                &json!({"source": "resume"}),
+            )],
+        );
+        (home, work)
+    }
+
+    #[test]
+    fn show_lists_sessions_started_in_the_current_folder() {
+        let (home, work) = recorded();
+        let out = hc(&home, &work, &["show"]);
+        assert_eq!(out.status.code(), Some(0));
+        let text = stdout(&out);
+        let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+        assert_eq!(lines.len(), 1, "{text}");
+        assert!(lines[0].starts_with("a "), "{text}");
+        assert!(lines[0].contains("2026-11-11 10:00:00"), "{text}");
+        assert!(
+            lines[0].contains("7 entries"),
+            "counts rotated files: {text}"
+        );
+    }
+
+    #[test]
+    fn show_prints_one_line_per_entry_oldest_file_first() {
+        let (home, work) = recorded();
+        let out = hc(&home, &work, &["show", "a"]);
+        assert_eq!(out.status.code(), Some(0));
+        let text = stdout(&out);
+        let lines: Vec<&str> = text.lines().collect();
+        let expect = [
+            ("2026-11-11 10:00:00", "session_start", "startup"),
+            ("2026-11-11 10:00:01", "prompt", "first prompt"),
+            ("2026-11-11 10:00:02", "tool", r"c:\work\main.rs -1 +2"),
+            ("2026-11-11 10:00:03", "stop", ""),
+            ("2026-11-11 10:00:04", "pre_compact", "manual"),
+            ("2026-11-11 10:00:05", "post_compact", "auto: the summary"),
+            ("2026-11-11 10:00:06", "gap", "2 faults, 1 cut off"),
+        ];
+        for (i, (time, event, summary)) in expect.iter().enumerate() {
+            let line = lines[i];
+            assert!(line.starts_with(time), "{line}");
+            assert!(line.contains(event), "{line}");
+            assert!(line.contains(summary), "{line}");
+        }
+        let stop = lines[3];
+        let summary = stop.split("stop").nth(1).expect("summary").trim();
+        assert_eq!(summary, format!("{}…", "m".repeat(79)), "{stop}");
+        assert!(
+            lines[6].contains("since 2026-11-11 09:00:00 until 2026-11-11 10:00:06"),
+            "{}",
+            lines[6]
+        );
+        assert!(text.contains("1 invalid line skipped"), "{text}");
+    }
+
+    #[test]
+    fn show_counts_a_line_with_invalid_utf8_as_skipped_and_keeps_the_rest() {
+        let home = sandbox();
+        let work = home.join("work");
+        std::fs::create_dir_all(&work).expect("work");
+        let w = norm(&work);
+        let mut bytes = entry(
+            "z",
+            &w,
+            "2026-11-11T10:00:00.000Z",
+            "session_start",
+            &json!({"source": "startup"}),
+        )
+        .into_bytes();
+        bytes.extend_from_slice(b"\n{\"v\":1,\"text\":\"caf\xC3");
+        std::fs::write(trail(&home).join("z.jsonl"), bytes).expect("write");
+        let out = hc(&home, &work, &["show", "z"]);
+        let text = stdout(&out);
+        assert!(text.contains("session_start"), "{text}");
+        assert!(text.contains("1 invalid line skipped"), "{text}");
+    }
+
+    #[test]
+    fn post_compact_shows_the_trigger_and_up_to_80_summary_characters() {
+        let home = sandbox();
+        let work = home.join("work");
+        std::fs::create_dir_all(&work).expect("work");
+        let w = norm(&work);
+        let summary = "s".repeat(80);
+        write(
+            &trail(&home).join("p.jsonl"),
+            &[entry(
+                "p",
+                &w,
+                "2026-11-11T10:00:00.000Z",
+                "post_compact",
+                &json!({"trigger": "auto", "summary": {"text": summary, "truncated": false, "bytes": 80}}),
+            )],
+        );
+        let text = stdout(&hc(&home, &work, &["show", "p"]));
+        assert!(text.contains(&format!("auto: {summary}")), "{text}");
+        assert!(!text.contains('…'), "{text}");
+    }
+
+    #[test]
+    fn show_json_prints_the_raw_entries() {
+        let (home, work) = recorded();
+        let out = hc(&home, &work, &["show", "a", "--json"]);
+        assert_eq!(out.status.code(), Some(0));
+        let text = stdout(&out);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 7);
+        for l in lines {
+            let v: Value = serde_json::from_str(l).expect("raw JSON entry");
+            assert_eq!(v["session"], "a");
+        }
+    }
+
+    #[test]
+    fn show_unknown_id_is_1_and_invalid_id_is_2() {
+        let (home, work) = recorded();
+        assert_eq!(hc(&home, &work, &["show", "nobody"]).status.code(), Some(1));
+        assert_eq!(hc(&home, &work, &["show", "../a"]).status.code(), Some(2));
+    }
+
+    fn files(home: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(trail(home))
+            .expect("dir")
+            .map(|e| e.expect("entry").file_name().to_string_lossy().to_string())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn marker(home: &Path, name: &str, age: Duration) {
+        let f = std::fs::File::create(trail(home).join(name)).expect("marker");
+        f.set_modified(SystemTime::now() - age).expect("mtime");
+    }
+
+    #[test]
+    fn purge_without_a_scope_or_with_a_bad_id_deletes_nothing() {
+        let (home, work) = recorded();
+        let before = files(&home);
+        assert_eq!(hc(&home, &work, &["purge"]).status.code(), Some(2));
+        assert_eq!(
+            hc(&home, &work, &["purge", "--session", "../a"])
+                .status
+                .code(),
+            Some(2)
+        );
+        assert_eq!(files(&home), before);
+    }
+
+    #[test]
+    fn purge_session_deletes_its_files_free_locks_and_stale_markers_only() {
+        let (home, work) = recorded();
+        std::fs::write(trail(&home).join("a.lock"), "").expect("lock");
+        marker(&home, "a.111.running", Duration::from_mins(1));
+        marker(&home, "a.222.running", Duration::from_secs(1));
+        let out = hc(&home, &work, &["purge", "--session", "a"]);
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(files(&home), ["a.222.running", "b.jsonl", "c.jsonl"]);
+    }
+
+    #[test]
+    fn purge_leaves_a_lock_file_a_process_holds() {
+        let (home, work) = recorded();
+        let lock = std::fs::File::create(trail(&home).join("a.lock")).expect("lock");
+        lock.lock().expect("hold");
+        let out = hc(&home, &work, &["purge", "--session", "a"]);
+        assert_eq!(out.status.code(), Some(0));
+        assert!(files(&home).contains(&"a.lock".to_string()));
+        assert!(!files(&home).contains(&"a.jsonl".to_string()));
+    }
+
+    #[test]
+    fn purge_dir_matches_the_first_entrys_folder_exactly() {
+        let (home, work) = recorded();
+        let out = hc(
+            &home,
+            &home,
+            &["purge", "--dir", &work.display().to_string()],
+        );
+        assert_eq!(out.status.code(), Some(0));
+        assert_eq!(
+            files(&home),
+            ["b.jsonl", "c.jsonl"],
+            "not the subfolder's session c"
+        );
+    }
+
+    #[test]
+    fn purge_all_deletes_every_session() {
+        let (home, work) = recorded();
+        assert_eq!(hc(&home, &work, &["purge", "--all"]).status.code(), Some(0));
+        assert!(files(&home).is_empty(), "{:?}", files(&home));
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_deleted_is_named_and_the_rest_are_deleted() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let (home, work) = recorded();
+        // Held open with no sharing, so deleting it fails with a sharing violation.
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(trail(&home).join("a.1.jsonl"))
+            .expect("hold");
+        let out = hc(&home, &work, &["purge", "--session", "a"]);
+        drop(held);
+        assert_eq!(out.status.code(), Some(1));
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.contains("a.1.jsonl"), "{err}");
+        assert_eq!(files(&home), ["a.1.jsonl", "b.jsonl", "c.jsonl"]);
+    }
+}
+
+// T049, T050: doctor and uninstall.
+
+mod doctor_and_uninstall {
+    use super::sandbox;
+    use hardcopy::doctor::{self, Inputs, Shells};
+    use std::path::{Path, PathBuf};
+    use std::process::{Command, Output};
+
+    struct Env {
+        home: PathBuf,
+        project: PathBuf,
+    }
+
+    impl Env {
+        fn new() -> Self {
+            let home = sandbox();
+            let project = home.join("project");
+            std::fs::create_dir_all(project.join(".claude")).expect("project");
+            Self { home, project }
+        }
+
+        fn settings(&self) -> PathBuf {
+            self.home.join(".claude").join("settings.json")
+        }
+
+        fn hc(&self, args: &[&str]) -> Output {
+            Command::new(env!("CARGO_BIN_EXE_hardcopy"))
+                .args(args)
+                .env("USERPROFILE", &self.home)
+                .env("CLAUDE_CONFIG_DIR", self.home.join(".claude"))
+                .current_dir(&self.project)
+                .output()
+                .expect("run hardcopy")
+        }
+
+        fn installed(&self) -> &Self {
+            assert_eq!(self.hc(&["install"]).status.code(), Some(0));
+            self
+        }
+
+        /// Adds a top-level key to a settings file, keeping everything else.
+        fn set(path: &Path, key: &str, value: &serde_json::Value) {
+            let mut v: serde_json::Value = std::fs::read_to_string(path)
+                .ok()
+                .and_then(|t| serde_json::from_str(&t).ok())
+                .unwrap_or_else(|| serde_json::json!({}));
+            v[key] = value.clone();
+            std::fs::write(path, serde_json::to_string_pretty(&v).expect("json")).expect("write");
+        }
+    }
+
+    fn text(out: &Output) -> String {
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        )
+    }
+
+    #[test]
+    fn a_correct_install_is_healthy_and_points_to_claude_codes_own_tools() {
+        let env = Env::new();
+        let out = env.installed().hc(&["doctor"]);
+        let t = text(&out);
+        assert_eq!(out.status.code(), Some(0), "{t}");
+        assert!(t.contains("/hooks") && t.contains("claude --debug"), "{t}");
+        assert!(
+            t.contains("server-managed settings cannot be read locally"),
+            "{t}"
+        );
+    }
+
+    #[test]
+    fn a_missing_or_stale_block_is_a_problem() {
+        let env = Env::new();
+        let out = env.hc(&["doctor"]);
+        assert_eq!(out.status.code(), Some(3), "{}", text(&out));
+        let stale = hardcopy::settings::install_text("{}", r"C:\old\hardcopy.exe")
+            .expect("install")
+            .expect("changed");
+        std::fs::write(env.settings(), stale).expect("write");
+        let out = env.hc(&["doctor"]);
+        assert_eq!(out.status.code(), Some(3), "{}", text(&out));
+        assert!(text(&out).contains("not current"), "{}", text(&out));
+    }
+
+    #[test]
+    fn invalid_json_is_named_with_its_position() {
+        let env = Env::new();
+        std::fs::write(env.settings(), "{\n  oops\n}").expect("write");
+        let out = env.hc(&["doctor"]);
+        let t = text(&out);
+        assert_eq!(out.status.code(), Some(3), "{t}");
+        assert!(t.contains("settings.json") && t.contains("line 2"), "{t}");
+    }
+
+    #[test]
+    fn an_unreadable_settings_file_is_named_with_its_os_error() {
+        let env = Env::new();
+        std::fs::create_dir_all(env.settings()).expect("a folder where the file should be");
+        let out = env.hc(&["doctor"]);
+        let t = text(&out);
+        assert_eq!(out.status.code(), Some(3), "{t}");
+        assert!(t.contains("cannot read") && t.contains("os error"), "{t}");
+    }
+
+    #[test]
+    fn hook_switches_in_user_project_and_local_files_are_named() {
+        for (key, file) in [
+            ("disableAllHooks", "user"),
+            ("allowManagedHooksOnly", "user"),
+            ("disableAllHooks", "project"),
+            ("disableAllHooks", "local"),
+        ] {
+            let env = Env::new();
+            env.installed();
+            let path = match file {
+                "user" => env.settings(),
+                "project" => env.project.join(".claude").join("settings.json"),
+                _ => env.project.join(".claude").join("settings.local.json"),
+            };
+            Env::set(&path, key, &serde_json::json!(true));
+            let out = env.hc(&["doctor"]);
+            let t = text(&out);
+            assert_eq!(out.status.code(), Some(3), "{key} in {file}: {t}");
+            assert!(
+                t.contains(key) && t.contains(&path.display().to_string()),
+                "{t}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_mixed_group_is_a_problem() {
+        let env = Env::new();
+        let exe = serde_json::to_string(
+            &dunce::canonicalize(env!("CARGO_BIN_EXE_hardcopy")).expect("exe"),
+        )
+        .expect("json");
+        std::fs::write(
+            env.settings(),
+            format!(r#"{{"hooks":{{"Stop":[{{"hooks":[{{"type":"command","command":"x.exe"}},{{"type":"command","command":{exe},"args":["stop"]}}]}}]}}}}"#),
+        )
+        .expect("write");
+        let out = env.hc(&["doctor"]);
+        assert_eq!(out.status.code(), Some(3), "{}", text(&out));
+        assert!(text(&out).contains("mixing Hardcopy"), "{}", text(&out));
+    }
+
+    #[test]
+    fn fix_repairs_only_the_hooks_block() {
+        let env = Env::new();
+        Env::set(&env.settings(), "model", &serde_json::json!("keep"));
+        let out = env.hc(&["doctor", "--fix"]);
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out));
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(env.settings()).expect("read"))
+                .expect("json");
+        assert_eq!(v["model"], "keep");
+        assert!(v["hooks"]["Stop"].is_array());
+        let again = env.hc(&["doctor", "--fix"]);
+        assert_eq!(
+            again.status.code(),
+            Some(0),
+            "nothing to fix: {}",
+            text(&again)
+        );
+    }
+
+    #[test]
+    fn fix_leaves_other_settings_and_exits_3_when_problems_remain() {
+        let env = Env::new();
+        Env::set(&env.settings(), "disableAllHooks", &serde_json::json!(true));
+        let out = env.hc(&["doctor", "--fix"]);
+        assert_eq!(out.status.code(), Some(3), "{}", text(&out));
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(env.settings()).expect("read"))
+                .expect("json");
+        assert_eq!(
+            v["disableAllHooks"], true,
+            "--fix never edits another setting"
+        );
+        assert!(
+            v["hooks"]["Stop"].is_array(),
+            "the block itself was repaired"
+        );
+    }
+
+    #[test]
+    fn fix_that_fails_exits_1() {
+        let env = Env::new();
+        let blocked = env.home.join("blocked");
+        std::fs::write(&blocked, "a file where the config folder should be").expect("write");
+        let out = Command::new(env!("CARGO_BIN_EXE_hardcopy"))
+            .args(["doctor", "--fix"])
+            .env("USERPROFILE", &env.home)
+            .env("CLAUDE_CONFIG_DIR", &blocked)
+            .current_dir(&env.project)
+            .output()
+            .expect("run");
+        assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+    }
+
+    fn inputs(dir: &Path) -> Inputs {
+        let user = dir.join("user-settings.json");
+        let exe = r"C:\hc\hardcopy.exe".to_string();
+        let block = hardcopy::settings::install_text("{}", &exe)
+            .expect("install")
+            .expect("changed");
+        std::fs::write(&user, block).expect("write");
+        Inputs {
+            user,
+            project: dir.join("project"),
+            managed_dir: dir.join("managed"),
+            policies: Vec::new(),
+            exe,
+            shells: Shells {
+                git_bash: Some(PathBuf::from(r"C:\Program Files\Git\bin\bash.exe")),
+                powershell5: Some(PathBuf::from("powershell.exe")),
+                pwsh7: Some(PathBuf::from("pwsh.exe")),
+            },
+        }
+    }
+
+    #[test]
+    fn library_healthy_inputs_have_no_problems() {
+        let dir = sandbox();
+        assert!(!doctor::check(&inputs(&dir)).has_problems());
+    }
+
+    #[test]
+    fn managed_file_drop_in_and_policy_switches_say_they_cannot_be_changed_locally() {
+        let dir = sandbox();
+        let managed = dir.join("managed");
+        std::fs::create_dir_all(managed.join("managed-settings.d")).expect("dirs");
+        std::fs::write(
+            managed.join("managed-settings.json"),
+            r#"{"disableAllHooks": true}"#,
+        )
+        .expect("w");
+        let r = doctor::check(&inputs(&dir));
+        assert!(r.has_problems());
+        assert!(
+            r.text().contains("cannot be changed locally"),
+            "{}",
+            r.text()
+        );
+
+        std::fs::remove_file(managed.join("managed-settings.json")).expect("rm");
+        std::fs::write(
+            managed.join("managed-settings.d").join("10-x.json"),
+            r#"{"allowManagedHooksOnly": true}"#,
+        )
+        .expect("w");
+        let r = doctor::check(&inputs(&dir));
+        assert!(
+            r.has_problems() && r.text().contains("10-x.json"),
+            "{}",
+            r.text()
+        );
+
+        std::fs::remove_file(managed.join("managed-settings.d").join("10-x.json")).expect("rm");
+        let mut i = inputs(&dir);
+        i.policies = vec![(
+            "HKLM policy".to_string(),
+            Ok(Some(r#"{"disableAllHooks": true}"#.to_string())),
+        )];
+        let r = doctor::check(&i);
+        assert!(
+            r.has_problems() && r.text().contains("HKLM policy"),
+            "{}",
+            r.text()
+        );
+        assert!(
+            r.text().contains("cannot be changed locally"),
+            "{}",
+            r.text()
+        );
+    }
+
+    fn mixed(event: &str) -> String {
+        format!(
+            r#"{{"hooks":{{"{event}":[{{"hooks":[{{"type":"command","command":"x.exe"}},{{"type":"command","command":"C:\\hc\\hardcopy.exe","args":["stop"]}}]}}]}}}}"#
+        )
+    }
+
+    #[test]
+    fn mixed_groups_on_any_event_and_in_any_layer_are_problems() {
+        let dir = sandbox();
+        let i = inputs(&dir);
+        let mut user: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&i.user).expect("read")).expect("json");
+        let extra: serde_json::Value = serde_json::from_str(&mixed("Notification")).expect("json");
+        user["hooks"]["Notification"] = extra["hooks"]["Notification"].clone();
+        std::fs::write(&i.user, user.to_string()).expect("write");
+        let r = doctor::check(&i);
+        assert!(
+            r.has_problems() && r.text().contains("Notification"),
+            "{}",
+            r.text()
+        );
+
+        let i2 = inputs(&dir);
+        std::fs::create_dir_all(i2.project.join(".claude")).expect("project");
+        std::fs::write(
+            i2.project.join(".claude").join("settings.json"),
+            mixed("Stop"),
+        )
+        .expect("w");
+        let r = doctor::check(&i2);
+        assert!(
+            r.has_problems() && r.text().contains("mixing"),
+            "{}",
+            r.text()
+        );
+    }
+
+    #[test]
+    fn a_policy_that_cannot_be_read_is_a_problem() {
+        let dir = sandbox();
+        let mut i = inputs(&dir);
+        i.policies = vec![(
+            "HKLM policy".to_string(),
+            Err("Access is denied.".to_string()),
+        )];
+        let r = doctor::check(&i);
+        assert!(
+            r.has_problems() && r.text().contains("HKLM policy"),
+            "{}",
+            r.text()
+        );
+    }
+
+    #[test]
+    fn an_unreadable_drop_in_folder_is_a_problem() {
+        let dir = sandbox();
+        let i = inputs(&dir);
+        std::fs::create_dir_all(&i.managed_dir).expect("managed");
+        std::fs::write(
+            i.managed_dir.join("managed-settings.d"),
+            "a file, not a folder",
+        )
+        .expect("w");
+        let r = doctor::check(&i);
+        assert!(
+            r.has_problems() && r.text().contains("managed-settings.d"),
+            "{}",
+            r.text()
+        );
+    }
+
+    #[test]
+    fn the_user_file_is_checked_once_when_the_project_is_its_parent() {
+        let dir = sandbox();
+        let mut i = inputs(&dir);
+        let claude = dir.join("home").join(".claude");
+        std::fs::create_dir_all(&claude).expect("dirs");
+        let user = claude.join("settings.json");
+        std::fs::copy(&i.user, &user).expect("copy");
+        let mut v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&user).expect("read")).expect("json");
+        v["disableAllHooks"] = serde_json::json!(true);
+        std::fs::write(&user, v.to_string()).expect("write");
+        i.user = user;
+        i.project = dir.join("home");
+        let r = doctor::check(&i);
+        assert_eq!(
+            r.text().matches("disableAllHooks").count(),
+            1,
+            "{}",
+            r.text()
+        );
+    }
+
+    #[test]
+    fn missing_shells_are_information_only() {
+        let dir = sandbox();
+        let mut i = inputs(&dir);
+        i.shells = Shells {
+            git_bash: None,
+            powershell5: None,
+            pwsh7: None,
+        };
+        let r = doctor::check(&i);
+        assert!(!r.has_problems(), "{}", r.text());
+        assert!(
+            r.text().contains("Git Bash") && r.text().contains("PowerShell 7"),
+            "{}",
+            r.text()
+        );
+    }
+
+    #[test]
+    fn uninstall_removes_the_block_and_says_where_data_is() {
+        let env = Env::new();
+        env.installed();
+        let out = env.hc(&["uninstall"]);
+        let t = text(&out);
+        assert_eq!(out.status.code(), Some(0), "{t}");
+        assert!(t.contains(&env.settings().display().to_string()), "{t}");
+        assert!(
+            t.contains(".hardcopy") && t.contains("hardcopy purge"),
+            "{t}"
+        );
+        let after = std::fs::read_to_string(env.settings()).expect("read");
+        assert!(!after.to_lowercase().contains("hardcopy"), "{after}");
+    }
+
+    #[test]
+    fn uninstall_when_not_installed_changes_nothing() {
+        let env = Env::new();
+        let out = env.hc(&["uninstall"]);
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out));
+        assert!(text(&out).contains("not installed"), "{}", text(&out));
+        assert!(!env.settings().exists(), "no file was created");
+    }
+}
