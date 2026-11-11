@@ -112,3 +112,21 @@ prose sentences; recall scales each half back to its population. The second fixt
 after the rule change, and 7 of its sentences carried their labels over from the first. Low recall
 means most decisions and constraints in conversation are phrased in ways the rule does not match;
 the ledger favors fewer, mostly correct entries, and `hardcopy decide` records what it misses.
+
+## T022: Quickstart, live
+
+**Result**: pass from Windows PowerShell 5.1.26100 and PowerShell 7.7.0, each in an isolated
+`USERPROFILE` and `CLAUDE_CONFIG_DIR` with a scratch git repository, using a headless Claude Code
+2.1.322 session on Haiku (2026-11-11). In each shell the quickstart prompt produced a ratified
+decision naming `sqlx` with the reason "SQLite locks under load", a ratified constraint "Never add
+new dependencies." and a proposed entry for Redis; `git status` showed nothing from `.hardcopy/`.
+In PowerShell 7 the model's reply restated the choices ("I'll use `sqlx` for the queue ...") and
+was recorded as a ratified assistant decision. `hardcopy now` printed NOW.md with the constraint
+and next task; `decide` recorded a developer entry; `promote D-003` ratified the Redis entry;
+`handoff "Building the queue"` printed the phase line and the block and NOW.md gained the Phase and
+Handoff sections; `share` made `.hardcopy/` visible to `git status` and `unshare` hid it again. No
+error log was written.
+
+**Note**: Windows PowerShell 5.1's `Get-Content` reads files without a byte order mark as the ANSI
+code page, so the `·` in each DECISIONS.md heading shows as `Â·`; the file is valid UTF-8
+(`C2 B7`), and `Get-Content -Encoding UTF8` shows it correctly.
