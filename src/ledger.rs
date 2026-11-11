@@ -1,0 +1,929 @@
+//! The repository ledger (feature 003, data-model.md): DECISIONS.md, its archive, NOW.md, the
+//! handoff, and keeping `.hardcopy/` out of git unless the repository is shared.
+
+use crate::detect;
+use serde::{Deserialize, Serialize};
+use std::fmt::Write as _;
+use std::fs::OpenOptions;
+use std::io;
+use std::path::{Path, PathBuf};
+
+/// Entries DECISIONS.md holds before the oldest superseded ones are archived.
+pub const MAX_ENTRIES: usize = 200;
+/// Longest NOW.md, in lines.
+pub const MAX_NOW_LINES: usize = 60;
+const EXCLUDE_LINE: &str = ".hardcopy/";
+const HEADER: &str = "# Decisions\n\nHardcopy appends decisions and constraints here. It never rewrites an entry's text, only its status.\n";
+
+/// A git repository: its root folder and its git directory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Repo {
+    pub root: PathBuf,
+    pub gitdir: PathBuf,
+}
+
+/// The nearest folder at or above `start` holding `.git` (a folder, or a file with a `gitdir:`
+/// line as in worktrees).
+#[must_use]
+pub fn find_repo(start: &Path) -> Option<Repo> {
+    let mut dir = Some(start);
+    while let Some(d) = dir {
+        let git = d.join(".git");
+        if git.is_dir() {
+            return Some(Repo {
+                root: d.to_path_buf(),
+                gitdir: git,
+            });
+        }
+        if git.is_file() {
+            let text = std::fs::read_to_string(&git).ok()?;
+            let line = text.lines().find_map(|l| l.strip_prefix("gitdir:"))?.trim();
+            let p = PathBuf::from(line);
+            let gitdir = if p.is_absolute() { p } else { d.join(p) };
+            return Some(Repo {
+                root: d.to_path_buf(),
+                gitdir,
+            });
+        }
+        dir = d.parent();
+    }
+    None
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+    Proposed,
+    Ratified,
+    Superseded,
+}
+
+impl Status {
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Proposed => "proposed",
+            Self::Ratified => "ratified",
+            Self::Superseded => "superseded",
+        }
+    }
+
+    fn parse(s: &str) -> Option<Self> {
+        match s.trim() {
+            "proposed" => Some(Self::Proposed),
+            "ratified" => Some(Self::Ratified),
+            "superseded" => Some(Self::Superseded),
+            _ => None,
+        }
+    }
+}
+
+/// One DECISIONS.md entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    pub id: u32,
+    pub status: Status,
+    pub kind: String,
+    pub at: String,
+    pub by: String,
+    pub decision: String,
+    pub why: Option<String>,
+    pub scope: Vec<String>,
+    pub supersedes: Option<u32>,
+}
+
+/// A decision or constraint to record.
+#[derive(Debug, Clone)]
+pub struct NewEntry {
+    pub kind: detect::Kind,
+    pub status: detect::Status,
+    pub at: String,
+    pub by: String,
+    pub text: String,
+    pub why: Option<String>,
+    pub scope: Vec<String>,
+    pub change: bool,
+}
+
+impl NewEntry {
+    /// From a detector result.
+    #[must_use]
+    pub fn from_detected(d: detect::Detected, at: &str, by: &str) -> Self {
+        Self {
+            kind: d.kind,
+            status: d.status,
+            at: at.to_string(),
+            by: by.to_string(),
+            text: d.text,
+            why: d.why,
+            scope: d.scope,
+            change: d.change,
+        }
+    }
+}
+
+/// Why `promote` changed nothing.
+#[derive(Debug)]
+pub enum LedgerError {
+    Malformed(String),
+    Unknown(String),
+    NotProposed(String),
+    Io(io::Error),
+}
+
+impl From<io::Error> for LedgerError {
+    fn from(e: io::Error) -> Self {
+        Self::Io(e)
+    }
+}
+
+/// What NOW.md shows besides the ledger's own content.
+#[derive(Debug, Clone, Default)]
+pub struct NowInput {
+    pub at: String,
+    pub session: String,
+    pub next: Option<String>,
+    pub files: Vec<String>,
+}
+
+/// The latest handoff (`handoff.json`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Handoff {
+    pub v: u32,
+    pub at: String,
+    pub phase: Option<String>,
+    pub block: String,
+}
+
+/// One repository's `.hardcopy/` folder.
+#[derive(Debug, Clone)]
+pub struct Ledger {
+    pub dir: PathBuf,
+    gitdir: PathBuf,
+}
+
+impl Ledger {
+    #[must_use]
+    pub fn new(repo: &Repo) -> Self {
+        Self {
+            dir: repo.root.join(".hardcopy"),
+            gitdir: repo.gitdir.clone(),
+        }
+    }
+
+    fn file(&self, name: &str) -> PathBuf {
+        self.dir.join(name)
+    }
+
+    /// Runs `f` holding `.hardcopy/.lock`, after making sure the folder exists and is excluded
+    /// from git unless shared.
+    fn locked<T>(&self, f: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+        std::fs::create_dir_all(&self.dir)?;
+        let lock = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(self.file(".lock"))?;
+        crate::errlog::lock(&lock)?;
+        if !self.file("shared").exists() {
+            self.exclude(true)?;
+        }
+        f()
+    }
+
+    /// Adds (`add`) or removes the `.hardcopy/` line in the git exclude file.
+    fn exclude(&self, add: bool) -> io::Result<()> {
+        let path = self.gitdir.join("info").join("exclude");
+        let text = match std::fs::read_to_string(&path) {
+            Ok(t) => t,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(e),
+        };
+        let present = text.lines().any(|l| l.trim() == EXCLUDE_LINE);
+        if add && !present {
+            std::fs::create_dir_all(self.gitdir.join("info"))?;
+            let mut out = text;
+            if !out.is_empty() && !out.ends_with('\n') {
+                out.push('\n');
+            }
+            out.push_str(EXCLUDE_LINE);
+            out.push('\n');
+            std::fs::write(&path, out)?;
+        } else if !add && present {
+            let mut kept = String::new();
+            for l in text.lines().filter(|l| l.trim() != EXCLUDE_LINE) {
+                kept.push_str(l);
+                kept.push('\n');
+            }
+            std::fs::write(&path, kept)?;
+        }
+        Ok(())
+    }
+
+    /// The current DECISIONS.md entries.
+    ///
+    /// # Errors
+    /// Fails when the file exists but cannot be read.
+    pub fn entries(&self) -> io::Result<Vec<Entry>> {
+        Ok(parse_entries(&read_or_empty(&self.file("DECISIONS.md"))?))
+    }
+
+    /// Appends new entries (skipping a decision text already recorded), applies supersede and
+    /// archiving, and returns the new ids.
+    ///
+    /// # Errors
+    /// Fails when the folder or files cannot be written or the lock is not free in 2 seconds.
+    pub fn record(&self, new: &[NewEntry]) -> io::Result<Vec<String>> {
+        self.locked(|| {
+            let path = self.file("DECISIONS.md");
+            let mut text = read_or_empty(&path)?;
+            if text.trim().is_empty() {
+                text = HEADER.to_string();
+            }
+            let mut entries = parse_entries(&text);
+            let archived = parse_entries(&read_or_empty(&self.file("DECISIONS.archive.md"))?);
+            let mut next = entries
+                .iter()
+                .chain(&archived)
+                .map(|e| e.id)
+                .max()
+                .unwrap_or(0)
+                + 1;
+            let mut ids = Vec::new();
+            for n in new {
+                let decision = n.text.replace(['\r', '\n'], " ");
+                if entries.iter().any(|e| e.decision == decision) {
+                    continue;
+                }
+                let supersedes = if n.change {
+                    entries
+                        .iter()
+                        .rev()
+                        .find(|e| {
+                            e.status == Status::Ratified
+                                && e.scope.iter().any(|s| n.scope.contains(s))
+                        })
+                        .map(|e| e.id)
+                } else {
+                    None
+                };
+                if let Some(old) = supersedes {
+                    set_status(&mut text, old, Status::Superseded);
+                    if let Some(e) = entries.iter_mut().find(|e| e.id == old) {
+                        e.status = Status::Superseded;
+                    }
+                }
+                let entry = Entry {
+                    id: next,
+                    status: match n.status {
+                        detect::Status::Proposed => Status::Proposed,
+                        detect::Status::Ratified => Status::Ratified,
+                    },
+                    kind: match n.kind {
+                        detect::Kind::Decision => "decision",
+                        detect::Kind::Constraint => "constraint",
+                    }
+                    .to_string(),
+                    at: n.at.clone(),
+                    by: n.by.clone(),
+                    decision,
+                    why: n.why.clone(),
+                    scope: n.scope.clone(),
+                    supersedes,
+                };
+                if !text.ends_with("\n\n") {
+                    text.push('\n');
+                }
+                text.push_str(&render_entry(&entry));
+                ids.push(format!("D-{next:03}"));
+                entries.push(entry);
+                next += 1;
+            }
+            self.archive_overflow(&mut text, &mut entries)?;
+            std::fs::write(&path, text)?;
+            Ok(ids)
+        })
+    }
+
+    /// Moves the oldest superseded entries to the archive while more than [`MAX_ENTRIES`] remain.
+    fn archive_overflow(&self, text: &mut String, entries: &mut Vec<Entry>) -> io::Result<()> {
+        let mut moved = String::new();
+        while entries.len() > MAX_ENTRIES {
+            let Some(pos) = entries.iter().position(|e| e.status == Status::Superseded) else {
+                break;
+            };
+            let id = entries.remove(pos).id;
+            if let Some(block) = take_block(text, id) {
+                moved.push_str(&block);
+            }
+        }
+        if moved.is_empty() {
+            return Ok(());
+        }
+        let path = self.file("DECISIONS.archive.md");
+        let mut archive = read_or_empty(&path)?;
+        if archive.trim().is_empty() {
+            archive = "# Archived decisions\n\nSuperseded entries moved here from DECISIONS.md, unchanged.\n".to_string();
+        }
+        if !archive.ends_with("\n\n") {
+            archive.push('\n');
+        }
+        archive.push_str(&moved);
+        std::fs::write(path, archive)
+    }
+
+    /// Changes a proposed entry to ratified and nothing else.
+    ///
+    /// # Errors
+    /// Malformed or unknown id, an entry that is not proposed, or a file error.
+    pub fn promote(&self, id: &str) -> Result<(), LedgerError> {
+        let n: u32 = id
+            .strip_prefix("D-")
+            .and_then(|d| d.parse().ok())
+            .ok_or_else(|| LedgerError::Malformed(id.to_string()))?;
+        let mut outcome = Ok(());
+        self.locked(|| {
+            let path = self.file("DECISIONS.md");
+            let mut text = read_or_empty(&path)?;
+            match parse_entries(&text).iter().find(|e| e.id == n) {
+                None => outcome = Err(LedgerError::Unknown(id.to_string())),
+                Some(e) if e.status != Status::Proposed => {
+                    outcome = Err(LedgerError::NotProposed(id.to_string()));
+                }
+                Some(_) => {
+                    set_status(&mut text, n, Status::Ratified);
+                    std::fs::write(&path, text)?;
+                }
+            }
+            Ok(())
+        })?;
+        outcome
+    }
+
+    /// Regenerates NOW.md and returns its text.
+    ///
+    /// # Errors
+    /// Fails when the files cannot be read or written.
+    pub fn write_now(&self, input: &NowInput) -> io::Result<String> {
+        self.locked(|| {
+            let entries = parse_entries(&read_or_empty(&self.file("DECISIONS.md"))?);
+            let text = render_now(input, &entries, self.handoff().as_ref());
+            std::fs::write(self.file("NOW.md"), &text)?;
+            Ok(text)
+        })
+    }
+
+    /// The latest handoff, if any.
+    #[must_use]
+    pub fn handoff(&self) -> Option<Handoff> {
+        let bytes = std::fs::read(self.file("handoff.json")).ok()?;
+        serde_json::from_slice(&bytes).ok()
+    }
+
+    /// Stores a handoff, replacing the previous one.
+    ///
+    /// # Errors
+    /// Fails when the file cannot be written.
+    pub fn save_handoff(&self, handoff: &Handoff) -> io::Result<()> {
+        self.locked(|| std::fs::write(self.file("handoff.json"), serde_json::to_vec(handoff)?))
+    }
+
+    /// Opts the repository in to sharing: writes the marker and removes the exclude line.
+    ///
+    /// # Errors
+    /// Fails when the marker or the exclude file cannot be written.
+    pub fn share(&self) -> io::Result<()> {
+        std::fs::create_dir_all(&self.dir)?;
+        std::fs::write(self.file("shared"), "")?;
+        self.exclude(false)
+    }
+
+    /// Opts back out: removes the marker and adds the exclude line again.
+    ///
+    /// # Errors
+    /// Fails when the marker cannot be removed or the exclude file written.
+    pub fn unshare(&self) -> io::Result<()> {
+        match std::fs::remove_file(self.file("shared")) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+        self.exclude(true)
+    }
+}
+
+fn read_or_empty(path: &Path) -> io::Result<String> {
+    match std::fs::read_to_string(path) {
+        Ok(t) => Ok(t),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(e),
+    }
+}
+
+/// One entry as it appears in DECISIONS.md.
+#[must_use]
+pub fn render_entry(e: &Entry) -> String {
+    let none = || "none".to_string();
+    let scope = if e.scope.is_empty() {
+        none()
+    } else {
+        e.scope
+            .iter()
+            .map(|s| format!("`{s}`"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    format!(
+        "## D-{:03} · {}\n\n- kind: {}\n- at: {}\n- by: {}\n- decision: {}\n- why: {}\n- scope: {}\n- supersedes: {}\n",
+        e.id,
+        e.status.as_str(),
+        e.kind,
+        e.at,
+        e.by,
+        e.decision,
+        e.why.clone().unwrap_or_else(none),
+        scope,
+        e.supersedes.map_or_else(none, |n| format!("D-{n:03}")),
+    )
+}
+
+/// Every entry in a DECISIONS.md text; text that is not an entry is ignored.
+#[must_use]
+pub fn parse_entries(text: &str) -> Vec<Entry> {
+    let mut out: Vec<Entry> = Vec::new();
+    for line in text.lines() {
+        if let Some((id, status)) = heading(line) {
+            out.push(Entry {
+                id,
+                status,
+                kind: String::new(),
+                at: String::new(),
+                by: String::new(),
+                decision: String::new(),
+                why: None,
+                scope: Vec::new(),
+                supersedes: None,
+            });
+            continue;
+        }
+        let (Some(e), Some((key, value))) = (
+            out.last_mut(),
+            line.strip_prefix("- ").and_then(|l| l.split_once(": ")),
+        ) else {
+            continue;
+        };
+        let value = value.to_string();
+        let opt = |v: String| (v != "none").then_some(v);
+        match key {
+            "kind" => e.kind = value,
+            "at" => e.at = value,
+            "by" => e.by = value,
+            "decision" => e.decision = value,
+            "why" => e.why = opt(value),
+            "scope" => {
+                e.scope = opt(value).map_or_else(Vec::new, |v| {
+                    v.trim_matches('`')
+                        .split("`, `")
+                        .map(str::to_string)
+                        .collect()
+                });
+            }
+            "supersedes" => {
+                e.supersedes = value.strip_prefix("D-").and_then(|d| d.parse().ok());
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// `## D-014 · ratified` as (14, Ratified).
+fn heading(line: &str) -> Option<(u32, Status)> {
+    let rest = line.strip_prefix("## D-")?;
+    let (id, status) = rest.split_once(" · ")?;
+    Some((id.trim().parse().ok()?, Status::parse(status)?))
+}
+
+/// Rewrites one entry's heading status, leaving every other byte alone.
+fn set_status(text: &mut String, id: u32, status: Status) {
+    let prefix = format!("## D-{id:03} · ");
+    let Some(start) = text
+        .match_indices(&prefix)
+        .map(|(i, _)| i)
+        .find(|&i| i == 0 || text.as_bytes()[i - 1] == b'\n')
+    else {
+        return;
+    };
+    let from = start + prefix.len();
+    let to = text[from..].find('\n').map_or(text.len(), |n| from + n);
+    text.replace_range(from..to, status.as_str());
+}
+
+/// Removes one entry's block (its heading up to the next heading or the end) and returns it.
+fn take_block(text: &mut String, id: u32) -> Option<String> {
+    let prefix = format!("## D-{id:03} · ");
+    let start = text
+        .match_indices(&prefix)
+        .map(|(i, _)| i)
+        .find(|&i| i == 0 || text.as_bytes()[i - 1] == b'\n')?;
+    let after = start + prefix.len();
+    let end = text[after..]
+        .find("\n## D-")
+        .map_or(text.len(), |n| after + n + 1);
+    let block: String = text.drain(start..end).collect();
+    Some(block)
+}
+
+/// NOW.md: header, next task, constraints in force (newest first), files in flight, phase and
+/// the latest handoff, within [`MAX_NOW_LINES`].
+#[must_use]
+pub fn render_now(input: &NowInput, entries: &[Entry], handoff: Option<&Handoff>) -> String {
+    let local = |ts: &str| {
+        crate::time::display_local(ts)
+            .map_or_else(|| ts.to_string(), |t| t.chars().take(16).collect())
+    };
+    let mut fixed = vec![
+        "# NOW".to_string(),
+        String::new(),
+        format!(
+            "Maintained by Hardcopy at {}. Edits to this file are replaced. Full record: hardcopy show {}.",
+            local(&input.at),
+            input.session
+        ),
+        String::new(),
+        "## Next task".to_string(),
+        input
+            .next
+            .as_ref()
+            .map_or_else(|| "- none recorded".to_string(), |n| format!("- {n}")),
+    ];
+    let constraints: Vec<String> = entries
+        .iter()
+        .rev()
+        .filter(|e| e.kind == "constraint" && e.status == Status::Ratified)
+        .map(|e| format!("- {} (D-{:03})", e.decision, e.id))
+        .collect();
+    let files: Vec<String> = input.files.iter().map(|f| format!("- {f}")).collect();
+    let mut tail = Vec::new();
+    if let Some(h) = handoff {
+        if let Some(phase) = &h.phase {
+            tail.extend([
+                String::new(),
+                "## Phase".to_string(),
+                format!("{phase} (set {})", local(&h.at)),
+            ]);
+        }
+        tail.extend([String::new(), format!("## Handoff ({})", local(&h.at))]);
+        tail.extend(h.block.lines().map(str::to_string));
+    }
+    // Two section headings with their blank lines take four lines.
+    let room = MAX_NOW_LINES.saturating_sub(fixed.len() + 4 + tail.len().min(MAX_NOW_LINES / 3));
+    let c = constraints
+        .len()
+        .min(room / 2)
+        .max(room.saturating_sub(files.len()).min(constraints.len()));
+    let f = files.len().min(room.saturating_sub(c));
+    fixed.extend([String::new(), "## Constraints in force".to_string()]);
+    fixed.extend(constraints.into_iter().take(c));
+    fixed.extend([String::new(), "## In flight".to_string()]);
+    fixed.extend(files.into_iter().take(f));
+    let left = MAX_NOW_LINES.saturating_sub(fixed.len());
+    fixed.extend(tail.into_iter().take(left));
+    let mut out = String::new();
+    for line in fixed {
+        let _ = writeln!(out, "{line}");
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::detect::{Kind, Status as Found};
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    fn temp_dir() -> PathBuf {
+        static N: AtomicU32 = AtomicU32::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "hardcopy-ledger-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::SeqCst)
+        ));
+        // Windows reuses process ids: start from an empty folder.
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        dir
+    }
+
+    fn repo() -> (PathBuf, Ledger) {
+        let root = temp_dir();
+        std::fs::create_dir_all(root.join(".git").join("info")).expect(".git");
+        let r = find_repo(&root).expect("repo");
+        (root, Ledger::new(&r))
+    }
+
+    fn new(kind: Kind, status: Found, text: &str, scope: &[&str], change: bool) -> NewEntry {
+        NewEntry {
+            kind,
+            status,
+            at: "2026-11-11T14:02:07.123Z".to_string(),
+            by: "user".to_string(),
+            text: text.to_string(),
+            why: None,
+            scope: scope.iter().map(|s| (*s).to_string()).collect(),
+            change,
+        }
+    }
+
+    #[test]
+    fn finds_the_repository_from_a_subfolder_or_a_git_file() {
+        let root = temp_dir();
+        std::fs::create_dir_all(root.join(".git")).expect(".git");
+        std::fs::create_dir_all(root.join("src").join("deep")).expect("sub");
+        let r = find_repo(&root.join("src").join("deep")).expect("repo");
+        assert_eq!(r.root, root);
+        assert_eq!(r.gitdir, root.join(".git"));
+
+        let wt = temp_dir();
+        let real = temp_dir().join("worktrees").join("wt1");
+        std::fs::create_dir_all(&real).expect("gitdir");
+        std::fs::write(wt.join(".git"), format!("gitdir: {}\n", real.display())).expect("git file");
+        assert_eq!(find_repo(&wt).expect("worktree").gitdir, real);
+
+        assert!(find_repo(&temp_dir()).is_none());
+    }
+
+    #[test]
+    fn an_entry_renders_and_parses_back() {
+        let e = Entry {
+            id: 14,
+            status: Status::Ratified,
+            kind: "decision".to_string(),
+            at: "2026-11-11T14:02:07.123Z".to_string(),
+            by: "user".to_string(),
+            decision: "Let's go with `sqlx` because SQLite locks.".to_string(),
+            why: Some("SQLite locks".to_string()),
+            scope: vec!["sqlx".to_string()],
+            supersedes: Some(9),
+        };
+        let text = render_entry(&e);
+        assert!(text.starts_with("## D-014 · ratified\n"), "{text}");
+        assert!(
+            text.contains("- scope: `sqlx`") && text.contains("- supersedes: D-009"),
+            "{text}"
+        );
+        assert_eq!(parse_entries(&text), vec![e]);
+    }
+
+    #[test]
+    fn ids_continue_past_the_archive_and_duplicates_are_skipped() {
+        let (root, ledger) = repo();
+        std::fs::create_dir_all(root.join(".hardcopy")).expect("dir");
+        std::fs::write(
+            root.join(".hardcopy").join("DECISIONS.archive.md"),
+            "## D-005 · superseded\n\n- kind: decision\n",
+        )
+        .expect("archive");
+        let ids = ledger
+            .record(&[
+                new(
+                    Kind::Constraint,
+                    Found::Ratified,
+                    "Never add new dependencies.",
+                    &[],
+                    false,
+                ),
+                new(
+                    Kind::Constraint,
+                    Found::Ratified,
+                    "Never add new dependencies.",
+                    &[],
+                    false,
+                ),
+            ])
+            .expect("record");
+        assert_eq!(ids, vec!["D-006".to_string()]);
+        assert_eq!(ledger.entries().expect("entries").len(), 1);
+        let text =
+            std::fs::read_to_string(root.join(".hardcopy").join("DECISIONS.md")).expect("file");
+        assert!(text.starts_with("# Decisions\n"), "{text}");
+    }
+
+    #[test]
+    fn promote_changes_only_the_heading_status() {
+        let (root, ledger) = repo();
+        ledger
+            .record(&[new(
+                Kind::Decision,
+                Found::Proposed,
+                "Maybe use `redis`.",
+                &["redis"],
+                false,
+            )])
+            .expect("record");
+        let path = root.join(".hardcopy").join("DECISIONS.md");
+        let before = std::fs::read_to_string(&path).expect("read");
+        ledger.promote("D-001").expect("promote");
+        let after = std::fs::read_to_string(&path).expect("read");
+        assert_eq!(
+            after,
+            before.replace("## D-001 · proposed", "## D-001 · ratified")
+        );
+        assert!(matches!(
+            ledger.promote("D-001"),
+            Err(LedgerError::NotProposed(_))
+        ));
+        assert!(matches!(
+            ledger.promote("D-099"),
+            Err(LedgerError::Unknown(_))
+        ));
+        assert!(matches!(
+            ledger.promote("x"),
+            Err(LedgerError::Malformed(_))
+        ));
+    }
+
+    #[test]
+    fn a_change_phrase_with_a_shared_scope_supersedes_the_latest_match() {
+        let (_, ledger) = repo();
+        ledger
+            .record(&[
+                new(
+                    Kind::Decision,
+                    Found::Ratified,
+                    "Use `async-std` here.",
+                    &["async-std"],
+                    false,
+                ),
+                new(
+                    Kind::Decision,
+                    Found::Ratified,
+                    "Use `serde` too.",
+                    &["serde"],
+                    false,
+                ),
+            ])
+            .expect("record");
+        ledger
+            .record(&[new(
+                Kind::Decision,
+                Found::Ratified,
+                "We'll use `tokio` instead of `async-std`.",
+                &["tokio", "async-std"],
+                true,
+            )])
+            .expect("record");
+        let all = ledger.entries().expect("entries");
+        assert_eq!(all[0].status, Status::Superseded);
+        assert_eq!(all[1].status, Status::Ratified);
+        assert_eq!(all[2].supersedes, Some(1));
+        // Without a change phrase, a shared scope supersedes nothing.
+        ledger
+            .record(&[new(
+                Kind::Decision,
+                Found::Ratified,
+                "Use `serde` with derive.",
+                &["serde"],
+                false,
+            )])
+            .expect("record");
+        assert_eq!(
+            ledger.entries().expect("entries")[1].status,
+            Status::Ratified
+        );
+    }
+
+    #[test]
+    fn past_200_entries_the_oldest_superseded_move_to_the_archive() {
+        let (root, ledger) = repo();
+        // 195 decisions, the first 10 later replaced: 205 entries, 10 of them superseded.
+        for n in 0..195 {
+            let text = format!("Use `lib{n}` for part {n}.");
+            let lib = format!("lib{n}");
+            ledger
+                .record(&[new(Kind::Decision, Found::Ratified, &text, &[&lib], false)])
+                .expect("record");
+            if n < 10 {
+                let undo = format!("Use `other{n}` instead of `lib{n}`.");
+                let other = format!("other{n}");
+                ledger
+                    .record(&[new(
+                        Kind::Decision,
+                        Found::Ratified,
+                        &undo,
+                        &[&other, &lib],
+                        true,
+                    )])
+                    .expect("record");
+            }
+        }
+        let kept = ledger.entries().expect("entries");
+        assert_eq!(kept.len(), 200, "{}", kept.len());
+        let archive = std::fs::read_to_string(root.join(".hardcopy").join("DECISIONS.archive.md"))
+            .expect("archive");
+        let moved = parse_entries(&archive);
+        assert_eq!(moved.len(), 5);
+        assert!(moved.iter().all(|e| e.status == Status::Superseded));
+        assert_eq!(moved[0].decision, "Use `lib0` for part 0.", "oldest first");
+        assert_eq!(
+            kept.iter()
+                .filter(|e| e.status == Status::Superseded)
+                .count(),
+            5
+        );
+    }
+
+    #[test]
+    fn now_md_stays_within_60_lines_and_keeps_the_next_task() {
+        let (root, ledger) = repo();
+        for n in 0..80 {
+            ledger
+                .record(&[new(
+                    Kind::Constraint,
+                    Found::Ratified,
+                    &format!("Never break rule {n}."),
+                    &[],
+                    false,
+                )])
+                .expect("record");
+        }
+        let input = NowInput {
+            at: "2026-11-11T14:05:00.000Z".to_string(),
+            session: "s1".to_string(),
+            next: Some("write the tests (from Claude's reply at 14:04)".to_string()),
+            files: (0..40).map(|n| format!(r"c:\w\f{n}.rs")).collect(),
+        };
+        let text = ledger.write_now(&input).expect("now");
+        assert!(text.lines().count() <= 60, "{}", text.lines().count());
+        assert!(text.contains("write the tests"));
+        assert!(
+            text.contains("Never break rule 79."),
+            "newest constraint kept"
+        );
+        assert!(text.contains("Full record: hardcopy show s1"));
+        assert_eq!(
+            std::fs::read_to_string(root.join(".hardcopy").join("NOW.md")).expect("file"),
+            text
+        );
+    }
+
+    #[test]
+    fn the_exclude_line_is_added_once_and_sharing_removes_it() {
+        let (root, ledger) = repo();
+        let exclude = root.join(".git").join("info").join("exclude");
+        std::fs::write(
+            &exclude,
+            "# git ls-files --others --exclude-from=.git/info/exclude\n",
+        )
+        .expect("seed");
+        ledger
+            .record(&[new(
+                Kind::Constraint,
+                Found::Ratified,
+                "Never add new dependencies.",
+                &[],
+                false,
+            )])
+            .expect("record");
+        ledger
+            .record(&[new(
+                Kind::Constraint,
+                Found::Ratified,
+                "Never skip tests.",
+                &[],
+                false,
+            )])
+            .expect("record");
+        let text = std::fs::read_to_string(&exclude).expect("exclude");
+        assert_eq!(text.matches(".hardcopy/").count(), 1, "{text}");
+        assert!(text.starts_with("# git ls-files"), "existing lines kept");
+
+        ledger.share().expect("share");
+        assert!(
+            !std::fs::read_to_string(&exclude)
+                .expect("exclude")
+                .contains(".hardcopy/")
+        );
+        ledger
+            .record(&[new(
+                Kind::Constraint,
+                Found::Ratified,
+                "Never push to main.",
+                &[],
+                false,
+            )])
+            .expect("record");
+        assert!(
+            !std::fs::read_to_string(&exclude)
+                .expect("exclude")
+                .contains(".hardcopy/"),
+            "not re-added while shared"
+        );
+
+        ledger.unshare().expect("unshare");
+        assert_eq!(
+            std::fs::read_to_string(&exclude)
+                .expect("exclude")
+                .matches(".hardcopy/")
+                .count(),
+            1
+        );
+    }
+}

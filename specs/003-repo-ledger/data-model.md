@@ -8,6 +8,7 @@ the exclude line in `<gitdir>/info/exclude`.
 ```markdown
 ## D-014 · ratified
 
+- kind: decision
 - at: 2026-11-11T14:02:07.123Z
 - by: user
 - decision: Let's go with `sqlx` for the job queue because SQLite locks under parallel writers.
@@ -20,6 +21,7 @@ the exclude line in `<gitdir>/info/exclude`.
 |---|---|
 | id | `D-` plus at least three digits, one higher than the highest id in DECISIONS.md and DECISIONS.archive.md; never reused |
 | status | `proposed`, `ratified` or `superseded`, in the heading after ` · ` |
+| kind | `decision` or `constraint`; NOW.md lists ratified constraints as constraints in force |
 | at | RFC 3339 UTC time of the trail entry it came from, or of the `decide` command |
 | by | `user` (prompt), `assistant` (final message or mid-turn text) or `developer` (`hardcopy decide`) |
 | decision | the redacted sentence, up to 300 characters, exact values kept |
