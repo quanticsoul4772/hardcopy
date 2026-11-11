@@ -74,7 +74,7 @@ samples stay split so `tests/no_secrets.rs` passes.
 - [x] T021 Re-measure hook overhead with `scripts/measure-latency.ps1` from PowerShell 5.1 and 7 inside a git repository and update the README table
 - [ ] T022 Run `quickstart.md` in an isolated profile and scratch repository from PowerShell 5.1 and 7 and record results in `specs/003-repo-ledger/research.md`. Bills the account: ask the owner before running
 - [x] T023 Independent review of the feature diff by a fresh subagent that traces every caller; fix confirmed findings test first
-- [ ] T024 Run the full gate (fmt, clippy all + pedantic + nursery, test, `cargo deny check`, `leak-check`) and regenerate `THIRD_PARTY_NOTICES.md`
+- [x] T024 Run the full gate (fmt, clippy all + pedantic + nursery, test, `cargo deny check`, `leak-check`) and regenerate `THIRD_PARTY_NOTICES.md`
 
 ---
 
