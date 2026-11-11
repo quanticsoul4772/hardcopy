@@ -1,1 +1,117 @@
-const fn main() {}
+//! Argument dispatch to the hook subcommands and the user commands (contracts/cli.md).
+
+use hardcopy::{hook, session};
+use std::io::IsTerminal;
+use std::process::ExitCode;
+
+const USAGE: &str = "usage: hardcopy <command>
+
+commands:
+  install                      add the hooks block to the Claude Code settings file
+  uninstall                    remove the hooks block
+  doctor [--fix]               check the setup; --fix repairs only the hooks block
+  show [<session-id> [--json]] list sessions here, or print one session's trail
+  purge --session <id> | --dir <path> | --all
+                               delete recorded data for the given scope";
+
+/// A parsed user command.
+#[derive(Debug)]
+#[expect(
+    dead_code,
+    reason = "fields are read by the command bodies, T039 onward"
+)]
+enum Command {
+    Install,
+    Uninstall,
+    Doctor { fix: bool },
+    Show { session: Option<String>, json: bool },
+    Purge(Scope),
+}
+
+#[derive(Debug)]
+#[expect(dead_code, reason = "fields are read by purge, T048")]
+enum Scope {
+    Session(String),
+    Dir(String),
+    All,
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let Some(first) = args.first() else {
+        return unknown();
+    };
+    if let Some(event) = hook::Event::from_subcommand(first) {
+        hook::run(event);
+        return ExitCode::SUCCESS;
+    }
+    if !matches!(
+        first.as_str(),
+        "install" | "uninstall" | "doctor" | "show" | "purge"
+    ) {
+        return unknown();
+    }
+    match parse(first, &args[1..]) {
+        Ok(command) => run(&command),
+        Err(message) => {
+            eprintln!("hardcopy: {message}\n\n{USAGE}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+/// An unknown or missing subcommand: silent exit 0 when Claude Code pipes stdin, a usage error
+/// only at a console.
+fn unknown() -> ExitCode {
+    if std::io::stdin().is_terminal() {
+        eprintln!("{USAGE}");
+        ExitCode::from(2)
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+fn parse(name: &str, rest: &[String]) -> Result<Command, String> {
+    let rest: Vec<&str> = rest.iter().map(String::as_str).collect();
+    match (name, rest.as_slice()) {
+        ("install", []) => Ok(Command::Install),
+        ("uninstall", []) => Ok(Command::Uninstall),
+        ("doctor", []) => Ok(Command::Doctor { fix: false }),
+        ("doctor", ["--fix"]) => Ok(Command::Doctor { fix: true }),
+        ("show", []) => Ok(Command::Show {
+            session: None,
+            json: false,
+        }),
+        ("show", [id]) => Ok(Command::Show {
+            session: Some(valid_session(id)?),
+            json: false,
+        }),
+        ("show", [id, "--json"]) => Ok(Command::Show {
+            session: Some(valid_session(id)?),
+            json: true,
+        }),
+        ("purge", []) => Err(
+            "purge needs a scope: --session <id>, --dir <path> or --all; nothing was deleted"
+                .to_string(),
+        ),
+        ("purge", ["--session", id]) => Ok(Command::Purge(Scope::Session(valid_session(id)?))),
+        ("purge", ["--dir", path]) => Ok(Command::Purge(Scope::Dir((*path).to_string()))),
+        ("purge", ["--all"]) => Ok(Command::Purge(Scope::All)),
+        _ => Err(format!("bad arguments for {name}")),
+    }
+}
+
+fn valid_session(id: &str) -> Result<String, String> {
+    if session::is_valid(id) {
+        Ok(id.to_string())
+    } else {
+        Err("a session id is 1 to 128 letters, digits, '_' or '-'".to_string())
+    }
+}
+
+/// Command bodies arrive with their tasks (install T039, uninstall T052, doctor T051, show T047,
+/// purge T048); until then each reports that it is not built.
+fn run(command: &Command) -> ExitCode {
+    eprintln!("hardcopy: {command:?} is not built yet in this version");
+    ExitCode::FAILURE
+}

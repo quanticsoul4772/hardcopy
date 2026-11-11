@@ -25,3 +25,7 @@ jobs:
         run: cargo test
       - name: Dependency policy
         run: cargo deny check
+      - name: Fixture leak check
+        run: cargo run -p fixtures -- leak-check
+        env:
+          HARDCOPY_LEAK_VALUES: ${{ secrets.HARDCOPY_LEAK_VALUES }}

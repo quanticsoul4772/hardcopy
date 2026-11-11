@@ -1,0 +1,149 @@
+//! Where Hardcopy reads and writes, and how paths are normalized (data-model.md).
+
+use crate::fingerprint;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+
+/// The data folder, `%USERPROFILE%\.hardcopy`.
+#[must_use]
+pub fn data_dir() -> Option<PathBuf> {
+    data_dir_from(std::env::var_os("USERPROFILE"))
+}
+
+/// The data folder for a given `USERPROFILE` value.
+#[must_use]
+pub fn data_dir_from(userprofile: Option<OsString>) -> Option<PathBuf> {
+    userprofile
+        .filter(|v| !v.is_empty())
+        .map(|home| PathBuf::from(home).join(".hardcopy"))
+}
+
+/// The Claude Code user settings file: `settings.json` in `CLAUDE_CONFIG_DIR` when set,
+/// otherwise in `%USERPROFILE%\.claude`.
+#[must_use]
+pub fn settings_path() -> Option<PathBuf> {
+    settings_path_from(
+        std::env::var_os("CLAUDE_CONFIG_DIR"),
+        std::env::var_os("USERPROFILE"),
+    )
+}
+
+/// The settings file for given `CLAUDE_CONFIG_DIR` and `USERPROFILE` values.
+#[must_use]
+pub fn settings_path_from(
+    config_dir: Option<OsString>,
+    userprofile: Option<OsString>,
+) -> Option<PathBuf> {
+    if let Some(dir) = config_dir.filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(dir).join("settings.json"));
+    }
+    userprofile
+        .filter(|v| !v.is_empty())
+        .map(|home| PathBuf::from(home).join(".claude").join("settings.json"))
+}
+
+/// Normalizes a path so the same directory compares equal across the forms Claude Code and
+/// shells produce. Environment variables are not expanded (owner decision C2).
+#[must_use]
+pub fn normalize(raw: &str) -> String {
+    let mut s = raw.trim().trim_matches('"').to_string();
+    if let Some(rest) = s.strip_prefix(r"\\?\") {
+        s = rest.to_string();
+    }
+    let bytes = s.as_bytes();
+    if bytes.len() >= 2
+        && bytes[0] == b'/'
+        && bytes[1].is_ascii_alphabetic()
+        && (bytes.len() == 2 || bytes[2] == b'/')
+    {
+        s = format!("{}:{}", char::from(bytes[1]).to_ascii_uppercase(), &s[2..]);
+    }
+    let s = s.replace('/', "\\");
+    let s = dunce::canonicalize(Path::new(&s)).map_or(s, |p| p.display().to_string());
+    s.to_lowercase()
+}
+
+/// Stable key for a normalized directory: first 16 bytes of its SHA-256, hex.
+#[must_use]
+pub fn cwd_key(normalized: &str) -> String {
+    fingerprint::hex16(normalized.as_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::OsString;
+    use std::path::PathBuf;
+
+    #[test]
+    fn strips_quotes_and_device_prefix_and_lowercases() {
+        assert_eq!(normalize(r#""C:\Foo\Bar""#), r"c:\foo\bar");
+        assert_eq!(normalize(r"\\?\C:\Foo"), r"c:\foo");
+    }
+
+    #[test]
+    fn maps_git_bash_form_and_forward_slashes() {
+        assert_eq!(normalize("/d/Projects/x"), r"d:\projects\x");
+        assert_eq!(normalize("D:/Projects/x"), r"d:\projects\x");
+    }
+
+    #[test]
+    fn keeps_spaces_and_non_ascii() {
+        assert_eq!(normalize(r"C:\Users\Zoë\My Docs"), r"c:\users\zoë\my docs");
+    }
+
+    #[test]
+    #[expect(
+        clippy::literal_string_with_formatting_args,
+        reason = "the braces are the input under test"
+    )]
+    fn does_not_expand_environment_variables() {
+        assert_eq!(
+            normalize(r"C:\%TEMP%\$HOME\${env:X}"),
+            r"c:\%temp%\$home\${env:x}"
+        );
+    }
+
+    #[test]
+    fn canonicalizes_paths_that_exist() {
+        let tmp = std::env::temp_dir();
+        let expected = dunce::canonicalize(&tmp)
+            .expect("canonicalize temp dir")
+            .display()
+            .to_string()
+            .to_lowercase();
+        assert_eq!(normalize(&tmp.display().to_string()), expected);
+    }
+
+    #[test]
+    fn cwd_key_is_first_16_bytes_of_sha256_as_hex() {
+        let key = cwd_key(r"c:\x");
+        assert_eq!(key.len(), 32);
+        assert!(key.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_eq!(key, cwd_key(r"c:\x"));
+        assert_ne!(key, cwd_key(r"c:\y"));
+    }
+
+    #[test]
+    fn data_dir_follows_userprofile() {
+        assert_eq!(
+            data_dir_from(Some(OsString::from(r"C:\U"))),
+            Some(PathBuf::from(r"C:\U\.hardcopy"))
+        );
+        assert_eq!(data_dir_from(None), None);
+    }
+
+    #[test]
+    fn settings_path_prefers_claude_config_dir() {
+        let home = Some(OsString::from(r"C:\U"));
+        assert_eq!(
+            settings_path_from(None, home.clone()),
+            Some(PathBuf::from(r"C:\U\.claude\settings.json"))
+        );
+        assert_eq!(
+            settings_path_from(Some(OsString::from(r"D:\cfg")), home),
+            Some(PathBuf::from(r"D:\cfg\settings.json"))
+        );
+        assert_eq!(settings_path_from(None, None), None);
+    }
+}

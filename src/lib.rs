@@ -1,0 +1,13 @@
+//! Hardcopy: working state for Claude Code that survives compaction.
+//!
+//! The binary in `main.rs` is a thin wrapper; the modules live here so integration tests can use
+//! them.
+
+pub mod errlog;
+pub mod fingerprint;
+pub mod hook;
+pub mod paths;
+pub mod payload;
+pub mod redact;
+pub mod session;
+pub mod time;

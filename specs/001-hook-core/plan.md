@@ -92,6 +92,7 @@ clippy.toml              # disallowed std::net types
 THIRD_PARTY_NOTICES.md
 src/
 ├── main.rs              # argument dispatch to hook and user commands
+├── lib.rs               # module declarations, so integration tests can use the modules
 ├── payload.rs           # byte-level stdin read, lossy UTF-8, field extraction
 ├── hook.rs              # the seven hook subcommands, exit-0 wrapper, systemMessage on fault
 ├── trail.rs             # entry building, lock, append, rotation
@@ -115,7 +116,8 @@ tests/
 ├── recovery.rs          # gap entries and cut-off markers
 ├── cli.rs               # user commands, dispatch, exit codes, exception scenarios
 ├── write_locations.rs   # every write lands in a README-listed location
-└── redaction.rs
+├── redaction.rs
+└── no_secrets.rs        # guard: no committed file holds a secret-shaped string
 tools/fixtures/          # workspace member, publish = false, never shipped
 ├── Cargo.toml
 └── src/main.rs          # `record` saves raw payloads outside the repo; `scrub` turns them into fixtures; `leak-check` fails on identity values from env
@@ -138,7 +140,7 @@ Settled on 2026-11-10 after Parallax scored each:
 | PreToolUse in 001 | Registered, records nothing until feature 004; spec FR-003 amended | 78 vs 58 (not registered) |
 | Line fingerprint | SHA-256 of the line with trailing whitespace and carriage returns removed, first 16 bytes hex | 82 vs 68 (collapse all whitespace) |
 | Error log cap | When an append would exceed 1 MiB, keep the newest half of the lines; one file | 82 vs 74 (rotate to `.1`) |
-| Redaction | Hand-written scanners for AWS `AKIA`, GitHub `ghp_`/`gho_`/`github_pat_`, Anthropic `sk-ant-`, OpenAI `sk-`, Stripe `sk_live_`/`rk_live_`, Google `AIza`, Slack `xox?-`, PEM private key blocks, JWTs, connection strings with credentials (`scheme://user:password@host`) and `password=`/`api_key=` assignments, plus a high-entropy check on runs of 24+ token characters (letters, digits, `+`, `/`, `=`, `_`, `-`) starting at 4.0 bits per character and tuned until SC-007 holds; replaced by `[REDACTED:<kind>]`. This covers Engram's documented set (OpenAI, Stripe, AWS, GitHub, Slack and Google keys, private keys, connection strings, JWTs, high-entropy strings) as the brief requires, plus Anthropic keys and assignments | 78 vs 62 (scanners only); union with Engram's set 90 vs 68 |
+| Redaction | Hand-written scanners for AWS `AKIA`, GitHub `ghp_`/`gho_`/`github_pat_`, Anthropic `sk-ant-`, OpenAI `sk-`, Stripe `sk_live_`/`rk_live_`, Google `AIza`, Slack `xox?-`, PEM private key blocks, JWTs, connection strings with credentials (`scheme://user:password@host`) and `password=`/`api_key=` assignments, plus a high-entropy check on runs of 24+ token characters (letters, digits, `+`, `/`, `=`, `_`, `-`) starting at 4.0 bits per character and tuned until SC-007 holds (T024 result: 4.0 kept; the highest run in the non-secret sample scores 3.9). A run is checked only when it holds a digit and both upper and lower case letters, so plain identifiers and paths are not redacted (owner decision, Parallax 86 vs 58); replaced by `[REDACTED:<kind>]`. This covers Engram's documented set (OpenAI, Stripe, AWS, GitHub, Slack and Google keys, private keys, connection strings, JWTs, high-entropy strings) as the brief requires, plus Anthropic keys and assignments | 78 vs 62 (scanners only); union with Engram's set 90 vs 68 |
 | Fixture tools | Rust helper crate in the workspace | 78 vs 58 (Python) |
 | Lock timing | `try_lock` every 10 ms, at most 2 seconds | 88 vs 80 (5 ms, 1 s) |
 | User command exit codes | 0 success, 1 failure, 2 usage error, 3 doctor found problems | 85 vs 55 (0 or 1 only) |

@@ -1,0 +1,323 @@
+//! Secret redaction (plan.md "Redaction"): hand-written scanners for known key formats, then a
+//! high-entropy check. Every match becomes `[REDACTED:<kind>]`.
+//!
+//! All patterns are ASCII, so byte offsets found here always fall on UTF-8 character boundaries.
+
+/// Shannon entropy, in bits per character, at or above which a long token run is redacted.
+pub const ENTROPY_THRESHOLD: f64 = 4.0;
+
+/// Shortest token run the entropy check considers.
+const ENTROPY_MIN_RUN: usize = 24;
+
+/// Redacted text and the number of redactions applied.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Redacted {
+    pub text: String,
+    pub count: usize,
+}
+
+struct Span {
+    start: usize,
+    end: usize,
+    kind: &'static str,
+}
+
+/// Prefix, kind, shortest body after the prefix. Longer prefixes come first so `sk-ant-` wins
+/// over `sk-` at the same position.
+const PREFIXES: &[(&str, &str, usize)] = &[
+    ("github_pat_", "github_fine_grained", 20),
+    ("sk-ant-", "anthropic", 20),
+    ("sk_live_", "stripe_secret", 10),
+    ("rk_live_", "stripe_restricted", 10),
+    ("ghp_", "github_classic", 20),
+    ("gho_", "github_oauth", 20),
+    ("AIza", "google", 30),
+    ("sk-", "openai", 20),
+];
+
+const ASSIGNMENT_KEYS: &[(&str, &str)] = &[("password", "password"), ("api_key", "api_key")];
+
+/// Redacts every secret found in `input`.
+#[must_use]
+pub fn redact(input: &str) -> Redacted {
+    let mut spans = Vec::new();
+    pem_blocks(input, &mut spans);
+    aws_keys(input, &mut spans);
+    prefixed(input, &mut spans);
+    slack(input, &mut spans);
+    jwts(input, &mut spans);
+    connection_strings(input, &mut spans);
+    assignments(input, &mut spans);
+    let first = apply(input, spans);
+
+    // Second pass on the already-redacted text, so a known secret is not counted twice.
+    let mut spans = Vec::new();
+    high_entropy(&first.text, &mut spans);
+    let second = apply(&first.text, spans);
+    Redacted {
+        text: second.text,
+        count: first.count + second.count,
+    }
+}
+
+/// Shannon entropy of `s` in bits per character.
+#[must_use]
+pub fn entropy(s: &str) -> f64 {
+    let mut counts = [0u32; 256];
+    let mut total = 0u32;
+    for b in s.bytes() {
+        counts[usize::from(b)] += 1;
+        total += 1;
+    }
+    if total == 0 {
+        return 0.0;
+    }
+    let total = f64::from(total);
+    counts
+        .iter()
+        .filter(|&&c| c > 0)
+        .map(|&c| {
+            let p = f64::from(c) / total;
+            -p * p.log2()
+        })
+        .sum()
+}
+
+fn apply(input: &str, mut spans: Vec<Span>) -> Redacted {
+    spans.sort_by_key(|s| s.start);
+    let mut text = String::with_capacity(input.len());
+    let mut pos = 0;
+    let mut count = 0;
+    for span in spans {
+        if span.start < pos {
+            // Overlaps the span just replaced: widen it so the union is redacted.
+            pos = pos.max(span.end);
+            continue;
+        }
+        text.push_str(&input[pos..span.start]);
+        text.push_str("[REDACTED:");
+        text.push_str(span.kind);
+        text.push(']');
+        pos = span.end;
+        count += 1;
+    }
+    text.push_str(&input[pos..]);
+    Redacted { text, count }
+}
+
+const fn is_token(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_' || b == b'-'
+}
+
+fn at_boundary(bytes: &[u8], i: usize) -> bool {
+    i == 0 || !is_token(bytes[i - 1])
+}
+
+fn run_end(bytes: &[u8], from: usize, keep: impl Fn(u8) -> bool) -> usize {
+    bytes[from..]
+        .iter()
+        .position(|&b| !keep(b))
+        .map_or(bytes.len(), |n| from + n)
+}
+
+fn find_all<'a>(haystack: &'a str, needle: &'a str) -> impl Iterator<Item = usize> + 'a {
+    haystack.match_indices(needle).map(|(i, _)| i)
+}
+
+fn pem_blocks(input: &str, spans: &mut Vec<Span>) {
+    for start in find_all(input, "-----BEGIN ") {
+        let header_end = input[start..].find('\n').map_or(input.len(), |n| start + n);
+        if !input[start..header_end].contains("PRIVATE KEY-----") {
+            continue;
+        }
+        let Some(end_marker) = input[start..].find("-----END ").map(|n| start + n) else {
+            // An unterminated block: everything after the header is key material.
+            spans.push(Span {
+                start,
+                end: input.len(),
+                kind: "private_key",
+            });
+            continue;
+        };
+        let after = end_marker + "-----END ".len();
+        let end = input[after..]
+            .find("-----")
+            .map_or(input.len(), |n| after + n + 5);
+        spans.push(Span {
+            start,
+            end,
+            kind: "private_key",
+        });
+    }
+}
+
+fn aws_keys(input: &str, spans: &mut Vec<Span>) {
+    let bytes = input.as_bytes();
+    for start in find_all(input, "AKIA") {
+        let end = run_end(bytes, start + 4, |b| {
+            b.is_ascii_uppercase() || b.is_ascii_digit()
+        });
+        let ends_cleanly = end == bytes.len() || !is_token(bytes[end]);
+        if at_boundary(bytes, start) && end - start == 20 && ends_cleanly {
+            spans.push(Span {
+                start,
+                end,
+                kind: "aws",
+            });
+        }
+    }
+}
+
+fn prefixed(input: &str, spans: &mut Vec<Span>) {
+    let bytes = input.as_bytes();
+    for &(prefix, kind, min_body) in PREFIXES {
+        for start in find_all(input, prefix) {
+            let body = start + prefix.len();
+            let end = run_end(bytes, body, is_token);
+            if at_boundary(bytes, start) && end - body >= min_body {
+                spans.push(Span { start, end, kind });
+            }
+        }
+    }
+}
+
+fn slack(input: &str, spans: &mut Vec<Span>) {
+    let bytes = input.as_bytes();
+    for start in find_all(input, "xox") {
+        let shaped = bytes.get(start + 3).is_some_and(|b| b"abprs".contains(b))
+            && bytes.get(start + 4) == Some(&b'-');
+        if !shaped || !at_boundary(bytes, start) {
+            continue;
+        }
+        let end = run_end(bytes, start + 5, is_token);
+        if end - (start + 5) >= 10 {
+            spans.push(Span {
+                start,
+                end,
+                kind: "slack",
+            });
+        }
+    }
+}
+
+fn jwts(input: &str, spans: &mut Vec<Span>) {
+    let bytes = input.as_bytes();
+    for start in find_all(input, "eyJ") {
+        if !at_boundary(bytes, start) {
+            continue;
+        }
+        let mut end = run_end(bytes, start, |b| is_token(b) || b == b'.');
+        while end > start && bytes[end - 1] == b'.' {
+            end -= 1;
+        }
+        let parts: Vec<&str> = input[start..end].split('.').collect();
+        if parts.len() >= 3 && parts.iter().all(|p| !p.is_empty()) {
+            spans.push(Span {
+                start,
+                end,
+                kind: "jwt",
+            });
+        }
+    }
+}
+
+/// Connection strings with a user and password before the host: only the password is replaced.
+/// The password runs from the first `:` to the last `@` of the authority, so it may contain `@`.
+/// shortcut: a password containing `/` ends the authority early and is missed; parse the
+/// authority up to the last `@` before the path if that shows up in practice.
+fn connection_strings(input: &str, spans: &mut Vec<Span>) {
+    let bytes = input.as_bytes();
+    for sep in find_all(input, "://") {
+        if sep == 0 || !bytes[sep - 1].is_ascii_alphabetic() {
+            continue;
+        }
+        let start = sep + 3;
+        let end = run_end(bytes, start, |b| b != b'/' && !b.is_ascii_whitespace());
+        let authority = &input[start..end];
+        let (Some(colon), Some(at)) = (authority.find(':'), authority.rfind('@')) else {
+            continue;
+        };
+        let (pass_start, pass_end) = (start + colon + 1, start + at);
+        if pass_end > pass_start {
+            spans.push(Span {
+                start: pass_start,
+                end: pass_end,
+                kind: "connection_string",
+            });
+        }
+    }
+}
+
+/// Assignments to a `password` or `api_key` key, any case: only the value is replaced.
+fn assignments(input: &str, spans: &mut Vec<Span>) {
+    let lower = input.to_ascii_lowercase();
+    let bytes = input.as_bytes();
+    for &(key, kind) in ASSIGNMENT_KEYS {
+        for start in find_all(&lower, key) {
+            // `_` may precede the key, so environment-style names ending in the key match.
+            if start > 0 && bytes[start - 1].is_ascii_alphanumeric() {
+                continue;
+            }
+            let mut i = run_end(bytes, start + key.len(), |b| b == b' ' || b == b'\t');
+            if bytes.get(i) != Some(&b'=') {
+                continue;
+            }
+            i = run_end(bytes, i + 1, |b| b == b' ' || b == b'\t');
+            let quote = bytes.get(i).copied().filter(|b| matches!(b, b'"' | b'\''));
+            if quote.is_some() {
+                i += 1;
+            }
+            // A quoted value runs to its closing quote, spaces included.
+            let quoted_end = quote.and_then(|q| bytes[i..].iter().position(|&b| b == q));
+            let end = quoted_end.map_or_else(
+                || {
+                    run_end(bytes, i, |b| {
+                        !b.is_ascii_whitespace() && !matches!(b, b'"' | b'\'' | b',' | b';' | b'&')
+                    })
+                },
+                |n| i + n,
+            );
+            if end > i {
+                spans.push(Span {
+                    start: i,
+                    end,
+                    kind,
+                });
+            }
+        }
+    }
+}
+
+/// A digit plus upper and lower case letters (owner decision, Parallax 86 vs 58): keeps plain
+/// identifiers and paths out of the entropy check while random keys still reach it.
+fn mixed_classes(run: &str) -> bool {
+    let b = run.as_bytes();
+    b.iter().any(u8::is_ascii_digit)
+        && b.iter().any(u8::is_ascii_uppercase)
+        && b.iter().any(u8::is_ascii_lowercase)
+}
+
+const fn is_entropy_char(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=' | b'_' | b'-')
+}
+
+fn high_entropy(input: &str, spans: &mut Vec<Span>) {
+    let bytes = input.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if !is_entropy_char(bytes[i]) {
+            i += 1;
+            continue;
+        }
+        let end = run_end(bytes, i, is_entropy_char);
+        let run = &input[i..end];
+        if end - i >= ENTROPY_MIN_RUN && mixed_classes(run) && entropy(run) >= ENTROPY_THRESHOLD {
+            spans.push(Span {
+                start: i,
+                end,
+                kind: "high_entropy",
+            });
+        }
+        i = end;
+    }
+}

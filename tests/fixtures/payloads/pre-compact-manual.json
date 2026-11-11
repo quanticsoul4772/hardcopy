@@ -1,0 +1,10 @@
+{
+  "_fixture_cc_version": "2.1.322",
+  "custom_instructions": null,
+  "cwd": "C:\\Users\\user\\hardcopy-fixture\\project",
+  "hook_event_name": "PreCompact",
+  "prompt_id": "b7665e59-3b05-4fcc-9ae5-700fc9d7fc9a",
+  "session_id": "4c07a359-249c-34a1-087a-d74a9a198444",
+  "transcript_path": "C:\\Users\\user\\hardcopy-fixture\\cc-config\\projects\\C--Users-user-hardcopy-fixture-project\\4c07a359-249c-34a1-087a-d74a9a198444.jsonl",
+  "trigger": "manual"
+}

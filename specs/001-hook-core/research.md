@@ -140,3 +140,24 @@ removes them again on five layouts: no `hooks` key (four-space indent), `hooks` 
 (two-space), existing groups on the same events, CRLF line endings, and an empty `{}` file. All
 five come back byte-identical. The test also checks every fixture is strict JSON first, after an
 early fixture with unescaped backslashes produced a false failure.
+
+## T028: Recorded payloads
+
+**Result**: 15 scrubbed fixtures in `tests/fixtures/payloads/`, recorded with Claude Code 2.1.322
+in headless sessions on Haiku, about two cents in total. They cover startup, prompt, PreToolUse
+and PostToolUse for Write and Edit, Stop, resume, fork, `/clear`, a manual `/compact`
+(PreCompact, SessionStart `compact`, PostCompact), a 24,042-byte prompt and a Stop continuation
+with `stop_hook_active` true. Automatic compaction is deferred to feature 002.
+
+**Findings**:
+
+- The recording used an isolated `CLAUDE_CONFIG_DIR`, so the owner's own hooks did not run.
+- Slash commands work in `claude -p`, but Git Bash rewrites `/clear` into a Windows path unless
+  `MSYS_NO_PATHCONV=1` is set.
+- `/clear` in a resumed headless session fires SessionStart `resume` for the old id, then
+  SessionStart `clear` with a new id; no prompt or Stop follows.
+- `stop_hook_active` arrives as a JSON boolean. Payloads carry fields the contract does not read
+  (`effort`, `prompt_id`, `permission_mode`, `context_tokens`, `background_tasks` and others);
+  PreCompact carries `custom_instructions`, which the scrub treats as text.
+- The scrub keeps text length and line structure (salted hashes per line), gives each session id
+  its own stable placeholder, and applies literal path replacements for the recording folder.
