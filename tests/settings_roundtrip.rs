@@ -259,6 +259,21 @@ mod install {
     }
 
     #[test]
+    fn duplicate_keys_on_the_edit_path_are_refused() {
+        for text in [
+            r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"user-cmd"}]}],"Stop":[]}}"#,
+            r#"{"hooks":{"Stop":[],"Stop":[]}}"#,
+            r#"{"hooks":1,"hooks":{}}"#,
+        ] {
+            let err = settings::install_text(text, HARDCOPY).expect_err(text);
+            assert!(
+                matches!(err, InstallError::DuplicateKey(_)),
+                "{text}: {err:?}"
+            );
+        }
+    }
+
+    #[test]
     fn install_file_creates_a_missing_file_through_the_temporary_file() {
         let dir = temp_dir();
         let path = dir.join("settings.json");

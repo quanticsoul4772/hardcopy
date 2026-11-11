@@ -101,14 +101,15 @@ fn record(event: Event) -> Result<(), Fault> {
 
 /// Builds the trail entry for `event`, or `None` when the payload is not one Hardcopy records.
 fn build(event: Event, p: &Payload, session: &str) -> Result<Option<Entry>, Fault> {
-    let cwd = paths::normalize(required(p.cwd.as_ref(), "cwd")?);
+    let raw_cwd = required(p.cwd.as_ref(), "cwd")?;
     let mut redactions = 0;
     let mut entry = Entry {
         ts: time::now().map_err(Fault::Clock)?,
         event: event.trail_name(),
         session: session.to_string(),
-        cwd_key: paths::cwd_key(&cwd),
-        cwd,
+        // The key hashes the unredacted folder so sessions in it stay linked.
+        cwd_key: paths::cwd_key(&paths::normalize(raw_cwd)),
+        cwd: redacted_path(raw_cwd, &mut redactions),
         ..Entry::default()
     };
     match event {
@@ -150,11 +151,10 @@ fn build(event: Event, p: &Payload, session: &str) -> Result<Option<Entry>, Faul
 fn edit(p: &Payload, redactions: &mut usize) -> Result<Option<Edit>, Fault> {
     let tool = required(p.tool_name.as_ref(), "tool_name")?;
     let input = p.tool_input.as_ref().ok_or(Fault::Missing("tool_input"))?;
-    let path = redact::redact(&paths::normalize(required(
-        input.file_path.as_ref(),
-        "tool_input.file_path",
-    )?));
-    *redactions += path.count;
+    let path = redacted_path(
+        required(input.file_path.as_ref(), "tool_input.file_path")?,
+        redactions,
+    );
     let lines = |s: Option<&String>| s.map(|t| fingerprint::lines(t)).unwrap_or_default();
     let (removed, added) = match tool.as_str() {
         "Edit" => (
@@ -166,10 +166,22 @@ fn edit(p: &Payload, redactions: &mut usize) -> Result<Option<Edit>, Fault> {
     };
     Ok(Some(Edit {
         tool: tool.clone(),
-        path: path.text,
+        path,
         removed,
         added,
     }))
+}
+
+/// Redacts a path before normalizing it, because normalizing lowercases and case-sensitive key
+/// formats would then be missed. A path with no secret is normalized as is.
+fn redacted_path(raw: &str, redactions: &mut usize) -> String {
+    let r = redact::redact(raw);
+    *redactions += r.count;
+    if r.count == 0 {
+        paths::normalize(raw)
+    } else {
+        paths::normalize(&r.text)
+    }
 }
 
 fn required<'a>(value: Option<&'a String>, name: &'static str) -> Result<&'a String, Fault> {

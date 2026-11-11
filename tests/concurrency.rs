@@ -118,6 +118,18 @@ fn rotation_keeps_five_files_newest_first() {
 }
 
 #[test]
+fn an_entry_larger_than_the_cap_is_refused() {
+    let dir = temp_dir();
+    let trail = Trail::with_cap(dir.clone(), 400);
+    let mut big = entry(1);
+    big.source = Some("x".repeat(500));
+    let err = trail.append(&big).expect_err("too big");
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+    let len = std::fs::metadata(dir.join("s1.jsonl")).map_or(0, |m| m.len());
+    assert!(len <= 400, "{len}");
+}
+
+#[test]
 fn a_held_lock_is_waited_for_at_most_two_seconds() {
     let dir = temp_dir();
     let lock = File::create(dir.join("s1.lock")).expect("lock file");

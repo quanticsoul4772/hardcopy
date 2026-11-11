@@ -44,6 +44,8 @@ pub enum InstallError {
     NotAnArray(String),
     /// A group on `event` mixes Hardcopy with other commands; `index` is 0-based.
     MixedGroup { event: String, index: usize },
+    /// A key on the edit path appears twice, so the edit could hit the copy Claude Code ignores.
+    DuplicateKey(String),
 }
 
 impl fmt::Display for InstallError {
@@ -60,6 +62,10 @@ impl fmt::Display for InstallError {
             Self::NotUtf8 => write!(f, "is not UTF-8 text"),
             Self::NotAnObject(what) => write!(f, "has {what} that is not a JSON object"),
             Self::NotAnArray(event) => write!(f, "has hooks.{event} that is not an array"),
+            Self::DuplicateKey(key) => write!(
+                f,
+                "has the key {key} more than once; remove the extra copy, then run install again"
+            ),
             Self::MixedGroup { event, index } => write!(
                 f,
                 "has {event} hook group {} mixing Hardcopy with other commands; remove Hardcopy \
@@ -106,6 +112,20 @@ pub fn install_text(text: &str, exe: &str) -> Result<Option<String>, InstallErro
         column: e.column(),
         message: e.to_string(),
     })?;
+    // serde keeps the last copy of a repeated key and the CST edits the first: refuse duplicates.
+    let cst = CstRootNode::parse(text, &ParseOptions::default()).map_err(|e| {
+        InstallError::InvalidJson {
+            line: 0,
+            column: 0,
+            message: e.to_string(),
+        }
+    })?;
+    if let Some(obj) = cst.object_value() {
+        unique_keys(&obj.properties(), "")?;
+        if let Some(hooks) = obj.object_value("hooks") {
+            unique_keys(&hooks.properties(), "hooks.")?;
+        }
+    }
     let root = value
         .as_object()
         .ok_or(InstallError::NotAnObject("a top level"))?;
@@ -144,14 +164,7 @@ pub fn install_text(text: &str, exe: &str) -> Result<Option<String>, InstallErro
         return Ok(None);
     }
 
-    let root = CstRootNode::parse(text, &ParseOptions::default()).map_err(|e| {
-        InstallError::InvalidJson {
-            line: 0,
-            column: 0,
-            message: e.to_string(),
-        }
-    })?;
-    let hooks = root.object_value_or_set().object_value_or_set("hooks");
+    let hooks = cst.object_value_or_set().object_value_or_set("hooks");
     for ((event, matcher, sub, timeout), mine) in EVENTS.into_iter().zip(ours) {
         let array = hooks.array_value_or_set(event);
         let elements = array.elements();
@@ -161,7 +174,7 @@ pub fn install_text(text: &str, exe: &str) -> Result<Option<String>, InstallErro
         }
         array.append(group_input(matcher, sub, timeout, exe));
     }
-    Ok(Some(root.to_string()))
+    Ok(Some(cst.to_string()))
 }
 
 /// Installs into the settings file at `path`, creating it and its folder when missing.
@@ -224,6 +237,22 @@ pub fn install_file_with(
             });
     }
     Err(Error::Changed)
+}
+
+fn unique_keys(
+    props: &[jsonc_parser::cst::CstObjectProp],
+    prefix: &str,
+) -> Result<(), InstallError> {
+    let mut seen = std::collections::HashSet::new();
+    for name in props
+        .iter()
+        .filter_map(|p| p.name().and_then(|n| n.decoded_value().ok()))
+    {
+        if !seen.insert(name.clone()) {
+            return Err(InstallError::DuplicateKey(format!("{prefix}{name}")));
+        }
+    }
+    Ok(())
 }
 
 fn read_or_empty(path: &Path) -> Result<Vec<u8>, Error> {

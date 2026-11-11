@@ -220,6 +220,28 @@ fn planted_secrets_never_reach_the_trail_and_generated_fields_are_intact() {
 }
 
 #[test]
+fn secrets_in_cwd_and_edit_paths_are_redacted_before_lowercasing() {
+    let key = concat!("AKIA", "IOSFODNN7EXAMPLE");
+    let cwd = format!(r"C:\work\{key}");
+    let mut payload = fixture_json("tool-edit");
+    payload["cwd"] = Value::String(cwd.clone());
+    payload["tool_input"]["file_path"] = Value::String(format!(r"{cwd}\notes.txt"));
+    let home = sandbox();
+    run(&home, "tool", payload.to_string().as_bytes());
+    let session = session_of(&payload);
+    let text =
+        std::fs::read_to_string(trail_dir(&home).join(format!("{session}.jsonl"))).expect("trail");
+    assert!(!text.to_lowercase().contains(&key.to_lowercase()), "{text}");
+    let e = only_entry(&home, &session);
+    assert!(e["redactions"].as_u64().expect("count") >= 2, "{e}");
+    assert_eq!(
+        e["cwd_key"],
+        hardcopy::paths::cwd_key(&hardcopy::paths::normalize(&cwd)),
+        "cwd_key still links sessions in the same folder"
+    );
+}
+
+#[test]
 fn clear_starts_a_new_trail_linked_by_cwd_key() {
     let home = sandbox();
     let resume = fixture_json("session-start-resume");

@@ -100,6 +100,12 @@ impl Trail {
     pub fn append(&self, entry: &Entry) -> io::Result<()> {
         let mut line = serde_json::to_string(entry)?;
         line.push('\n');
+        if line.len() as u64 > self.cap {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "entry is larger than the trail file limit",
+            ));
+        }
         std::fs::create_dir_all(&self.dir)?;
         let session = &entry.session;
         let lock = OpenOptions::new()
