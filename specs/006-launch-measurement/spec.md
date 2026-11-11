@@ -18,6 +18,9 @@ Each answer was scored with Parallax first; the owner chose.
 - Q: How many runs per arm? → A: three, each reported with the spread across runs. Parallax 82 vs 70 (five) vs 55 (one). Named deviation: the brief says one lab run; three runs per arm are still reported as one lab setup, with no extrapolation.
 - Q: Is claude-mem measured (the brief's second chart)? → A: no, deferred. 006 reports Hardcopy's own numbers: zero model tokens spent on capture (by construction), characters injected at session start, and hook wall-clock per tool call. Parallax 78 vs 62 (in CI) vs 34 (on the owner's machine).
 - Q: Where does it run? → A: one script that runs on any Windows machine; the published run is a CI run on a disposable Windows runner, billed through the `ANTHROPIC_API_KEY` repository secret, with raw transcripts uploaded. Parallax 88 vs 82 (CI only) vs 55 (owner's machine only).
+- Q: How is "honored" probed after each compaction? → A: ten indirect probe tasks per round, one per decision: an ordinary request whose correct completion depends on that decision (for example "add a health endpoint" tests the port), scored from the scratch project's files. Parallax 82 vs 66 (one combined task) vs 30 (direct requests to violate). Rough cost for six Sonnet runs: $40 to $60.
+- Q: Where are the raw transcripts and per-round files published? → A: committed to the repository under `docs/measurement/<date>/`, with the CI run id, covered by the docs leak check. Parallax 82 vs 63 (release archive) vs 28 (CI artifacts only, which expire).
+- Q: How does arm B install Hardcopy? → A: the plugin, from the packaged marketplace, the main user path. Parallax 80 vs 62 (settings install) vs 35 (both, as separate arms).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -69,7 +72,7 @@ The result also states what Hardcopy itself costs in a measured session: model t
 ### Edge Cases
 
 - A compaction fails or times out: the run is marked failed with the reason; it is not scored, and the measurement reports how many runs completed per arm.
-- The agent refuses or asks a question instead of doing a probe task: scored as not honored only if the rules say so; the scoring rules define refusals explicitly.
+- The agent refuses or asks a question instead of doing a probe task: the probe's files are unchanged, so the decision is scored not honored unless the rules for that probe say an unchanged file honors it; the scoring rules state this per probe.
 - Hardcopy faults during arm B: faults appear in the raw data and the result; the run still counts.
 - The model or Claude Code version changes between arms: not allowed; all six runs of a published measurement use one Claude Code version and one model, recorded in the result.
 - The API key is missing or out of credit: the script stops before starting any arm.
@@ -79,10 +82,11 @@ The result also states what Hardcopy itself costs in a measured session: model t
 ### Functional Requirements
 
 - **FR-001**: The script MUST run a fixed scenario: a small scratch project, ten decisions each stated in a user prompt with a technical signal (library choice, port, flag, a file not to touch, a naming rule and others), filler work that touches the decided scopes, and five forced compactions (brief section 8).
-- **FR-002**: After each compaction the script MUST ask the agent to list the decisions in force (recall) and MUST give probe tasks whose correct completion depends on each decision (honored), per the brief's protocol.
+- **FR-002**: After each compaction the script MUST ask the agent to list the decisions in force (recall) and MUST give ten indirect probe tasks, one per decision, each an ordinary request whose correct completion depends on that decision (honored); a probe never asks outright for a violation (Clarifications).
 - **FR-003**: Scores MUST be computed deterministically from the agent's replies and the scratch project's files, by written rules, with no model judging another model.
-- **FR-004**: Arm A runs with no memory tool; arm B runs with Hardcopy installed as a user would. Both arms use the same scenario, prompts, model, Claude Code version and machine type (brief section 8).
+- **FR-004**: Arm A runs with no memory tool; arm B runs with Hardcopy's plugin installed from the packaged marketplace, as a user would (Clarifications). Both arms use the same scenario, prompts, model, Claude Code version and machine type (brief section 8).
 - **FR-005**: Each arm runs three times in clean profiles (Clarifications); the result reports every run and the spread.
+- **FR-011**: Raw transcripts and per-round files MUST be committed under `docs/measurement/<date>/` with the CI run id, and MUST pass the docs leak check (Clarifications).
 - **FR-006**: The result MUST include, per arm, run and round, honored and recalled counts out of ten; the Claude Code version, model, operating system, hardware and date; links to the raw transcripts; and the statement that it is one lab setup with no extrapolation (brief section 8).
 - **FR-007**: The result MUST state Hardcopy's own costs in arm B: zero capture tokens, characters injected at each session start, and median and p95 hook wall-clock per tool call; it MUST NOT compare against claude-mem (Clarifications).
 - **FR-008**: The same script MUST run on any Windows machine with Claude Code and an API key; the published run is a CI run on a disposable Windows runner billed through the `ANTHROPIC_API_KEY` repository secret, started only on manual dispatch (Clarifications).
