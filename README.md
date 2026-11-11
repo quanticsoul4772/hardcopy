@@ -14,14 +14,24 @@ This is the only list of places Hardcopy writes. Code writes nowhere else, and a
 
 | Location | What | Tier |
 |---|---|---|
-| `~/.hardcopy/trail/`, or `${CLAUDE_PLUGIN_DATA}/trail/` when installed as a plugin | One trail file per session, up to five rotated older files, and a lock file per session | Free |
+| `~/.hardcopy/trail/`, or `${CLAUDE_PLUGIN_DATA}/trail/` when installed as a plugin | One trail file per session, up to five rotated older files, a lock file per session, and a short-lived in-progress marker per running hook | Free |
 | `~/.hardcopy/snapshot/`, or `${CLAUDE_PLUGIN_DATA}/snapshot/` as a plugin | One snapshot per working directory | Free |
 | `~/.hardcopy/errors.log`, or `${CLAUDE_PLUGIN_DATA}/errors.log` as a plugin | Hardcopy's own faults | Free |
 | `<repo>/.hardcopy/` | NOW.md, DECISIONS.md, DECISIONS.archive.md | Free |
 | `<repo>/.gitignore` | One `.hardcopy/` line, added by `install` unless `--shared` | Free |
-| `~/.claude/settings.json` | Hardcopy's own marked hooks block, added by `install` and removed by `uninstall` | Free |
+| `~/.claude/settings.json`, or `settings.json` in `CLAUDE_CONFIG_DIR` when set | Hardcopy's own marked hooks block, added by `install` and removed by `uninstall` | Free |
+| `settings.json.hardcopy-tmp` beside that settings file | A temporary copy that exists only while install or uninstall writes the settings file, then replaces it | Free |
 | `%LOCALAPPDATA%\hardcopy\` | The binary, placed by the paid installer | Paid |
 
 Hardcopy never writes `CLAUDE.md`, `MEMORY.md`, any other settings key, or your source files.
+
+- A session keeps at most five rotated trail files; older ones are deleted automatically.
+- Trail and error log files rely on your user profile folder's default permissions, which on a
+  standard Windows install allow only you, SYSTEM and Administrators.
+- Secret redaction is best-effort: known key formats and high-entropy strings are removed before
+  anything is written, but a secret in an unknown format can slip through.
+- If Claude Code rewrites its settings file in the instant between install's last check and its
+  write, that change can be lost.
+- Hardcopy sends nothing anywhere: no telemetry, no network calls.
 
 Hardcopy is an independent project and is not affiliated with or endorsed by Anthropic.

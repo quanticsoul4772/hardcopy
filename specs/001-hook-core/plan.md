@@ -51,7 +51,7 @@ justified entry in Complexity Tracking.*
 | I. Brief Fidelity | Implements brief sections 3, 4 and 6 and the 001 row of the build order. Deviation: one crate added (`jsonc-parser`), recorded below; the brief's approved crate list is amended in this PR. |
 | II. Never Block, Fail Visibly | `contracts/hook-io.md`: exit 0 always, `systemMessage` on every fault, error log entry, no exit 2 or `permissionDecision`. |
 | III. Architecture Limits | Free tier only: no daemon, network, model or database. |
-| IV. Declared Write Locations | Writes only `~/.hardcopy/trail/`, `~/.hardcopy/errors.log` and the settings block, all listed in the README; the README row for the trail is updated to name rotated files and the lock file. |
+| IV. Declared Write Locations | Writes only `~/.hardcopy/trail/` (trail, rotated, lock and in-progress marker files), `~/.hardcopy/errors.log`, the settings block, and the settings temporary file `settings.json.hardcopy-tmp`, in `~/.claude` or `CLAUDE_CONFIG_DIR`; all listed in the README. |
 | V. Injected Text Is Reference Data | Not applicable: 001 injects nothing. |
 | VI. Capture Trusts Only the User and the Assistant | Records prompts, final assistant messages, compaction text and Edit/Write paths with fingerprints; never reads `tool_response`; redacts before every write. |
 | VII. Windows First | Built and verified on this Windows 11 machine under PowerShell 5.1 and 7; no-Git-Bash check is per release (feature 005). |
@@ -59,7 +59,7 @@ justified entry in Complexity Tracking.*
 | IX. Free and Paid Boundary | Everything here is on the brief's free list. |
 | X. Simplicity | Runtime crates limited to the five above; scanners, time formatting and argument parsing hand-written over std. |
 | XI. Licensing | `deny.toml` denies copyleft; spike 5 found none; `THIRD_PARTY_NOTICES.md` added with the crate licenses. |
-| XII. No Telemetry | No network code at all. |
+| XII. No Telemetry | No network code at all, enforced in CI: `deny.toml` bans networking crates and `clippy.toml` lists `std::net` types as disallowed for the hardcopy crate. |
 | Quality gate | `.github/workflows/ci.yml` on `windows-latest`: fmt, clippy all + pedantic + nursery with `-D warnings`, test, `cargo deny check`, and `cargo run -p fixtures -- leak-check`. |
 
 ## Project Structure
@@ -85,7 +85,8 @@ specs/001-hook-core/
 
 ```text
 Cargo.toml               # workspace root and the hardcopy binary
-deny.toml
+deny.toml                # license policy and banned networking crates
+clippy.toml              # disallowed std::net types
 THIRD_PARTY_NOTICES.md
 src/
 ├── main.rs              # argument dispatch to hook and user commands
@@ -104,9 +105,12 @@ src/
 tests/
 ├── fixtures/payloads/   # scrubbed recorded payloads, one per event and edge case
 ├── fixtures/settings/   # settings.json layouts for round-trip tests
-├── hooks.rs             # binary-level tests per subcommand
+├── fixtures/secrets/    # synthetic secret samples and known non-secrets
+├── hooks.rs             # binary-level tests per subcommand and per injected fault
 ├── settings_roundtrip.rs
-├── concurrency.rs       # parallel appends and rotation
+├── concurrency.rs       # parallel appends, rotation, partial-line repair
+├── recovery.rs          # gap entries and cut-off markers
+├── cli.rs               # user commands, exit codes, exception scenarios
 └── redaction.rs
 tools/fixtures/          # workspace member, publish = false, never shipped
 ├── Cargo.toml

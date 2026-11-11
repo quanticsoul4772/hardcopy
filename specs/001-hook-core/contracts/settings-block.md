@@ -1,7 +1,25 @@
 # Contract: Settings Block
 
-What `hardcopy install` adds to `~/.claude/settings.json`, edited with `jsonc-parser`'s CST so
+What `hardcopy install` adds to the Claude Code settings file, edited with `jsonc-parser`'s CST so
 every byte outside Hardcopy's entries is left as it was.
+
+## Which file
+
+`settings.json` in the folder named by `CLAUDE_CONFIG_DIR` when that variable is set, otherwise
+`~/.claude/settings.json`. Install, uninstall and doctor print the path they used.
+
+## Writing
+
+1. Read the file and record its SHA-256.
+2. Check validity and build the edit in memory.
+3. Write the result to `settings.json.hardcopy-tmp` in the same folder.
+4. Re-read the settings file; if its SHA-256 differs from step 1, delete the temporary file and
+   start over from step 1 once. If it differs again, delete the temporary file, change nothing,
+   and ask the developer to retry.
+5. Rename the temporary file over `settings.json`.
+
+A small window remains between step 4 and step 5 in which a concurrent write by Claude Code could
+be lost; the README states this.
 
 ## Validity check
 
@@ -41,6 +59,9 @@ Groups that mix Hardcopy and other commands are never edited; doctor reports the
 
 ## Idempotence and removal
 
+- "Current" means every Hardcopy group matches exactly what this binary's install would write:
+  binary path, subcommand, matcher, timeout and `async` flag for all seven events. Doctor uses the
+  same comparison.
 - Install when current groups exist: no change.
 - Install when groups exist with an old binary path or timeouts: those groups are replaced.
 - Uninstall: removes Hardcopy's groups, then any event array and `hooks` object left empty.
