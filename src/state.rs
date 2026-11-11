@@ -21,6 +21,20 @@ pub enum Kind {
     Next,
 }
 
+impl Kind {
+    /// The stored name, as serialized.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Constraint => "constraint",
+            Self::Option => "option",
+            Self::Reverted => "reverted",
+            Self::File => "file",
+            Self::Next => "next",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Source {

@@ -380,15 +380,27 @@ fn error_log(home: &Path) -> PathBuf {
 }
 
 /// The single `systemMessage` on stdout, checked against the contract's template.
-fn system_message(out: &Output, home: &Path) -> String {
+/// The fault message lines on stdout, checked against the contract's template: one JSON object
+/// with `systemMessage`, except plain text for pre-compact, whose stdout is the compactor's
+/// instruction channel (feature 002 research.md R2).
+fn system_message(out: &Output, home: &Path, sub: &str) -> String {
     let stdout = String::from_utf8(out.stdout.clone()).expect("utf-8 stdout");
-    let v: Value = serde_json::from_str(stdout.trim()).unwrap_or_else(|e| panic!("{e}: {stdout}"));
-    let obj = v.as_object().expect("one JSON object");
-    assert_eq!(obj.len(), 1, "{stdout}");
-    let msg = obj["systemMessage"]
-        .as_str()
-        .expect("systemMessage")
-        .to_string();
+    let msg = if sub == "pre-compact" {
+        assert!(
+            !stdout.trim_start().starts_with('{'),
+            "pre-compact prints plain text: {stdout}"
+        );
+        stdout.trim().to_string()
+    } else {
+        let v: Value =
+            serde_json::from_str(stdout.trim()).unwrap_or_else(|e| panic!("{e}: {stdout}"));
+        let obj = v.as_object().expect("one JSON object");
+        assert_eq!(obj.len(), 1, "{stdout}");
+        obj["systemMessage"]
+            .as_str()
+            .expect("systemMessage")
+            .to_string()
+    };
     let tail = format!("Details in {}.", error_log(home).display());
     for line in msg.lines() {
         assert!(line.starts_with("Hardcopy could not record "), "{line}");
@@ -445,7 +457,7 @@ fn a_denied_trail_folder_is_a_visible_logged_fault_every_time() {
         let session = session_of(&fixture_json(name));
         for _ in 0..2 {
             let out = run(&home, sub, &fixture(name));
-            let msg = system_message(&out, &home);
+            let msg = system_message(&out, &home, sub);
             assert!(
                 msg.contains(&format!(
                     "record {}: trail not writable (",
@@ -477,7 +489,7 @@ fn malformed_and_bad_session_payloads_are_logged_with_an_empty_session() {
     for (sub, _) in RECORDING {
         for (stdin, kind) in cases {
             let home = sandbox();
-            let msg = system_message(&run(&home, sub, stdin), &home);
+            let msg = system_message(&run(&home, sub, stdin), &home, sub);
             assert!(msg.contains(kind), "{sub}: {msg}");
             let log = log_lines(&home);
             assert_eq!(log.len(), 1, "{sub}");
@@ -499,7 +511,7 @@ fn a_lock_held_past_two_seconds_is_a_fault() {
                 let lock = std::fs::File::create(trail_dir(&home).join(format!("{session}.lock")))
                     .expect("lock file");
                 lock.lock().expect("hold lock");
-                let msg = system_message(&run(&home, sub, &fixture(name)), &home);
+                let msg = system_message(&run(&home, sub, &fixture(name)), &home, sub);
                 assert!(
                     msg.contains("trail lock busy for 2 seconds"),
                     "{sub}: {msg}"
@@ -518,7 +530,7 @@ fn with_the_error_log_also_denied_the_message_still_appears() {
     for (sub, name) in RECORDING {
         let home = sandbox();
         let _deny = DenyWrite::new(&home.join(".hardcopy"));
-        let msg = system_message(&run(&home, sub, &fixture(name)), &home);
+        let msg = system_message(&run(&home, sub, &fixture(name)), &home, sub);
         assert!(msg.contains("trail not writable"), "{sub}: {msg}");
         assert!(
             log_lines(&home).is_empty(),
@@ -534,7 +546,7 @@ fn a_trail_file_that_cannot_be_written_is_a_fault_for_every_subcommand() {
         let session = session_of(&fixture_json(name));
         // The marker can be created, but the active trail path is a folder.
         std::fs::create_dir_all(trail_dir(&home).join(format!("{session}.jsonl"))).expect("block");
-        let msg = system_message(&run(&home, sub, &fixture(name)), &home);
+        let msg = system_message(&run(&home, sub, &fixture(name)), &home, sub);
         assert!(msg.contains("trail not writable ("), "{sub}: {msg}");
         assert_eq!(log_lines(&home)[0]["session"], session.as_str());
     }
@@ -555,7 +567,7 @@ fn a_fault_after_parsing_holds_no_payload_text_or_secrets() {
     let payload = serde_json::json!({"session_id": "parsed", "prompt": texts.join("\n")});
     let home = sandbox();
     let out = run(&home, "prompt", payload.to_string().as_bytes());
-    let msg = system_message(&out, &home);
+    let msg = system_message(&out, &home, "prompt");
     assert!(msg.contains("payload has no cwd"), "{msg}");
     let log = std::fs::read_to_string(error_log(&home)).expect("log");
     for text in &texts {

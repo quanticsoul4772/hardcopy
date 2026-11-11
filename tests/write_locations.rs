@@ -82,6 +82,7 @@ fn install_and_hooks_write_only_to_listed_locations() {
     snapshot(&home, &mut after);
     let allowed = |p: &Path| {
         p.starts_with(home.join(".hardcopy").join("trail"))
+            || p.starts_with(home.join(".hardcopy").join("snapshot"))
             || p == home.join(".hardcopy").join("errors.log")
             || p == home.join(".claude").join("settings.json")
             || p == home.join(".claude").join("settings.json.hardcopy-tmp")
