@@ -1,0 +1,95 @@
+# Research: Repo Ledger
+
+Sources: `docs/research/report-2026-11-10.md`, `docs/research/notes/decision_guard_design.md`
+(code-decisions, MIT, described from its public files), feature 001's `research.md` (spike 3) and
+a structure-only scan of a local transcript on 2026-11-11.
+
+## R1: What does the detector match?
+
+**Decision**:
+
+- **Commitment phrases** (case-insensitive, whole words): let's go with, let's use, we decided,
+  we'll use, we will use, switching to, switch to, going with, go with, the decision is, agreed on,
+  settled on, i chose, we chose, chose, i'll use, opting for, went with, committing to, ruling out,
+  going to use, stick with, use X instead of, prefer.
+- **Technical signal**: inline backticks, a path containing `\` or `/`, a snake_case, CamelCase or
+  dotted identifier, a version, or a number with a unit (feature 002's exact-value extractor,
+  `kept::exact_values`).
+- **Decision**: one commitment phrase plus a technical signal, or two different commitment
+  phrases, in the same sentence or message.
+- **Constraint**: never, don't, do not, must not, no new, don't add, do not add, always; recorded
+  without needing a technical signal (spec FR-002).
+- **Suppressors**: a commitment phrase directly followed by "your", "that", "this" or "the" plus a
+  generic noun (idea, plan, suggestion, file, branch, test, next, default, same, above, below,
+  rest, other, first, second) does not count; a sentence with two or more debugging words (bug,
+  error, traceback, flaky, timeout, stack trace, panic, failing) is skipped.
+- **Hedges**: maybe, might, not sure, perhaps, probably, could, i think → status proposed.
+- **Change phrases** (for supersede): instead of, switch from, switching from, no longer, replace
+  X with, drop, stop using.
+- **Why**: the clause after "because", "since" or "so that", up to the sentence end.
+- **Scope**: the sentence's exact values from `kept::exact_values`.
+
+**Rationale**: the corroboration rule and suppressors come from code-decisions' recorded design
+(its 2026-03-20 fix after "let's go with lunch" false positives); negative constraints and hedges
+from the research report. Shared extraction with 002 keeps one definition of an exact value.
+
+**Alternatives considered**: single-phrase triggers (documented false positives); a model call
+(against the zero-token design).
+
+## R2: How is assistant text between tool calls found?
+
+**Decision**: at Stop, read the last 2 MiB of `transcript_path`, find the last `user` entry whose
+`message.content` is a string and whose `origin.kind` is `human`, and take the `text` blocks of
+the `assistant` entries after it, excluding the last one (the final message, already in
+`last_assistant_message`). Sidechain and meta entries are skipped. Only `text` blocks are read;
+`tool_use`, `tool_result` and `thinking` blocks never are.
+
+**Rationale**: a structure-only scan of a local transcript showed human prompts as `user` entries
+with string content and `origin.kind` `human` (58 of them), tool results as `user` entries with
+`tool_result` blocks, and assistant text as separate `assistant` entries with one `text` block.
+Anchoring on the last human prompt needs no stored cursor. Spike 3 found decisions mid-turn in
+2.5% of turns.
+
+**Alternatives considered**: a per-session cursor of the last processed uuid, which needs state; not
+reading the transcript, which loses those 2.5%.
+
+## R3: Where is the repository, and how is the folder excluded?
+
+**Decision**: the repository is the nearest folder at or above the normalized working folder that
+holds `.git` (a folder, or a file as in worktrees, whose `gitdir:` line points at the git
+directory). Exclusion appends `.hardcopy/` to `<gitdir>/info/exclude` (creating `info/` if
+needed) when the line is absent and the repository is not shared. `hardcopy share` writes
+`.hardcopy/shared` and removes the line; `hardcopy unshare` deletes the marker and adds it back.
+
+**Rationale**: owner decisions (spec Clarifications); worktrees keep `.git` as a file.
+
+## R4: How are ledger writes serialized?
+
+**Decision**: every write to `.hardcopy/` holds an exclusive lock on `.hardcopy/.lock`, waited for
+at most 2 seconds with 001's lock helper; a timeout is a visible fault.
+
+**Rationale**: the same bounded lock as the trail (001 research, concurrency decision).
+
+## R5: How does the snapshot use the detector?
+
+**Decision**: `state::from_entries` takes constraints and options from the detector on the same
+prompt and reply texts; detected decisions become `option` items, constraints `constraint` items,
+and a proposed entry's text is prefixed "Proposed: ". The keyword pass is removed.
+
+**Rationale**: spec FR-012; one detector for both features.
+
+## R6: How is the labeled fixture built and measured?
+
+**Decision**: a `fixtures detect-sample` command reads the owner's local transcripts, takes prompt
+and assistant text sentences, and writes about 300 to a local file outside the repository: every
+detector hit plus a random sample of non-hits, each with an empty label column. The coding agent
+labels each sentence against the rubric below; `fixtures detect-eval` reports precision and recall.
+The file is never committed; only the numbers go into the quickstart and the README, with the
+statement that the coding agent labeled them without independent review.
+
+**Rubric**: a sentence is a decision when it commits the project to a specific choice of tool,
+library, design, value or approach; a constraint when it forbids or requires something going
+forward; neither when it is a question, a report, a description of past events, a plan step or
+casual speech.
+
+**Rationale**: owner decision (spec Clarifications); constitution VIII.

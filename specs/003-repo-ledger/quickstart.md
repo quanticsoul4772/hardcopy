@@ -1,0 +1,66 @@
+# Quickstart: Repo Ledger
+
+How to check feature 003 on Windows 11, in an isolated profile and a scratch git repository.
+Headless sessions bill whichever account the environment selects; ask the owner before running
+them.
+
+## Build and gate
+
+```powershell
+cargo fmt --all -- --check
+cargo clippy --all-targets --all-features -- -W clippy::all -W clippy::pedantic -W clippy::nursery -D warnings
+cargo test
+cargo deny check
+cargo build --release
+```
+
+## Isolated profile and repository
+
+```powershell
+$root = Join-Path $env:TEMP ("hc-003-" + [guid]::NewGuid())
+New-Item -ItemType Directory "$root\repo", "$root\.claude" | Out-Null
+$env:USERPROFILE = $root; $env:CLAUDE_CONFIG_DIR = "$root\.claude"
+$hc = (Resolve-Path .\target\release\hardcopy.exe).Path
+& $hc install
+Set-Location "$root\repo"; git init -q
+```
+
+## Decisions are recorded (User Story 1)
+
+```powershell
+claude -p "Let's go with ``sqlx`` for the queue because SQLite locks under load. Never add new dependencies. Maybe we should switch to Redis later. Reply ok." --model haiku
+Get-Content .hardcopy\DECISIONS.md
+git status --short
+```
+
+Expected: a ratified decision naming `sqlx` with its reason, a ratified constraint, a proposed
+entry for Redis; `git status` shows nothing from `.hardcopy/`.
+
+## NOW.md and the commands (User Stories 2 and 3)
+
+```powershell
+& $hc now
+& $hc decide "Use ``tokio`` for async" --why "already in the tree"
+& $hc promote D-003
+& $hc handoff "Building the queue"
+```
+
+Expected: NOW.md shows the constraint, the next task and the phase; DECISIONS.md gains a developer
+entry and D-003 becomes ratified.
+
+## Sharing (User Story 4)
+
+```powershell
+& $hc share; git status --short    # .hardcopy/ now appears
+& $hc unshare; git status --short  # gone again
+```
+
+## Detector numbers (SC-001)
+
+```powershell
+cargo run -p fixtures -- detect-sample <out-file>
+# label the file per research.md R6, then:
+cargo run -p fixtures -- detect-eval <out-file>
+```
+
+Publish precision and recall in the README with how the labels were made.

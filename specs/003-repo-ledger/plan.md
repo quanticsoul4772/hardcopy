@@ -1,0 +1,102 @@
+# Implementation Plan: Repo Ledger
+
+**Branch**: `003-repo-ledger` | **Date**: 2026-11-11 | **Spec**: [spec.md](spec.md)
+
+**Input**: Feature specification from `specs/003-repo-ledger/spec.md`
+
+## Summary
+
+Add a deterministic decision detector and a per-repository ledger to the existing hook binary.
+The detector reads prompts, final assistant messages and the assistant's text written between tool
+calls in the turn just ended (from the transcript tail at Stop), and applies the corroborated rule:
+a commitment phrase with a technical signal, or two commitment phrases; negative constraints count
+on their own; hedges make an entry proposed. Detected entries go to `<repo>/.hardcopy/DECISIONS.md`
+under a lock, with automatic supersede only on an explicit change phrase plus a shared scope.
+`NOW.md` is regenerated after each prompt, edit and turn end. New user commands: `decide`,
+`promote`, `now`, `handoff`, `share`, `unshare`. Feature 002's snapshot takes constraints and
+options from the detector instead of its keyword pass. No new dependency.
+
+## Technical Context
+
+**Language/Version**: Rust 1.97, edition 2024 (unchanged)
+
+**Primary Dependencies**: none added; reuses `serde`, `serde_json`, `jiff` and modules from 001
+and 002 (`trail`, `redact`, `paths`, `errlog` lock, `hook`, `state`, `kept`).
+
+**Storage**: Markdown files in `<repo>/.hardcopy/` (DECISIONS.md, DECISIONS.archive.md, NOW.md),
+plus `handoff.json`, a `shared` marker and a `.lock` file in the same folder; one line in
+`<repo>/.git/info/exclude`.
+
+**Testing**: unit tests for the detector, ledger parsing and rendering; binary tests in temporary
+git repositories; a local, untracked labeled fixture measured by a `fixtures detect-eval` command.
+
+**Target Platform**: Windows 11, PowerShell 5.1 and 7.
+
+**Project Type**: CLI and Claude Code hook binary (single project).
+
+**Performance Goals**: no numeric target; Stop reads at most the last 2 MiB of the transcript, and
+hook overhead is re-measured and published.
+
+**Constraints**: hooks exit 0 and never block; ledger writes serialized per repository with the
+2-second bounded lock; NOW.md at most 60 lines; DECISIONS.md at most 200 entries before archiving.
+
+**Scale/Scope**: one ledger per repository; one transcript tail read per turn end.
+
+## Constitution Check
+
+*GATE: passed before Phase 0; re-checked after Phase 1.*
+
+| Principle | How this plan complies |
+|---|---|
+| I. Brief Fidelity | Implements brief sections 3 (detector on UserPromptSubmit and Stop, NOW.md updates on PostToolUse), 4 (NOW.md and DECISIONS.md content and caps) and 5 (free-tier commands). Named deviations, each in the spec's Clarifications: `hardcopy now`/`handoff` CLI now with slash commands in 005; `.git/info/exclude` instead of `.gitignore`; per-repository `share`/`unshare` instead of `install --shared`. `decide --supersedes` stays paid and is not built. |
+| II. Never Block, Fail Visibly | Ledger faults in hooks are shown and logged through 001's wrapper; the trail entry is still recorded. |
+| III. Architecture Limits | Files only; no daemon, database or network. |
+| IV. Declared Write Locations | README: the `<repo>/.hardcopy/` row names every file; the `.gitignore` row becomes `<repo>/.git/info/exclude`. |
+| V. Injected Text Is Reference Data | NOW.md and handoff blocks state they are maintained by Hardcopy, with times and ids; recorded decisions are data. |
+| VI. Capture Trusts Only the User and the Assistant | Detector input: redacted prompts, final messages, and assistant `text` blocks from the transcript; `tool_result` and `tool_use` blocks are never read. |
+| VII. Windows First | Repository discovery handles `.git` files (worktrees) and backslash paths; tests on Windows. |
+| VIII. Tests on Real Payloads | Detector measured on a fixture sampled from real local transcripts; binary tests use 001's recorded payloads. |
+| IX. Free and Paid Boundary | All free tier; the paid `decide --supersedes` is not built. |
+| X. Simplicity | No new crate; one detector shared by the ledger and the snapshot. |
+| XI. Licensing | Phrase design taken from code-decisions (MIT) by its documented description, credited in `docs/provenance.md`; no code copied. |
+| XII. No Telemetry | Nothing sent anywhere. |
+
+No violations; Complexity Tracking is empty.
+
+## Project Structure
+
+### Documentation (this feature)
+
+```text
+specs/003-repo-ledger/
+├── plan.md
+├── research.md
+├── data-model.md
+├── quickstart.md
+├── contracts/
+│   ├── cli.md          # decide, promote, now, handoff, share, unshare
+│   └── hook-io.md      # ledger work in prompt, tool and stop
+└── tasks.md
+```
+
+### Source Code (repository root)
+
+```text
+src/
+├── detect.rs       # new: corroborated decision detector (phrases, technical signal, constraints, hedges, change phrases, why, scope)
+├── ledger.rs       # new: repository discovery, DECISIONS.md parse/append/promote/supersede/archive, NOW.md and handoff, exclude and share
+├── transcript.rs   # new: assistant text blocks of the turn just ended, from the transcript tail
+├── state.rs        # snapshot items take constraints and options from detect.rs
+├── payload.rs      # reads transcript_path
+├── hook.rs         # prompt, tool and stop update the ledger
+└── main.rs         # new user commands
+tests/
+├── ledger.rs       # binary tests in temporary git repositories
+tools/fixtures/src/main.rs  # detect-sample and detect-eval for the local labeled fixture
+```
+
+**Structure Decision**: single project; three new modules with the hook and CLI as thin callers.
+
+## Complexity Tracking
+
+None.
