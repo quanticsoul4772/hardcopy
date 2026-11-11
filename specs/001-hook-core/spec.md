@@ -15,7 +15,7 @@
 - Q: What does purge delete by default? → A: Nothing. Purge requires an explicit scope (one
   session, one working directory, or all) and refuses to run without one. (Parallax: 92 vs 45.)
 - Q: How often is a repeated Hardcopy fault shown in a session? → A: Every time it happens.
-- Q: What happens to older trail data when a trail rotates? → A: Keep five rotated 10 MB files
+- Q: What happens to older trail data when a trail rotates? → A: Keep five rotated 10 MiB files
   per session and delete older ones automatically. (Parallax: 60 vs 55 for keep-until-purged;
   five files scored 74 vs 66 for ten.) Revisit once 001's spikes measure real session sizes.
 - Q: Should uninstall also delete recorded trail data? → A: No. Uninstall removes only the
@@ -24,11 +24,11 @@
 - Q: What does the show command do with no arguments? → A: It lists the current working
   directory's sessions with id, start time and entry count; given a session id, it prints that
   session's trail. (Parallax: 82 vs 55.)
-- Q: Does the check command only report problems, or also fix them? → A: It reports; an
+- Q: Does the `hardcopy doctor` command only report problems, or also fix them? → A: It reports; an
   explicit fix flag repairs only Hardcopy's own hooks block and never edits other settings.
   (Parallax: 88 vs 78.)
 - Q: Does the trail record every prompt in full, or cap very large ones? → A: Prompts over
-  16 KB are stored with their beginning and end kept and the entry marked truncated. The 16 KB
+  16 KiB are stored with their beginning and end kept and the entry marked truncated. The 16 KiB
   size is revisited after 001's spikes measure real prompt sizes. (Parallax: 78 vs 55.)
 - Q: What does install do when the settings file exists but is not valid JSON? → A: It
   changes nothing and reports the file and where parsing failed. (Parallax: 88 vs 34.)
@@ -58,7 +58,7 @@ scored the options:
   (CHK013; 88 vs 42).
 - FR-016 reworded: hooks run in exec form with no shell, verified with Claude Code started from a
   PowerShell 5.1 terminal and a PowerShell 7 terminal (CHK014; 90 vs 55).
-- The 16 KB prompt cap is measured on the final stored text including the truncation marker,
+- The 16 KiB prompt cap is measured on the final stored text including the truncation marker,
   cut on UTF-8 character boundaries (CHK015; 80 vs 68).
 - `purge --dir` matches only the exact normalized directory, not subdirectories (CHK018; 78 vs 70).
 - Deleting the oldest rotated file is documented behavior, not a fault (CHK020; 85 vs 62).
@@ -83,6 +83,54 @@ scored the options:
 - `CLAUDE_CONFIG_DIR` is honored for the settings file when set (CHK043; 92 vs 55).
 - Truncation applies only to the stored copy; later features may run detection on the full
   redacted prompt inside the same hook invocation (CHK049; 82 vs 63).
+
+### Analyze review 2026-11-10
+
+Decisions made by the owner while resolving the `/speckit-analyze` findings, each after Parallax
+scored the options:
+
+- Hook timeouts follow the brief: 5 seconds for SessionStart, UserPromptSubmit and PreToolUse; 10
+  seconds for Stop, PreCompact, PostToolUse and PostCompact (C1; 88 vs 55).
+- Paths are not expanded for environment variables; the brief is amended to drop that step
+  (C2; 83 vs 55).
+- Panics unwind and are caught around every hook invocation, becoming a normal visible fault with
+  exit 0 (C3; 90 vs 45).
+- `docs/provenance.md` is written in this feature (C5; 92 vs 28).
+- Session ids must be 1 to 128 characters of letters, digits, `_` and `-` (F3; 90 vs 55).
+- Show prints local time using the `jiff` crate, added with a Complexity Tracking entry
+  (F4; 68 vs 55).
+- Tests isolate themselves by pointing `USERPROFILE` and `CLAUDE_CONFIG_DIR` at a temporary
+  folder; the product has no test-only switch (F5; 92 vs 45).
+- A live spike early in this feature checks whether async hooks' fault messages reach the session;
+  if not, PostToolUse and PostCompact become synchronous (F6; 88 vs 70).
+- Doctor does not report trail disk usage (F7; 85 vs 50).
+- The cut-off notice uses the fault template with event "earlier event" and kind "cut off before
+  finishing", is logged with kind `cut_off`, and counts under `cut_off`, not `faults`
+  (F8; 78 vs 45).
+- The redaction pattern set is the union of Engram's documented set and the plan's extras
+  (F9; 90 vs 68).
+- Final assistant messages and compaction summaries follow the same 16 KiB stored-text rule as
+  prompts (F12; 85 vs 55).
+- Sizes are binary: 16 KiB, 10 MiB, 1 MiB (F13; 88 vs 66).
+- Gap detection is best effort and the limit is stated (F14; 88 vs 58).
+- Purge deletes in-progress markers in scope only when they are older than 30 seconds
+  (F15; 85 vs 55).
+- The error log is trimmed in place under its lock (F16; 82 vs 70).
+- After install on a missing or empty file, uninstall leaves `{}`; SC-005 lists it as an
+  exception (F19; 88 vs 25).
+- Disk full takes the same path as any write failure and has no separate test (F21; 78 vs 52).
+- Real payloads are recorded with a `record` subcommand of the fixtures helper (F24; 88 vs 34).
+- Doctor reads settings files directly and the HKLM and HKCU policy values through `reg.exe`;
+  server-managed settings are reported as not readable locally (F25; 90 vs 42).
+- The subcommand decides the handler; an unknown subcommand called with a hook payload records
+  nothing and exits 0, and one typed at a terminal is a usage error (F26; 88 vs 47).
+- Several messages in one invocation are joined into one `systemMessage`, one per line
+  (F27; 95 vs 25).
+- Doctor exits 3 for an unreadable settings file and for mixed groups; 1 only when it cannot run
+  (F28; 90 vs 55).
+- Only recording invocations create in-progress markers; `guard` does not, and an invocation
+  without a valid session id creates none (F34; the owner chose this over Parallax's pick, 88,
+  which included `guard`).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -196,18 +244,18 @@ The developer can ask Hardcopy whether it is working and why not, and can remove
 their Claude Code settings exactly as they were apart from Hardcopy's own block.
 
 **Why this priority**: Windows hook setups fail in ways that are invisible from inside a session;
-a check command turns those into named problems. Clean removal is part of earning trust.
+a `hardcopy doctor` command turns those into named problems. Clean removal is part of earning trust.
 
-**Independent Test**: run the check command on a correct install, then on installs broken in
+**Independent Test**: run the `hardcopy doctor` command on a correct install, then on installs broken in
 known ways (hooks disabled, managed-only hooks, block missing) and confirm each problem is named;
 run uninstall and compare the settings file to its pre-install state.
 
 **Acceptance Scenarios**:
 
-1. **Given** a correct install, **When** the developer runs the check command, **Then** it
+1. **Given** a correct install, **When** the developer runs the `hardcopy doctor` command, **Then** it
    reports the install as working and shows where to look in Claude Code's own debug output.
 2. **Given** a settings condition that stops hooks from running (all hooks disabled, or only
-   managed hooks allowed), **When** the check command runs, **Then** it names the condition and
+   managed hooks allowed), **When** the `hardcopy doctor` command runs, **Then** it names the condition and
    the setting that causes it.
 3. **Given** Hardcopy is installed alongside other hooks and settings, **When** the developer runs
    uninstall, **Then** only Hardcopy's block is removed and every other setting is unchanged.
@@ -215,7 +263,7 @@ run uninstall and compare the settings file to its pre-install state.
    still hold exactly one Hardcopy block.
 5. **Given** Hardcopy is not installed, **When** the developer runs uninstall, **Then** nothing
    changes, it says there was nothing to remove, and it exits with the success code.
-6. **Given** the settings file cannot be read, **When** the developer runs the check command,
+6. **Given** the settings file cannot be read, **When** the developer runs the `hardcopy doctor` command,
    **Then** it names the file and the OS error as a problem and exits with the problems-found
    code.
 
@@ -232,7 +280,8 @@ run uninstall and compare the settings file to its pre-install state.
   prefix.
 - Claude Code sends an event name or field Hardcopy does not know.
 - The Stop event fires again while a Stop continuation is already active.
-- The disk is full or the trail reaches its size cap mid-session.
+- The disk is full or the trail reaches its size cap mid-session. (Disk full takes the same
+  path as any other write failure in FR-006 and FR-007.)
 - Uninstall runs when Hardcopy was never installed, or after the settings file was edited by hand.
 - Git Bash is absent, so Claude Code runs without its Bash tool.
 
@@ -246,13 +295,13 @@ run uninstall and compare the settings file to its pre-install state.
   and MUST be safe to run more than once. A missing or empty settings file MUST be treated as
   empty settings. If the settings file exists but is not valid JSON, install MUST change nothing
   and MUST report the file and where parsing failed. Matcher groups that mix Hardcopy's commands
-  with other commands MUST NOT be edited; the check command reports them. The settings file is
+  with other commands MUST NOT be edited; the `hardcopy doctor` command reports them. The settings file is
   `settings.json` in `CLAUDE_CONFIG_DIR` when that variable is set, otherwise in `~/.claude`;
-  install and the check command print which file they used.
+  install and the `hardcopy doctor` command print which file they used.
 - **FR-002**: The uninstall command MUST remove exactly Hardcopy's block and nothing else. It
   MUST NOT delete recorded data, and MUST print where that data is and the purge command that
   deletes it.
-- **FR-002a**: Install, uninstall and the check command's fix flag MUST write the settings file
+- **FR-002a**: Install, uninstall and the `hardcopy doctor` command's fix flag MUST write the settings file
   atomically: the new content goes to a temporary file in the same folder, which is then renamed
   over the settings file. Each MUST record the file's content hash when reading it and re-read it
   just before the rename; if it changed, the edit starts over once, and if it changed again the
@@ -262,33 +311,36 @@ run uninstall and compare the settings file to its pre-install state.
   time, event, session, normalized working directory and the event's content: prompt text;
   edited file path with fingerprints of removed and added lines; final assistant message;
   compaction trigger; compaction summary; session start source. Write calls record the file path
-  and fingerprints of the written lines as added lines. A prompt over 16 KB MUST be stored with
-  its beginning and end kept and the entry marked truncated; the 16 KB limit applies to the final
+  and fingerprints of the written lines as added lines. A prompt over 16 KiB MUST be stored with
+  its beginning and end kept and the entry marked truncated; the 16 KiB limit applies to the final
   stored text including the truncation marker, and cuts fall on UTF-8 character boundaries.
   Truncation applies only to the stored copy; later features may read the full redacted prompt
   inside the same hook invocation. When Stop fires while a Stop continuation is already active,
-  nothing is recorded. An event name Hardcopy does not know records nothing and shows nothing; a
-  payload without `session_id` is a fault.
+  nothing is recorded. The subcommand Claude Code passes decides the handler; an unknown
+  subcommand called with a hook payload on stdin records nothing and shows nothing, and one typed
+  at a terminal is a usage error. A payload without `session_id` is a fault. The same 16 KiB
+  stored-text rule applies to final assistant messages and compaction summaries.
 - **FR-004**: Hardcopy MUST NOT record tool output (results of reads, commands or web fetches).
 - **FR-005**: Before anything is written to the trail or the error log, Hardcopy MUST redact
   known secret patterns and high-entropy strings; the README MUST state that redaction is
-  best-effort. The known pattern set is the list recorded in `plan.md` ("Redaction") and repeated
-  in the README.
+  best-effort. The known pattern set is the list recorded in `plan.md` ("Redaction"), which covers
+  Engram's documented set, and is repeated in the README.
 - **FR-006**: Every Hardcopy invocation MUST end in a non-blocking success outcome, including on
-  malformed input and on Hardcopy's own faults; it MUST NOT block a tool call, prompt or
-  compaction.
+  malformed input, on Hardcopy's own faults and on a panic, which is caught and handled as a
+  fault; it MUST NOT block a tool call, prompt or compaction.
 - **FR-007**: Hardcopy's own faults MUST be shown to the developer in the session and written to
   the error log, every time the fault happens, including when a broken install faults on every
   event; the owner accepted that noise (Clarifications). The message MUST contain only the event,
   the fault kind, the OS error message after redaction, and the error log path; it MUST NOT
-  contain prompt, message or summary text.
+  contain prompt, message or summary text. When one invocation has several messages, they are
+  joined into one message, one per line.
 - **FR-008**: Hardcopy MUST read its input as raw bytes and MUST replace invalid UTF-8 rather than
   fail.
 - **FR-009**: Hardcopy MUST normalize paths so the same directory is recognized across
   backslash, forward-slash, Git Bash and `\\?\` forms, including paths with spaces and non-ASCII
-  characters.
-- **FR-010**: The trail MUST rotate when it reaches 10 MB; Hardcopy MUST keep the five most
-  recent rotated files per session and delete older ones. The error log MUST be capped at 1 MB.
+  characters. Environment variables in paths are not expanded.
+- **FR-010**: The trail MUST rotate when an append would take the active file past 10 MiB; Hardcopy MUST keep the five most
+  recent rotated files per session and delete older ones. The error log MUST be capped at 1 MiB.
   Concurrent Hardcopy processes writing the same trail, including during rotation, MUST NOT
   interleave, corrupt or lose entries. Deleting the oldest rotated file is documented behavior,
   not a fault; the README states it.
@@ -297,11 +349,16 @@ run uninstall and compare the settings file to its pre-install state.
   skipped.
 - **FR-010b**: After one or more faults for a session, the first successful write MUST also
   append a gap entry recording that events were missed and the time span, found by reading the
-  error log for that session's faults newer than the last trail entry.
-- **FR-010c**: Each hook invocation MUST mark itself as in progress for the duration of its work.
-  A marker older than 30 seconds belongs to an invocation that was cut off; the invocation that
-  finds it MUST show a fault saying an earlier event was cut off, count it in the gap entry, and
-  remove the marker.
+  error log for that session's faults newer than the last trail entry. Detection is best effort:
+  faults that could not be logged, or whose log lines were trimmed, leave no gap entry, and the
+  README states this. Faults before a session's first entry produce a gap entry starting at the
+  first fault.
+- **FR-010c**: Each recording hook invocation with a valid session id MUST mark itself as in
+  progress for the duration of its work; `guard` and invocations without a valid session id do
+  not. A marker older than 30 seconds belongs to an invocation that was cut off; the invocation
+  that finds it MUST show the fault template with event "earlier event" and kind "cut off before
+  finishing", log it with kind `cut_off`, count it in the gap entry under `cut_off` (not
+  `faults`), and remove the marker.
 - **FR-011**: With no arguments, the show command MUST list the current working directory's
   sessions with id, start time and entry count. Given a session id, it MUST print one line per
   entry: local time, event, and either a summary of at most 80 characters of the entry's text or
@@ -310,25 +367,31 @@ run uninstall and compare the settings file to its pre-install state.
   directory, or all), MUST delete exactly the data in that scope, and MUST delete nothing when no
   scope is given. A directory scope matches only that exact normalized directory, not its
   subdirectories. For each session in scope, purge deletes the active and rotated trail files,
-  and the lock file only when no process holds it.
-- **FR-013**: The check command MUST report whether Hardcopy's block is present and current
+  the lock file only when no process holds it, and in-progress markers older than 30 seconds.
+- **FR-013**: The `hardcopy doctor` command MUST report whether Hardcopy's block is present and current
   (every group matches exactly what this binary's install would write),
   whether any Claude Code settings layer (managed, user, project or local) disables hooks or
   allows only managed hooks, saying when the setting comes from organization-managed settings
   the developer cannot change locally, whether Git Bash is present, which
   PowerShell versions are available, and what to look for in Claude Code's debug output. It
   MUST change nothing unless run with an explicit fix flag, which repairs only Hardcopy's own
-  hooks block; it MUST NOT edit any other setting.
+  hooks block; it MUST NOT edit any other setting. It reads the user, project and local settings
+  files and the managed file and drop-in folder directly, and the HKLM and HKCU policy values
+  through `reg.exe`; it says that server-managed settings cannot be read locally and points to
+  `/status`. An unreadable settings file and mixed groups are problems found.
 - **FR-014**: Hardcopy MUST write only to the locations listed in the README's "What it writes"
   section.
 - **FR-015**: Hardcopy MUST NOT run a resident process, make network calls, call a model, use a
   database, or report usage anywhere. CI MUST enforce this statically: networking crates are
   banned in `deny.toml` and `std::net` is a disallowed type for the hardcopy crate.
 - **FR-016**: Hooks run in exec form with no shell. They MUST work when Claude Code is started
-  from a PowerShell 5.1 terminal and from a PowerShell 7 terminal, with Git Bash present; the
-  no-Git-Bash case is verified before release.
+  from a PowerShell 5.1 terminal and from a PowerShell 7 terminal, with Git Bash present. The
+  no-Git-Bash case is verified before each release and is delivered by feature 005.
 - **FR-017**: Trail and error log files rely on the user profile folder's default permissions;
   the README MUST state this.
+- **FR-018**: A session id MUST be 1 to 128 characters drawn from letters, digits, `_` and `-`.
+  On a hook path any other value is a fault and nothing is written; for show and purge it is a
+  usage error.
 
 ### Key Entities
 
@@ -357,14 +420,15 @@ run uninstall and compare the settings file to its pre-install state.
 - **SC-004**: Every planted sample from the known secret pattern set is absent from the trail.
   Samples are committed synthetic values in `tests/fixtures/secrets/`: documented example keys or
   deliberately invalid values shaped like each pattern, never real credentials.
+- **SC-005**: After install followed by uninstall, the settings file is byte-identical to its
+  pre-install content, except that an empty `hooks` object or empty event array present before
+  install is removed, and that a settings file that was missing or empty before install is left
+  as `{}`.
+- **SC-006**: Hook overhead per event is measured on Windows 11 and published in the README. No
+  numeric target is set; the published measurement is the criterion.
 - **SC-007**: Redaction changes none of the committed known non-secrets (git SHAs, UUIDs, SHA-256
   digests, file paths) in `tests/fixtures/secrets/`; the entropy threshold is tuned until this
   holds.
-- **SC-005**: After install followed by uninstall, the settings file is byte-identical to its
-  pre-install content, except that an empty `hooks` object or empty event array present before
-  install is removed.
-- **SC-006**: Hook overhead per event is measured on Windows 11 and published in the README. No
-  numeric target is set; the published measurement is the criterion.
 
 ## Assumptions
 
@@ -378,6 +442,8 @@ run uninstall and compare the settings file to its pre-install state.
   in this spec.
 - CI running the constitution's quality gate, the payload scrubber script and the fixture leak
   check are delivered with this feature (spec-kit plan, feature 001).
-- Because older rotated files are deleted, a session longer than about 60 MB of trail loses its
+- Because older rotated files are deleted, a session longer than about 60 MiB of trail loses its
   earliest entries; the reversion warning (feature 004) cannot see edits from that deleted part.
+- Whether a fault message from an async hook reaches the session is unverified; an early live
+  spike in this feature decides whether PostToolUse and PostCompact stay async.
 

@@ -47,7 +47,7 @@ a minor source; the final message carries most decisions.
 | Decisions found in final messages | 1,445 |
 | Turns whose only decision was mid-turn | 204 (2.5% of turns) |
 
-The same scan measured prompt sizes, which bears on the 16 KB cap chosen in the spec:
+The same scan measured prompt sizes, which bears on the 16 KiB cap chosen in the spec:
 
 | Measure | Value |
 |---|---|
@@ -55,11 +55,11 @@ The same scan measured prompt sizes, which bears on the 16 KB cap chosen in the 
 | Median | 94 bytes |
 | p95 | 8,686 bytes |
 | Max | 296,867 bytes |
-| Over 16 KB | 79 (0.7%) |
+| Over 16 KiB | 79 (0.7%) |
 
-Transcript file sizes across 4,392 files: median 0.46 MB, p95 1.7 MB, 9 files over 60 MB.
+Transcript file sizes across 4,392 files: median 0.46 MB, p95 1.7 MB, 9 files over 60 MiB.
 Transcripts include tool output, which the trail never stores, so trails are smaller still. Five
-rotated 10 MB files per session should almost never delete anything.
+rotated 10 MiB files per session should almost never delete anything.
 
 **Caveat**: the trigger list is the research list, not a tuned detector; feature 003 builds the
 labeled fixture and reports real precision and recall.

@@ -48,7 +48,10 @@ For each event, one matcher group appended to that event's array, creating the a
 
 - `matcher` is omitted for events without one (UserPromptSubmit, Stop, PreCompact, PostCompact)
   and is `startup|resume|clear|compact` for SessionStart.
-- PostToolUse and PostCompact hooks carry `"async": true` and `"timeout": 10`.
+- Timeouts follow the brief: `"timeout": 5` for SessionStart, UserPromptSubmit and PreToolUse;
+  `"timeout": 10` for Stop, PreCompact, PostToolUse and PostCompact.
+- PostToolUse and PostCompact hooks carry `"async": true`, unless the async-message spike shows
+  their fault messages do not reach the session, in which case they become synchronous.
 - No `shell` field.
 
 ## Identification
@@ -69,3 +72,5 @@ Groups that mix Hardcopy and other commands are never edited; doctor reports the
 - Known exception: an event array or `hooks` object that was already empty before install is
   also removed by uninstall, because uninstall keeps no record of the earlier file. Tests cover
   this case and the README states it.
+- Known exception: when the settings file was missing or empty before install, uninstall leaves
+  `{}` (spec SC-005).

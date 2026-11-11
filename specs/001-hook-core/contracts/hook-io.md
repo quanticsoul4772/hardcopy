@@ -24,7 +24,13 @@ argument and the event payload as JSON on stdin.
   `compact_summary`.
 - Unknown fields are ignored. A missing required field is a fault, not a crash; a missing
   `session_id` is always a fault.
-- An event name Hardcopy does not know records nothing and prints nothing.
+- The subcommand decides the handler; `hook_event_name` is not used to choose it. An unknown
+  subcommand whose stdin is a JSON object with `hook_event_name` records nothing, prints nothing
+  and exits 0; an unknown subcommand typed at a terminal is a usage error (exit 2).
+- `session_id` must be 1 to 128 characters of letters, digits, `_` and `-`; anything else is a
+  fault and nothing is written.
+- Recording subcommands with a valid session id create their in-progress marker first; `guard`
+  creates none.
 - `tool_response` is never read (spec FR-004).
 - Stop with `stop_hook_active` true records nothing and exits.
 
@@ -41,14 +47,24 @@ argument and the event payload as JSON on stdin.
   error log path; never prompt, message or summary text. The same fault is appended to the error
   log with the session id. This happens every time the fault occurs (spec Clarifications).
 - **Cut-off case**: when an invocation finds another invocation's in-progress marker older than
-  30 seconds, it outputs the same JSON shape with the message "Hardcopy found an earlier event that
-  was cut off before it finished", then continues its own work.
+  30 seconds, it outputs the fault template with event "earlier event" and kind "cut off before
+  finishing" and no OS error ("Hardcopy could not record earlier event: cut off before finishing.
+  Details in <data>\\errors.log."); it is logged with kind `cut_off`, and the invocation continues
+  its own work.
+- **Several messages**: when one invocation has more than one message (for example a cut-off
+  notice and its own fault), they are joined into one `systemMessage`, one per line, so stdout
+  stays a single JSON object.
+- **Panics**: the release build unwinds on panic and every hook invocation runs inside
+  `catch_unwind`; a caught panic is handled as a fault with kind "internal error".
 - **Recovery**: the first successful write after faults appends a `gap` entry before the event's
   own entry; nothing extra is printed.
-- Never exit code 2, never `permissionDecision`, never any other non-zero exit (constitution II).
+- A hook invocation never exits 2, never emits `permissionDecision`, and never exits with any
+  other non-zero code (constitution II). Exit 2 for an unknown subcommand applies only when it is
+  typed at a terminal without a hook payload.
 - Nothing else is ever printed to stdout, because Claude Code reads stdout as JSON.
 
 ## Timing
 
-Timeouts in the hooks block: 5 seconds for sync hooks, 10 seconds for async. The trail lock waits
+Timeouts in the hooks block follow the brief: 5 seconds for SessionStart, UserPromptSubmit and
+PreToolUse; 10 seconds for Stop, PreCompact, PostToolUse and PostCompact. The trail lock waits
 at most 2 seconds, leaving the rest of the budget for parsing and writing.

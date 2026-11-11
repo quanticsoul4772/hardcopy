@@ -20,7 +20,7 @@ This is the only list of places Hardcopy writes. Code writes nowhere else, and a
 | `<repo>/.hardcopy/` | NOW.md, DECISIONS.md, DECISIONS.archive.md | Free |
 | `<repo>/.gitignore` | One `.hardcopy/` line, added by `install` unless `--shared` | Free |
 | `~/.claude/settings.json`, or `settings.json` in `CLAUDE_CONFIG_DIR` when set | Hardcopy's own marked hooks block, added by `install` and removed by `uninstall` | Free |
-| `settings.json.hardcopy-tmp` beside that settings file | A temporary copy that exists only while install or uninstall writes the settings file, then replaces it | Free |
+| `settings.json.hardcopy-tmp` beside that settings file | A temporary copy that exists only while install, uninstall or `doctor --fix` writes the settings file, then replaces it | Free |
 | `%LOCALAPPDATA%\hardcopy\` | The binary, placed by the paid installer | Paid |
 
 Hardcopy never writes `CLAUDE.md`, `MEMORY.md`, any other settings key, or your source files.
@@ -33,5 +33,9 @@ Hardcopy never writes `CLAUDE.md`, `MEMORY.md`, any other settings key, or your 
 - If Claude Code rewrites its settings file in the instant between install's last check and its
   write, that change can be lost.
 - Hardcopy sends nothing anywhere: no telemetry, no network calls.
+- When Hardcopy fails to record events, the next successful write adds a gap entry, but only if
+  the failure could be written to the error log; failures that could not be logged leave no gap
+  entry.
+- If install created the settings file, uninstall leaves it as `{}`.
 
 Hardcopy is an independent project and is not affiliated with or endorsed by Anthropic.

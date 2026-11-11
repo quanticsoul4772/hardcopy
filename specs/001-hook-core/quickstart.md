@@ -1,7 +1,7 @@
 # Quickstart: Hook Core
 
 How to build feature 001 and check it against the spec on Windows 11. Run from the repository
-root in PowerShell 5.1 and again in PowerShell 7.
+root in a PowerShell 5.1 terminal and again in a PowerShell 7 terminal.
 
 ## Build and gate
 
@@ -10,25 +10,37 @@ cargo fmt --all -- --check
 cargo clippy --all-targets --all-features -- -W clippy::all -W clippy::pedantic -W clippy::nursery -D warnings
 cargo test
 cargo deny check
+cargo run -p fixtures -- leak-check
 cargo build --release
 ```
 
-## Install and record (User Story 1, SC-001)
+## Install (SC-001)
+
+The settings file is `settings.json` in `$env:CLAUDE_CONFIG_DIR` when that is set, otherwise in
+`$HOME\.claude`. Save a copy first if it exists:
 
 ```powershell
-Copy-Item $HOME\.claude\settings.json $env:TEMP\settings.before.json
-.\target\release\hardcopy.exe install
+$settings = if ($env:CLAUDE_CONFIG_DIR) { Join-Path $env:CLAUDE_CONFIG_DIR 'settings.json' } else { "$HOME\.claude\settings.json" }
+if (Test-Path $settings) { Copy-Item $settings $env:TEMP\settings.before.json }
+Measure-Command { .\target\release\hardcopy.exe install }
+```
+
+Expected: install prints the settings file it used and finishes in under one minute.
+
+## Record a session (User Story 1)
+
+```powershell
 claude -p "reply with the single word ok"
 .\target\release\hardcopy.exe show
 ```
 
-Expected: `show` lists one session for this directory with its entry count. Time from `install`
-to the first entry is under one minute. `claude -p` bills whichever account the environment
-selects; with `ANTHROPIC_API_KEY` set, that is the API key, not the claude.ai plan.
+Expected: `show` lists one session for this directory with its entry count. `claude -p` bills
+whichever account the environment selects; with `ANTHROPIC_API_KEY` set, that is the API key, not
+the claude.ai plan.
 
 ## Secrets are redacted (SC-004)
 
-Send a prompt containing a planted test secret from the test pattern set, then:
+Send a prompt containing a planted test secret from `tests/fixtures/secrets/`, then:
 
 ```powershell
 .\target\release\hardcopy.exe show <session-id>
@@ -39,18 +51,20 @@ Expected: a redaction marker where the secret was; the secret text appears nowhe
 
 ## Faults are visible and never block (User Story 2, SC-002, SC-003)
 
-Make the trail folder read-only, run a session that edits a file, then restore it:
+Deny write access to the trail folder, run a session that edits a file, then restore access.
+(`attrib +R` does not stop new files being created in a folder, so an ACL deny is used.)
 
 ```powershell
-attrib +R $HOME\.hardcopy\trail
+icacls $HOME\.hardcopy\trail /deny "${env:USERNAME}:(W)"
 claude
 # in the session: ask for a one-line edit to a scratch file
-attrib -R $HOME\.hardcopy\trail
+icacls $HOME\.hardcopy\trail /remove:d $env:USERNAME
 Get-Content $HOME\.hardcopy\errors.log -Tail 5
 ```
 
-Expected: the edit happens, a "Hardcopy could not record this event" message appears in the
-session for each event, and the error log has matching entries.
+Expected: the edit happens, a message of the form "Hardcopy could not record <event>: <fault
+kind> (<OS error message>). Details in ...\errors.log." appears in the session for each event,
+and the error log has matching entries.
 
 ## Purge needs a scope (User Story 3)
 
@@ -65,7 +79,7 @@ session for each event, and the error log has matching entries.
 ```powershell
 .\target\release\hardcopy.exe doctor
 .\target\release\hardcopy.exe uninstall
-fc.exe /b $HOME\.claude\settings.json $env:TEMP\settings.before.json
+if (Test-Path $env:TEMP\settings.before.json) { fc.exe /b $settings $env:TEMP\settings.before.json }
 ```
 
 Expected: doctor reports no problems on a correct install; uninstall prints where the data is and
