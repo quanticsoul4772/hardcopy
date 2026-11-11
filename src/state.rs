@@ -132,7 +132,10 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
             "prompt" => {
                 let text = e["prompt"]["text"].as_str().unwrap_or_default();
                 sentences.extend(keyword_items(text, Source::Prompt, ts));
-                latest_prompt = Some((text.to_string(), ts.to_string()));
+                // A slash command such as /hardcopy:now runs a command; it is not a task.
+                if !text.trim_start().starts_with('/') {
+                    latest_prompt = Some((text.to_string(), ts.to_string()));
+                }
             }
             "stop" => {
                 let text = e["message"]["text"].as_str().unwrap_or_default();
@@ -488,6 +491,17 @@ mod tests {
             (n[0].text.as_str(), n[0].source),
             ("Fix the parser", Source::Prompt)
         );
+    }
+
+    #[test]
+    fn a_slash_command_prompt_is_not_the_next_task() {
+        let items = from_entries(&[
+            prompt("t1", "Fix the parser"),
+            prompt("t2", "/hardcopy:now"),
+        ]);
+        let n = of(&items, Kind::Next);
+        assert_eq!(n.len(), 1);
+        assert_eq!(n[0].text, "Fix the parser");
     }
 
     #[test]

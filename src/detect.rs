@@ -118,7 +118,13 @@ pub fn sentences(text: &str) -> Vec<String> {
 /// Every decision and constraint in `text`, one per sentence, in order.
 #[must_use]
 pub fn detect(text: &str) -> Vec<Detected> {
-    let sentences = crate::state::sentences(text);
+    // Whole lines, before sentence splitting separates the id from its sentence.
+    let text: String = text
+        .lines()
+        .filter(|l| !is_ledger_line(l))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let sentences = crate::state::sentences(&text);
     // Two different commitment phrases anywhere in the message corroborate each other (FR-001).
     let mut seen: Vec<&str> = Vec::new();
     for s in &sentences {
@@ -246,6 +252,15 @@ fn why(sentence: &str) -> Option<String> {
         })
 }
 
+/// Whether a line ends with a ledger id such as `(D-014)`: a line of NOW.md or a handoff block
+/// that Hardcopy wrote and the assistant echoed, already in the ledger.
+fn is_ledger_line(line: &str) -> bool {
+    line.trim_end()
+        .strip_suffix(')')
+        .and_then(|s| s.rsplit_once("(D-"))
+        .is_some_and(|(_, id)| id.len() >= 3 && id.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// Lowercased text with typographic apostrophes made plain, so "Don’t" matches "don't".
 fn fold(text: &str) -> String {
     text.to_lowercase().replace('\u{2019}', "'")
@@ -364,6 +379,19 @@ mod tests {
         assert!(detect("Should we use `sqlx` here?").is_empty());
         assert!(detect("The build finished in 4 minutes.").is_empty());
         assert!(detect("").is_empty());
+    }
+
+    #[test]
+    fn hardcopys_own_listings_are_not_recorded_again() {
+        // The assistant echoing NOW.md or a handoff block must not feed the ledger back to itself.
+        for text in [
+            "- Never add new dependencies. (D-001)",
+            "- - Never add new dependencies. (D-002)",
+            "- Let's use `sqlx` for the queue. (D-014)",
+        ] {
+            assert!(detect(text).is_empty(), "{text}");
+        }
+        assert_eq!(one("Never add new dependencies.").kind, Kind::Constraint);
     }
 
     #[test]

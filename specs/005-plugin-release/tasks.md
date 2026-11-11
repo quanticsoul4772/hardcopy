@@ -46,7 +46,7 @@ publishes a release (spec Clarifications).
 - [x] T008 [US1] Implement the double-registration check in `src/doctor.rs`; pass T006
 - [x] T009 [US1] Write `scripts/package.ps1` (`-Exe`, `-Version`, `-ZipUrl`, `-Out`): builds the Windows zip (binary, README.md, LICENSE, THIRD_PARTY_NOTICES.md) and its SHA-256, renders `marketplace/` with the version and the binary under `plugins/hardcopy/scripts/`, plus README.md, LICENSE and THIRD_PARTY_NOTICES.md in the plugin, and renders `bucket/hardcopy.json` with the version, `-ZipUrl` and the hash (contracts/packaging.md); works in PowerShell 5.1 and 7
 - [x] T010 [US1] Test in `tests/packaging.rs` (Windows, skipped with a message only when `pwsh`/`powershell` is missing, never silently): run `package.ps1` against the debug binary into a temp folder; check the zip's four files, the hash line, the plugin version, the binary's presence, no top-level `bin/`, and run `claude plugin validate` on the plugin when `claude` is on PATH, requiring "Validation passed" with no warnings
-- [ ] T011 [US1] Verify locally from PowerShell 5.1 and 7 (Git Bash present): add the rendered marketplace in an isolated profile, install the plugin, run one headless Haiku session in a scratch repository, check the trail under `%USERPROFILE%\.hardcopy`, run `/hardcopy:now` and `/hardcopy:handoff "Release check"`, and record results in `research.md`. Bills the account: ask the owner first
+- [x] T011 [US1] Verify locally from PowerShell 5.1 and 7 (Git Bash present): add the rendered marketplace in an isolated profile, install the plugin, run one headless Haiku session in a scratch repository, check the trail under `%USERPROFILE%\.hardcopy`, run `/hardcopy:now` and `/hardcopy:handoff "Release check"`, and record results in `research.md`. Bills the account: ask the owner first
 
 ---
 
@@ -69,7 +69,7 @@ publishes a release (spec Clarifications).
 
 - [x] T014 [US3] Add job `install-matrix` to `release.yml` (tags and `workflow_dispatch`): on `windows-latest`, build release, run `package.ps1` with `-ZipUrl http://localhost:8765/<zip>`, serve the folder with `python -m http.server 8765`, install Scoop, `scoop install` the rendered manifest and run `hardcopy install` from PowerShell 5.1 and 7, timing each; then rename `C:\Program Files\Git`, confirm `bash` is gone, run `cargo test`, install Claude Code with npm, and run one headless Haiku session with `ANTHROPIC_API_KEY` from the repository secret against the plugin and against the settings install, checking the trail each time; fail when the secret is missing (research R6, R7)
 - [ ] T015 [US3] Give the owner the exact command to store the key (`gh secret set ANTHROPIC_API_KEY --repo quanticsoul4772/hardcopy`, which prompts for the value), then run `install-matrix` by `workflow_dispatch` and record the 12 matrix cells and timings in `research.md` (SC-001, SC-004). Bills the account: ask the owner first
-- [ ] T016 [US3] Verify the archive path locally from PowerShell 5.1 and 7: expand the zip, check the SHA-256 against the package output, run `hardcopy install` in an isolated profile, run one headless session, time it, record in `research.md`. Bills the account: ask with T011
+- [x] T016 [US3] Verify the archive path locally from PowerShell 5.1 and 7: expand the zip, check the SHA-256 against the package output, run `hardcopy install` in an isolated profile, run one headless session, time it, record in `research.md`. Bills the account: ask with T011
 
 ---
 

@@ -79,3 +79,27 @@ step that needs Git must be reordered before it.
 **Decision**: `.github/ISSUE_TEMPLATE/paid-waitlist.yml`, title "Join the paid waitlist", label
 `waitlist`, with checkboxes for the four paid features of brief section 5 and an optional comment.
 It collects no email. It goes live when the repository is made public.
+
+## T011 and T016: Local install cells (Git Bash present)
+
+**Result** (2026-11-11, Claude Code 2.1.322, Haiku, isolated `USERPROFILE` and
+`CLAUDE_CONFIG_DIR`, release build packaged by `scripts/package.ps1`, run with
+`scripts/install-check.ps1`): all four cells pass.
+
+| Cell | Seconds to the first recorded prompt |
+|---|---|
+| PowerShell 5.1, plugin | 5.1 |
+| PowerShell 7, plugin | 5.0 |
+| PowerShell 5.1, archive | 3.9 |
+| PowerShell 7, archive | 4.0 |
+
+`/hardcopy:now` printed NOW.md and `/hardcopy:handoff Release check` printed the phase line and
+the block and wrote both to NOW.md. The first run showed two bugs from features 002 and 003, fixed
+test first in this feature: the assistant echoing NOW.md made the Stop hook record each listed
+constraint again ("- Never add new dependencies. (D-001)" became D-002, then D-003), and a slash
+command prompt became the next task. Lines ending in a ledger id are now skipped by the detector,
+and prompts starting with `/` are not taken as the next task; the rerun recorded one constraint.
+
+Windows PowerShell 5.1 started from PowerShell 7 inherits PowerShell 7's module path, so
+`Get-FileHash` and `Expand-Archive` fail to load there; the scripts use .NET for hashing and
+unzipping. A user who starts Windows PowerShell 5.1 directly is not affected.

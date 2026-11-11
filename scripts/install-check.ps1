@@ -58,7 +58,9 @@ switch ($Path) {
         $zip = Get-ChildItem $Dist -Filter 'hardcopy-*-x86_64-pc-windows-msvc.zip' | Select-Object -First 1
         $expected = ((Get-Content -Raw (Join-Path $Dist 'bucket\hardcopy.json')) | ConvertFrom-Json).architecture.'64bit'.hash
         if ((Get-Sha256 $zip.FullName) -ne $expected) { throw "SHA-256 of $($zip.Name) does not match" }
-        Expand-Archive $zip.FullName "$root\bin"
+        # .NET directly: Expand-Archive fails to load in Windows PowerShell 5.1 started from 7.
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [IO.Compression.ZipFile]::ExtractToDirectory($zip.FullName, "$root\bin")
         $exe = "$root\bin\hardcopy.exe"
     }
 }
