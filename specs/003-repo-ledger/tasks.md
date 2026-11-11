@@ -47,13 +47,13 @@ samples stay split so `tests/no_secrets.rs` passes.
 
 ## Phase 3: User Story 1 - Decisions are recorded (Priority: P1)
 
-- [ ] T011 [P] [US1] Binary tests in `tests/ledger.rs`: in a git repository, a `prompt` carrying a corroborated decision, a constraint, a hedged proposal and a casual phrase appends exactly three entries with `by: user` and the right statuses; a `stop` with a decision in `last_assistant_message` and another in a synthetic transcript's mid-turn text appends both with `by: assistant`; a change phrase sharing a scope supersedes the earlier entry; a planted secret sample never reaches DECISIONS.md; outside a repository nothing is written under the folder; `.git/info/exclude` gains `.hardcopy/` on first creation; with `.hardcopy/` denied by ACL, each of `prompt`, `tool` and `stop` exits 0, shows and logs the fault, and still records its trail entry; parallel prompts lose no entry
-- [ ] T012 [US1] Read `transcript_path` in `src/payload.rs` and wire detection into `prompt` and `stop` in `src/hook.rs` to pass T011
+- [x] T011 [P] [US1] Binary tests in `tests/ledger.rs`: in a git repository, a `prompt` carrying a corroborated decision, a constraint, a hedged proposal and a casual phrase appends exactly three entries with `by: user` and the right statuses; a `stop` with a decision in `last_assistant_message` and another in a synthetic transcript's mid-turn text appends both with `by: assistant`; a change phrase sharing a scope supersedes the earlier entry; a planted secret sample never reaches DECISIONS.md; outside a repository nothing is written under the folder; `.git/info/exclude` gains `.hardcopy/` on first creation; with `.hardcopy/` denied by ACL, each of `prompt`, `tool` and `stop` exits 0, shows and logs the fault, and still records its trail entry; parallel prompts lose no entry
+- [x] T012 [US1] Read `transcript_path` in `src/payload.rs` and wire detection into `prompt` and `stop` in `src/hook.rs` to pass T011
 
 ## Phase 4: User Story 2 - NOW.md (Priority: P1)
 
-- [ ] T013 [P] [US2] Binary tests in `tests/ledger.rs`: after a prompt, an edit and a turn end with an open checkbox, NOW.md shows the pointer line, the next task, both edited files and the ratified constraints, within 60 lines; a long session stays within 60 lines with the next task kept
-- [ ] T014 [US2] Regenerate NOW.md from `prompt`, `tool` and `stop` in `src/hook.rs` to pass T013
+- [x] T013 [P] [US2] Binary tests in `tests/ledger.rs`: after a prompt, an edit and a turn end with an open checkbox, NOW.md shows the pointer line, the next task, both edited files and the ratified constraints, within 60 lines; a long session stays within 60 lines with the next task kept
+- [x] T014 [US2] Regenerate NOW.md from `prompt`, `tool` and `stop` in `src/hook.rs` to pass T013
 
 ## Phase 5: User Story 3 - The developer steers the ledger (Priority: P2)
 

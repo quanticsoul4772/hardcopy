@@ -1,0 +1,328 @@
+//! Feature 003 binary tests: hooks recording decisions to DECISIONS.md and keeping NOW.md current,
+//! in a temporary repository with a temporary `USERPROFILE`.
+
+use serde_json::{Value, json};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+fn temp(name: &str) -> PathBuf {
+    static N: AtomicU32 = AtomicU32::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "hardcopy-ledger-it-{name}-{}-{}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::SeqCst)
+    ));
+    // Windows reuses process ids: start from an empty folder.
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp");
+    dir
+}
+
+/// A home folder and a repository (a `.git` folder with `info/`).
+fn setup() -> (PathBuf, PathBuf) {
+    let home = temp("home");
+    let repo = temp("repo");
+    std::fs::create_dir_all(repo.join(".git").join("info")).expect(".git");
+    (home, repo)
+}
+
+fn run(home: &Path, sub: &str, payload: &Value) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_hardcopy"))
+        .arg(sub)
+        .env("USERPROFILE", home)
+        .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn");
+    let _ = child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(payload.to_string().as_bytes());
+    let out = child.wait_with_output().expect("wait");
+    assert_eq!(out.status.code(), Some(0), "{sub} exit code");
+    out
+}
+
+fn cwd(repo: &Path) -> String {
+    repo.display().to_string()
+}
+
+fn prompt(home: &Path, repo: &Path, session: &str, text: &str) -> Output {
+    run(
+        home,
+        "prompt",
+        &json!({"session_id": session, "cwd": cwd(repo), "prompt": text}),
+    )
+}
+
+fn decisions(repo: &Path) -> Vec<hardcopy::ledger::Entry> {
+    let text =
+        std::fs::read_to_string(repo.join(".hardcopy").join("DECISIONS.md")).unwrap_or_default();
+    hardcopy::ledger::parse_entries(&text)
+}
+
+fn now(repo: &Path) -> String {
+    std::fs::read_to_string(repo.join(".hardcopy").join("NOW.md")).unwrap_or_default()
+}
+
+// User Story 1.
+
+#[test]
+fn a_prompt_records_decisions_constraints_and_proposals_but_not_casual_speech() {
+    let (home, repo) = setup();
+    prompt(
+        &home,
+        &repo,
+        "s1",
+        "Let's go with `sqlx` for the queue because SQLite locks under load. Never add new dependencies. Maybe we'll use `redis` later. Let's go with lunch.",
+    );
+    let all = decisions(&repo);
+    assert_eq!(all.len(), 3, "{all:?}");
+    assert!(all.iter().all(|e| e.by == "user"));
+    assert_eq!(
+        (all[0].kind.as_str(), all[0].status),
+        ("decision", hardcopy::ledger::Status::Ratified)
+    );
+    assert_eq!(all[0].why.as_deref(), Some("SQLite locks under load"));
+    assert_eq!(
+        (all[1].kind.as_str(), all[1].status),
+        ("constraint", hardcopy::ledger::Status::Ratified)
+    );
+    assert_eq!(all[2].status, hardcopy::ledger::Status::Proposed);
+}
+
+fn transcript(dir: &Path, mid: &str, last: &str) -> PathBuf {
+    let path = dir.join("transcript.jsonl");
+    let lines = [
+        json!({"type": "user", "origin": {"kind": "human"}, "message": {"role": "user", "content": "go"}}),
+        json!({"type": "assistant", "message": {"content": [{"type": "text", "text": mid}]}}),
+        json!({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Edit", "input": {}}]}}),
+        json!({"type": "user", "message": {"content": [{"type": "tool_result", "content": "We'll use `leaked` from tool output."}]}}),
+        json!({"type": "assistant", "message": {"content": [{"type": "text", "text": last}]}}),
+    ];
+    let text = lines
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    std::fs::write(&path, text).expect("transcript");
+    path
+}
+
+#[test]
+fn a_turn_end_records_the_final_message_and_mid_turn_text_but_not_tool_output() {
+    let (home, repo) = setup();
+    let final_msg = "Done. We'll use `axum` for the server.";
+    let t = transcript(&home, "I chose `tracing` over `log` for this.", final_msg);
+    run(
+        &home,
+        "stop",
+        &json!({"session_id": "s1", "cwd": cwd(&repo), "last_assistant_message": final_msg,
+                "transcript_path": t.display().to_string()}),
+    );
+    let all = decisions(&repo);
+    let texts: Vec<&str> = all.iter().map(|e| e.decision.as_str()).collect();
+    assert_eq!(all.len(), 2, "{texts:?}");
+    assert!(
+        texts.iter().any(|t| t.contains("axum")) && texts.iter().any(|t| t.contains("tracing"))
+    );
+    assert!(
+        !texts.iter().any(|t| t.contains("leaked")),
+        "tool output never read"
+    );
+    assert!(all.iter().all(|e| e.by == "assistant"));
+}
+
+#[test]
+fn a_change_phrase_with_a_shared_scope_supersedes_the_earlier_decision() {
+    let (home, repo) = setup();
+    prompt(&home, &repo, "s1", "Let's use `async-std` for the runtime.");
+    prompt(
+        &home,
+        &repo,
+        "s1",
+        "We'll use `tokio` instead of `async-std`.",
+    );
+    let all = decisions(&repo);
+    assert_eq!(all[0].status, hardcopy::ledger::Status::Superseded);
+    assert_eq!(all[1].supersedes, Some(all[0].id));
+}
+
+#[test]
+fn secrets_never_reach_the_ledger() {
+    let (home, repo) = setup();
+    let key = concat!("AKIA", "IOSFODNN7EXAMPLE");
+    prompt(
+        &home,
+        &repo,
+        "s1",
+        &format!("Never print the key {key} in logs."),
+    );
+    let text = std::fs::read_to_string(repo.join(".hardcopy").join("DECISIONS.md")).expect("file");
+    assert!(!text.contains(key), "{text}");
+    assert!(text.contains("[REDACTED:aws]"), "{text}");
+}
+
+#[test]
+fn outside_a_repository_nothing_is_written_there() {
+    let home = temp("home");
+    let plain = temp("plain");
+    prompt(&home, &plain, "s1", "Never add new dependencies.");
+    assert!(!plain.join(".hardcopy").exists());
+}
+
+#[test]
+fn the_ledger_is_excluded_from_git_on_first_creation() {
+    let (home, repo) = setup();
+    prompt(&home, &repo, "s1", "Never add new dependencies.");
+    prompt(&home, &repo, "s1", "Always run the gate.");
+    let exclude =
+        std::fs::read_to_string(repo.join(".git").join("info").join("exclude")).expect("exclude");
+    assert_eq!(exclude.matches(".hardcopy/").count(), 1, "{exclude}");
+}
+
+struct DenyWrite(PathBuf);
+
+impl DenyWrite {
+    fn new(dir: &Path) -> Self {
+        std::fs::create_dir_all(dir).expect("create");
+        icacls(dir, &["/deny", "USER:(OI)(CI)(W)"]);
+        Self(dir.to_path_buf())
+    }
+}
+
+impl Drop for DenyWrite {
+    fn drop(&mut self) {
+        icacls(&self.0, &["/remove:d", "USER"]);
+    }
+}
+
+fn icacls(dir: &Path, args: &[&str]) {
+    let user = std::env::var("USERNAME").expect("USERNAME");
+    let out = Command::new("icacls")
+        .arg(dir)
+        .args(args.iter().map(|a| a.replace("USER", &user)))
+        .output()
+        .expect("icacls");
+    assert!(out.status.success(), "icacls failed");
+}
+
+#[test]
+fn a_ledger_that_cannot_be_written_is_a_visible_logged_fault_and_the_trail_still_records() {
+    let (home, repo) = setup();
+    let _deny = DenyWrite::new(&repo.join(".hardcopy"));
+    let cases = [
+        (
+            "prompt",
+            json!({"session_id": "s1", "cwd": cwd(&repo), "prompt": "Never add new dependencies."}),
+        ),
+        (
+            "tool",
+            json!({"session_id": "s1", "cwd": cwd(&repo), "tool_name": "Write",
+                        "tool_input": {"file_path": format!(r"{}\a.rs", cwd(&repo)), "content": "fn a() {}"}}),
+        ),
+        (
+            "stop",
+            json!({"session_id": "s1", "cwd": cwd(&repo), "last_assistant_message": "ok"}),
+        ),
+    ];
+    for (sub, payload) in cases {
+        let out = run(&home, sub, &payload);
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{sub}: {e}"));
+        assert!(
+            v["systemMessage"]
+                .as_str()
+                .expect("message")
+                .contains("ledger not writable"),
+            "{sub}: {v}"
+        );
+    }
+    let log = std::fs::read_to_string(home.join(".hardcopy").join("errors.log")).expect("log");
+    assert_eq!(log.matches("ledger not writable").count(), 3, "{log}");
+    let trail = std::fs::read_to_string(home.join(".hardcopy").join("trail").join("s1.jsonl"))
+        .expect("trail");
+    // The logged faults also produce gap entries (feature 001); count the events themselves.
+    let events = trail
+        .lines()
+        .filter(|l| !l.contains(r#""event":"gap""#))
+        .count();
+    assert_eq!(events, 3, "every trail entry still recorded: {trail}");
+}
+
+#[test]
+fn parallel_prompts_lose_no_entry() {
+    let (home, repo) = setup();
+    let threads: Vec<_> = (0..8)
+        .map(|n| {
+            let (home, repo) = (home.clone(), repo.clone());
+            std::thread::spawn(move || {
+                prompt(
+                    &home,
+                    &repo,
+                    &format!("p{n}"),
+                    &format!("Let's use `lib{n}` for part {n}."),
+                );
+            })
+        })
+        .collect();
+    for t in threads {
+        t.join().expect("thread");
+    }
+    let all = decisions(&repo);
+    assert_eq!(all.len(), 8, "{all:?}");
+    let mut ids: Vec<u32> = all.iter().map(|e| e.id).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), 8, "ids are unique");
+}
+
+// User Story 2.
+
+#[test]
+fn now_md_shows_the_next_task_files_and_constraints() {
+    let (home, repo) = setup();
+    prompt(&home, &repo, "s1", "Never add new dependencies.");
+    for file in ["a.rs", "b.rs"] {
+        run(
+            &home,
+            "tool",
+            &json!({"session_id": "s1", "cwd": cwd(&repo), "tool_name": "Write",
+                    "tool_input": {"file_path": format!(r"{}\{file}", cwd(&repo)), "content": "fn x() {}"}}),
+        );
+    }
+    run(
+        &home,
+        "stop",
+        &json!({"session_id": "s1", "cwd": cwd(&repo), "last_assistant_message": "Next:\n- [ ] write the tests"}),
+    );
+    let text = now(&repo);
+    assert!(text.contains("Full record: hardcopy show s1"), "{text}");
+    assert!(text.contains("write the tests"), "{text}");
+    assert!(text.contains("a.rs") && text.contains("b.rs"), "{text}");
+    assert!(
+        text.contains("Never add new dependencies. (D-001)"),
+        "{text}"
+    );
+    assert!(text.lines().count() <= 60);
+}
+
+#[test]
+fn a_long_session_keeps_now_md_within_60_lines() {
+    let (home, repo) = setup();
+    for n in 0..70 {
+        prompt(&home, &repo, "s1", &format!("Never break rule {n}."));
+    }
+    run(
+        &home,
+        "stop",
+        &json!({"session_id": "s1", "cwd": cwd(&repo), "last_assistant_message": "- [ ] ship it"}),
+    );
+    let text = now(&repo);
+    assert!(text.lines().count() <= 60, "{}", text.lines().count());
+    assert!(text.contains("ship it"));
+}
