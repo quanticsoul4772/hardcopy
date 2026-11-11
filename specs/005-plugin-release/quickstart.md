@@ -33,9 +33,14 @@ claude -p "/hardcopy:now" --model haiku
 
 ## Scoop and archive install (User Story 3)
 
+Scoop cells run in CI (`release.yml`, job `install-matrix`), which serves the zip on localhost and
+runs `scoop install` on the rendered manifest from PowerShell 5.1 and 7. The archive path is checked
+locally:
+
 ```powershell
-scoop install $env:TEMP\hc-pkg\bucket\hardcopy.json
-hardcopy install
+Expand-Archive $env:TEMP\hc-pkg\hardcopy-0.1.0-x86_64-pc-windows-msvc.zip $root\bin
+(Get-FileHash $env:TEMP\hc-pkg\hardcopy-0.1.0-x86_64-pc-windows-msvc.zip -Algorithm SHA256).Hash
+& $root\bin\hardcopy.exe install
 ```
 
 ## Release (User Story 2)

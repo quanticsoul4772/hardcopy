@@ -61,7 +61,7 @@ fails when the tag (without `v`) differs from the crate version.
 **Decision**: `bucket/hardcopy.json` with `version`, `description` (with the non-affiliation
 statement), `homepage`, `license` `MIT`, `architecture.64bit.url` (the release zip) and `hash`
 (its SHA-256), `bin` `hardcopy.exe`, and `notes` telling the user to run `hardcopy install`. No
-`autoupdate` in 005. Verified with `scoop install <path-to-manifest>` from a local file.
+`autoupdate` in 005. `package.ps1` takes the archive URL as a parameter. Scoop is not installed on the owner's machine, so the Scoop cells run on the disposable CI runner: it installs Scoop, serves the built zip on `http://localhost` (a private repository's release URL needs authentication), renders a manifest pointing there, and runs `scoop install` on it from PowerShell 5.1 and 7.
 
 ## R7: No-Git-Bash CI job
 
