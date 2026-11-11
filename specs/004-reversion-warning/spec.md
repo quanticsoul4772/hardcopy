@@ -1,0 +1,114 @@
+# Feature Specification: In-Session Reversion Warning
+
+**Feature Branch**: `004-reversion-warning`
+
+**Created**: 2026-11-11
+
+**Status**: Draft
+
+**Input**: User description: "In-session reversion warning for Hardcopy, per docs/v1-brief.md sections 2, 3 and 5 (free tier). When Claude Code is about to run an Edit or Write whose added lines match lines that an earlier Edit or Write in the same session removed, Hardcopy's PreToolUse guard tells the agent before the edit lands, naming the file and when the line was removed, through additionalContext. It never blocks or asks for permission. Tool output is never read; only hashes of removed and added lines from the hook payloads are compared."
+
+## Clarifications
+
+### Session 2026-11-11
+
+Each answer was scored with Parallax first; the owner chose.
+
+- Q: After a removed line has been added back once, does adding it again warn again? → A: once per removal: the line warns when it comes back, then stops counting until a later edit removes it again, so each remove-and-add cycle warns. Parallax 88 vs 47 (every re-addition) vs 34 (once per session).
+- Q: Does a line removed from one file warn when added to a different file? → A: same file only; moving code between files stays quiet. Parallax 82 vs 58 (plus long lines in any file) vs 34 (any file).
+- Q: What is the shortest line that can trigger a warning? → A: at least 8 non-space characters including a letter or digit. Parallax 88 vs 52 (three tokens) vs 47 (12 characters) vs 20 (any line with a letter).
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - The agent hears that it is putting back a line it removed (Priority: P1)
+
+Earlier in the session the agent removed a line from a file, for example a retry loop that caused duplicate writes. Later, after a compaction or simply after many turns, it is about to add that same line back. Before the edit lands, Hardcopy tells the agent that this file had that line removed earlier in the session, when, and which lines are coming back. The agent can then reconsider; the edit is never stopped.
+
+**Why this priority**: silent reversion of earlier fixes is the failure the free tier promises to catch (brief sections 1 and 2); it is the whole feature.
+
+**Independent Test**: in one session, record an Edit that removes a distinctive line, then send an Edit to the same file whose new text adds that line back; check that the guard's output names the file, the removal time and the returning line, and that the edit is allowed.
+
+**Acceptance Scenarios**:
+
+1. **Given** an earlier Edit in this session removed the line `retries = 3` from `src/queue.rs`, **When** an Edit to `src/queue.rs` adds `retries = 3` back, **Then** the agent receives a warning naming `src/queue.rs`, the time of the removal and the returning line, and the edit proceeds.
+2. **Given** an earlier Edit removed a line, **When** a Write to the same file contains that line, **Then** the same warning is given.
+3. **Given** no earlier Edit in this session removed any of the added lines, **When** an Edit or Write runs, **Then** Hardcopy adds nothing to the session.
+4. **Given** the earlier removal happened in a different session (including the session before a `/clear`), **When** the line is added back, **Then** no warning is given.
+
+---
+
+### User Story 2 - No noise from unchanged context and trivial lines (Priority: P1)
+
+An Edit's old and new text usually share unchanged lines around the actual change. Code is also full of lines such as `}`, blank lines and `end`. The agent is warned only about lines that were really taken out and are really coming back, so the warning stays rare enough to be read.
+
+**Why this priority**: a warning on every edit would be ignored and would cost context on every call; without this the feature does harm.
+
+**Independent Test**: record Edits whose old and new text share context lines and contain only brace, blank or very short lines in their actual changes; then add those lines back and check that nothing is said.
+
+**Acceptance Scenarios**:
+
+1. **Given** an earlier Edit whose old and new text both contained the line `fn main() {`, **When** a later Edit adds `fn main() {`, **Then** no warning is given, because that line was never removed.
+2. **Given** an earlier Edit removed only a closing brace and a blank line, **When** a later Edit adds a closing brace and a blank line, **Then** no warning is given.
+3. **Given** an earlier removal of a line that the session has since already added back once, **When** the line is added again, **Then** no warning is given until a later edit removes the line again (Clarifications).
+
+---
+
+### User Story 3 - Faults never get in the way (Priority: P2)
+
+If Hardcopy cannot read the session's record or the payload is malformed, the edit still proceeds, the user sees what went wrong, and the fault is logged, as for every other hook.
+
+**Why this priority**: constitution II applies to every hook; the guard now reads its payload for the first time.
+
+**Independent Test**: run the guard with a malformed payload and with an unreadable trail; check that it exits 0, allows the edit and shows and logs the fault.
+
+**Acceptance Scenarios**:
+
+1. **Given** a malformed payload, **When** the guard runs, **Then** it exits 0, gives no permission decision, and the fault is shown and logged.
+2. **Given** the session's trail cannot be read, **When** the guard runs, **Then** it exits 0 and the fault is shown and logged.
+
+### Edge Cases
+
+- The same line appears several times in an Edit's old text and fewer times in its new text: only the extra occurrences count as removed.
+- A Write replaces a whole file: its earlier content is not in the payload, so a Write records no removed lines; its added lines can still match lines that an earlier Edit removed.
+- The removal was in a different file: no warning; only re-addition to the same file counts, so moved code stays quiet (Clarifications).
+- Many lines come back at once: the warning names how many and quotes a capped number of them, staying far below the 10,000-character hook limit.
+- A returning line contains a secret: the quoted text is redacted like everything else Hardcopy shows.
+- Whitespace differences: trailing whitespace and line-ending differences do not prevent a match (feature 001's fingerprint); a change of indentation does.
+- The edit is in a file path with spaces, non-ASCII characters or a different case or slash style: paths are compared after feature 001's normalization.
+- Edits that failed are not in the record, because only completed Edit and Write calls are recorded.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+- **FR-001**: Before an Edit or Write runs, the guard MUST compare the lines it adds against the lines that completed Edit calls removed from the same file earlier in the same session, and when any match MUST give the agent a warning as reference text. It MUST NOT block the call, ask for permission, or return any permission decision (brief section 3; constitution II).
+- **FR-002**: A line counts as removed by an Edit only when it occurs more times in the Edit's old text than in its new text; a line counts as added only when it occurs more times in the new text than in the old text. A Write's lines all count as added and it removes none.
+- **FR-003**: Only an added line with at least 8 non-space characters, including at least one letter or digit, MAY trigger a warning (Clarifications).
+- **FR-004**: The warning MUST name the file, the time of the most recent matching removal, the number of returning lines, and quote up to five of them, redacted, from the current call's own text; it MUST open with a factual framing line marking it as Hardcopy's reference, not an instruction (constitution V), and stay under 2,000 characters.
+- **FR-005**: Lines are compared by fingerprint only; Hardcopy MUST NOT read tool output or the file on disk (constitution VI), and MUST NOT store the text of removed lines.
+- **FR-006**: Only the current session's record counts: removals from other sessions, including the session before a `/clear`, do not trigger a warning; the session kept through a compaction does.
+- **FR-007**: Every fault in the guard (malformed payload, unreadable record) MUST leave the call allowed, exit 0, and be shown and logged as in feature 001 (constitution II).
+- **FR-008**: The guard MUST write nothing new: it reads the session's existing record and the payload, and adds no write location (constitution IV).
+- **FR-009**: The guard's overhead per call MUST be measured on Windows 11 and published in the README's hook overhead table.
+- **FR-010**: A removal stops counting once a later completed Edit or Write in the session adds that line back to the same file, and counts again when a later Edit removes it again (Clarifications).
+
+### Key Entities
+
+- **Removal**: a line fingerprint that a completed Edit took out of a file in this session, with the file and the time.
+- **Reversion warning**: the reference text given to the agent before an Edit or Write that adds removed lines back: file, removal time, count and quoted lines.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: In tests built from recorded payloads, every re-addition of a removed qualifying line to the same file in the same session produces a warning, and no edit is ever blocked.
+- **SC-002**: Replaying the owner's own recent sessions' Edit and Write calls through the guard, the share of calls that receive a warning is measured and published with a sample of warnings judged real or noise; no pass or fail target is set.
+- **SC-003**: Context lines shared by an Edit's old and new text never cause a warning.
+- **SC-004**: Guard overhead per call is measured on Windows 11 under PowerShell 5.1 and 7 and published.
+
+## Assumptions
+
+- The session's record of completed Edit calls from feature 001 (per-line fingerprints of old and new text, the normalized path and time) is the only source of removals; no new data is captured.
+- Feature 001's fingerprint ignores trailing whitespace and line endings; indentation changes make a different line.
+- The cross-session guard that matches ratified DECISIONS.md scopes is the paid tier and out of scope (brief section 5).
+- The warning reaches the agent through the PreToolUse hook's reference context output. No earlier feature has confirmed that the model sees PreToolUse context on Windows; planning confirms it with a live spike before building.
