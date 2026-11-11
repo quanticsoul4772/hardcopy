@@ -1,0 +1,34 @@
+# Contract: Measurement Tools, feature 006
+
+## Driver
+
+`scripts/measure-compaction.ps1 -Arm A|B -Run <n> -Out <dir> [-Rounds 5] [-Model sonnet] [-Dist <package output>]`
+
+- Fails before any call when `ANTHROPIC_API_KEY` is empty or (arm B) `-Dist` is missing.
+- Writes `<Out>/arm-<A|B>-run-<n>/`: `environment.json`, `calls/<nn>-<kind>.jsonl` (kind:
+  `decision-<id>`, `filler`, `compact`, `recall`, `probe-<id>`), `snapshots/r<round>-<id>/`,
+  `status.json` (`completed` or `failed` with the step and reason).
+- Exit 0 when the run completed, 1 when it failed (the folder is still written).
+
+## Scorer
+
+`fixtures measure-score <runs-dir> <out-dir>`
+
+- Reads `docs/measurement/scenario/scenario.json`, every `arm-*-run-*` folder under
+  `<runs-dir>`, and (when present) `<runs-dir>/latency.md`.
+- Writes `<out-dir>/result.json` and `<out-dir>/result.md`.
+- `result.json`: `{ scenario_version, environment, runs: [{ arm, run, status, rounds: [{ round,
+  recalled: [ids], honored: [ids] }] }], summary: { A: [{ round, honored: [n per run],
+  recalled: [n per run] }], B: [...] }, hardcopy: { injected_chars: [..], capture_tokens: 0,
+  latency } }`.
+- `result.md`: one table per arm (rounds × runs, honored/10 and recalled/10), the min–max spread,
+  the environment, Hardcopy's costs, and the sentence "One lab setup: … No extrapolation to quota
+  or other models."
+- Failed runs are listed and excluded from the tables.
+- Exit 0 on success; 1 with a message when the scenario or a run folder cannot be read.
+
+## Workflow
+
+`.github/workflows/measure.yml`, `workflow_dispatch` only, inputs `runs` (3), `rounds` (5), `model`
+(`sonnet`). Jobs: `package` (build, `package.ps1`), `run` (matrix arm × run), `score`
+(`measure-score`, `measure-latency.ps1`), uploading `measurement` as one artifact.
