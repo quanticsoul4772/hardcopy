@@ -8,7 +8,7 @@ that there is none and exits 1.
 |---|---|---|
 | `hardcopy decide <text> [--why <text>] [--scope <a,b>]` | Redacts the text, appends a ratified entry with `by: developer`, applies the exclude rule on first creation, prints the new id. Scope defaults to the text's exact values. | 0; 1 no repository or write failed; 2 empty text or bad flag |
 | `hardcopy promote <id>` | Changes that entry's heading status from proposed to ratified; nothing else changes. | 0; 1 unknown id, not proposed, or no repository; 2 malformed id |
-| `hardcopy now` | Regenerates NOW.md from the latest session in this repository and prints it. | 0; 1 no repository |
+| `hardcopy now` | Regenerates NOW.md from the repository's latest session (the trail modified most recently whose first entry's folder is the repository or inside it) and prints it. | 0; 1 no repository |
 | `hardcopy handoff [<phase>]` | Writes a handoff block (next task, in-flight files, open proposals, constraints in force, phase), stores it in handoff.json, regenerates NOW.md and prints the block. | 0; 1 no repository or write failed |
 | `hardcopy share` | Writes `.hardcopy/shared` and removes the `.hardcopy/` line from the exclude file. | 0; 1 no repository or write failed |
 | `hardcopy unshare` | Deletes the marker and adds the exclude line back. | 0; 1 no repository or write failed |
