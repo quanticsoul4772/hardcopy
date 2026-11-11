@@ -25,8 +25,8 @@ argument and the event payload as JSON on stdin.
 - Unknown fields are ignored. A missing required field is a fault, not a crash; a missing
   `session_id` is always a fault.
 - The subcommand decides the handler; `hook_event_name` is not used to choose it. An unknown
-  subcommand whose stdin is a JSON object with `hook_event_name` records nothing, prints nothing
-  and exits 0; an unknown subcommand typed at a terminal is a usage error (exit 2).
+  subcommand records nothing, prints nothing and exits 0 whenever stdin is not a console
+  (`std::io::IsTerminal`); it is a usage error (exit 2) only when stdin is a console.
 - `session_id` must be 1 to 128 characters of letters, digits, `_` and `-`; anything else is a
   fault and nothing is written.
 - Recording subcommands with a valid session id create their in-progress marker first; `guard`
@@ -59,8 +59,8 @@ argument and the event payload as JSON on stdin.
 - **Recovery**: the first successful write after faults appends a `gap` entry before the event's
   own entry; nothing extra is printed.
 - A hook invocation never exits 2, never emits `permissionDecision`, and never exits with any
-  other non-zero code (constitution II). Exit 2 for an unknown subcommand applies only when it is
-  typed at a terminal without a hook payload.
+  other non-zero code (constitution II). Exit 2 for an unknown subcommand applies only when stdin
+  is a console, which never happens for a hook.
 - Nothing else is ever printed to stdout, because Claude Code reads stdout as JSON.
 
 ## Timing

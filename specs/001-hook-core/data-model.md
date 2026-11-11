@@ -14,6 +14,8 @@ file name (spec FR-018).
 One trail per Claude Code session.
 
 - **Active file**: `<data>/trail/<session_id>.jsonl`
+- **Directory**: a session belongs to the normalized `cwd` of its first entry; show and
+  `purge --dir` use that value.
 - **Rotated files**: `<data>/trail/<session_id>.1.jsonl` (newest) through `.5.jsonl` (oldest).
   On rotation each file shifts up by one and `.5` is deleted (spec FR-010).
 - **Rotation trigger**: an append that would take the active file past 10 MiB.
@@ -86,8 +88,8 @@ across `/clear` (which issues a new `session_id`).
 Hardcopy's entries in the Claude Code settings file (`settings.json` in `CLAUDE_CONFIG_DIR`
 when set, otherwise in `~/.claude`) under `hooks`. Writes go through a temporary file
 `settings.json.hardcopy-tmp` in the same folder, renamed over the original. Each entry Hardcopy adds is a
-matcher group whose hooks all have `command` equal to the installed Hardcopy binary path, with
-`args[0]` naming the subcommand. Uninstall removes exactly those groups, then removes any event
+matcher group whose hooks all have `command` naming a Hardcopy binary (file name `hardcopy` or
+`hardcopy.exe`, including an old install path), with `args[0]` naming the subcommand. Uninstall removes exactly those groups, then removes any event
 array or `hooks` object left empty. See `contracts/settings-block.md`.
 
 ## State transitions

@@ -58,7 +58,9 @@ For each event, one matcher group appended to that event's array, creating the a
 
 A matcher group belongs to Hardcopy when every hook in it has `command` equal to a Hardcopy
 binary path (file name `hardcopy` or `hardcopy.exe`) and `args[0]` is a Hardcopy subcommand.
-Groups that mix Hardcopy and other commands are never edited; doctor reports them.
+Groups that mix Hardcopy and other commands are never edited; doctor reports them. If a mixed
+group already holds a Hardcopy command for an event, install changes nothing, names the group and
+event, and exits 1.
 
 ## Idempotence and removal
 

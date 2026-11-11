@@ -59,7 +59,7 @@ runtime dependency justified in Complexity Tracking.*
 | VIII. Tests on Real Payloads | Fixtures recorded from real sessions, scrubbed by the `fixtures` helper crate, stamped with Claude Code version; its leak check in CI reads identity values from a secret; failing test first for each behavior. |
 | IX. Free and Paid Boundary | Everything here is on the brief's free list. |
 | X. Simplicity | Runtime crates limited to the six above, each with a Complexity Tracking row; scanners, time formatting and argument parsing hand-written over std. |
-| XI. Licensing | `deny.toml` denies copyleft; spike 5 found none; `THIRD_PARTY_NOTICES.md` added with the crate licenses; `docs/provenance.md` written in this feature, listing each ported source and confirming no AGPL code was used. |
+| XI. Licensing | `deny.toml` denies copyleft; spike 5 found none; `THIRD_PARTY_NOTICES.md` generated with `cargo-about` (a development tool, not a dependency) with each crate's license text; `docs/provenance.md` written in this feature, listing each ported source and confirming no AGPL code was used. |
 | XII. No Telemetry | No network code at all, enforced in CI: `deny.toml` bans networking crates and `clippy.toml` lists `std::net` types as disallowed for the hardcopy crate. |
 | Quality gate | `.github/workflows/ci.yml` on `windows-latest`: fmt, clippy all + pedantic + nursery with `-D warnings`, test, `cargo deny check`, and `cargo run -p fixtures -- leak-check`. |
 
@@ -137,8 +137,8 @@ Settled on 2026-11-10 after Parallax scored each:
 |---|---|---|
 | PreToolUse in 001 | Registered, records nothing until feature 004; spec FR-003 amended | 78 vs 58 (not registered) |
 | Line fingerprint | SHA-256 of the line with trailing whitespace and carriage returns removed, first 16 bytes hex | 82 vs 68 (collapse all whitespace) |
-| Error log cap | Over 1 MiB, keep the newest half of the lines; one file | 82 vs 74 (rotate to `.1`) |
-| Redaction | Hand-written scanners for AWS `AKIA`, GitHub `ghp_`/`gho_`/`github_pat_`, Anthropic `sk-ant-`, OpenAI `sk-`, Stripe `sk_live_`/`rk_live_`, Google `AIza`, Slack `xox?-`, PEM private key blocks, JWTs, connection strings with credentials (`scheme://user:password@host`) and `password=`/`api_key=` assignments, plus a high-entropy check on runs of 24+ token characters starting at 4.0 bits per character and tuned until SC-007 holds; replaced by `[REDACTED:<kind>]`. This covers Engram's documented set (OpenAI, Stripe, AWS, GitHub, Slack and Google keys, private keys, connection strings, JWTs, high-entropy strings) as the brief requires, plus Anthropic keys and assignments | 78 vs 62 (scanners only); union with Engram's set 90 vs 68 |
+| Error log cap | When an append would exceed 1 MiB, keep the newest half of the lines; one file | 82 vs 74 (rotate to `.1`) |
+| Redaction | Hand-written scanners for AWS `AKIA`, GitHub `ghp_`/`gho_`/`github_pat_`, Anthropic `sk-ant-`, OpenAI `sk-`, Stripe `sk_live_`/`rk_live_`, Google `AIza`, Slack `xox?-`, PEM private key blocks, JWTs, connection strings with credentials (`scheme://user:password@host`) and `password=`/`api_key=` assignments, plus a high-entropy check on runs of 24+ token characters (letters, digits, `+`, `/`, `=`, `_`, `-`) starting at 4.0 bits per character and tuned until SC-007 holds; replaced by `[REDACTED:<kind>]`. This covers Engram's documented set (OpenAI, Stripe, AWS, GitHub, Slack and Google keys, private keys, connection strings, JWTs, high-entropy strings) as the brief requires, plus Anthropic keys and assignments | 78 vs 62 (scanners only); union with Engram's set 90 vs 68 |
 | Fixture tools | Rust helper crate in the workspace | 78 vs 58 (Python) |
 | Lock timing | `try_lock` every 10 ms, at most 2 seconds | 88 vs 80 (5 ms, 1 s) |
 | User command exit codes | 0 success, 1 failure, 2 usage error, 3 doctor found problems | 85 vs 55 (0 or 1 only) |

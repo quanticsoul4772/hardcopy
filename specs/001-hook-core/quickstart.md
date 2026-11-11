@@ -10,6 +10,7 @@ cargo fmt --all -- --check
 cargo clippy --all-targets --all-features -- -W clippy::all -W clippy::pedantic -W clippy::nursery -D warnings
 cargo test
 cargo deny check
+$env:HARDCOPY_LEAK_VALUES = '<your username>,<your email>,<your home path>'   # from local configuration; never commit
 cargo run -p fixtures -- leak-check
 cargo build --release
 ```

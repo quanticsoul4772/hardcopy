@@ -148,6 +148,29 @@ scored the options:
 - Trail entries carry no Claude Code version; fixtures carry the version stamp (I8; 90 vs 40).
 - Uninstall prints the settings file it edited or checked (I9; 85 vs 32).
 
+### Third analyze review 2026-11-10
+
+- An unknown subcommand gets the usage error only when stdin is a console; any piped stdin exits
+  0 silently, so a hook path can never produce exit 2 (A1; 88 vs 55).
+- Install refuses, changes nothing and exits 1 when a mixed group already holds a Hardcopy command
+  for an event, naming the group and event (U3; 88 vs 55).
+- A session belongs to the normalized directory of its first trail entry (A3; 85 vs 55).
+- Cut-off handling is per session: an invocation scans only its own session's markers, logs the
+  `cut_off` line with that session id, and the gap's `since` is the stale marker's modification
+  time (U4; 88 vs 66).
+- A settings file that is not valid JSON is a problem doctor reports with exit 3, naming the file
+  and the parse position (U5; 93 vs 24).
+- Redaction scans free-text and path fields only; generated fields are never scanned; token
+  characters for the entropy check are letters, digits, `+`, `/`, `=`, `_` and `-`
+  (A2; 92 vs 48).
+- Show reads rotated files oldest first, then the active file; counts include them (U2; 82 vs 70).
+- Show prints one summary line per entry type (U8; 90 vs 52).
+- The async-message spike also sends a Write of about 200 KiB; if Claude Code reports a hook error
+  because `guard` did not read stdin, `guard` reads and discards stdin before exiting
+  (G2; 90 vs 45).
+- `THIRD_PARTY_NOTICES.md` is generated with `cargo-about`, installed as a development tool
+  (U6; 88 vs 55).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Install and record every session (Priority: P1)
@@ -311,7 +334,9 @@ run uninstall and compare the settings file to its pre-install state.
   and MUST be safe to run more than once. A missing or empty settings file MUST be treated as
   empty settings. If the settings file exists but is not valid JSON, install MUST change nothing
   and MUST report the file and where parsing failed. Matcher groups that mix Hardcopy's commands
-  with other commands MUST NOT be edited; the `hardcopy doctor` command reports them. The settings file is
+  with other commands MUST NOT be edited; the `hardcopy doctor` command reports them. If such a
+  mixed group already holds a Hardcopy command for an event, install MUST change nothing, name the
+  group and event, and exit with the failure code. The settings file is
   `settings.json` in `CLAUDE_CONFIG_DIR` when that variable is set, otherwise in `~/.claude`;
   install and the `hardcopy doctor` command print which file they used.
 - **FR-002**: The uninstall command MUST remove exactly Hardcopy's block and nothing else. It
@@ -333,8 +358,8 @@ run uninstall and compare the settings file to its pre-install state.
   Truncation applies only to the stored copy; later features may read the full redacted prompt
   inside the same hook invocation. When Stop fires while a Stop continuation is already active,
   nothing is recorded. The subcommand Claude Code passes decides the handler; an unknown
-  subcommand called with a hook payload on stdin records nothing and shows nothing, and one typed
-  at a terminal is a usage error. A payload without `session_id` is a fault. The same 16 KiB
+  subcommand records nothing, shows nothing and exits 0 whenever stdin is not a console (a
+  pipe, a file or empty), and is a usage error only when stdin is a console. A payload without `session_id` is a fault. The same 16 KiB
   stored-text rule applies to final assistant messages and compaction summaries. PreToolUse
   (`guard`) records nothing in this feature: it exits 0 at once without reading its payload, so
   the payload faults above do not apply to it until feature 004.
@@ -342,7 +367,11 @@ run uninstall and compare the settings file to its pre-install state.
 - **FR-005**: Before anything is written to the trail or the error log, Hardcopy MUST redact
   known secret patterns and high-entropy strings; the README MUST state that redaction is
   best-effort. The known pattern set is the list recorded in `plan.md` ("Redaction"), which covers
-  Engram's documented set, and is repeated in the README.
+  Engram's documented set, and is repeated in the README. Redaction scans free-text and path
+  fields (prompt, final message and compaction summary text, file paths, `cwd`, and the error
+  log's detail); generated fields (`cwd_key`, fingerprints, session id, times, counts) are never
+  scanned. Token characters for the entropy check are letters, digits, `+`, `/`, `=`, `_` and
+  `-`.
 - **FR-006**: Every Hardcopy invocation MUST end in a non-blocking success outcome, including on
   malformed input, on Hardcopy's own faults and on a panic, which is caught and handled as a
   fault; it MUST NOT block a tool call, prompt or compaction.
@@ -377,16 +406,22 @@ run uninstall and compare the settings file to its pre-install state.
   progress for the duration of its work; `guard` and invocations without a valid session id do
   not. A marker older than 30 seconds belongs to an invocation that was cut off; the invocation
   that finds it MUST show the fault template with event "earlier event" and kind "cut off before
-  finishing", log it with kind `cut_off`, count it in the gap entry under `cut_off` (not
-  `faults`), and remove the marker.
-- **FR-011**: With no arguments, the show command MUST list the current working directory's
-  sessions with id, start time and entry count. Given a session id, it MUST print one line per
-  entry: local time, event, and either a summary of at most 80 characters of the entry's text or
-  the edited path with removed and added counts. With `--json` it MUST print the raw entries.
+  finishing", log it with kind `cut_off` and that session's id, count it in the gap entry under
+  `cut_off` (not `faults`), and remove the marker. An invocation scans only its own session's
+  markers. A gap caused by a cut-off starts at the stale marker's modification time.
+- **FR-011**: A session belongs to the normalized working directory of its first trail entry.
+  With no arguments, the show command MUST list the current working directory's sessions with
+  id, start time and entry count. Given a session id, it MUST read the rotated files oldest first
+  and then the active file, and print one line per entry: local time, event, and a summary. The
+  summary is at most 80 characters of the text for prompt and stop entries; the edited path with
+  removed and added counts for tool entries; the source for session_start; the trigger for
+  pre_compact; the trigger and at most 80 characters of the summary for post_compact; and
+  `since`, `until`, `faults` and `cut_off` for gap entries. Entry counts include rotated files.
+  With `--json` it MUST print the raw entries.
 - **FR-012**: The purge command MUST require an explicit scope (one session, one working
   directory, or all), MUST delete exactly the data in that scope, and MUST delete nothing when no
-  scope is given. A directory scope matches only that exact normalized directory, not its
-  subdirectories. For each session in scope, purge deletes the active and rotated trail files,
+  scope is given. A directory scope matches sessions whose first entry's normalized directory is
+  exactly that directory, not its subdirectories. For each session in scope, purge deletes the active and rotated trail files,
   the lock file only when no process holds it, and in-progress markers older than 30 seconds.
 - **FR-013**: The `hardcopy doctor` command MUST report whether Hardcopy's block is present and current
   (every group matches exactly what this binary's install would write),
@@ -400,7 +435,9 @@ run uninstall and compare the settings file to its pre-install state.
   through `reg.exe`; it says that server-managed settings cannot be read locally and points to
   `/status`. It exits with the problems-found code only for conditions that stop or degrade
   Hardcopy's hooks: block missing or not current, hooks disabled, managed-only hooks, mixed groups,
-  or an unreadable settings file. A missing Git Bash or PowerShell 7 is reported as information.
+  an unreadable settings file, or a settings file that is not valid JSON (named with the parse
+  position). For Claude Code's own view it points to the `/hooks` menu, which lists every
+  configured hook with its source, and to `claude --debug` for hook run logs. A missing Git Bash or PowerShell 7 is reported as information.
 - **FR-014**: Hardcopy MUST write only to the locations listed in the README's "What it writes"
   section.
 - **FR-015**: Hardcopy MUST NOT run a resident process, make network calls, call a model, use a
@@ -434,9 +471,10 @@ run uninstall and compare the settings file to its pre-install state.
 - **SC-001**: The install command completes in under one minute on Windows 11. (The first
   recorded event is covered by SC-002.)
 - **SC-002**: Hardcopy blocks zero tool calls, prompts and compactions across automated
-  binary-level tests of every hook subcommand under every injected fault (unwritable trail folder,
-  malformed payload, invalid UTF-8, missing `session_id`, lock held past its timeout, unwritable
-  error log), and across one live Claude Code session per release with an unwritable trail folder.
+  binary-level tests of every recording hook subcommand (`guard` is exempt in this feature) under
+  every injected fault (unwritable trail folder, malformed payload, missing or invalid
+  `session_id`, lock held past its timeout, unwritable error log together with an unwritable trail
+  folder), plus invalid UTF-8, which is not a fault and must be recorded with the bytes replaced, and across one live Claude Code session per release with an unwritable trail folder.
 - **SC-003**: Every injected fault produces a visible message in the session, and an error log
   entry whenever the error log is writable. `guard` is exempt in this feature (FR-003).
 - **SC-004**: Every planted sample from the known secret pattern set is absent from the trail.

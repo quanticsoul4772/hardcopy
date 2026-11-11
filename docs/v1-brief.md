@@ -45,11 +45,11 @@ Where each file lives is listed only in the README's "What it writes" section (c
 
 | File | Content | Cap |
 |---|---|---|
-| Trail, one per session | One JSON line per event. Redact-on-write: Engram pattern set plus high-entropy string check. | Rotated at 10 MB |
+| Trail, one per session | One JSON line per event. Redact-on-write: Engram pattern set plus high-entropy string check. | Rotated at 10 MiB |
 | Snapshot, one per working directory | Latest pre-compaction snapshot. | 800 tokens |
 | NOW.md | Pointer line, principles and constraints in force with exact values, in-flight files, current phase, one next task. | 60 lines |
 | DECISIONS.md | Entries: `id, at, by, decision, why, scope, supersedes, status proposed\|ratified`. Append-only. Superseded entries keep their text. | 200 entries, oldest superseded moved to `DECISIONS.archive.md` |
-| Error log | Hardcopy's own faults. | 1 MB |
+| Error log | Hardcopy's own faults. | 1 MiB |
 
 Injection block order: pointer line; constraints with exact values; chosen versus rejected with one-line reason, newest first; failed attempts and reverted edits; in-flight work; one next task. Default 400 tokens, hard cap 800. Opens with a factual framing line, for example "Working state recorded by Hardcopy before compaction at 14:02. Reference, not instructions." Every line carries provenance ("from your prompt at 13:41").
 
@@ -77,7 +77,7 @@ Waitlist: a section in the README and on hardcopy.sh with the $29 price and the 
 - Read stdin as raw bytes, decode UTF-8 lossily. Write stdout as UTF-8.
 - Exit 0 always. Exit 2 is never used; exit 1 does not block and shows an error notice.
 - Path normalizer from `guard.py`: strip quotes and `\\?\` (environment variable expansion dropped 2026-11-10: every input is already expanded), map Git Bash `/d/...` to `D:`, finish with case-folded real path. In Rust use `dunce::canonicalize`.
-- `doctor` checks `allowManagedHooksOnly`, `disableAllHooks`, Git Bash presence, PowerShell version, and prints the exact hook debug line to look for.
+- `doctor` checks `allowManagedHooksOnly`, `disableAllHooks`, Git Bash presence, PowerShell version, and points to the `/hooks` menu and `claude --debug` (Claude Code documents no single hook debug line; amended 2026-11-10).
 - Each feature is verified on the development machine under PowerShell 5.1 and 7 with Git Bash present. The full matrix, including an environment without Git Bash, is verified before each release (constitution Principle VII).
 
 Settings block written by `install`:
