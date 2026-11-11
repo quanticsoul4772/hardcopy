@@ -23,14 +23,14 @@ One JSON object per line, UTF-8, written in a single write call under the lock.
 |---|---|---|---|
 | `v` | integer | always | Entry schema version, starting at 1 |
 | `ts` | string | always | UTC time, RFC 3339 with milliseconds |
-| `event` | string | always | `session_start`, `prompt`, `pre_tool`, `tool`, `stop`, `pre_compact`, `post_compact` |
+| `event` | string | always | `session_start`, `prompt`, `tool`, `stop`, `pre_compact`, `post_compact` (PreToolUse records nothing in 001) |
 | `session` | string | always | Claude Code `session_id` |
 | `cwd` | string | always | Normalized working directory |
 | `cwd_key` | string | always | First 16 bytes of SHA-256 of `cwd`, hex |
 | `cc_version` | string | when known | Claude Code version, if the payload or environment carries it |
 | `source` | string | `session_start` | `startup`, `resume`, `clear`, `compact` or `fork` |
 | `prompt` | object | `prompt` | `text` (redacted), `truncated` (bool), `bytes` (original size) |
-| `edit` | object | `pre_tool`, `tool` | `tool` (`Edit` or `Write`), `path` (normalized), `removed` and `added` (arrays of line fingerprints) |
+| `edit` | object | `tool` | `tool` (`Edit` or `Write`), `path` (normalized), `removed` and `added` (arrays of line fingerprints) |
 | `message` | object | `stop` | `text` (redacted final assistant message), `truncated` (bool), `bytes` |
 | `trigger` | string | `pre_compact`, `post_compact` | `manual` or `auto` |
 | `summary` | object | `post_compact` | `text` (redacted compaction summary), `truncated`, `bytes` |

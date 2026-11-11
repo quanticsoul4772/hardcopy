@@ -55,7 +55,7 @@ session for each event, and the error log has matching entries.
 ## Purge needs a scope (User Story 3)
 
 ```powershell
-.\target\release\hardcopy.exe purge            # refuses, exit 1
+.\target\release\hardcopy.exe purge            # refuses, exit 2
 .\target\release\hardcopy.exe purge --session <session-id>
 .\target\release\hardcopy.exe show
 ```

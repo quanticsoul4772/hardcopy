@@ -55,12 +55,12 @@ justified entry in Complexity Tracking.*
 | V. Injected Text Is Reference Data | Not applicable: 001 injects nothing. |
 | VI. Capture Trusts Only the User and the Assistant | Records prompts, final assistant messages, compaction text and Edit/Write paths with fingerprints; never reads `tool_response`; redacts before every write. |
 | VII. Windows First | Built and verified on this Windows 11 machine under PowerShell 5.1 and 7; no-Git-Bash check is per release (feature 005). |
-| VIII. Tests on Real Payloads | Fixtures recorded from real sessions, scrubbed by `scripts/scrub_payloads.py`, stamped with Claude Code version; leak check in CI reads identity values from a secret; failing test first for each behavior. |
+| VIII. Tests on Real Payloads | Fixtures recorded from real sessions, scrubbed by the `fixtures` helper crate, stamped with Claude Code version; its leak check in CI reads identity values from a secret; failing test first for each behavior. |
 | IX. Free and Paid Boundary | Everything here is on the brief's free list. |
 | X. Simplicity | Runtime crates limited to the five above; scanners, time formatting and argument parsing hand-written over std. |
 | XI. Licensing | `deny.toml` denies copyleft; spike 5 found none; `THIRD_PARTY_NOTICES.md` added with the crate licenses. |
 | XII. No Telemetry | No network code at all. |
-| Quality gate | `.github/workflows/ci.yml` on `windows-latest`: fmt, clippy all + pedantic + nursery with `-D warnings`, test, `cargo deny check`, leak check. |
+| Quality gate | `.github/workflows/ci.yml` on `windows-latest`: fmt, clippy all + pedantic + nursery with `-D warnings`, test, `cargo deny check`, and `cargo run -p fixtures -- leak-check`. |
 
 ## Project Structure
 
@@ -84,7 +84,7 @@ specs/001-hook-core/
 ### Source Code (repository root)
 
 ```text
-Cargo.toml
+Cargo.toml               # workspace root and the hardcopy binary
 deny.toml
 THIRD_PARTY_NOTICES.md
 src/
@@ -108,35 +108,32 @@ tests/
 ├── settings_roundtrip.rs
 ├── concurrency.rs       # parallel appends and rotation
 └── redaction.rs
+tools/fixtures/          # workspace member, publish = false, never shipped
+├── Cargo.toml
+└── src/main.rs          # `scrub` turns recorded payloads into fixtures; `leak-check` fails on identity values from env
 scripts/
-├── scrub_payloads.py    # turns recorded payloads into committable fixtures
-├── leak_check.py        # fails if fixtures contain identity values from env
 └── measure-latency.ps1  # SC-006 harness
 .github/workflows/ci.yml
 ```
 
-**Structure Decision**: one binary crate with flat modules, matching the size of the feature.
-Integration tests run the compiled binary the way Claude Code does: arguments plus stdin.
+**Structure Decision**: a two-member Cargo workspace: the shipped `hardcopy` binary with flat
+modules, and the `tools/fixtures` helper that never ships. The whole repo builds and tests with
+cargo alone. Integration tests run the compiled binary the way Claude Code does: arguments plus
+stdin.
 
-## Plan-level choices for owner review
+## Plan-level choices decided by the owner
 
-These are not settled by the brief, spec or constitution. They are written here so the owner can
-accept or change them before `/speckit-tasks`:
+Settled on 2026-11-10 after Parallax scored each:
 
-1. **PreToolUse records an entry.** The spec says every event appends one entry, so `guard`
-   writes a `pre_tool` entry in 001 even though the warning itself arrives in feature 004.
-2. **Fingerprint form.** SHA-256 of the line with trailing whitespace and carriage returns
-   removed, first 16 bytes as hex.
-3. **Error log cap.** Over 1 MB, drop the oldest half of the lines, keeping one file.
-4. **Redaction method.** Hand-written scanners for known prefixes (AWS `AKIA`, GitHub `ghp_`,
-   `gho_`, `github_pat_`, Anthropic `sk-ant-`, OpenAI `sk-`, Slack `xox?-`, PEM private key
-   blocks, JWTs, `password=` and `api_key=` style assignments) plus a high-entropy check on runs of
-   24 or more token characters with Shannon entropy at or above 4.0 bits per character. Replaced
-   by `[REDACTED:<kind>]`.
-5. **Script language.** `scrub_payloads.py` and `leak_check.py` in Python standard library;
-   GitHub's Windows runners include Python.
-6. **Lock timing.** `try_lock` retried every 10 ms for at most 2 seconds.
-7. **User command exit codes.** 0 for success, 1 for refusal or failure, as in `contracts/cli.md`.
+| Choice | Decision | Parallax |
+|---|---|---|
+| PreToolUse in 001 | Registered, records nothing until feature 004; spec FR-003 amended | 78 vs 58 (not registered) |
+| Line fingerprint | SHA-256 of the line with trailing whitespace and carriage returns removed, first 16 bytes hex | 82 vs 68 (collapse all whitespace) |
+| Error log cap | Over 1 MB, keep the newest half of the lines; one file | 82 vs 74 (rotate to `.1`) |
+| Redaction | Hand-written scanners for AWS `AKIA`, GitHub `ghp_`/`gho_`/`github_pat_`, Anthropic `sk-ant-`, OpenAI `sk-`, Slack `xox?-`, PEM private key blocks, JWTs and `password=`/`api_key=` assignments, plus a high-entropy check on runs of 24+ token characters at 4.0 bits per character or more; replaced by `[REDACTED:<kind>]`; tests measure git SHA false positives | 78 vs 62 (scanners only) |
+| Fixture tools | Rust helper crate in the workspace | 78 vs 58 (Python) |
+| Lock timing | `try_lock` every 10 ms, at most 2 seconds | 88 vs 80 (5 ms, 1 s) |
+| User command exit codes | 0 success, 1 failure, 2 usage error, 3 doctor found problems | 85 vs 55 (0 or 1 only) |
 
 ## Complexity Tracking
 

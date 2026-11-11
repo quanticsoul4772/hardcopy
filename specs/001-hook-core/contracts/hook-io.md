@@ -9,7 +9,7 @@ argument and the event payload as JSON on stdin.
 |---|---|---|---|---|
 | `session-start` | SessionStart | `startup\|resume\|clear\|compact` | sync | `session_start` |
 | `prompt` | UserPromptSubmit | none | sync | `prompt` |
-| `guard` | PreToolUse | `Edit\|Write` | sync | `pre_tool` |
+| `guard` | PreToolUse | `Edit\|Write` | sync | none in 001; exits 0 at once (feature 004 adds the warning) |
 | `tool` | PostToolUse | `Edit\|Write` | async | `tool` |
 | `stop` | Stop | none | sync | `stop` |
 | `pre-compact` | PreCompact | none | sync | `pre_compact` |

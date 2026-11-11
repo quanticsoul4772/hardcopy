@@ -32,6 +32,8 @@
   size is revisited after 001's spikes measure real prompt sizes. (Parallax: 78 vs 55.)
 - Q: What does install do when the settings file exists but is not valid JSON? → A: It
   changes nothing and reports the file and where parsing failed. (Parallax: 88 vs 34.)
+- Q: Does PreToolUse record a trail entry in 001? → A: No. The hook is registered but records
+  nothing until feature 004 adds the reversion warning; this amends FR-003. (Parallax: 78 vs 58.)
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -173,7 +175,8 @@ run uninstall and compare the settings file to its pre-install state.
 - **FR-002**: The uninstall command MUST remove exactly Hardcopy's block and nothing else. It
   MUST NOT delete recorded data, and MUST print where that data is and the purge command that
   deletes it.
-- **FR-003**: On each event, Hardcopy MUST append one entry to the trail for that session with the
+- **FR-003**: On each event except PreToolUse, which records nothing until feature 004, Hardcopy
+  MUST append one entry to the trail for that session with the
   time, event, session, normalized working directory and the event's content: prompt text;
   edited file path with fingerprints of removed and added lines; final assistant message;
   compaction trigger; compaction summary; session start source. A prompt over 16 KB MUST be
