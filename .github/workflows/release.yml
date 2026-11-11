@@ -1,0 +1,198 @@
+# Feature 005 (specs/005-plugin-release): build, package and verify a release. A tag creates a
+# draft release; nothing is published. workflow_dispatch builds, packages and runs the install
+# matrix without creating a release.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  gate:
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97"
+          components: rustfmt, clippy
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      - name: Version
+        id: version
+        shell: pwsh
+        run: |
+          $v = ((cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages | Where-Object name -eq 'hardcopy').version
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$v") {
+            throw "tag $env:GITHUB_REF_NAME does not match crate version $v"
+          }
+          "version=$v" >> $env:GITHUB_OUTPUT
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --all-targets --all-features -- -W clippy::all -W clippy::pedantic -W clippy::nursery -D warnings
+      - run: cargo test
+      - run: cargo deny check
+      - name: Leak checks
+        run: |
+          cargo run -p fixtures -- leak-check
+          cargo run -p fixtures -- leak-check docs
+        env:
+          HARDCOPY_LEAK_VALUES: ${{ secrets.HARDCOPY_LEAK_VALUES }}
+
+  build:
+    needs: gate
+    strategy:
+      matrix:
+        include:
+          - { target: x86_64-pc-windows-msvc, os: windows-latest }
+          - { target: x86_64-unknown-linux-gnu, os: ubuntu-latest }
+          - { target: aarch64-unknown-linux-gnu, os: ubuntu-24.04-arm }
+          - { target: aarch64-apple-darwin, os: macos-latest }
+          - { target: x86_64-apple-darwin, os: macos-latest }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97"
+          targets: ${{ matrix.target }}
+      - run: cargo build --release --locked -p hardcopy --target ${{ matrix.target }}
+      - name: Archive (unsupported targets keep their file mode in tar)
+        if: runner.os != 'Windows'
+        run: |
+          name="hardcopy-${{ needs.gate.outputs.version }}-${{ matrix.target }}"
+          mkdir "$name"
+          cp "target/${{ matrix.target }}/release/hardcopy" README.md LICENSE THIRD_PARTY_NOTICES.md "$name/"
+          tar -czf "$name.tar.gz" -C "$name" .
+      - uses: actions/upload-artifact@v4
+        if: runner.os != 'Windows'
+        with:
+          name: archive-${{ matrix.target }}
+          path: hardcopy-*.tar.gz
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: windows-exe
+          path: target/${{ matrix.target }}/release/hardcopy.exe
+
+  package:
+    needs: [gate, build]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Package Windows zip, marketplace and Scoop manifest
+        shell: pwsh
+        run: |
+          $v = '${{ needs.gate.outputs.version }}'
+          $zip = "hardcopy-$v-x86_64-pc-windows-msvc.zip"
+          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$v/$zip"
+          ./scripts/package.ps1 -Exe artifacts/windows-exe/hardcopy.exe -Version $v -ZipUrl $url -Out dist
+          Get-ChildItem artifacts -Recurse -Filter 'hardcopy-*.tar.gz' | Copy-Item -Destination dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [gate, package]
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: Draft release with SHA-256 notes
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $files = Get-ChildItem dist -File | Where-Object Name -match '\.(zip|tar\.gz)$' | Sort-Object Name
+          if ($files.Count -ne 5) { throw "expected 5 archives, found $($files.Count)" }
+          $lines = $files | ForEach-Object {
+            $s = [IO.File]::OpenRead($_.FullName)
+            try { $h = -join ([Security.Cryptography.SHA256]::Create().ComputeHash($s) | ForEach-Object { $_.ToString('x2') }) } finally { $s.Dispose() }
+            "$h  $($_.Name)"
+          }
+          $notes = @(
+            'Hardcopy for Claude Code. Not affiliated with or endorsed by Anthropic.',
+            '',
+            'Windows (x86_64-pc-windows-msvc) is the supported, tested target. The Linux and macOS archives are built but untested and unsupported.',
+            '',
+            'SHA-256:',
+            '```'
+          ) + $lines + @('```')
+          Set-Content notes.md ($notes -join "`n")
+          gh release create $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY --draft --title $env:GITHUB_REF_NAME --notes-file notes.md $files.FullName
+
+  install-matrix:
+    needs: [gate, build]
+    runs-on: windows-latest
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97"
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-exe
+          path: exe
+      - name: Require the API key
+        shell: pwsh
+        run: if (-not $env:ANTHROPIC_API_KEY) { throw 'ANTHROPIC_API_KEY secret is not set' }
+      - name: Package with a localhost zip URL and serve it
+        shell: pwsh
+        run: |
+          $v = '${{ needs.gate.outputs.version }}'
+          ./scripts/package.ps1 -Exe exe/hardcopy.exe -Version $v -ZipUrl "http://localhost:8765/hardcopy-$v-x86_64-pc-windows-msvc.zip" -Out dist
+          Start-Process python -ArgumentList '-m', 'http.server', '8765', '--directory', (Resolve-Path dist).Path -WindowStyle Hidden
+          Start-Sleep -Seconds 3
+          Invoke-WebRequest "http://localhost:8765/bucket/hardcopy.json" -UseBasicParsing | Out-Null
+      - name: Install Claude Code and Scoop
+        shell: pwsh
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          Invoke-RestMethod https://get.scoop.sh -OutFile scoop-install.ps1
+          ./scoop-install.ps1 -RunAsAdmin
+          "$env:USERPROFILE\scoop\shims" >> $env:GITHUB_PATH
+      - name: Scoop cells with Git Bash present
+        shell: pwsh
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-check.ps1 -Path scoop -Dist dist
+          if ($LASTEXITCODE -ne 0) { throw 'PowerShell 5.1 scoop failed' }
+          pwsh -NoProfile -File scripts/install-check.ps1 -Path scoop -Dist dist
+          if ($LASTEXITCODE -ne 0) { throw 'PowerShell 7 scoop failed' }
+      - name: Hide Git for Windows
+        shell: pwsh
+        run: |
+          Rename-Item 'C:\Program Files\Git' 'Git-hidden'
+          $d = & exe/hardcopy.exe doctor 2>&1 | Out-String
+          if ($d -notmatch 'Git Bash not found') { throw "Git Bash is still found: $d" }
+      - name: Hook tests without Git Bash
+        shell: pwsh
+        run: "cargo test -- --skip ledger_commands::"
+      - name: All cells without Git Bash
+        shell: pwsh
+        run: |
+          foreach ($p in 'plugin', 'scoop', 'archive') {
+            powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-check.ps1 -Path $p -Dist dist
+            if ($LASTEXITCODE -ne 0) { throw "PowerShell 5.1 $p failed" }
+            pwsh -NoProfile -File scripts/install-check.ps1 -Path $p -Dist dist
+            if ($LASTEXITCODE -ne 0) { throw "PowerShell 7 $p failed" }
+          }
