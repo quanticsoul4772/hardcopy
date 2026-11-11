@@ -1109,6 +1109,11 @@ mod ledger_commands {
         let o = hc(&home, &repo, &["handoff", "Building the queue"]);
         assert_eq!(o.status.code(), Some(0));
         assert!(out(&o).contains("Constraints in force"), "{}", out(&o));
+        assert!(
+            out(&o).contains("Phase: Building the queue"),
+            "the printed block names the phase (FR-010): {}",
+            out(&o)
+        );
         let now = std::fs::read_to_string(repo.join(".hardcopy").join("NOW.md")).expect("NOW.md");
         assert!(
             now.contains("## Phase") && now.contains("Building the queue"),

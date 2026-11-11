@@ -122,7 +122,7 @@ pub fn detect(text: &str) -> Vec<Detected> {
     // Two different commitment phrases anywhere in the message corroborate each other (FR-001).
     let mut seen: Vec<&str> = Vec::new();
     for s in &sentences {
-        for p in phrases_in(&s.to_lowercase()) {
+        for p in phrases_in(&fold(s)) {
             if !seen.contains(&p) {
                 seen.push(p);
             }
@@ -156,7 +156,7 @@ fn judge(sentence: &str, corroborated: bool) -> Option<Detected> {
     if sentence.trim_end().ends_with('?') {
         return None;
     }
-    let lower = sentence.to_lowercase();
+    let lower = fold(sentence);
     if DEBUG_WORDS.iter().filter(|w| has_word(&lower, w)).count() >= 2 {
         return None;
     }
@@ -192,7 +192,7 @@ fn is_constraint(lower: &str) -> bool {
         return true;
     }
     let mut rest =
-        lower.trim_start_matches(|c: char| c.is_whitespace() || ">|-#\u{25c6}".contains(c));
+        lower.trim_start_matches(|c: char| c.is_whitespace() || ">|-#\u{25c6}\u{2022}".contains(c));
     if let Some(end) = label_end(rest) {
         rest = &rest[end..];
     }
@@ -244,6 +244,11 @@ fn why(sentence: &str) -> Option<String> {
                 .trim();
             (!clause.is_empty()).then(|| clause.to_string())
         })
+}
+
+/// Lowercased text with typographic apostrophes made plain, so "Don’t" matches "don't".
+fn fold(text: &str) -> String {
+    text.to_lowercase().replace('\u{2019}', "'")
 }
 
 fn has_word(lower: &str, phrase: &str) -> bool {
@@ -326,11 +331,13 @@ mod tests {
         ] {
             assert!(detect(text).is_empty(), "{text}");
         }
-        assert_eq!(
-            one("- **Rule:** never commit secrets.").kind,
-            Kind::Constraint,
-            "markup before the imperative"
-        );
+        for text in [
+            "- **Rule:** never commit secrets.",
+            "\u{2022} Never commit secrets.",
+            "Don\u{2019}t touch the parser.",
+        ] {
+            assert_eq!(one(text).kind, Kind::Constraint, "{text}");
+        }
     }
 
     #[test]

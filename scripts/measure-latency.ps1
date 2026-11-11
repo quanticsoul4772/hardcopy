@@ -37,44 +37,45 @@ $cases = @(
 
 $sandbox = Join-Path ([IO.Path]::GetTempPath()) ("hardcopy-latency-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $sandbox | Out-Null
-$repo = Join-Path $sandbox 'repo'
-git init -q $repo
-if ($LASTEXITCODE -ne 0) { throw "git init failed in $repo" }
-
-# The recorded payloads name a fixture folder; point them at the scratch repository instead.
-function Read-Payload([string]$Name) {
-    $text = [IO.File]::ReadAllText((Join-Path $fixtures ($Name + '.json')))
-    $text = $text.Replace('C:\\Users\\user\\hardcopy-fixture\\project', $repo.Replace('\', '\\'))
-    return [Text.Encoding]::UTF8.GetBytes($text)
-}
-
-# Seed one recorded session, so resume, compact and pre-compact have working state to build.
-foreach ($seed in @(@('prompt', 'prompt'), @('tool', 'tool-edit'), @('stop', 'stop'))) {
-    $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = $Exe
-    $psi.Arguments = $seed[0]
-    $psi.UseShellExecute = $false
-    $psi.RedirectStandardInput = $true
-    $psi.EnvironmentVariables['USERPROFILE'] = $sandbox
-    $proc = [Diagnostics.Process]::Start($psi)
-    $bytes = Read-Payload $seed[1]
-    $proc.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
-    $proc.StandardInput.Close()
-    $proc.WaitForExit()
-}
-
-function Get-Percentile([double[]]$Sorted, [double]$P) {
-    $index = [math]::Ceiling($P * $Sorted.Count) - 1
-    return $Sorted[[math]::Max(0, $index)]
-}
-
-$edition = if ($PSVersionTable.PSEdition) { $PSVersionTable.PSEdition } else { 'Desktop' }
-Write-Output ("Spawned from PowerShell {0} ({1}), {2} runs per subcommand" -f $PSVersionTable.PSVersion, $edition, $Runs)
-Write-Output ''
-Write-Output '| Subcommand (payload) | Median | p95 | Max |'
-Write-Output '|---|---|---|---|'
 
 try {
+    $repo = Join-Path $sandbox 'repo'
+    git init -q $repo
+    if ($LASTEXITCODE -ne 0) { throw "git init failed in $repo" }
+
+    # The recorded payloads name a fixture folder; point them at the scratch repository instead.
+    function Read-Payload([string]$Name) {
+        $text = [IO.File]::ReadAllText((Join-Path $fixtures ($Name + '.json')))
+        $text = $text.Replace('C:\\Users\\user\\hardcopy-fixture\\project', $repo.Replace('\', '\\'))
+        return [Text.Encoding]::UTF8.GetBytes($text)
+    }
+
+    # Seed one recorded session, so resume, compact and pre-compact have working state to build.
+    foreach ($seed in @(@('prompt', 'prompt'), @('tool', 'tool-edit'), @('stop', 'stop'))) {
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = $Exe
+        $psi.Arguments = $seed[0]
+        $psi.UseShellExecute = $false
+        $psi.RedirectStandardInput = $true
+        $psi.EnvironmentVariables['USERPROFILE'] = $sandbox
+        $proc = [Diagnostics.Process]::Start($psi)
+        $bytes = Read-Payload $seed[1]
+        $proc.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+        $proc.StandardInput.Close()
+        $proc.WaitForExit()
+    }
+
+    function Get-Percentile([double[]]$Sorted, [double]$P) {
+        $index = [math]::Ceiling($P * $Sorted.Count) - 1
+        return $Sorted[[math]::Max(0, $index)]
+    }
+
+    $edition = if ($PSVersionTable.PSEdition) { $PSVersionTable.PSEdition } else { 'Desktop' }
+    Write-Output ("Spawned from PowerShell {0} ({1}), {2} runs per subcommand" -f $PSVersionTable.PSVersion, $edition, $Runs)
+    Write-Output ''
+    Write-Output '| Subcommand (payload) | Median | p95 | Max |'
+    Write-Output '|---|---|---|---|'
+
     if (-not (Test-Path (Join-Path $repo '.hardcopy\NOW.md'))) { throw 'the seed runs wrote no ledger' }
     foreach ($case in $cases) {
         $sub = $case[0]

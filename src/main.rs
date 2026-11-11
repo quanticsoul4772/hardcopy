@@ -560,6 +560,10 @@ fn handoff(phase: Option<&str>) -> ExitCode {
     {
         return ledger_failed(&e);
     }
+    // The phase is stored apart from the block, because NOW.md shows it in its own section.
+    if let Some(p) = &saved.phase {
+        println!("Phase: {p}");
+    }
     println!("{}", saved.block);
     ExitCode::SUCCESS
 }

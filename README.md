@@ -64,7 +64,7 @@ Limits:
 
 Inside a git repository, Hardcopy keeps a ledger in `<repo>/.hardcopy/`:
 
-- **DECISIONS.md**: decisions and constraints stated in the session, each with an id (`D-001` upward), time, who said it (user, assistant or developer), the sentence with its exact values, the reason after "because", "since" or "so that", the paths and identifiers it names, what it supersedes, and its status. Entries are never rewritten; past 200 entries the oldest superseded ones move to DECISIONS.archive.md.
+- **DECISIONS.md**: decisions and constraints stated in the session, each with an id (`D-001` upward), time, who said it (user, assistant or developer), the sentence with its exact values, the reason after "because", "since" or "so that", the paths and identifiers it names, what it supersedes, and its status. An entry's text is never rewritten, only its status (by `hardcopy promote` or a supersede); past 200 entries the oldest superseded ones move to DECISIONS.archive.md.
 - **NOW.md**: at most 60 lines with the constraints in force, the files being edited, the current phase and one next task, rewritten on every prompt, edit and turn end.
 
 Hardcopy reads your prompts, the assistant's final message, and the assistant's text between tool calls in the turn just ended, after redaction. It never reads tool output.
@@ -74,17 +74,17 @@ Hardcopy reads your prompts, the assistant's final message, and the assistant's 
 | `hardcopy decide <text> [--why <text>] [--scope <a,b>]` | Records a ratified decision by you and prints its id |
 | `hardcopy promote <id>` | Changes a proposed entry to ratified |
 | `hardcopy now` | Regenerates NOW.md from the repository's latest session and prints it |
-| `hardcopy handoff [<phase>]` | Writes a handoff block (next task, files, open proposals, constraints, phase) to NOW.md and handoff.json and prints it |
+| `hardcopy handoff [<phase>]` | Saves a handoff block (next task, files, open proposals, constraints) and the phase to handoff.json, rewrites NOW.md with both, and prints them |
 | `hardcopy share` / `hardcopy unshare` | Lets git see `.hardcopy/` so the team shares the ledger, or hides it again |
 
 By default `.hardcopy/` is kept out of git by one line in `<gitdir>/info/exclude`, which is never committed.
 
 How the detector decides:
 
-- **Decision**: a commitment phrase ("let's go with", "we'll use", "switching to", "use X instead of Y" and others) together with an exact value in the same sentence (inline code, a path, an identifier, a version or a number with a unit), or two different commitment phrases in the same message. "Let's go with lunch" is not recorded.
+- **Decision**: a commitment phrase ("let's go with", "we'll use", "switching to", "use X instead of Y" and others) together with an exact value in the same sentence (inline code, quoted text, a path, an identifier, a command-line flag, a version or a number with a unit), or two different commitment phrases in the same message. "Let's go with lunch" is not recorded.
 - **Constraint**: a sentence that opens with "never", "don't", "do not", "always" or "no new", after any leading markdown or bold label, or that contains "must". "It was never pushed" is not recorded.
 - **Proposed**: an entry with a hedge ("maybe", "might", "not sure", "perhaps", "probably", "could", "I think") is recorded as proposed until you run `hardcopy promote`.
-- **Supersede**: a new entry supersedes the most recent ratified entry only when it uses a change phrase ("instead of", "switch from", "no longer", "replace", "drop", "stop using") and names a path or identifier that entry also names.
+- **Supersede**: a new entry supersedes an earlier one only when it uses a change phrase ("instead of", "switch from", "no longer", "replace", "drop", "stop using"); it supersedes the most recent ratified entry that shares one of its exact values.
 
 Measured on 300 sentences sampled from the owner's local Claude Code transcripts: precision 0.67 (two of three recorded entries are real decisions or constraints) and recall 0.10 (it records about one in ten). The coding agent labeled the sentences against the rubric in `specs/003-repo-ledger/research.md` (R6); nobody reviewed the labels independently. Use `hardcopy decide` for what the detector misses.
 
