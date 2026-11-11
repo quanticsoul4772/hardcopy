@@ -18,6 +18,11 @@ Each answer was scored with Parallax first; the owner chose.
 - Q: Where does the ledger go when the working folder is not inside a git repository? → A: nowhere; the trail and snapshot still work. Parallax 78 vs 55 vs 24.
 - Q: How is `.hardcopy/` kept out of version control? → A: one `.hardcopy/` line in the clone's `.git/info/exclude`, added when the ledger is first created, never committed. Parallax 82 vs 70 (a `*` .gitignore inside the folder) vs 45 (the repository's .gitignore). Named deviation: the brief says install gitignores the folder and the README lists `<repo>/.gitignore`; install is global, so the ignore happens per repository at first write, and the README row changes to `.git/info/exclude`.
 
+- Q: When does a new decision automatically supersede an earlier one? → A: only when it uses an explicit change phrase ("instead of", "switch from", "no longer", "replace X with", "drop X") and shares a path or identifier with an earlier ratified entry; the most recent such entry is superseded. Parallax 82 vs 55 (never) vs 24 (shared scope alone).
+- Q: How does the developer opt in to sharing a repository's ledger? → A: per repository, with `hardcopy share` (removes the exclude line and records the choice inside `.hardcopy/` so it is not re-added) and `hardcopy unshare` (restores it). Parallax 83 vs 58 vs 34. Named deviation: the brief names a global `hardcopy install --shared`; sharing is a per-repository choice, so it becomes a per-repository command.
+- Q: Where does NOW.md's current phase come from? → A: from the developer, as optional phase text on `hardcopy handoff`; NOW.md shows the latest phase with its time until replaced. Parallax 82 vs 55 vs 34.
+- Q: Who labels the detector's fixture, and is there a precision target? → A: the coding agent samples about 300 sentences from the owner's local transcripts and labels them against a written rubric; the owner does no review. Precision and recall are published with the note that the labels come from the coding agent and were not independently reviewed. No pass or fail target.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Decisions are recorded as they are made (Priority: P1)
@@ -86,7 +91,7 @@ A solo developer's ledger does not show up in `git status`; a team that wants to
 
 ### Edge Cases
 
-- A decision supersedes an earlier one: the new entry names the earlier id in `supersedes`, the earlier entry keeps its text, and its status shows it was superseded.
+- A decision supersedes an earlier one: only when it uses an explicit change phrase and shares a path or identifier with an earlier ratified entry; the new entry names that id in `supersedes`, the earlier entry keeps its text, and its status becomes superseded (Clarifications).
 - DECISIONS.md reaches 200 entries: the oldest superseded entries move to DECISIONS.archive.md; ratified and proposed entries in force stay.
 - The developer edits DECISIONS.md or NOW.md by hand: Hardcopy never loses their DECISIONS.md text; NOW.md is a generated file and the next write replaces it.
 - A decision contains a secret: it was redacted before it reached the trail, and the ledger never holds it.
@@ -105,14 +110,14 @@ A solo developer's ledger does not show up in `git status`; a team that wants to
 - **FR-004**: Decisions MUST be captured only from the user's prompts and the assistant's own text, never from tool output (constitution VI), and only after redaction.
 - **FR-005**: Each DECISIONS.md entry MUST hold: `id` (D-001 upward, never reused), `at` (time), `by` (user, assistant or developer), `decision` (the sentence, exact values kept), `why` (the reason clause when one is given), `scope` (the paths and identifiers it names), `supersedes` (an earlier id or none), and `status` (proposed, ratified or superseded) (brief section 4).
 - **FR-006**: DECISIONS.md MUST be append-only for decision text: Hardcopy MUST NOT rewrite or remove an entry's text, except moving the oldest superseded entries to DECISIONS.archive.md when more than 200 entries are present.
-- **FR-007**: NOW.md MUST hold, within 60 lines: a pointer line, constraints in force with exact values, in-flight files, the current phase, and one next task (brief section 4), rewritten when a prompt, an edit or a turn end is recorded.
+- **FR-007**: NOW.md MUST hold, within 60 lines: a pointer line, constraints in force with exact values, in-flight files, the current phase (the latest phase given to `hardcopy handoff`, with its time), and one next task (brief section 4), rewritten when a prompt, an edit or a turn end is recorded.
 - **FR-008**: `hardcopy decide` MUST append a ratified entry with `by` developer from the developer's text, with optional reason and scope, and print the new id.
 - **FR-009**: `hardcopy promote <id>` MUST change that entry's status from proposed to ratified and change nothing else; an unknown or already ratified id exits 1 with a message.
-- **FR-010**: `hardcopy now` MUST print NOW.md, and `hardcopy handoff` MUST write a handoff block (next task, in-flight files, open proposals, constraints in force) to NOW.md and print it. The `/now` and `/handoff` slash commands that run them arrive with the plugin in feature 005 (Clarifications).
-- **FR-011**: When Hardcopy first creates `.hardcopy/` in a repository, the folder MUST be ignored by git unless the developer opted in to sharing, by adding one `.hardcopy/` line to the clone's `.git/info/exclude` when it is not already there (Clarifications). `hardcopy install --shared` opts in (brief section 4).
+- **FR-010**: `hardcopy now` MUST print NOW.md, and `hardcopy handoff` MUST write a handoff block (next task, in-flight files, open proposals, constraints in force, and the optional phase text it was given) to NOW.md and print it. The `/now` and `/handoff` slash commands that run them arrive with the plugin in feature 005 (Clarifications).
+- **FR-011**: When Hardcopy first creates `.hardcopy/` in a repository, the folder MUST be ignored by git unless the developer opted in to sharing, by adding one `.hardcopy/` line to the clone's `.git/info/exclude` when it is not already there (Clarifications). `hardcopy share` opts a repository in and `hardcopy unshare` opts it back out (Clarifications).
 - **FR-012**: The compaction snapshot from feature 002 MUST take its constraints and chosen or rejected options from the detector in FR-001 to FR-003 instead of 002's keyword pass.
 - **FR-013**: Every write to the ledger MUST go to locations listed in the README's "What it writes" section (constitution IV), MUST be serialized against other sessions writing the same repository, and every hook MUST exit 0 and show and log its faults (constitution II).
-- **FR-014**: The detector's precision and recall MUST be measured on a labeled fixture built from the owner's local transcripts, which stays local and untracked; only the numbers are published in the quickstart and the README (constitution VIII; spec-kit-plan).
+- **FR-014**: The detector's precision and recall MUST be measured on a fixture of about 300 sentences sampled from the owner's local transcripts and labeled by the coding agent against a written rubric, kept local and untracked; only the numbers are published in the quickstart and the README, with the note that the labels were not independently reviewed (constitution VIII; Clarifications).
 
 ### Key Entities
 
@@ -125,7 +130,7 @@ A solo developer's ledger does not show up in `git status`; a team that wants to
 
 ### Measurable Outcomes
 
-- **SC-001**: On the labeled fixture, the detector's precision and recall are measured and published; precision is at least 0.8, since a false decision persisting across sessions costs more than a missed one.
+- **SC-001**: The detector's precision and recall on the labeled fixture are measured and published with how the labels were made; no pass or fail target is set.
 - **SC-002**: Every corroborated decision, constraint and hedged proposal in the test set is recorded with the right status, and none of the casual-speech samples is.
 - **SC-003**: NOW.md never exceeds 60 lines, and always shows the next task when one exists.
 - **SC-004**: After `hardcopy decide`, `promote`, `now` and `handoff`, DECISIONS.md and NOW.md change exactly as specified, in every test.
