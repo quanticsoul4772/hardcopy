@@ -84,7 +84,7 @@ publishes a release (spec Clarifications).
 ## Phase 7: Polish
 
 - [x] T020 Independent review of the feature diff by a fresh subagent that traces every caller; fix confirmed findings test first
-- [ ] T021 Run the full gate (fmt, clippy all + pedantic + nursery, test, `cargo deny check`, leak checks) and regenerate `THIRD_PARTY_NOTICES.md`
+- [x] T021 Run the full gate (fmt, clippy all + pedantic + nursery, test, `cargo deny check`, leak checks) and regenerate `THIRD_PARTY_NOTICES.md`
 
 ---
 
