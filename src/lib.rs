@@ -3,6 +3,7 @@
 //! The binary in `main.rs` is a thin wrapper; the modules live here so integration tests can use
 //! them.
 
+pub mod doctor;
 pub mod errlog;
 pub mod fingerprint;
 pub mod hook;

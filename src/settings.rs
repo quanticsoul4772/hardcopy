@@ -190,16 +190,113 @@ pub fn install_file(path: &Path, exe: &str) -> Result<Outcome, Error> {
 ///
 /// # Errors
 /// See [`install_file`].
-pub fn install_file_with(
-    path: &Path,
-    exe: &str,
-    mut between: impl FnMut(),
-) -> Result<Outcome, Error> {
+pub fn install_file_with(path: &Path, exe: &str, between: impl FnMut()) -> Result<Outcome, Error> {
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     std::fs::create_dir_all(dir).map_err(|source| Error::Io {
         path: dir.to_path_buf(),
         source,
     })?;
+    let changed = edit_file_with(path, |text| install_text(text, exe), between)?;
+    Ok(if changed {
+        Outcome::Installed
+    } else {
+        Outcome::Current
+    })
+}
+
+/// Removes Hardcopy's groups from `text`, then any event array and `hooks` object left empty.
+/// Returns `None` when there is nothing to remove. Mixed groups are never edited.
+///
+/// # Errors
+/// Fails when the text is not strict JSON or has a duplicate key on the edit path.
+pub fn uninstall_text(text: &str) -> Result<Option<String>, InstallError> {
+    if text.trim().is_empty() {
+        return Ok(None);
+    }
+    let value: Value = serde_json::from_str(text).map_err(|e| InstallError::InvalidJson {
+        line: e.line(),
+        column: e.column(),
+        message: e.to_string(),
+    })?;
+    let cst = CstRootNode::parse(text, &ParseOptions::default()).map_err(|e| {
+        InstallError::InvalidJson {
+            line: 0,
+            column: 0,
+            message: e.to_string(),
+        }
+    })?;
+    let Some(obj) = cst.object_value() else {
+        return Ok(None);
+    };
+    unique_keys(&obj.properties(), "")?;
+    let Some(hooks) = obj.object_value("hooks") else {
+        return Ok(None);
+    };
+    unique_keys(&hooks.properties(), "hooks.")?;
+    let Some(hooks_value) = value.get("hooks").and_then(Value::as_object) else {
+        return Ok(None);
+    };
+
+    let mut removed = false;
+    for prop in hooks.properties() {
+        let name = prop.name().and_then(|n| n.decoded_value().ok());
+        let (Some(array), Some(groups)) = (
+            prop.array_value(),
+            name.and_then(|n| hooks_value.get(&n))
+                .and_then(Value::as_array),
+        ) else {
+            continue;
+        };
+        // CST elements and the serde array are in the same order; duplicate keys are refused.
+        for (element, group) in array.elements().into_iter().zip(groups) {
+            if matches!(classify(group), Kind::Hardcopy) {
+                element.remove();
+                removed = true;
+            }
+        }
+    }
+    if !removed {
+        return Ok(None);
+    }
+    for prop in hooks.properties() {
+        if prop.array_value().is_some_and(|a| a.elements().is_empty()) {
+            prop.remove();
+        }
+    }
+    if hooks.properties().is_empty()
+        && let Some(p) = obj.get("hooks")
+    {
+        p.remove();
+    }
+    Ok(Some(cst.to_string()))
+}
+
+/// Uninstalls from the settings file at `path`. Returns whether anything was removed; a
+/// missing file is left missing.
+///
+/// # Errors
+/// See [`Error`]; nothing is changed on any error.
+pub fn uninstall_file(path: &Path) -> Result<bool, Error> {
+    uninstall_file_with(path, || {})
+}
+
+/// [`uninstall_file`] with the same test hook as [`install_file_with`].
+///
+/// # Errors
+/// See [`uninstall_file`].
+pub fn uninstall_file_with(path: &Path, between: impl FnMut()) -> Result<bool, Error> {
+    edit_file_with(path, uninstall_text, between)
+}
+
+/// Applies `edit` through `<file>.hardcopy-tmp` and a rename, starting over once when the file
+/// changes during the edit (SHA-256 check) and refusing on a second change. Returns whether the
+/// file was changed.
+fn edit_file_with(
+    path: &Path,
+    edit: impl Fn(&str) -> Result<Option<String>, InstallError>,
+    mut between: impl FnMut(),
+) -> Result<bool, Error> {
+    let dir = path.parent().unwrap_or_else(|| Path::new("."));
     let mut tmp_name = path.file_name().unwrap_or_default().to_os_string();
     tmp_name.push(".hardcopy-tmp");
     let tmp = dir.join(tmp_name);
@@ -207,8 +304,8 @@ pub fn install_file_with(
     for _attempt in 0..2 {
         let original = read_or_empty(path)?;
         let text = std::str::from_utf8(&original).map_err(|_| InstallError::NotUtf8)?;
-        let Some(new_text) = install_text(text, exe)? else {
-            return Ok(Outcome::Current);
+        let Some(new_text) = edit(text)? else {
+            return Ok(false);
         };
         std::fs::write(&tmp, new_text).map_err(|source| Error::Io {
             path: tmp.clone(),
@@ -227,7 +324,7 @@ pub fn install_file_with(
             continue;
         }
         return std::fs::rename(&tmp, path)
-            .map(|()| Outcome::Installed)
+            .map(|()| true)
             .map_err(|source| {
                 let _ = std::fs::remove_file(&tmp);
                 Error::Io {

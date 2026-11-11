@@ -67,6 +67,14 @@ fn install_and_hooks_write_only_to_listed_locations() {
     ] {
         run(&home, &[sub], &fixture(name));
     }
+    for args in [
+        &["doctor"][..],
+        &["doctor", "--fix"],
+        &["uninstall"],
+        &["doctor", "--fix"],
+    ] {
+        run(&home, args, b"");
+    }
 
     let mut after = BTreeMap::new();
     snapshot(&home, &mut after);

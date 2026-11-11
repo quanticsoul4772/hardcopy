@@ -393,3 +393,327 @@ mod show_and_purge {
         assert_eq!(files(&home), ["a.1.jsonl", "b.jsonl", "c.jsonl"]);
     }
 }
+
+// T049, T050: doctor and uninstall.
+
+mod doctor_and_uninstall {
+    use super::sandbox;
+    use hardcopy::doctor::{self, Inputs, Shells};
+    use std::path::{Path, PathBuf};
+    use std::process::{Command, Output};
+
+    struct Env {
+        home: PathBuf,
+        project: PathBuf,
+    }
+
+    impl Env {
+        fn new() -> Self {
+            let home = sandbox();
+            let project = home.join("project");
+            std::fs::create_dir_all(project.join(".claude")).expect("project");
+            Self { home, project }
+        }
+
+        fn settings(&self) -> PathBuf {
+            self.home.join(".claude").join("settings.json")
+        }
+
+        fn hc(&self, args: &[&str]) -> Output {
+            Command::new(env!("CARGO_BIN_EXE_hardcopy"))
+                .args(args)
+                .env("USERPROFILE", &self.home)
+                .env("CLAUDE_CONFIG_DIR", self.home.join(".claude"))
+                .current_dir(&self.project)
+                .output()
+                .expect("run hardcopy")
+        }
+
+        fn installed(&self) -> &Self {
+            assert_eq!(self.hc(&["install"]).status.code(), Some(0));
+            self
+        }
+
+        /// Adds a top-level key to a settings file, keeping everything else.
+        fn set(path: &Path, key: &str, value: &serde_json::Value) {
+            let mut v: serde_json::Value = std::fs::read_to_string(path)
+                .ok()
+                .and_then(|t| serde_json::from_str(&t).ok())
+                .unwrap_or_else(|| serde_json::json!({}));
+            v[key] = value.clone();
+            std::fs::write(path, serde_json::to_string_pretty(&v).expect("json")).expect("write");
+        }
+    }
+
+    fn text(out: &Output) -> String {
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        )
+    }
+
+    #[test]
+    fn a_correct_install_is_healthy_and_points_to_claude_codes_own_tools() {
+        let env = Env::new();
+        let out = env.installed().hc(&["doctor"]);
+        let t = text(&out);
+        assert_eq!(out.status.code(), Some(0), "{t}");
+        assert!(t.contains("/hooks") && t.contains("claude --debug"), "{t}");
+        assert!(
+            t.contains("server-managed settings cannot be read locally"),
+            "{t}"
+        );
+    }
+
+    #[test]
+    fn a_missing_or_stale_block_is_a_problem() {
+        let env = Env::new();
+        let out = env.hc(&["doctor"]);
+        assert_eq!(out.status.code(), Some(3), "{}", text(&out));
+        let stale = hardcopy::settings::install_text("{}", r"C:\old\hardcopy.exe")
+            .expect("install")
+            .expect("changed");
+        std::fs::write(env.settings(), stale).expect("write");
+        let out = env.hc(&["doctor"]);
+        assert_eq!(out.status.code(), Some(3), "{}", text(&out));
+        assert!(text(&out).contains("not current"), "{}", text(&out));
+    }
+
+    #[test]
+    fn invalid_json_is_named_with_its_position() {
+        let env = Env::new();
+        std::fs::write(env.settings(), "{\n  oops\n}").expect("write");
+        let out = env.hc(&["doctor"]);
+        let t = text(&out);
+        assert_eq!(out.status.code(), Some(3), "{t}");
+        assert!(t.contains("settings.json") && t.contains("line 2"), "{t}");
+    }
+
+    #[test]
+    fn an_unreadable_settings_file_is_named_with_its_os_error() {
+        let env = Env::new();
+        std::fs::create_dir_all(env.settings()).expect("a folder where the file should be");
+        let out = env.hc(&["doctor"]);
+        let t = text(&out);
+        assert_eq!(out.status.code(), Some(3), "{t}");
+        assert!(t.contains("cannot read") && t.contains("os error"), "{t}");
+    }
+
+    #[test]
+    fn hook_switches_in_user_project_and_local_files_are_named() {
+        for (key, file) in [
+            ("disableAllHooks", "user"),
+            ("allowManagedHooksOnly", "user"),
+            ("disableAllHooks", "project"),
+            ("disableAllHooks", "local"),
+        ] {
+            let env = Env::new();
+            env.installed();
+            let path = match file {
+                "user" => env.settings(),
+                "project" => env.project.join(".claude").join("settings.json"),
+                _ => env.project.join(".claude").join("settings.local.json"),
+            };
+            Env::set(&path, key, &serde_json::json!(true));
+            let out = env.hc(&["doctor"]);
+            let t = text(&out);
+            assert_eq!(out.status.code(), Some(3), "{key} in {file}: {t}");
+            assert!(
+                t.contains(key) && t.contains(&path.display().to_string()),
+                "{t}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_mixed_group_is_a_problem() {
+        let env = Env::new();
+        let exe = serde_json::to_string(
+            &dunce::canonicalize(env!("CARGO_BIN_EXE_hardcopy")).expect("exe"),
+        )
+        .expect("json");
+        std::fs::write(
+            env.settings(),
+            format!(r#"{{"hooks":{{"Stop":[{{"hooks":[{{"type":"command","command":"x.exe"}},{{"type":"command","command":{exe},"args":["stop"]}}]}}]}}}}"#),
+        )
+        .expect("write");
+        let out = env.hc(&["doctor"]);
+        assert_eq!(out.status.code(), Some(3), "{}", text(&out));
+        assert!(text(&out).contains("mixing Hardcopy"), "{}", text(&out));
+    }
+
+    #[test]
+    fn fix_repairs_only_the_hooks_block() {
+        let env = Env::new();
+        Env::set(&env.settings(), "model", &serde_json::json!("keep"));
+        let out = env.hc(&["doctor", "--fix"]);
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out));
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(env.settings()).expect("read"))
+                .expect("json");
+        assert_eq!(v["model"], "keep");
+        assert!(v["hooks"]["Stop"].is_array());
+        let again = env.hc(&["doctor", "--fix"]);
+        assert_eq!(
+            again.status.code(),
+            Some(0),
+            "nothing to fix: {}",
+            text(&again)
+        );
+    }
+
+    #[test]
+    fn fix_leaves_other_settings_and_exits_3_when_problems_remain() {
+        let env = Env::new();
+        Env::set(&env.settings(), "disableAllHooks", &serde_json::json!(true));
+        let out = env.hc(&["doctor", "--fix"]);
+        assert_eq!(out.status.code(), Some(3), "{}", text(&out));
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(env.settings()).expect("read"))
+                .expect("json");
+        assert_eq!(
+            v["disableAllHooks"], true,
+            "--fix never edits another setting"
+        );
+        assert!(
+            v["hooks"]["Stop"].is_array(),
+            "the block itself was repaired"
+        );
+    }
+
+    #[test]
+    fn fix_that_fails_exits_1() {
+        let env = Env::new();
+        let blocked = env.home.join("blocked");
+        std::fs::write(&blocked, "a file where the config folder should be").expect("write");
+        let out = Command::new(env!("CARGO_BIN_EXE_hardcopy"))
+            .args(["doctor", "--fix"])
+            .env("USERPROFILE", &env.home)
+            .env("CLAUDE_CONFIG_DIR", &blocked)
+            .current_dir(&env.project)
+            .output()
+            .expect("run");
+        assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+    }
+
+    fn inputs(dir: &Path) -> Inputs {
+        let user = dir.join("user-settings.json");
+        let exe = r"C:\hc\hardcopy.exe".to_string();
+        let block = hardcopy::settings::install_text("{}", &exe)
+            .expect("install")
+            .expect("changed");
+        std::fs::write(&user, block).expect("write");
+        Inputs {
+            user,
+            project: dir.join("project"),
+            managed_dir: dir.join("managed"),
+            policies: Vec::new(),
+            exe,
+            shells: Shells {
+                git_bash: Some(PathBuf::from(r"C:\Program Files\Git\bin\bash.exe")),
+                powershell5: Some(PathBuf::from("powershell.exe")),
+                pwsh7: Some(PathBuf::from("pwsh.exe")),
+            },
+        }
+    }
+
+    #[test]
+    fn library_healthy_inputs_have_no_problems() {
+        let dir = sandbox();
+        assert!(!doctor::check(&inputs(&dir)).has_problems());
+    }
+
+    #[test]
+    fn managed_file_drop_in_and_policy_switches_say_they_cannot_be_changed_locally() {
+        let dir = sandbox();
+        let managed = dir.join("managed");
+        std::fs::create_dir_all(managed.join("managed-settings.d")).expect("dirs");
+        std::fs::write(
+            managed.join("managed-settings.json"),
+            r#"{"disableAllHooks": true}"#,
+        )
+        .expect("w");
+        let r = doctor::check(&inputs(&dir));
+        assert!(r.has_problems());
+        assert!(
+            r.text().contains("cannot be changed locally"),
+            "{}",
+            r.text()
+        );
+
+        std::fs::remove_file(managed.join("managed-settings.json")).expect("rm");
+        std::fs::write(
+            managed.join("managed-settings.d").join("10-x.json"),
+            r#"{"allowManagedHooksOnly": true}"#,
+        )
+        .expect("w");
+        let r = doctor::check(&inputs(&dir));
+        assert!(
+            r.has_problems() && r.text().contains("10-x.json"),
+            "{}",
+            r.text()
+        );
+
+        std::fs::remove_file(managed.join("managed-settings.d").join("10-x.json")).expect("rm");
+        let mut i = inputs(&dir);
+        i.policies = vec![(
+            "HKLM policy".to_string(),
+            Some(r#"{"disableAllHooks": true}"#.to_string()),
+        )];
+        let r = doctor::check(&i);
+        assert!(
+            r.has_problems() && r.text().contains("HKLM policy"),
+            "{}",
+            r.text()
+        );
+        assert!(
+            r.text().contains("cannot be changed locally"),
+            "{}",
+            r.text()
+        );
+    }
+
+    #[test]
+    fn missing_shells_are_information_only() {
+        let dir = sandbox();
+        let mut i = inputs(&dir);
+        i.shells = Shells {
+            git_bash: None,
+            powershell5: None,
+            pwsh7: None,
+        };
+        let r = doctor::check(&i);
+        assert!(!r.has_problems(), "{}", r.text());
+        assert!(
+            r.text().contains("Git Bash") && r.text().contains("PowerShell 7"),
+            "{}",
+            r.text()
+        );
+    }
+
+    #[test]
+    fn uninstall_removes_the_block_and_says_where_data_is() {
+        let env = Env::new();
+        env.installed();
+        let out = env.hc(&["uninstall"]);
+        let t = text(&out);
+        assert_eq!(out.status.code(), Some(0), "{t}");
+        assert!(t.contains(&env.settings().display().to_string()), "{t}");
+        assert!(
+            t.contains(".hardcopy") && t.contains("hardcopy purge"),
+            "{t}"
+        );
+        let after = std::fs::read_to_string(env.settings()).expect("read");
+        assert!(!after.to_lowercase().contains("hardcopy"), "{after}");
+    }
+
+    #[test]
+    fn uninstall_when_not_installed_changes_nothing() {
+        let env = Env::new();
+        let out = env.hc(&["uninstall"]);
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out));
+        assert!(text(&out).contains("not installed"), "{}", text(&out));
+        assert!(!env.settings().exists(), "no file was created");
+    }
+}

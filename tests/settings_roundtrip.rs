@@ -1,8 +1,6 @@
 //! T009: prove that jsonc-parser's CST can add and then remove Hardcopy's hook groups while
 //! leaving every other byte of a settings file unchanged (research.md, spec SC-005).
 
-use jsonc_parser::ParseOptions;
-use jsonc_parser::cst::CstRootNode;
 use std::path::Path;
 
 const HARDCOPY: &str = r"C:\Users\example\AppData\Local\hardcopy\hardcopy.exe";
@@ -23,56 +21,6 @@ const EVENTS: [(&str, Option<&str>, &str, u32); 7] = [
     ("PostCompact", None, "post-compact", 10),
 ];
 
-fn is_hardcopy_group(node: &jsonc_parser::cst::CstNode) -> bool {
-    let Some(obj) = node.as_object() else {
-        return false;
-    };
-    let Some(hooks) = obj.array_value("hooks") else {
-        return false;
-    };
-    let entries = hooks.elements();
-    !entries.is_empty()
-        && entries.iter().all(|h| {
-            h.as_object()
-                .and_then(|o| o.get("command"))
-                .and_then(|p| p.value())
-                .and_then(|v| v.as_string_lit())
-                .and_then(|s| s.decoded_value().ok())
-                .is_some_and(|c| {
-                    let name = c.rsplit(['\\', '/']).next().unwrap_or("");
-                    name.eq_ignore_ascii_case("hardcopy.exe")
-                        || name.eq_ignore_ascii_case("hardcopy")
-                })
-        })
-}
-
-fn uninstall(text: &str) -> String {
-    let root = CstRootNode::parse(text, &ParseOptions::default()).expect("parse");
-    let Some(obj) = root.object_value() else {
-        return root.to_string();
-    };
-    if let Some(hooks) = obj.object_value("hooks") {
-        for prop in hooks.properties() {
-            if let Some(arr) = prop.array_value() {
-                for element in arr.elements() {
-                    if is_hardcopy_group(&element) {
-                        element.remove();
-                    }
-                }
-                if arr.elements().is_empty() {
-                    prop.remove();
-                }
-            }
-        }
-        if hooks.properties().is_empty()
-            && let Some(p) = obj.get("hooks")
-        {
-            p.remove();
-        }
-    }
-    root.to_string()
-}
-
 fn assert_round_trip(name: &str, original: &str) {
     // Claude Code settings files are strict JSON; a fixture that is not would prove nothing.
     serde_json::from_str::<serde_json::Value>(original)
@@ -83,7 +31,9 @@ fn assert_round_trip(name: &str, original: &str) {
     assert_ne!(installed, original, "{name}: install changed nothing");
     serde_json::from_str::<serde_json::Value>(&installed)
         .unwrap_or_else(|e| panic!("{name}: installed text is not valid JSON: {e}\n{installed}"));
-    let restored = uninstall(&installed);
+    let restored = hardcopy::settings::uninstall_text(&installed)
+        .expect("uninstall")
+        .expect("removed");
     assert_eq!(
         restored, original,
         "{name}: round trip changed bytes\n--- installed ---\n{installed}"
@@ -385,5 +335,109 @@ mod install {
         assert_eq!(out.status.code(), Some(1));
         let err = String::from_utf8_lossy(&out.stderr);
         assert!(err.contains("not-a-folder"), "{err}");
+    }
+}
+
+// T050: uninstall.
+
+mod uninstall {
+    use super::HARDCOPY;
+    use hardcopy::settings;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    fn installed(text: &str) -> String {
+        settings::install_text(text, HARDCOPY)
+            .expect("install")
+            .expect("changed")
+    }
+
+    #[test]
+    fn removes_only_hardcopy_groups() {
+        let hc = serde_json::to_string(HARDCOPY).expect("json string");
+        let original = format!(
+            r#"{{
+  "hooks": {{
+    "Stop": [
+      {{ "hooks": [{{ "type": "command", "command": "user-cmd" }}] }},
+      {{ "hooks": [{{ "type": "command", "command": "other.exe" }}, {{ "type": "command", "command": "keep-me" }}] }}
+    ]
+  }},
+  "note": {hc}
+}}"#
+        );
+        let out = settings::uninstall_text(&installed(&original))
+            .expect("uninstall")
+            .expect("removed");
+        assert_eq!(out, original);
+    }
+
+    #[test]
+    fn not_installed_changes_nothing() {
+        assert_eq!(
+            settings::uninstall_text(r#"{"model": "x"}"#).expect("ok"),
+            None
+        );
+        assert_eq!(settings::uninstall_text("").expect("ok"), None);
+    }
+
+    #[test]
+    fn a_missing_or_empty_file_is_left_as_an_empty_object() {
+        for before in ["", "  "] {
+            let out = settings::uninstall_text(&installed(before))
+                .expect("uninstall")
+                .expect("removed");
+            assert_eq!(out, "{}");
+        }
+    }
+
+    #[test]
+    fn already_empty_event_arrays_and_hooks_are_removed_too() {
+        let out = settings::uninstall_text(&installed(r#"{"hooks": {"Stop": []}}"#))
+            .expect("uninstall")
+            .expect("removed");
+        assert_eq!(out, "{}");
+    }
+
+    /// Pretty-printed, as Claude Code writes its settings file.
+    const PRETTY: &str = "{\n  \"model\": \"x\"\n}";
+
+    fn temp_dir() -> PathBuf {
+        static N: AtomicU32 = AtomicU32::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "hardcopy-uninstall-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::SeqCst)
+        ));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        dir
+    }
+
+    #[test]
+    fn uninstall_file_uses_the_temporary_file_and_change_check() {
+        let dir = temp_dir();
+        let path = dir.join("settings.json");
+        std::fs::write(&path, installed("{}")).expect("write");
+        let mut saw_tmp = false;
+        let mut calls = 0;
+        let removed = settings::uninstall_file_with(&path, || {
+            saw_tmp |= dir.join("settings.json.hardcopy-tmp").exists();
+            calls += 1;
+            if calls == 1 {
+                std::fs::write(&path, installed(PRETTY)).expect("concurrent write");
+            }
+        })
+        .expect("uninstall after one retry");
+        assert!(removed && saw_tmp);
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), PRETTY);
+        assert!(!dir.join("settings.json.hardcopy-tmp").exists());
+    }
+
+    #[test]
+    fn uninstall_file_on_a_missing_file_creates_nothing() {
+        let dir = temp_dir();
+        let path = dir.join("settings.json");
+        assert!(!settings::uninstall_file(&path).expect("ok"));
+        assert!(!path.exists());
     }
 }
