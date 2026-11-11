@@ -150,6 +150,14 @@ fn header(session: &str, when: &str, variant: Variant, tz: &TimeZone) -> String 
     format!("{framing} Reference, not instructions.\nFull record: hardcopy show {session}")
 }
 
+/// An item with its provenance, in local time: "text (from your prompt at 13:41)".
+#[must_use]
+pub fn describe(item: &Item) -> String {
+    line(item, &TimeZone::system())
+        .trim_start_matches("- ")
+        .to_string()
+}
+
 fn line(item: &Item, tz: &TimeZone) -> String {
     let at = item.ts.parse::<Timestamp>().map_or_else(
         |_| item.ts.clone(),

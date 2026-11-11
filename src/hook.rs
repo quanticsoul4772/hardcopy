@@ -4,9 +4,11 @@
 //! caught panic becomes a `systemMessage` on stdout and an error log line, every time.
 
 use crate::budget::{self, Variant};
+use crate::detect;
 use crate::errlog::{Entry as LogEntry, ErrLog};
 use crate::fingerprint;
 use crate::kept;
+use crate::ledger::{self, Ledger, NewEntry, NowInput};
 use crate::paths;
 use crate::payload::{self, Payload};
 use crate::redact;
@@ -15,6 +17,7 @@ use crate::snapshot::{self, Snapshot};
 use crate::state;
 use crate::time;
 use crate::trail::{Dropped, Edit, Entry, Text, Trail};
+use crate::transcript;
 use std::io::{self, Write};
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
@@ -78,6 +81,7 @@ pub enum Fault {
     Panic,
     SnapshotWrite(io::Error),
     SnapshotRead(String),
+    Ledger(io::Error),
 }
 
 impl Fault {
@@ -97,6 +101,7 @@ impl Fault {
             Self::Panic => "internal error".into(),
             Self::SnapshotWrite(_) => "snapshot not writable".into(),
             Self::SnapshotRead(_) => "snapshot unreadable".into(),
+            Self::Ledger(_) => "ledger not writable".into(),
         }
     }
 
@@ -104,7 +109,9 @@ impl Fault {
     fn detail(&self) -> Option<String> {
         let raw = match self {
             Self::Write(e) if e.kind() == io::ErrorKind::TimedOut => return None,
-            Self::ReadStdin(e) | Self::Write(e) | Self::SnapshotWrite(e) => e.to_string(),
+            Self::ReadStdin(e) | Self::Write(e) | Self::SnapshotWrite(e) | Self::Ledger(e) => {
+                e.to_string()
+            }
             Self::SnapshotRead(message) => message.clone(),
             Self::Malformed(e) => format!("line {}, column {}", e.line(), e.column()),
             Self::Clock(e) => e.to_string(),
@@ -309,7 +316,69 @@ fn record(event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     if event == Event::PreCompact {
         save_snapshot(ctx, &data, &trail_dir, session, &entry);
     }
+    if matches!(event, Event::Prompt | Event::Tool | Event::Stop) {
+        let cwd = paths::normalize(p.cwd.as_deref().unwrap_or_default());
+        if let Some(repo) = ledger::find_repo(Path::new(&cwd)) {
+            update_ledger(ctx, event, &p, &entry, &trail_dir, &Ledger::new(&repo));
+        }
+    }
     Ok(())
+}
+
+/// Feature 003: records detected decisions and regenerates NOW.md. A failure is shown and
+/// logged; the trail entry is already written.
+fn update_ledger(
+    ctx: &mut Ctx,
+    event: Event,
+    p: &Payload,
+    entry: &Entry,
+    trail_dir: &Path,
+    led: &Ledger,
+) {
+    let mut found: Vec<NewEntry> = Vec::new();
+    let mut add = |text: &str, by: &str| {
+        for d in detect::detect(text) {
+            found.push(NewEntry::from_detected(d, &entry.ts, by));
+        }
+    };
+    if let Some(t) = &entry.prompt {
+        add(&t.text, "user");
+    }
+    if event == Event::Stop {
+        // Text between tool calls this turn, redacted like everything else that is stored.
+        if let Some(path) = &p.transcript_path {
+            for text in transcript::mid_turn_texts(Path::new(path)) {
+                add(&redact::redact(&text).text, "assistant");
+            }
+        }
+        if let Some(t) = &entry.message {
+            add(&t.text, "assistant");
+        }
+    }
+    let name = event.trail_name();
+    if !found.is_empty()
+        && let Err(e) = led.record(&found)
+    {
+        ctx.fault(name, &Fault::Ledger(e));
+        return;
+    }
+    let items = state::from_entries(&state::session_entries(trail_dir, &entry.session));
+    let input = NowInput {
+        at: entry.ts.clone(),
+        session: entry.session.clone(),
+        next: items
+            .iter()
+            .find(|i| i.kind == state::Kind::Next)
+            .map(budget::describe),
+        files: items
+            .iter()
+            .filter(|i| i.kind == state::Kind::File)
+            .map(|i| i.text.clone())
+            .collect(),
+    };
+    if let Err(e) = led.write_now(&input) {
+        ctx.fault(name, &Fault::Ledger(e));
+    }
 }
 
 /// The working-state block for a session start, or `None` when nothing applies.

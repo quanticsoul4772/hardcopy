@@ -1,6 +1,9 @@
 //! Argument dispatch to the hook subcommands and the user commands (contracts/cli.md).
 
-use hardcopy::{doctor, hook, paths, purge, session, settings, show};
+use hardcopy::ledger::{self, Handoff, Ledger, NewEntry, NowInput};
+use hardcopy::{
+    detect, doctor, hook, kept, paths, purge, redact, session, settings, show, state, time,
+};
 use std::io::IsTerminal;
 use std::process::ExitCode;
 
@@ -12,16 +15,37 @@ commands:
   doctor [--fix]               check the setup; --fix repairs only the hooks block
   show [<session-id> [--json]] list sessions here, or print one session's trail
   purge --session <id> | --dir <path> | --all
-                               delete recorded data for the given scope";
+                               delete recorded data for the given scope
+  decide <text> [--why <text>] [--scope <a,b>]
+                               record a decision in this repository's ledger
+  promote <id>                 ratify a proposed decision, for example D-014
+  now                          print this repository's NOW.md
+  handoff [<phase>]            write a handoff block to NOW.md and print it
+  share | unshare              track the ledger in git, or exclude it again";
 
 /// A parsed user command.
 #[derive(Debug)]
 enum Command {
     Install,
     Uninstall,
-    Doctor { fix: bool },
-    Show { session: Option<String>, json: bool },
+    Doctor {
+        fix: bool,
+    },
+    Show {
+        session: Option<String>,
+        json: bool,
+    },
     Purge(Scope),
+    Decide {
+        text: String,
+        why: Option<String>,
+        scope: Option<String>,
+    },
+    Promote(String),
+    Now,
+    Handoff(Option<String>),
+    Share,
+    Unshare,
 }
 
 #[derive(Debug)]
@@ -42,7 +66,17 @@ fn main() -> ExitCode {
     }
     if !matches!(
         first.as_str(),
-        "install" | "uninstall" | "doctor" | "show" | "purge"
+        "install"
+            | "uninstall"
+            | "doctor"
+            | "show"
+            | "purge"
+            | "decide"
+            | "promote"
+            | "now"
+            | "handoff"
+            | "share"
+            | "unshare"
     ) {
         return unknown();
     }
@@ -92,6 +126,14 @@ fn parse(name: &str, rest: &[String]) -> Result<Command, String> {
         ("purge", ["--session", id]) => Ok(Command::Purge(Scope::Session(valid_session(id)?))),
         ("purge", ["--dir", path]) => Ok(Command::Purge(Scope::Dir((*path).to_string()))),
         ("purge", ["--all"]) => Ok(Command::Purge(Scope::All)),
+        ("decide", rest) => parse_decide(rest),
+        ("promote", [id]) if is_id(id) => Ok(Command::Promote((*id).to_string())),
+        ("promote", _) => Err("promote needs one id such as D-014".to_string()),
+        ("now", []) => Ok(Command::Now),
+        ("handoff", []) => Ok(Command::Handoff(None)),
+        ("handoff", [phase]) => Ok(Command::Handoff(Some((*phase).to_string()))),
+        ("share", []) => Ok(Command::Share),
+        ("unshare", []) => Ok(Command::Unshare),
         _ => Err(format!("bad arguments for {name}")),
     }
 }
@@ -112,6 +154,12 @@ fn run(command: &Command) -> ExitCode {
         Command::Purge(scope) => purge_command(scope),
         Command::Uninstall => uninstall(),
         Command::Doctor { fix } => doctor_command(*fix),
+        Command::Decide { text, why, scope } => decide(text, why.as_deref(), scope.as_deref()),
+        Command::Promote(id) => promote(id),
+        Command::Now => now(),
+        Command::Handoff(phase) => handoff(phase.as_deref()),
+        Command::Share => share(true),
+        Command::Unshare => share(false),
     }
 }
 
@@ -287,6 +335,259 @@ fn doctor_command(fix: bool) -> ExitCode {
             }
         }
         return ExitCode::from(3);
+    }
+    ExitCode::SUCCESS
+}
+
+/// A ledger id such as `D-014`.
+fn is_id(id: &str) -> bool {
+    id.strip_prefix("D-")
+        .is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn parse_decide(rest: &[&str]) -> Result<Command, String> {
+    let (mut text, mut why, mut scope) = (None, None, None);
+    let mut args = rest.iter();
+    while let Some(a) = args.next() {
+        match *a {
+            "--why" => why = Some(args.next().ok_or("--why needs text")?.to_string()),
+            "--scope" => scope = Some(args.next().ok_or("--scope needs a list")?.to_string()),
+            flag if flag.starts_with("--") => return Err(format!("unknown flag {flag}")),
+            t if text.is_none() => text = Some(t.to_string()),
+            _ => return Err("decide takes one text argument; quote it".to_string()),
+        }
+    }
+    let text = text
+        .filter(|t| !t.trim().is_empty())
+        .ok_or("decide needs the decision text")?;
+    Ok(Command::Decide { text, why, scope })
+}
+
+/// The repository around the current folder and its ledger, or a message and exit 1.
+fn repo_ledger() -> Result<(ledger::Repo, Ledger), ExitCode> {
+    let cwd = std::env::current_dir().map_err(|e| {
+        eprintln!("hardcopy: cannot read the current folder ({e})");
+        ExitCode::FAILURE
+    })?;
+    ledger::find_repo(&cwd).map_or_else(
+        || {
+            eprintln!(
+                "hardcopy: {} is not inside a git repository, so there is no ledger",
+                cwd.display()
+            );
+            Err(ExitCode::FAILURE)
+        },
+        |repo| {
+            let led = Ledger::new(&repo);
+            Ok((repo, led))
+        },
+    )
+}
+
+/// NOW.md input from the repository's latest session: the trail modified most recently whose
+/// first entry's folder is the repository or inside it.
+fn now_input(repo: &ledger::Repo) -> NowInput {
+    let at = time::now().unwrap_or_default();
+    let root = paths::normalize(&repo.root.display().to_string());
+    let latest = paths::data_dir().and_then(|data| {
+        let trail = data.join("trail");
+        show::sessions(&trail)
+            .into_iter()
+            .filter(|s| {
+                s.first_cwd()
+                    .is_some_and(|c| c == root || c.starts_with(&format!("{root}\\")))
+            })
+            .filter_map(|s| {
+                let modified = std::fs::metadata(s.files.last()?).ok()?.modified().ok()?;
+                Some((modified, s.id))
+            })
+            .max()
+            .map(|(_, id)| (trail, id))
+    });
+    let Some((trail, session)) = latest else {
+        return NowInput {
+            at,
+            session: "none".to_string(),
+            next: None,
+            files: Vec::new(),
+        };
+    };
+    let items = state::from_entries(&state::session_entries(&trail, &session));
+    NowInput {
+        at,
+        session,
+        next: items
+            .iter()
+            .find(|i| i.kind == state::Kind::Next)
+            .map(hardcopy::budget::describe),
+        files: items
+            .iter()
+            .filter(|i| i.kind == state::Kind::File)
+            .map(|i| i.text.clone())
+            .collect(),
+    }
+}
+
+fn ledger_failed(e: &std::io::Error) -> ExitCode {
+    eprintln!("hardcopy: cannot write the ledger ({e})");
+    ExitCode::FAILURE
+}
+
+fn decide(text: &str, why: Option<&str>, scope: Option<&str>) -> ExitCode {
+    let (repo, led) = match repo_ledger() {
+        Ok(v) => v,
+        Err(code) => return code,
+    };
+    let text = redact::redact(text.trim()).text;
+    let kind = detect::detect(&text)
+        .first()
+        .map_or(detect::Kind::Decision, |d| d.kind);
+    let scope = scope.map_or_else(
+        || kept::exact_values(&text),
+        |s| {
+            s.split(',')
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_string)
+                .collect()
+        },
+    );
+    let entry = NewEntry {
+        kind,
+        status: detect::Status::Ratified,
+        at: time::now().unwrap_or_default(),
+        by: "developer".to_string(),
+        text,
+        why: why.map(|w| redact::redact(w).text),
+        scope,
+        change: false,
+    };
+    match led.record(&[entry]) {
+        Ok(ids) if ids.is_empty() => println!("This decision is already recorded."),
+        Ok(ids) => println!("Recorded {}", ids.join(", ")),
+        Err(e) => return ledger_failed(&e),
+    }
+    if let Err(e) = led.write_now(&now_input(&repo)) {
+        return ledger_failed(&e);
+    }
+    ExitCode::SUCCESS
+}
+
+fn promote(id: &str) -> ExitCode {
+    let (repo, led) = match repo_ledger() {
+        Ok(v) => v,
+        Err(code) => return code,
+    };
+    match led.promote(id) {
+        Ok(()) => println!("Ratified {id}"),
+        Err(ledger::LedgerError::Unknown(id)) => {
+            eprintln!("hardcopy: no entry {id} in DECISIONS.md");
+            return ExitCode::FAILURE;
+        }
+        Err(ledger::LedgerError::NotProposed(id)) => {
+            eprintln!("hardcopy: {id} is not proposed");
+            return ExitCode::FAILURE;
+        }
+        Err(ledger::LedgerError::Malformed(id)) => {
+            eprintln!("hardcopy: {id} is not an id such as D-014");
+            return ExitCode::from(2);
+        }
+        Err(ledger::LedgerError::Io(e)) => return ledger_failed(&e),
+    }
+    if let Err(e) = led.write_now(&now_input(&repo)) {
+        return ledger_failed(&e);
+    }
+    ExitCode::SUCCESS
+}
+
+fn now() -> ExitCode {
+    let (repo, led) = match repo_ledger() {
+        Ok(v) => v,
+        Err(code) => return code,
+    };
+    match led.write_now(&now_input(&repo)) {
+        Ok(text) => {
+            print!("{text}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => ledger_failed(&e),
+    }
+}
+
+fn handoff(phase: Option<&str>) -> ExitCode {
+    let (repo, led) = match repo_ledger() {
+        Ok(v) => v,
+        Err(code) => return code,
+    };
+    let input = now_input(&repo);
+    let entries = match led.entries() {
+        Ok(e) => e,
+        Err(e) => return ledger_failed(&e),
+    };
+    let list = |pick: &dyn Fn(&ledger::Entry) -> bool| {
+        let lines: Vec<String> = entries
+            .iter()
+            .rev()
+            .filter(|e| pick(e))
+            .map(|e| format!("- {} (D-{:03})", e.decision, e.id))
+            .collect();
+        if lines.is_empty() {
+            "- none".to_string()
+        } else {
+            lines.join("\n")
+        }
+    };
+    let block = format!(
+        "Next task: {}\nIn flight: {}\nOpen proposals:\n{}\nConstraints in force:\n{}",
+        input.next.as_deref().unwrap_or("none recorded"),
+        if input.files.is_empty() {
+            "none".to_string()
+        } else {
+            input.files.join(", ")
+        },
+        list(&|e| e.status == ledger::Status::Proposed),
+        list(&|e| e.kind == "constraint" && e.status == ledger::Status::Ratified),
+    );
+    let saved = Handoff {
+        v: 1,
+        at: input.at.clone(),
+        phase: phase.map(|p| redact::redact(p).text),
+        block: redact::redact(&block).text,
+    };
+    if let Err(e) = led
+        .save_handoff(&saved)
+        .and_then(|()| led.write_now(&input).map(drop))
+    {
+        return ledger_failed(&e);
+    }
+    // The phase is stored apart from the block, because NOW.md shows it in its own section.
+    if let Some(p) = &saved.phase {
+        println!("Phase: {p}");
+    }
+    println!("{}", saved.block);
+    ExitCode::SUCCESS
+}
+
+fn share(on: bool) -> ExitCode {
+    let (repo, led) = match repo_ledger() {
+        Ok(v) => v,
+        Err(code) => return code,
+    };
+    let result = if on { led.share() } else { led.unshare() };
+    if let Err(e) = result {
+        return ledger_failed(&e);
+    }
+    let folder = repo.root.join(".hardcopy");
+    if on {
+        println!(
+            "The ledger in {} is no longer excluded from git.",
+            folder.display()
+        );
+    } else {
+        println!(
+            "The ledger in {} is excluded from git again.",
+            folder.display()
+        );
     }
     ExitCode::SUCCESS
 }

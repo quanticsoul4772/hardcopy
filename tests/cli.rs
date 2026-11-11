@@ -975,3 +975,205 @@ mod doctor_and_uninstall {
         assert!(!env.settings().exists(), "no file was created");
     }
 }
+
+// Feature 003 (T015, T017): decide, promote, now, handoff, share and unshare.
+
+mod ledger_commands {
+    use super::sandbox;
+    use hardcopy::detect::{Kind, Status as Found};
+    use hardcopy::ledger::{self, Ledger, NewEntry, Status};
+    use std::path::{Path, PathBuf};
+    use std::process::{Command, Output};
+
+    fn repo() -> (PathBuf, PathBuf) {
+        let home = sandbox();
+        let repo = home.join("repo");
+        std::fs::create_dir_all(&repo).expect("repo");
+        let out = Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&repo)
+            .output()
+            .expect("git");
+        assert!(out.status.success(), "git init");
+        (home, repo)
+    }
+
+    fn hc(home: &Path, cwd: &Path, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_hardcopy"))
+            .args(args)
+            .env("USERPROFILE", home)
+            .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+            .current_dir(cwd)
+            .output()
+            .expect("run hardcopy")
+    }
+
+    fn out(o: &Output) -> String {
+        String::from_utf8_lossy(&o.stdout).to_string()
+    }
+
+    fn entries(repo: &Path) -> Vec<ledger::Entry> {
+        Ledger::new(&ledger::find_repo(repo).expect("repo"))
+            .entries()
+            .expect("entries")
+    }
+
+    #[test]
+    fn decide_records_a_developer_entry_and_prints_its_id() {
+        let (home, repo) = repo();
+        let o = hc(
+            &home,
+            &repo,
+            &[
+                "decide",
+                "Use `tokio` for async",
+                "--why",
+                "already in the tree",
+                "--scope",
+                "tokio, runtime",
+            ],
+        );
+        assert_eq!(
+            o.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        assert!(out(&o).contains("D-001"), "{}", out(&o));
+        let e = &entries(&repo)[0];
+        assert_eq!((e.by.as_str(), e.status), ("developer", Status::Ratified));
+        assert_eq!(e.why.as_deref(), Some("already in the tree"));
+        assert_eq!(e.scope, vec!["tokio".to_string(), "runtime".to_string()]);
+    }
+
+    #[test]
+    fn decide_without_text_or_with_a_bad_flag_is_a_usage_error() {
+        let (home, repo) = repo();
+        assert_eq!(hc(&home, &repo, &["decide"]).status.code(), Some(2));
+        assert_eq!(hc(&home, &repo, &["decide", "  "]).status.code(), Some(2));
+        assert_eq!(
+            hc(&home, &repo, &["decide", "x", "--bogus"]).status.code(),
+            Some(2)
+        );
+    }
+
+    #[test]
+    fn promote_ratifies_a_proposed_entry_only() {
+        let (home, repo) = repo();
+        Ledger::new(&ledger::find_repo(&repo).expect("repo"))
+            .record(&[NewEntry {
+                kind: Kind::Decision,
+                status: Found::Proposed,
+                at: "2026-11-11T10:00:00.000Z".to_string(),
+                by: "user".to_string(),
+                text: "Maybe use `redis`.".to_string(),
+                why: None,
+                scope: vec!["redis".to_string()],
+                change: false,
+            }])
+            .expect("record");
+        assert_eq!(
+            hc(&home, &repo, &["promote", "D-001"]).status.code(),
+            Some(0)
+        );
+        assert_eq!(entries(&repo)[0].status, Status::Ratified);
+        assert_eq!(
+            hc(&home, &repo, &["promote", "D-001"]).status.code(),
+            Some(1),
+            "already ratified"
+        );
+        assert_eq!(
+            hc(&home, &repo, &["promote", "D-099"]).status.code(),
+            Some(1),
+            "unknown"
+        );
+        assert_eq!(
+            hc(&home, &repo, &["promote", "x"]).status.code(),
+            Some(2),
+            "malformed"
+        );
+    }
+
+    #[test]
+    fn now_and_handoff_print_and_write_now_md() {
+        let (home, repo) = repo();
+        hc(&home, &repo, &["decide", "Never add new dependencies."]);
+        let o = hc(&home, &repo, &["now"]);
+        assert_eq!(o.status.code(), Some(0));
+        assert!(out(&o).starts_with("# NOW"), "{}", out(&o));
+        assert!(
+            out(&o).contains("Never add new dependencies. (D-001)"),
+            "{}",
+            out(&o)
+        );
+        let o = hc(&home, &repo, &["handoff", "Building the queue"]);
+        assert_eq!(o.status.code(), Some(0));
+        assert!(out(&o).contains("Constraints in force"), "{}", out(&o));
+        assert!(
+            out(&o).contains("Phase: Building the queue"),
+            "the printed block names the phase (FR-010): {}",
+            out(&o)
+        );
+        let now = std::fs::read_to_string(repo.join(".hardcopy").join("NOW.md")).expect("NOW.md");
+        assert!(
+            now.contains("## Phase") && now.contains("Building the queue"),
+            "{now}"
+        );
+        assert!(now.contains("## Handoff"), "{now}");
+    }
+
+    #[test]
+    fn every_ledger_command_outside_a_repository_exits_1() {
+        let home = sandbox();
+        let plain = home.join("plain");
+        std::fs::create_dir_all(&plain).expect("plain");
+        for args in [
+            &["decide", "x"][..],
+            &["promote", "D-001"],
+            &["now"],
+            &["handoff"],
+            &["share"],
+            &["unshare"],
+        ] {
+            assert_eq!(hc(&home, &plain, args).status.code(), Some(1), "{args:?}");
+        }
+        assert!(!plain.join(".hardcopy").exists());
+    }
+
+    fn git_status(repo: &Path) -> String {
+        let o = Command::new("git")
+            .args(["status", "--porcelain", "--untracked-files=all"])
+            .current_dir(repo)
+            .output()
+            .expect("git status");
+        String::from_utf8_lossy(&o.stdout).to_string()
+    }
+
+    #[test]
+    fn the_ledger_stays_out_of_git_unless_shared() {
+        let (home, repo) = repo();
+        hc(&home, &repo, &["decide", "Never add new dependencies."]);
+        assert!(
+            !git_status(&repo).contains(".hardcopy"),
+            "{}",
+            git_status(&repo)
+        );
+        assert_eq!(hc(&home, &repo, &["share"]).status.code(), Some(0));
+        assert!(
+            git_status(&repo).contains(".hardcopy"),
+            "{}",
+            git_status(&repo)
+        );
+        hc(&home, &repo, &["decide", "Always run the gate."]);
+        assert!(
+            git_status(&repo).contains(".hardcopy"),
+            "still shared after a later write"
+        );
+        assert_eq!(hc(&home, &repo, &["unshare"]).status.code(), Some(0));
+        assert!(
+            !git_status(&repo).contains(".hardcopy"),
+            "{}",
+            git_status(&repo)
+        );
+    }
+}

@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 serde_json = "1"
+hardcopy = { path = "../.." }
 
 [lints]
 workspace = true

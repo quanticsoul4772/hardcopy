@@ -2,7 +2,7 @@
 
 Working state for Claude Code that survives compaction and `/clear`. Hardcopy captures decisions, constraints and in-flight work from hook payloads, writes a capped snapshot to disk before compaction, and re-injects it when the session returns. It runs no resident process and spends zero model tokens on capture.
 
-Status: features 001 (hook core) and 002 (compaction snapshot) are built: `install`, recording on every hook event, `show`, `purge`, `doctor`, `uninstall`, and the working-state snapshot that returns after compaction, `/clear`, resume and fork. The repository ledger (NOW.md and DECISIONS.md) and the reversion warning come in later features.
+Status: features 001 (hook core), 002 (compaction snapshot) and 003 (repository ledger) are built: `install`, recording on every hook event, `show`, `purge`, `doctor`, `uninstall`, the working-state snapshot that returns after compaction, `/clear`, resume and fork, and the per-repository NOW.md and DECISIONS.md. The reversion warning comes in a later feature.
 
 - `docs/v1-brief.md` is the decided v1 scope, build order and launch plan.
 - `docs/research/report-2026-11-10.md` is the research report the brief is built on.
@@ -17,8 +17,8 @@ This is the only list of places Hardcopy writes. Code writes nowhere else, and a
 | `~/.hardcopy/trail/`, or `${CLAUDE_PLUGIN_DATA}/trail/` when installed as a plugin | One trail file per session, up to five rotated older files, a lock file per session, and a short-lived in-progress marker per running hook | Free |
 | `~/.hardcopy/snapshot/`, or `${CLAUDE_PLUGIN_DATA}/snapshot/` as a plugin | One snapshot per working directory, and a short-lived temporary copy (`<key>.json.<pid>.tmp`) while a snapshot is written | Free |
 | `~/.hardcopy/errors.log`, or `${CLAUDE_PLUGIN_DATA}/errors.log` as a plugin | Hardcopy's own faults | Free |
-| `<repo>/.hardcopy/` | NOW.md, DECISIONS.md, DECISIONS.archive.md | Free |
-| `<repo>/.gitignore` | One `.hardcopy/` line, added by `install` unless `--shared` | Free |
+| `<repo>/.hardcopy/` | NOW.md, DECISIONS.md, DECISIONS.archive.md, handoff.json, a `shared` marker when the repository opts in to sharing, and a `.lock` file used while writing | Free |
+| `<gitdir>/info/exclude` (usually `<repo>/.git/info/exclude`) | One `.hardcopy/` line, added when a repository's ledger is first created unless the repository is shared; removed by `hardcopy share` | Free |
 | `~/.claude/settings.json`, or `settings.json` in `CLAUDE_CONFIG_DIR` when set | Hardcopy's own marked hooks block, added by `install` and removed by `uninstall` | Free |
 | `settings.json.hardcopy-tmp` beside that settings file | A temporary copy that exists only while install, uninstall or `doctor --fix` writes the settings file, then replaces it | Free |
 | `%LOCALAPPDATA%\hardcopy\` | The binary, placed by the paid installer | Paid |
@@ -56,9 +56,43 @@ The full block holds, in order: constraints with their exact values, chosen and 
 
 Limits:
 
-- Constraints and options are found by keywords: a sentence with "never", "do not", "must" or "always" is a constraint, and one with "chose" or "rejected" is an option. A later feature replaces this with a stricter detector.
+- Constraints and options (chosen, or ruled out with "ruling out" or "use X instead of Y") come from the decision detector described under [Repository ledger](#repository-ledger); hedged ones are shown with "Proposed: " in front.
 - Failed attempts appear only as edits that a later edit undid, because Hardcopy never reads tool output.
 - Token counts are estimated from characters, at three characters per token.
+
+## Repository ledger
+
+Inside a git repository, Hardcopy keeps a ledger in `<repo>/.hardcopy/`:
+
+- **DECISIONS.md**: decisions and constraints stated in the session, each with an id (`D-001` upward), time, who said it (user, assistant or developer), the sentence with its exact values, the reason after "because", "since" or "so that", the paths and identifiers it names, what it supersedes, and its status. An entry's text is never rewritten, only its status (by `hardcopy promote` or a supersede); past 200 entries the oldest superseded ones move to DECISIONS.archive.md.
+- **NOW.md**: at most 60 lines with the constraints in force, the files being edited, the current phase and one next task, rewritten on every prompt, edit and turn end.
+
+Hardcopy reads your prompts, the assistant's final message, and the assistant's text between tool calls in the turn just ended, after redaction. It never reads tool output.
+
+| Command | Does |
+|---|---|
+| `hardcopy decide <text> [--why <text>] [--scope <a,b>]` | Records a ratified decision by you and prints its id |
+| `hardcopy promote <id>` | Changes a proposed entry to ratified |
+| `hardcopy now` | Regenerates NOW.md from the repository's latest session and prints it |
+| `hardcopy handoff [<phase>]` | Saves a handoff block (next task, files, open proposals, constraints) and the phase to handoff.json, rewrites NOW.md with both, and prints them |
+| `hardcopy share` / `hardcopy unshare` | Lets git see `.hardcopy/` so the team shares the ledger, or hides it again |
+
+By default `.hardcopy/` is kept out of git by one line in `<gitdir>/info/exclude`, which is never committed.
+
+How the detector decides:
+
+- **Decision**: a commitment phrase ("let's go with", "we'll use", "switching to", "use X instead of Y" and others) together with an exact value in the same sentence (inline code, quoted text, a path, an identifier, a command-line flag, a version or a number with a unit), or two different commitment phrases in the same message. "Let's go with lunch" is not recorded.
+- **Constraint**: a sentence that opens with "never", "don't", "do not", "always" or "no new", after any leading markdown or bold label, or that contains "must". "It was never pushed" is not recorded.
+- **Proposed**: an entry with a hedge ("maybe", "might", "not sure", "perhaps", "probably", "could", "I think") is recorded as proposed until you run `hardcopy promote`.
+- **Supersede**: a new entry supersedes an earlier one only when it uses a change phrase ("instead of", "switch from", "no longer", "replace", "drop", "stop using"); it supersedes the most recent ratified entry that shares one of its exact values.
+
+Measured on 300 sentences sampled from the owner's local Claude Code transcripts: precision 0.67 (two of three recorded entries are real decisions or constraints) and recall 0.10 (it records about one in ten). The coding agent labeled the sentences against the rubric in `specs/003-repo-ledger/research.md` (R6); nobody reviewed the labels independently. Use `hardcopy decide` for what the detector misses.
+
+Limits:
+
+- Outside a git repository there is no ledger; the trail and snapshot still work.
+- `/now` and `/handoff` slash commands arrive with the plugin; until then use `hardcopy now` and `hardcopy handoff`.
+- Questions are never recorded, and a sentence with two or more debugging words ("bug", "error", "panic" and others) is skipped.
 
 ## Redaction
 
@@ -72,18 +106,20 @@ Before anything is written, Hardcopy scans prompts, final messages, compaction s
 
 ## Hook overhead
 
-Wall-clock time per hook event on Windows 11, measured with `scripts/measure-latency.ps1` (200 spawns per case, release build, recorded payloads on stdin, against one seeded session that grows as the runs add entries):
+Wall-clock time per hook event on Windows 11, measured with `scripts/measure-latency.ps1` (200 spawns per case, release build, recorded payloads on stdin, against one seeded session that grows as the runs add entries, with the payloads' folder inside a scratch git repository so the ledger is written):
 
 | Subcommand (payload) | PowerShell 5.1 median | p95 | PowerShell 7 median | p95 |
 |---|---|---|---|---|
-| `session-start` (fresh start, nothing injected) | 8.2 ms | 14.2 ms | 10.4 ms | 15.9 ms |
-| `session-start` (resume, block injected) | 9.9 ms | 13.7 ms | 11.8 ms | 18.3 ms |
-| `session-start` (after compaction, block injected) | 10.5 ms | 18.1 ms | 12.4 ms | 19.8 ms |
-| `prompt` | 8.0 ms | 11.3 ms | 10.6 ms | 13.6 ms |
-| `guard` | 5.7 ms | 10.4 ms | 8.0 ms | 14.3 ms |
-| `tool` | 8.1 ms | 10.0 ms | 10.5 ms | 17.9 ms |
-| `stop` | 8.2 ms | 13.9 ms | 10.2 ms | 14.5 ms |
-| `pre-compact` (snapshot written) | 21.6 ms | 27.6 ms | 24.0 ms | 31.1 ms |
-| `post-compact` | 8.1 ms | 9.8 ms | 11.1 ms | 18.2 ms |
+| `session-start` (fresh start, nothing injected) | 8.2 ms | 12.9 ms | 9.5 ms | 19.0 ms |
+| `session-start` (resume, block injected) | 9.8 ms | 14.8 ms | 11.5 ms | 19.7 ms |
+| `session-start` (after compaction, block injected) | 10.2 ms | 14.9 ms | 11.7 ms | 19.2 ms |
+| `prompt` (NOW.md rewritten) | 18.7 ms | 27.3 ms | 21.0 ms | 33.5 ms |
+| `guard` | 5.2 ms | 9.3 ms | 7.1 ms | 13.9 ms |
+| `tool` (NOW.md rewritten) | 20.3 ms | 28.0 ms | 22.5 ms | 36.2 ms |
+| `stop` (NOW.md rewritten) | 21.1 ms | 27.1 ms | 23.0 ms | 35.9 ms |
+| `pre-compact` (snapshot written) | 21.3 ms | 29.4 ms | 24.5 ms | 36.3 ms |
+| `post-compact` | 7.7 ms | 14.2 ms | 9.8 ms | 19.0 ms |
+
+Outside a git repository `prompt`, `tool` and `stop` skip the ledger and take about 8 ms (feature 002's measurement). The recorded `stop` payload names no real transcript, so these numbers leave out reading the assistant's text between tool calls, which reads at most the transcript's last 2 MiB.
 
 Hardcopy is an independent project and is not affiliated with or endorsed by Anthropic.

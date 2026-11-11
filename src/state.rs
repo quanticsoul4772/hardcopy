@@ -253,29 +253,28 @@ fn next_task(reply: Option<&(String, String)>, prompt: Option<&(String, String)>
 }
 
 /// Sentences of `text` holding an option or constraint keyword.
+/// Constraints and options from the decision detector (feature 003 research.md R5); a proposed
+/// entry is marked.
 fn keyword_items(text: &str, source: Source, ts: &str) -> Vec<Item> {
-    sentences(text)
+    crate::detect::detect(text)
         .into_iter()
-        .filter_map(|s| {
-            let lower = s.to_lowercase();
-            let kind = if has_word(&lower, "chose") || has_word(&lower, "rejected") {
-                Kind::Option
-            } else if ["never", "do not", "must", "always"]
-                .iter()
-                .any(|w| has_word(&lower, w))
-            {
-                Kind::Constraint
-            } else {
-                return None;
+        .map(|d| {
+            let kind = match d.kind {
+                crate::detect::Kind::Decision => Kind::Option,
+                crate::detect::Kind::Constraint => Kind::Constraint,
             };
-            Some(Item::new(kind, cap(&s), source, ts))
+            let text = match d.status {
+                crate::detect::Status::Proposed => cap(&format!("Proposed: {}", d.text)),
+                crate::detect::Status::Ratified => d.text,
+            };
+            Item::new(kind, text, source, ts)
         })
         .collect()
 }
 
 /// Splits on line breaks, and on `.`, `!` or `?` followed by whitespace or the end, so decimals
 /// and file names stay whole.
-fn sentences(text: &str) -> Vec<String> {
+pub(crate) fn sentences(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     for line in text.lines() {
         let chars: Vec<char> = line.chars().collect();
@@ -301,17 +300,8 @@ fn push_trimmed(out: &mut Vec<String>, chars: &[char]) {
     }
 }
 
-/// Whether `phrase` occurs in `lower` with no letter or digit on either side.
-fn has_word(lower: &str, phrase: &str) -> bool {
-    lower.match_indices(phrase).any(|(i, _)| {
-        let before = lower[..i].chars().next_back();
-        let after = lower[i + phrase.len()..].chars().next();
-        !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
-    })
-}
-
 /// At most [`MAX_SENTENCE`] characters, cut on a character boundary with a marker.
-fn cap(text: &str) -> String {
+pub(crate) fn cap(text: &str) -> String {
     if text.chars().count() <= MAX_SENTENCE {
         return text.to_string();
     }
@@ -345,7 +335,7 @@ mod tests {
     fn keyword_pass_finds_constraints_and_options_whole() {
         let items = from_entries(&[prompt(
             "2026-11-11T10:00:00.000Z",
-            "The timeout must be 2.5 seconds. We chose serde over miniserde! Hello there.\nNever add new dependencies",
+            "The timeout must be 2.5 seconds. We chose `serde` over `miniserde`! Hello there.\nNever add new dependencies",
         )]);
         let c: Vec<&str> = of(&items, Kind::Constraint)
             .iter()
@@ -357,7 +347,7 @@ mod tests {
             .collect();
         assert!(c.contains(&"The timeout must be 2.5 seconds."), "{c:?}");
         assert!(c.contains(&"Never add new dependencies"), "{c:?}");
-        assert_eq!(o, vec!["We chose serde over miniserde!"]);
+        assert_eq!(o, vec!["We chose `serde` over `miniserde`!"]);
         assert!(
             items
                 .iter()
@@ -369,10 +359,13 @@ mod tests {
     fn words_match_whole_and_any_case() {
         let items = from_entries(&[prompt(
             "t1",
-            "DO NOT touch it. Mustard is fine. Rejected the cache. Alwayson is a name.",
+            "DO NOT touch it. Mustard is fine. Let's go with lunch. Alwayson is a name.",
         )]);
         assert_eq!(of(&items, Kind::Constraint).len(), 1, "{items:?}");
-        assert_eq!(of(&items, Kind::Option)[0].text, "Rejected the cache.");
+        assert!(
+            of(&items, Kind::Option).is_empty(),
+            "casual speech is no decision: {items:?}"
+        );
     }
 
     #[test]
@@ -501,7 +494,7 @@ mod tests {
     fn items_come_out_in_brief_order_newest_first_within_a_section() {
         let items = from_entries(&[
             prompt("t1", "Never use unsafe."),
-            prompt("t2", "We chose A. You must log faults."),
+            prompt("t2", "We chose `A`. You must log faults."),
             edit("t3", r"c:\w\a.rs", &[], &["x"]),
         ]);
         let kinds: Vec<Kind> = items.iter().map(|i| i.kind).collect();
@@ -516,6 +509,15 @@ mod tests {
             ]
         );
         assert_eq!(items[0].text, "You must log faults.");
+    }
+
+    #[test]
+    fn proposed_decisions_are_marked() {
+        let items = from_entries(&[prompt("t1", "Maybe we'll use `redis` here.")]);
+        assert_eq!(
+            of(&items, Kind::Option)[0].text,
+            "Proposed: Maybe we'll use `redis` here."
+        );
     }
 
     #[test]

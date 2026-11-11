@@ -37,9 +37,11 @@ fn main() -> ExitCode {
             .and_then(|pairs| scrub_file(Path::new(raw), Path::new(out), version, &pairs)),
         ["leak-check"] => run_leak_check(Path::new("tests/fixtures")),
         ["leak-check", root] => run_leak_check(Path::new(root)),
+        ["detect-sample", out] => run_detect_sample(Path::new(out)),
+        ["detect-eval", file] => run_detect_eval(Path::new(file)),
         _ => {
             eprintln!(
-                "usage: fixtures record <event> <dir> | scrub <raw> <out> <cc-version> [FROM=TO ...] | leak-check [root]"
+                "usage: fixtures record <event> <dir> | scrub <raw> <out> <cc-version> [FROM=TO ...] | leak-check [root] | detect-sample <out> | detect-eval <file>"
             );
             return ExitCode::from(2);
         }
@@ -318,9 +320,229 @@ fn leak_check(root: &Path, values: &[String]) -> Result<(), Vec<String>> {
     if hits.is_empty() { Ok(()) } else { Err(hits) }
 }
 
+/// Sentences drawn from local transcripts for the detector fixture (feature 003 research.md R6).
+#[derive(Debug, Default)]
+struct Sample {
+    hits_total: usize,
+    misses_total: usize,
+    /// TSV rows with an empty label: `\t<hit|miss>\t<sentence>`.
+    rows: Vec<String>,
+    hits_sampled: usize,
+    misses_sampled: usize,
+}
+
+/// Every human prompt and assistant text sentence under `projects`, redacted; up to `max_hits`
+/// detector hits and `max_misses` non-hits, chosen deterministically. Tool output is never read.
+fn sample(projects: &Path, max_hits: usize, max_misses: usize) -> Sample {
+    let mut hits = Vec::new();
+    let mut misses = Vec::new();
+    let mut stack = vec![projects.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for path in entries.filter_map(|e| e.ok().map(|e| e.path())) {
+            if path.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            if path.extension().is_none_or(|x| x != "jsonl") {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            for line in text.lines() {
+                let Ok(v) = serde_json::from_str::<Value>(line) else {
+                    continue;
+                };
+                for t in prose(&v) {
+                    // Judge the whole message, as the hooks do: two phrases in different
+                    // sentences corroborate each other.
+                    let t = hardcopy::redact::redact(&t).text;
+                    let found: Vec<String> = hardcopy::detect::detect(&t)
+                        .into_iter()
+                        .map(|d| d.text)
+                        .collect();
+                    for s in hardcopy::detect::sentences(&t) {
+                        if !(15..=300).contains(&s.chars().count()) {
+                            continue;
+                        }
+                        let hit = found.contains(&s);
+                        let s = s.replace('\t', " ");
+                        if hit { hits.push(s) } else { misses.push(s) }
+                    }
+                }
+            }
+        }
+    }
+    hits.sort();
+    hits.dedup();
+    misses.sort();
+    misses.dedup();
+    let mut out = Sample {
+        hits_total: hits.len(),
+        misses_total: misses.len(),
+        ..Sample::default()
+    };
+    let hits = pick(hits, max_hits);
+    let misses = pick(misses, max_misses);
+    out.hits_sampled = hits.len();
+    out.misses_sampled = misses.len();
+    out.rows = hits
+        .into_iter()
+        .map(|s| format!("\thit\t{s}"))
+        .chain(misses.into_iter().map(|s| format!("\tmiss\t{s}")))
+        .collect();
+    out
+}
+
+/// Human prompts and assistant text blocks of one transcript line.
+fn prose(v: &Value) -> Vec<String> {
+    if v["isSidechain"] == true || v["isMeta"] == true {
+        return Vec::new();
+    }
+    let content = &v["message"]["content"];
+    match v["type"].as_str() {
+        Some("user") if v["origin"]["kind"] == "human" => {
+            content.as_str().map(str::to_string).into_iter().collect()
+        }
+        Some("assistant") => content
+            .as_array()
+            .map(|blocks| {
+                blocks
+                    .iter()
+                    .filter(|b| b["type"] == "text")
+                    .filter_map(|b| b["text"].as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    }
+}
+
+/// Up to `n` items, chosen by a fixed-seed generator so a rerun picks the same ones.
+fn pick(mut items: Vec<String>, n: usize) -> Vec<String> {
+    let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut chosen = Vec::new();
+    while chosen.len() < n && !items.is_empty() {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        let i = usize::try_from(state >> 33).unwrap_or(0) % items.len();
+        chosen.push(items.swap_remove(i));
+    }
+    chosen
+}
+
+/// Precision and sample-weighted recall of the detector on a labeled fixture.
+#[derive(Debug)]
+struct Eval {
+    precision: f64,
+    recall: f64,
+    labeled: usize,
+}
+
+/// Reads a labeled fixture: a `# hits_total=.. hits_sampled=.. misses_total=.. misses_sampled=..`
+/// header, then `label<TAB>hit|miss<TAB>sentence` rows with label `d`, `c` or `n`. Recall
+/// scales each stratum back to its population, because hits were sampled at a different rate
+/// than non-hits.
+fn evaluate(tsv: &str) -> Result<Eval, String> {
+    let header = tsv
+        .lines()
+        .find(|l| l.starts_with("# hits_total="))
+        .ok_or("missing the # hits_total=... header")?;
+    let field = |name: &str| -> Result<f64, String> {
+        header
+            .split_whitespace()
+            .find_map(|kv| kv.strip_prefix(&format!("{name}=")))
+            .and_then(|v| v.parse::<f64>().ok())
+            .ok_or_else(|| format!("header lacks {name}"))
+    };
+    let (ht, hs, mt, ms) = (
+        field("hits_total")?,
+        field("hits_sampled")?,
+        field("misses_total")?,
+        field("misses_sampled")?,
+    );
+    let (mut tp, mut fp, mut fn_, mut labeled) = (0.0_f64, 0.0_f64, 0.0_f64, 0);
+    for (n, line) in tsv
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| !l.starts_with('#') && !l.trim().is_empty())
+    {
+        let mut cols = line.splitn(3, '\t');
+        let (label, predicted) = (
+            cols.next().unwrap_or_default(),
+            cols.next().unwrap_or_default(),
+        );
+        let positive = match label.trim() {
+            "d" | "c" => true,
+            "n" => false,
+            _ => return Err(format!("line {}: label must be d, c or n", n + 1)),
+        };
+        labeled += 1;
+        match (predicted, positive) {
+            ("hit", true) => tp += 1.0,
+            ("hit", false) => fp += 1.0,
+            ("miss", true) => fn_ += 1.0,
+            _ => {}
+        }
+    }
+    let precision = if tp + fp > 0.0 { tp / (tp + fp) } else { 0.0 };
+    let tp_all = if hs > 0.0 { tp * ht / hs } else { 0.0 };
+    let fn_all = if ms > 0.0 { fn_ * mt / ms } else { 0.0 };
+    let recall = if tp_all + fn_all > 0.0 {
+        tp_all / (tp_all + fn_all)
+    } else {
+        0.0
+    };
+    Ok(Eval {
+        precision,
+        recall,
+        labeled,
+    })
+}
+
+fn run_detect_sample(out: &Path) -> Result<(), String> {
+    let home = std::env::var_os("USERPROFILE").ok_or("USERPROFILE is not set")?;
+    let projects = Path::new(&home).join(".claude").join("projects");
+    let s = sample(&projects, 150, 150);
+    let mut text = format!(
+        "# hits_total={} hits_sampled={} misses_total={} misses_sampled={}\n# label: d decision, c constraint, n neither (specs/003-repo-ledger/research.md R6). Local only; never commit.\n",
+        s.hits_total, s.hits_sampled, s.misses_total, s.misses_sampled
+    );
+    for row in &s.rows {
+        text.push_str(row);
+        text.push('\n');
+    }
+    std::fs::write(out, text).map_err(|e| format!("write {}: {e}", out.display()))?;
+    eprintln!(
+        "sampled {} of {} hits and {} of {} non-hits into {}",
+        s.hits_sampled,
+        s.hits_total,
+        s.misses_sampled,
+        s.misses_total,
+        out.display()
+    );
+    Ok(())
+}
+
+fn run_detect_eval(file: &Path) -> Result<(), String> {
+    let text =
+        std::fs::read_to_string(file).map_err(|e| format!("read {}: {e}", file.display()))?;
+    let r = evaluate(&text)?;
+    println!(
+        "labeled sentences: {}\nprecision: {:.2}\nrecall (sample-weighted): {:.2}",
+        r.labeled, r.precision, r.recall
+    );
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fmt::Write as _;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -335,6 +557,55 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp dir");
         dir
+    }
+
+    #[test]
+    fn sample_takes_all_hits_and_a_share_of_non_hits_and_redacts() {
+        let projects = temp_dir();
+        let p = projects.join("proj");
+        std::fs::create_dir_all(&p).expect("dir");
+        let key = concat!("AKIA", "IOSFODNN7EXAMPLE");
+        let lines = [
+            serde_json::json!({"type": "user", "origin": {"kind": "human"}, "message": {"content": format!("Let's use `sqlx` for the queue. The weather is nice today. Never print {key} anywhere.")}}),
+            serde_json::json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "I read the file and it looks fine overall."}]}}),
+            serde_json::json!({"type": "user", "message": {"content": [{"type": "tool_result", "content": "We'll use `tool_output_value` here."}]}}),
+        ];
+        let text: String = lines.iter().map(|l| l.to_string() + "\n").collect();
+        std::fs::write(p.join("a.jsonl"), text).expect("write");
+        let out = sample(&projects, 10, 10);
+        assert_eq!(out.hits_total, 2, "{out:?}");
+        assert_eq!(out.misses_total, 2, "{out:?}");
+        assert!(out.rows.iter().any(|r| r.contains("sqlx")));
+        assert!(!out.rows.iter().any(|r| r.contains(key)), "redacted");
+        assert!(
+            !out.rows.iter().any(|r| r.contains("tool_output_value")),
+            "tool output never read"
+        );
+    }
+
+    #[test]
+    fn eval_weights_recall_by_the_sampling_rates() {
+        // 10 of 20 hits and 10 of 100 non-hits sampled; 8 hits right, 2 misses wrongly negative.
+        let mut tsv =
+            String::from("# hits_total=20 hits_sampled=10 misses_total=100 misses_sampled=10\n");
+        for n in 0..10 {
+            let label = if n < 8 { "d" } else { "n" };
+            let _ = writeln!(tsv, "{label}\thit\tLet's use `lib{n}` here.");
+        }
+        for n in 0..10 {
+            let label = if n < 2 { "c" } else { "n" };
+            let _ = writeln!(tsv, "{label}\tmiss\tplain sentence {n}");
+        }
+        let r = evaluate(&tsv).expect("eval");
+        assert!((r.precision - 0.8).abs() < 1e-9, "{r:?}");
+        // TP 8 * 2 = 16, FN 2 * 10 = 20: recall 16 / 36.
+        assert!((r.recall - 16.0 / 36.0).abs() < 1e-9, "{r:?}");
+        assert!(evaluate("d\thit\tx\n").is_err(), "needs the header");
+        assert!(
+            evaluate("# hits_total=1 hits_sampled=1 misses_total=0 misses_sampled=0\n\thit\tx\n")
+                .is_err(),
+            "unlabeled row"
+        );
     }
 
     #[test]

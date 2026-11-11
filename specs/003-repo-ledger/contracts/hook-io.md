@@ -1,0 +1,15 @@
+# Contract: Hook Input and Output, changes in 003
+
+001's and 002's contracts still hold. Ledger work happens only when the working folder is inside a
+git repository, after the trail entry is recorded; a ledger fault is shown in the session and
+logged as in 001, and never stops the trail entry.
+
+| Subcommand | Ledger work |
+|---|---|
+| `prompt` | Runs the detector on the redacted prompt; appends entries with `by: user`; applies supersede (spec Clarifications); regenerates NOW.md. |
+| `tool` | Regenerates NOW.md (in-flight files). |
+| `stop` | Runs the detector on the redacted final message and on the redacted assistant text blocks of the turn just ended (research.md R2); appends entries with `by: assistant`; regenerates NOW.md. A Stop continuation records nothing, as in 001. |
+| others | Unchanged. |
+
+The payload field `transcript_path` is read at Stop; a missing or unreadable transcript skips
+mid-turn text without a fault.

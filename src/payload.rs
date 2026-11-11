@@ -19,6 +19,8 @@ pub struct Payload {
     pub last_assistant_message: Option<String>,
     pub trigger: Option<String>,
     pub compact_summary: Option<String>,
+    /// The session transcript, read at Stop for the assistant's mid-turn text (feature 003).
+    pub transcript_path: Option<String>,
 }
 
 /// Edit and Write tool input.

@@ -4,11 +4,13 @@
 //! them.
 
 pub mod budget;
+pub mod detect;
 pub mod doctor;
 pub mod errlog;
 pub mod fingerprint;
 pub mod hook;
 pub mod kept;
+pub mod ledger;
 pub mod paths;
 pub mod payload;
 pub mod purge;
@@ -20,3 +22,4 @@ pub mod snapshot;
 pub mod state;
 pub mod time;
 pub mod trail;
+pub mod transcript;
