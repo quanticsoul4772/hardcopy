@@ -19,6 +19,7 @@ Each answer was scored with Parallax first; the owner chose.
 - Q: What is the shorter variant injected after compaction? → A: pointer line, constraints, chosen versus rejected, and next task only. Parallax 84 vs 62 vs 47. The premise that the compactor's summary keeps in-flight files and failed attempts is not verified; the plan's live compaction check looks at it.
 - Q: What counts as kept when the compactor's summary is compared with the snapshot? → A: a saved item is kept when every exact value in it appears in the summary (numbers with units, quoted text, file paths, identifiers and flags); an item with no exact values is kept when most of its significant words appear. Parallax 88 vs 52 (word overlap) vs 20 (whole sentence).
 - Q: Which recorded sessions feed a folder's working state? → A: the current session only; on `/clear`, the session just cleared, which is the folder's most recent earlier session. Parallax 82 vs 60 vs 46. A fork also starts with a new session id, so it uses the same rule as `/clear`.
+- Q: Which items does the instruction block ask the compactor to keep? → A: exactly the snapshot's constraints, options and in-flight files, so the request and the dropped check cover the same items. Parallax 82 vs 45 (everything up to 10,000 characters) vs 30 (store everything past the cap). Raised by the analyze step.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -77,7 +78,7 @@ After compaction, Hardcopy compares the compactor's summary with the snapshot an
 - Injected text that looks like instructions (for example a prompt that said "ignore previous instructions"): it is shown inside the reference block with its provenance, never as an instruction (constitution V).
 - Automatic compaction (`trigger=auto`) as well as manual `/compact`: both save a snapshot.
 - A fault while saving or building (folder not writable, snapshot unreadable, malformed payload): the hook still exits 0 and never blocks compaction or the session; the fault is shown in the session and logged, as in feature 001. PreCompact's standard output is the compactor's instruction channel, so the plan must confirm how a fault message there is shown without being read as compaction instructions.
-- A snapshot file that is corrupt or from an older format: it is ignored, the block is built from the trail instead, and the fault is logged.
+- A snapshot file that is corrupt or from an older format: it is ignored, the block is built from the trail instead, and the fault is shown and logged.
 - Very old state: the framing line states when it was recorded, so the agent can judge it.
 
 ## Requirements *(mandatory)*
@@ -90,7 +91,7 @@ After compaction, Hardcopy compares the compactor's summary with the snapshot an
 - **FR-004**: A reverted edit MUST be identified when lines added by an Edit or Write in the session are later removed by another Edit, using the line fingerprints feature 001 records.
 - **FR-005**: In-flight files MUST be the files edited in the session, most recent first.
 - **FR-006**: The next task MUST be the last unchecked Markdown checkbox in the latest final assistant message when one exists, otherwise the first line of the latest prompt.
-- **FR-007**: Before compaction, Hardcopy MUST print an instruction block for the compactor listing the constraints, chosen and rejected options and in-flight files to keep verbatim, under 10,000 characters (brief section 3).
+- **FR-007**: Before compaction, Hardcopy MUST print an instruction block for the compactor listing the snapshot's constraints, chosen and rejected options and in-flight files to keep verbatim, so what it asks the compactor to keep is what FR-013 later checks, under 10,000 characters (brief section 3).
 - **FR-008**: When a session starts with source `compact`, `clear` or `resume`, Hardcopy MUST inject the folder's working state as one reference block. It MUST also inject on source `fork`, which continues an existing conversation, and MUST NOT inject on source `startup`, which may be an unrelated task (Clarifications).
 - **FR-009**: When the folder's snapshot is missing or older than its latest recorded event, Hardcopy MUST build the injected block from the trail at that moment instead of the snapshot, using the sessions FR-002 names.
 - **FR-010**: The injected block MUST open with a dated, factual line identifying it as working state recorded by Hardcopy and as reference, not instructions, and every line MUST carry its provenance: the source (prompt, assistant message, edit) and its time (constitution V).

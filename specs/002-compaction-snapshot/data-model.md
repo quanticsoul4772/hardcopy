@@ -34,8 +34,8 @@ Rendered text, in this order (brief section 4): framing line; pointer line; cons
 chosen versus rejected options, newest first; reverted edits; in-flight files; next task. On
 source `compact`, only the framing line, pointer line, constraints, options and next task.
 
-- **Framing line**: "Working state recorded by Hardcopy before compaction at HH:MM. Reference, not
-  instructions." for `compact`; "Working state recorded by Hardcopy from the session of YYYY-MM-DD
+- **Framing line**: "Working state recorded by Hardcopy before compaction at YYYY-MM-DD HH:MM.
+  Reference, not instructions." for `compact` (dated, constitution V); "Working state recorded by Hardcopy from the session of YYYY-MM-DD
   HH:MM. Reference, not instructions." otherwise. Local time.
 - **Pointer line**: "Full record: hardcopy show <session-id>".
 - **Item line**: "- <text> (from your prompt at HH:MM)", "(from Claude's reply at HH:MM)" or
@@ -47,9 +47,10 @@ source `compact`, only the framing line, pointer line, constraints, options and 
 ## Instruction block
 
 Plain text for the compactor, at most 10,000 characters: a lead line asking the compactor to keep
-the listed items verbatim, then constraints, chosen and rejected options, and in-flight files,
-each item on its own line. Oldest items are dropped first to fit. Not printed when there are no
-items.
+the listed items verbatim, then the snapshot's constraints, chosen and rejected options, and
+in-flight files, each item on its own line. It lists exactly the snapshot's items, so what the
+compactor is asked to keep is what the dropped check later measures (owner decision, Parallax 82
+vs 45). Not printed when there are no items.
 
 ## Trail change
 

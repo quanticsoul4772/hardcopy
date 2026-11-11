@@ -93,7 +93,9 @@ Only the first line of each candidate's oldest file is read, plus file metadata.
 ## R8: Snapshot or trail?
 
 **Decision**: SessionStart uses the folder's snapshot when it belongs to the chosen session and
-was written at or after that session's last trail entry; otherwise it builds from the trail.
+was written at or after that session's last trail entry; otherwise it builds from the trail. The
+check runs before the invocation records its own `session_start` entry, which would otherwise
+always be newer than the snapshot.
 
 **Rationale**: FR-009. The snapshot is a cache of the builder's output at compaction time, which
 also lets PostCompact compare against exactly what was saved.
