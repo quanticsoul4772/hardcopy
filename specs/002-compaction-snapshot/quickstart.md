@@ -20,7 +20,8 @@ cargo build --release
 $root = Join-Path $env:TEMP ("hc-002-" + [guid]::NewGuid())
 New-Item -ItemType Directory "$root\proj", "$root\.claude" | Out-Null
 $env:USERPROFILE = $root; $env:CLAUDE_CONFIG_DIR = "$root\.claude"
-.\target\release\hardcopy.exe install
+$hc = (Resolve-Path .\target\release\hardcopy.exe).Path
+& $hc install
 Set-Location "$root\proj"
 ```
 
@@ -47,7 +48,7 @@ Expected: the new session's start carries the earlier session's working state.
 ## Dropped items (User Story 3, SC-005)
 
 ```powershell
-..\..\target\release\hardcopy.exe show $r.session_id
+& $hc show $r.session_id
 ```
 
 Expected: the `post_compact` line shows how many saved items the summary dropped, and lists them.
