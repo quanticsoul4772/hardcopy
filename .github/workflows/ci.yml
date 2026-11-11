@@ -29,3 +29,7 @@ jobs:
         run: cargo run -p fixtures -- leak-check
         env:
           HARDCOPY_LEAK_VALUES: ${{ secrets.HARDCOPY_LEAK_VALUES }}
+      - name: Docs leak check
+        run: cargo run -p fixtures -- leak-check docs
+        env:
+          HARDCOPY_LEAK_VALUES: ${{ secrets.HARDCOPY_LEAK_VALUES }}
