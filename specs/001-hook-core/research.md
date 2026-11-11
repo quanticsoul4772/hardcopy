@@ -161,3 +161,13 @@ with `stop_hook_active` true. Automatic compaction is deferred to feature 002.
   PreCompact carries `custom_instructions`, which the scrub treats as text.
 - The scrub keeps text length and line structure (salted hashes per line), gives each session id
   its own stable placeholder, and applies literal path replacements for the recording folder.
+
+## US1 checkpoint: live install records a real session
+
+**Result**: pass. `hardcopy install` into an isolated `CLAUDE_CONFIG_DIR`, then two headless
+Claude Code 2.1.322 sessions on Haiku (under one cent): a prompt carrying the AWS documented
+example key, a Write, an Edit, then a manual `/compact` on resume. The trail held nine entries in
+order: `session_start` (startup), `prompt` (key stored as `[REDACTED:aws]`), `tool` Write (one
+line added), `tool` Edit (one removed, one added), `stop`, `session_start` (resume),
+`pre_compact` (manual), `session_start` (compact), `post_compact` (manual). The key appeared
+nowhere in the trail file, and no error log was written.
