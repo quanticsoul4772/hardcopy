@@ -146,3 +146,44 @@ fn show_and_purge_write_nothing_and_delete_only_trail_files() {
     assert!(before.contains_key(&trail_file), "the session was recorded");
     assert!(!after.contains_key(&trail_file), "purge deleted it");
 }
+
+#[test]
+fn ledger_commands_write_only_to_the_ledger_and_the_exclude_file() {
+    let home = std::env::temp_dir().join(format!("hardcopy-writes-ledger-{}", std::process::id()));
+    // Windows reuses process ids: start from an empty folder.
+    let _ = std::fs::remove_dir_all(&home);
+    let repo = home.join("repo");
+    std::fs::create_dir_all(repo.join(".git").join("info")).expect("repo");
+    std::fs::write(repo.join("main.rs"), "fn main() {}").expect("seed");
+    let mut before = BTreeMap::new();
+    snapshot(&home, &mut before);
+    let run_in = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_hardcopy"))
+            .args(args)
+            .env("USERPROFILE", &home)
+            .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+            .current_dir(&repo)
+            .output()
+            .expect("run");
+    };
+    for args in [
+        &["decide", "Never add new dependencies."][..],
+        &["now"],
+        &["handoff", "phase one"],
+        &["share"],
+        &["unshare"],
+    ] {
+        run_in(args);
+    }
+    let mut after = BTreeMap::new();
+    snapshot(&home, &mut after);
+    let allowed = |p: &Path| {
+        p.starts_with(repo.join(".hardcopy")) || p == repo.join(".git").join("info").join("exclude")
+    };
+    for (p, meta) in &after {
+        if before.get(p) != Some(meta) {
+            assert!(allowed(p), "unlisted write location: {}", p.display());
+        }
+    }
+    assert!(after.contains_key(&repo.join(".hardcopy").join("DECISIONS.md")));
+}

@@ -57,13 +57,13 @@ samples stay split so `tests/no_secrets.rs` passes.
 
 ## Phase 5: User Story 3 - The developer steers the ledger (Priority: P2)
 
-- [ ] T015 [P] [US3] CLI tests in `tests/cli.rs` per contracts/cli.md: `decide` appends a developer entry and prints its id, with `--why` and `--scope`; empty text exits 2; `promote` ratifies a proposed entry and exits 1 for unknown or ratified ids; `now` prints NOW.md; `handoff "Building the queue"` writes the block and phase to NOW.md and prints it; every command outside a repository exits 1
-- [ ] T016 [US3] Implement `decide`, `promote`, `now` and `handoff` in `src/main.rs` to pass T015
+- [x] T015 [P] [US3] CLI tests in `tests/cli.rs` per contracts/cli.md: `decide` appends a developer entry and prints its id, with `--why` and `--scope`; empty text exits 2; `promote` ratifies a proposed entry and exits 1 for unknown or ratified ids; `now` prints NOW.md; `handoff "Building the queue"` writes the block and phase to NOW.md and prints it; every command outside a repository exits 1
+- [x] T016 [US3] Implement `decide`, `promote`, `now` and `handoff` in `src/main.rs` to pass T015
 
 ## Phase 6: User Story 4 - Sharing (Priority: P3)
 
-- [ ] T017 [P] [US4] CLI tests in `tests/cli.rs`: in a fresh repository `git status --porcelain` shows nothing from `.hardcopy/` after the ledger is created; after `share` it shows `.hardcopy/`, and after `unshare` nothing again; `share` survives later writes (the line is not re-added); extend `tests/write_locations.rs` to the new commands and hook ledger writes
-- [ ] T018 [US4] Implement `share` and `unshare` in `src/main.rs` and `src/ledger.rs` to pass T017
+- [x] T017 [P] [US4] CLI tests in `tests/cli.rs`: in a fresh repository `git status --porcelain` shows nothing from `.hardcopy/` after the ledger is created; after `share` it shows `.hardcopy/`, and after `unshare` nothing again; `share` survives later writes (the line is not re-added); extend `tests/write_locations.rs` to the new commands and hook ledger writes
+- [x] T018 [US4] Implement `share` and `unshare` in `src/main.rs` and `src/ledger.rs` to pass T017
 
 ---
 
