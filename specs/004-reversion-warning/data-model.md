@@ -14,7 +14,7 @@ rotation and redaction apply).
 | Field | Rule |
 |---|---|
 | `warning.path` | the payload's `file_path`, redacted then normalized exactly as `tool` stores `edit.path` |
-| `warning.lines` | number of added qualifying lines whose removal still stands, at least 1 |
+| `warning.lines` | number of distinct added qualifying lines whose removal still stands, at least 1; a removal is tracked per distinct line, so a line added twice counts once |
 | `warning.removed_at` | RFC 3339 UTC time of the latest of those removals |
 
 No line text and no fingerprints are stored. `hardcopy show` lists the entry as

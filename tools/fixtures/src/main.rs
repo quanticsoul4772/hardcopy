@@ -606,11 +606,8 @@ fn replay_file(path: &Path, out: &mut Replay, warnings: &mut Vec<String>) {
             out.calls += 1;
             let key = hardcopy::paths::normalize(file);
             let standing = hardcopy::revert::standing_removals(&records, &key);
-            let returning: Vec<(&str, &str)> = hardcopy::revert::added_lines(old, new)
-                .into_iter()
-                .filter(|(_, t)| hardcopy::revert::qualifies(t))
-                .filter_map(|(f, t)| standing.get(&f).map(|ts| (t, ts.as_str())))
-                .collect();
+            let returning =
+                hardcopy::revert::returning(hardcopy::revert::added_lines(old, new), &standing);
             if let Some(w) = hardcopy::revert::warning(file, &returning, &jiff::tz::TimeZone::UTC) {
                 out.warned += 1;
                 let removing = w

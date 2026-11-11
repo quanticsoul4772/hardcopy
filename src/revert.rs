@@ -98,6 +98,24 @@ pub fn standing_removals(entries: &[Value], path: &str) -> HashMap<String, Strin
     standing
 }
 
+/// The qualifying added lines whose removal still stands, each distinct line once, with its
+/// removal time. A removal is tracked per distinct line, so a line added twice counts once.
+#[must_use]
+pub fn returning<'a, S: std::hash::BuildHasher>(
+    added: Vec<(String, &'a str)>,
+    standing: &'a HashMap<String, String, S>,
+) -> Vec<(&'a str, &'a str)> {
+    let mut seen = std::collections::HashSet::new();
+    added
+        .into_iter()
+        .filter(|(_, text)| qualifies(text))
+        .filter_map(|(f, text)| {
+            let ts = standing.get(&f)?;
+            seen.insert(f).then_some((text, ts.as_str()))
+        })
+        .collect()
+}
+
 /// A reversion warning: the text for the agent and what the trail records.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Warning {
@@ -108,7 +126,7 @@ pub struct Warning {
 }
 
 /// The warning for `returning` lines (text, removal time) coming back to `path`, or `None` when
-/// there are none. Quotes at most five lines, each cut and redacted.
+/// there are none. Quotes at most five lines, each redacted and then cut.
 #[must_use]
 pub fn warning(path: &str, returning: &[(&str, &str)], tz: &TimeZone) -> Option<Warning> {
     let removed_at = returning.iter().map(|(_, ts)| *ts).max()?.to_string();
@@ -123,9 +141,11 @@ pub fn warning(path: &str, returning: &[(&str, &str)], tz: &TimeZone) -> Option<
         "Hardcopy reference, not an instruction: this edit adds back {lines} {noun} that an earlier edit in this session removed from {path} (last removed at {when})."
     );
     for (line, _) in returning.iter().take(QUOTED) {
-        let cut: String = line.trim().chars().take(QUOTE_CHARS).collect();
+        // Redact the whole line first: a cut can split a secret below the redactor's minimum
+        // length, and redaction can lengthen a line past the cut.
+        let redacted = crate::redact::redact(line.trim()).text;
         text.push_str("\n- ");
-        text.push_str(&crate::redact::redact(&cut).text);
+        text.extend(redacted.chars().take(QUOTE_CHARS));
     }
     if lines > QUOTED {
         let _ = write!(text, "\n(and {} more)", lines - QUOTED);
@@ -323,5 +343,40 @@ mod tests {
         assert!(w.text.chars().count() < 2000, "{}", w.text.len());
         assert!(!w.text.contains("AbCdEfGhIjKlMnOpQrSt"), "{}", w.text);
         assert!(w.text.contains("and 5 more"), "{}", w.text);
+    }
+
+    #[test]
+    fn redaction_that_lengthens_lines_stays_under_the_cap() {
+        let tz = TimeZone::UTC;
+        let line = "pass~~word=a; ".replace("~~", "").repeat(17);
+        let lines: Vec<(&str, &str)> = vec![(line.as_str(), "2026-11-11T14:00:00Z"); 5];
+        let w = warning(&"p".repeat(400), &lines, &tz).expect("warning");
+        assert!(w.text.chars().count() < 2000, "{}", w.text.chars().count());
+    }
+
+    #[test]
+    fn a_key_crossing_the_cut_is_still_redacted() {
+        let tz = TimeZone::UTC;
+        // Split by "~~" so no committed file holds a whole secret-shaped string (no_secrets.rs).
+        let line = "a".repeat(178)
+            + &" let k = \"sk-~~Q7mZ2xK9pL~~4vB8nR3tY6~~wE1uI5oA0sD\";".replace("~~", "");
+        let w = warning("a.rs", &[(line.as_str(), "2026-11-11T14:00:00Z")], &tz).expect("warning");
+        assert!(!w.text.contains("Q7mZ2xK9p"), "{}", w.text);
+    }
+
+    #[test]
+    fn a_line_added_twice_counts_once() {
+        let p = "d:\\w\\q.rs";
+        let entries = vec![tool(
+            "2026-11-11T14:02:00Z",
+            p,
+            "Edit",
+            &["retries = 3"],
+            &[],
+        )];
+        let standing = standing_removals(&entries, p);
+        let added = added_lines(Some("x"), "retries = 3\nretries = 3\nshort");
+        let back = returning(added, &standing);
+        assert_eq!(back, vec![("retries = 3", "2026-11-11T14:02:00Z")]);
     }
 }

@@ -79,8 +79,8 @@ recorded Edit and Write payloads from `tests/fixtures/payloads/`, changing only 
 - [x] T017 [P] README: a "Reversion warning" section (what triggers it, same file and session only, the 8-character rule, once per removal, never blocks, recorded in the trail) and the `guard` row in the "Working state" limits where relevant
 - [x] T018 Seed `scripts/measure-latency.ps1` so the `guard` case replays a session with a recorded removal and the payload adds it back; re-measure from PowerShell 5.1 and 7 and update the README table (FR-009, SC-004)
 - [x] T019 Run `quickstart.md` live in an isolated profile from PowerShell 5.1 and 7 and record results in `specs/004-reversion-warning/research.md`. Bills the account: ask the owner before running
-- [ ] T020 Independent review of the feature diff by a fresh subagent that traces every caller; fix confirmed findings test first
-- [ ] T021 Run the full gate (fmt, clippy all + pedantic + nursery, test, `cargo deny check`, leak checks on `tests/fixtures` and `docs`) and regenerate `THIRD_PARTY_NOTICES.md`
+- [x] T020 Independent review of the feature diff by a fresh subagent that traces every caller; fix confirmed findings test first
+- [x] T021 Run the full gate (fmt, clippy all + pedantic + nursery, test, `cargo deny check`, leak checks on `tests/fixtures` and `docs`) and regenerate `THIRD_PARTY_NOTICES.md`
 
 ---
 

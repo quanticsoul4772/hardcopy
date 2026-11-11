@@ -361,11 +361,7 @@ fn guard(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     } else {
         revert::added_lines(None, input.content.as_deref().unwrap_or_default())
     };
-    let qualifying: Vec<_> = added
-        .into_iter()
-        .filter(|(_, text)| revert::qualifies(text))
-        .collect();
-    if qualifying.is_empty() {
+    if !added.iter().any(|(_, text)| revert::qualifies(text)) {
         return Ok(());
     }
     let data = ctx.data.clone().ok_or(Fault::NoDataDir)?;
@@ -373,7 +369,13 @@ fn guard(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     let entries: Vec<serde_json::Value> = match crate::show::session(&trail_dir, session) {
         Some(s) => {
             for file in &s.files {
-                std::fs::File::open(file).map_err(Fault::TrailRead)?;
+                // A file another hook just rotated away is gone, not unreadable.
+                match std::fs::File::open(file) {
+                    Err(e) if e.kind() != io::ErrorKind::NotFound => {
+                        return Err(Fault::TrailRead(e));
+                    }
+                    _ => {}
+                }
             }
             s.read().0.into_iter().map(|(_, v)| v).collect()
         }
@@ -383,10 +385,7 @@ fn guard(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     // Stored exactly as `tool` stores `edit.path`, so the two compare equal.
     let path = redacted_path(raw_path, &mut redactions);
     let standing = revert::standing_removals(&entries, &path);
-    let returning: Vec<(&str, &str)> = qualifying
-        .iter()
-        .filter_map(|(f, text)| standing.get(f).map(|ts| (*text, ts.as_str())))
-        .collect();
+    let returning = revert::returning(added, &standing);
     let shown = redact::redact(raw_path).text;
     let Some(w) = revert::warning(&shown, &returning, &jiff::tz::TimeZone::system()) else {
         return Ok(());
