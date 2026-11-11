@@ -71,6 +71,49 @@ pub fn session_entries(dir: &Path, session: &str) -> Vec<Value> {
         .unwrap_or_default()
 }
 
+/// The folder's most recent session other than `exclude`.
+///
+/// Among sessions whose first entry's `cwd` equals `cwd`, the one whose newest trail file was
+/// modified last. Reads only the first line of each candidate's oldest file (research.md R7).
+#[must_use]
+pub fn previous_session(dir: &Path, cwd: &str, exclude: &str) -> Option<String> {
+    let mut ids: Vec<String> = std::fs::read_dir(dir)
+        .ok()?
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .filter(|n| {
+            Path::new(n)
+                .extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("jsonl"))
+        })
+        .filter_map(|n| n.split('.').next().map(str::to_string))
+        .filter(|id| id != exclude && crate::session::is_valid(id))
+        .collect();
+    ids.sort();
+    ids.dedup();
+    ids.into_iter()
+        .filter_map(|id| {
+            let files = crate::show::session(dir, &id)?.files;
+            let first = first_line(files.first()?)?;
+            let v: Value = serde_json::from_str(&first).ok()?;
+            if v["cwd"].as_str()? != cwd {
+                return None;
+            }
+            let modified = std::fs::metadata(files.last()?).ok()?.modified().ok()?;
+            Some((modified, id))
+        })
+        .max()
+        .map(|(_, id)| id)
+}
+
+fn first_line(path: &Path) -> Option<String> {
+    use std::io::BufRead;
+    let mut line = String::new();
+    std::io::BufReader::new(std::fs::File::open(path).ok()?)
+        .read_line(&mut line)
+        .ok()?;
+    Some(line)
+}
+
 /// Builds the working state from one session's entries (oldest first), in brief order:
 /// constraints, options, reverted edits, in-flight files, next task; newest first within each.
 #[must_use]

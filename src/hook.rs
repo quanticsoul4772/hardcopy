@@ -297,7 +297,7 @@ fn record(event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     if event == Event::SessionStart {
         // Before this invocation's own entry exists, so a current snapshot is not seen as stale.
         let source = p.source.as_deref().unwrap_or_default();
-        ctx.context = inject(ctx, &data, &trail_dir, session, source, &entry.cwd_key);
+        ctx.context = inject(ctx, &data, &trail_dir, session, source, &entry);
     }
     if event == Event::PostCompact {
         let summary = p.compact_summary.as_deref().unwrap_or_default();
@@ -319,10 +319,16 @@ fn inject(
     trail_dir: &Path,
     session: &str,
     source: &str,
-    cwd_key: &str,
+    entry: &Entry,
 ) -> Option<String> {
     let (feed, variant) = match source {
         "compact" => (session.to_string(), Variant::Compact),
+        "resume" => (session.to_string(), Variant::Full),
+        // A new session id: the state of the session that came before it in this folder.
+        "clear" | "fork" => (
+            state::previous_session(trail_dir, &entry.cwd, session)?,
+            Variant::Full,
+        ),
         _ => return None,
     };
     let entries = state::session_entries(trail_dir, &feed);
@@ -331,7 +337,7 @@ fn inject(
         .and_then(|e| e["ts"].as_str())
         .unwrap_or_default()
         .to_string();
-    let snap = snapshot::read(&data.join("snapshot"), cwd_key).unwrap_or_else(|e| {
+    let snap = snapshot::read(&data.join("snapshot"), &entry.cwd_key).unwrap_or_else(|e| {
         ctx.fault(Event::SessionStart.trail_name(), &Fault::SnapshotRead(e));
         None
     });

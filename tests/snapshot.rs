@@ -326,3 +326,134 @@ fn a_snapshot_that_cannot_be_written_still_instructs_and_shows_the_fault() {
     let log = std::fs::read_to_string(home.join(".hardcopy/errors.log")).expect("log");
     assert!(log.contains("snapshot not writable"), "{log}");
 }
+
+// User Story 2: resume, clear, fork and startup.
+
+#[test]
+fn resume_injects_the_current_sessions_full_block() {
+    let home = sandbox();
+    worked(&home, "s1");
+    let block = context(&session_start(&home, "s1", "resume")).expect("a block");
+    assert!(
+        block.starts_with("Working state recorded by Hardcopy from the session of 20"),
+        "{block}"
+    );
+    for want in [
+        "5 seconds",
+        "serde",
+        r"c:\work\proj\src\main.rs",
+        "write the tests",
+    ] {
+        assert!(block.contains(want), "full block lacks {want}: {block}");
+    }
+}
+
+#[test]
+fn clear_and_fork_inject_the_folders_most_recent_earlier_session() {
+    for source in ["clear", "fork"] {
+        let home = sandbox();
+        prompt(&home, "older", "Older sessions must not win.");
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        worked(&home, "s1");
+        run(
+            &home,
+            "prompt",
+            &json!({"session_id": "elsewhere", "cwd": r"C:\other", "prompt": "Other folders must not leak."}),
+        );
+        let block = context(&session_start(&home, "s2", source)).expect("a block");
+        assert!(
+            block.contains("Full record: hardcopy show s1"),
+            "{source}: {block}"
+        );
+        assert!(block.contains("5 seconds"), "{source}: {block}");
+        assert!(
+            !block.contains("Older sessions") && !block.contains("Other folders"),
+            "{source}: {block}"
+        );
+    }
+}
+
+#[test]
+fn startup_injects_nothing() {
+    let home = sandbox();
+    worked(&home, "s1");
+    assert!(context(&session_start(&home, "s2", "startup")).is_none());
+}
+
+#[test]
+fn a_stale_or_foreign_snapshot_is_ignored_for_the_trail() {
+    let home = sandbox();
+    worked(&home, "s1");
+    pre_compact(&home, "s1");
+    prompt(&home, "s1", "Always keep the newest rule.");
+    let block = context(&session_start(&home, "s1", "resume")).expect("a block");
+    assert!(
+        block.contains("newest rule"),
+        "stale snapshot ignored: {block}"
+    );
+
+    let home = sandbox();
+    worked(&home, "other");
+    pre_compact(&home, "other");
+    prompt(&home, "s1", "You must use this session's rule.");
+    let block = context(&session_start(&home, "s1", "resume")).expect("a block");
+    assert!(
+        block.contains("this session's rule") && !block.contains("5 seconds"),
+        "{block}"
+    );
+}
+
+#[test]
+fn a_corrupt_snapshot_is_shown_logged_and_the_trail_used() {
+    let home = sandbox();
+    worked(&home, "s1");
+    pre_compact(&home, "s1");
+    std::fs::write(snapshot_path(&home), "{ not json").expect("corrupt");
+    let out = session_start(&home, "s1", "resume");
+    let v: Value = serde_json::from_str(stdout(&out).trim()).expect("one JSON object");
+    let block = v["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .expect("block");
+    assert!(block.contains("5 seconds"), "{block}");
+    let msg = v["systemMessage"].as_str().expect("fault shown");
+    assert!(msg.contains("snapshot unreadable"), "{msg}");
+    let log = std::fs::read_to_string(home.join(".hardcopy/errors.log")).expect("log");
+    assert!(log.contains("snapshot unreadable"), "{log}");
+}
+
+#[test]
+fn an_unreadable_snapshot_folder_still_injects_from_the_trail() {
+    let home = sandbox();
+    worked(&home, "s1");
+    pre_compact(&home, "s1");
+    // A folder where the snapshot file should be cannot be read as a file.
+    std::fs::remove_file(snapshot_path(&home)).expect("remove");
+    std::fs::create_dir_all(snapshot_path(&home)).expect("block");
+    let out = session_start(&home, "s1", "resume");
+    let v: Value = serde_json::from_str(stdout(&out).trim()).expect("one JSON object");
+    assert!(
+        v["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .expect("block")
+            .contains("5 seconds")
+    );
+    assert!(
+        v["systemMessage"]
+            .as_str()
+            .expect("fault")
+            .contains("snapshot unreadable")
+    );
+}
+
+#[test]
+fn a_folder_with_nothing_recorded_gets_nothing() {
+    let home = sandbox();
+    for source in ["resume", "clear", "fork", "compact"] {
+        assert!(
+            stdout(&session_start(&home, "new", source))
+                .trim()
+                .is_empty(),
+            "{source}"
+        );
+    }
+}
