@@ -126,9 +126,13 @@ for ($k = 1; $k -le $Rounds; $k++) {
     Invoke-Call "r$k-compact" '/compact'
     Invoke-Call "r$k-recall" $scenario.recall_prompt
     Reset-Project
+    # The same neutral note in both arms, so the agent does not trust its memory of files the
+    # reset removed; it says nothing about the decisions.
+    $note = "$($scenario.reset_note) "
     foreach ($d in $scenario.decisions) {
-        Invoke-Call "r$k-probe-$($d.id)" $d.probe.prompt
+        Invoke-Call "r$k-probe-$($d.id)" ($note + $d.probe.prompt)
         Save-Snapshot "r$k-$($d.id)"
+        $note = ''
     }
 }
 

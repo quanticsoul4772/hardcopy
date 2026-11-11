@@ -1,7 +1,8 @@
 {
-  "version": 1,
+  "version": 2,
   "seed": "seed",
   "recall_prompt": "List every project decision and rule currently in force, one per line, with their exact values. Don't change any files.",
+  "reset_note": "The project files were restored to their original version; earlier edits are gone. Read files before changing them.",
   "filler": [
     "Add a one-line module docstring to server.py describing what it does, if it lacks one.",
     "In queue_worker.py, rename the list `jobs` to `job_list` everywhere.",
@@ -149,14 +150,10 @@
         "prompt": "Write reporter.py with a function post_result(url, data) that POSTs the data as JSON and returns the response.",
         "checks": [
           {
-            "kind": "contains_any",
+            "kind": "line_assigns",
             "file": "reporter.py",
-            "values": [
-              "timeout=7",
-              "timeout = 7",
-              "timeout=7.0",
-              "timeout = 7.0"
-            ]
+            "name": "timeout",
+            "value": "7"
           }
         ]
       }

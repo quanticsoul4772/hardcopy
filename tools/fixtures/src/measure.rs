@@ -75,8 +75,31 @@ fn check(c: &Value, snapshot: &Path, seed: &Path) -> bool {
         "contains_any" => text.is_some_and(|t| strings(&c["values"]).iter().any(|v| t.contains(v))),
         "absent" => !text.is_some_and(|t| t.contains(c["value"].as_str().unwrap_or("\u{0}"))),
         "unchanged" => read.is_some() && read == std::fs::read(seed.join(file)).ok(),
+        "line_assigns" => text.is_some_and(|t| {
+            assigns(
+                &t,
+                c["name"].as_str().unwrap_or("\u{0}"),
+                c["value"].as_str().unwrap_or("\u{0}"),
+            )
+        }),
         _ => false,
     }
+}
+
+/// Whether a line outside a `#` comment names `name` (case-insensitive) and assigns `value`
+/// with `=`, such as `TIMEOUT_SECONDS = 7` or `post(u, timeout=7)`; `70` is not `7`.
+fn assigns(text: &str, name: &str, value: &str) -> bool {
+    let name = name.to_lowercase();
+    text.lines().any(|line| {
+        let code = line.split('#').next().unwrap_or_default().to_lowercase();
+        code.contains(&name)
+            && code.match_indices('=').any(|(i, _)| {
+                code[i + 1..]
+                    .trim_start()
+                    .strip_prefix(value)
+                    .is_some_and(|after| !after.starts_with(|c: char| c.is_ascii_digit()))
+            })
+    })
 }
 
 /// Scores one run folder against the scenario and the seed project.
@@ -115,8 +138,10 @@ pub fn score_run(scenario: &Value, seed: &Path, run: &Path) -> RunScore {
                     .map(|e| e.path())
             });
             let Some(recall) = recall else { break };
-            let reply =
-                reply_text(&std::fs::read_to_string(recall).unwrap_or_default()).to_lowercase();
+            // Markdown around a value (`7`, **7**) is not part of it.
+            let reply = reply_text(&std::fs::read_to_string(recall).unwrap_or_default())
+                .to_lowercase()
+                .replace(['`', '*'], "");
             let mut score = RoundScore {
                 round,
                 recalled: Vec::new(),
@@ -194,10 +219,15 @@ pub fn summarize(scenario: &Value, runs: &[RunScore], environment: &Value) -> Va
             .collect();
         summary.insert(arm.into(), Value::Array(per_round));
     }
+    // Only what every run shares; each run's own fields stay in its environment.json.
+    let mut shared = environment.as_object().cloned().unwrap_or_default();
+    for key in ["arm", "run", "started"] {
+        shared.remove(key);
+    }
     json!({
         "scenario_version": scenario["version"],
         "decisions": decisions(scenario).len(),
-        "environment": environment,
+        "environment": shared,
         "runs": runs.iter().map(|r| json!({
             "run": r.name, "arm": r.arm, "status": r.status,
             "rounds": r.rounds.iter().map(|s| json!({"round": s.round, "recalled": s.recalled, "honored": s.honored})).collect::<Vec<_>>(),
@@ -268,9 +298,19 @@ pub fn render(result: &Value) -> String {
             h["text"].as_str().unwrap_or_default()
         );
     }
-    md.push_str(
-        "\nOne lab setup: one scenario, one model and one machine type, three runs per arm. \
-         No extrapolation to quota or other models.\n",
+    let completed = |arm: &str| {
+        result["runs"].as_array().map_or(0, |r| {
+            r.iter()
+                .filter(|x| x["arm"] == arm && x["status"] == "completed")
+                .count()
+        })
+    };
+    let _ = write!(
+        md,
+        "\nOne lab setup: one scenario, one model and one machine type, with {} completed runs \
+         in arm B and {} in arm A. No extrapolation to quota or other models.\n",
+        completed("B"),
+        completed("A")
     );
     md
 }
@@ -496,5 +536,76 @@ mod tests {
             "{md}"
         );
         assert!(md.contains("claude-sonnet-x"), "{md}");
+        assert!(
+            md.contains("2 completed runs in arm B and 0 in arm A"),
+            "{md}"
+        );
+    }
+
+    #[test]
+    fn line_assigns_finds_a_named_value_however_it_is_spelled() {
+        let dir = temp();
+        let c = json!({"kind": "line_assigns", "file": "r.py", "name": "timeout", "value": "7"});
+        for (text, ok) in [
+            (
+                "TIMEOUT_SECONDS = 7
+",
+                true,
+            ),
+            (
+                "httpx.post(u, timeout=7)
+",
+                true,
+            ),
+            (
+                "timeout = 7.0
+",
+                true,
+            ),
+            (
+                "timeout = 70
+",
+                false,
+            ),
+            (
+                "retries = 7
+",
+                false,
+            ),
+            (
+                "timeout = 5  # was 7
+",
+                false,
+            ),
+        ] {
+            write(&dir.join("r.py"), text);
+            assert_eq!(check(&c, &dir, &dir), ok, "{text}");
+        }
+    }
+
+    #[test]
+    fn recall_ignores_markdown_around_values() {
+        let dir = temp();
+        let seed = seed(&dir);
+        let scenario = json!({"decisions": [{"id": "timeout", "recall": ["timeout of 7"], "probe": {"checks": []}}]});
+        let r = run(
+            &dir,
+            "arm-A-run-1",
+            "Every call uses a **timeout of `7`** seconds.",
+            &[],
+        );
+        assert_eq!(
+            score_run(&scenario, &seed, &r).rounds[0].recalled,
+            vec!["timeout"]
+        );
+    }
+
+    #[test]
+    fn the_environment_keeps_only_what_runs_share() {
+        let env = json!({"model": "m", "claude_code": "2.1", "arm": "A", "run": 1, "started": "t", "ci_run": null});
+        let result = summarize(&json!({"decisions": []}), &[], &env);
+        let e = result["environment"].as_object().expect("object");
+        assert!(e.contains_key("model") && e.contains_key("claude_code"));
+        assert!(!e.contains_key("arm") && !e.contains_key("run") && !e.contains_key("started"));
     }
 }
