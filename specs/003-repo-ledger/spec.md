@@ -22,6 +22,7 @@ Each answer was scored with Parallax first; the owner chose.
 - Q: How does the developer opt in to sharing a repository's ledger? → A: per repository, with `hardcopy share` (removes the exclude line and records the choice inside `.hardcopy/` so it is not re-added) and `hardcopy unshare` (restores it). Parallax 83 vs 58 vs 34. Named deviation: the brief names a global `hardcopy install --shared`; sharing is a per-repository choice, so it becomes a per-repository command.
 - Q: Where does NOW.md's current phase come from? → A: from the developer, as optional phase text on `hardcopy handoff`; NOW.md shows the latest phase with its time until replaced. Parallax 82 vs 55 vs 34.
 - Q: Who labels the detector's fixture, and is there a precision target? → A: the coding agent samples about 300 sentences from the owner's local transcripts and labels them against a written rubric; the owner does no review. Precision and recall are published with the note that the labels come from the coding agent and were not independently reviewed. No pass or fail target.
+- Q: The first labeled fixture measured precision 0.19: most constraint hits were narrative ("it was never pushed"). Which constraint rule ships? → A: a sentence is a constraint only when, after leading markdown and a bold label, it opens with never, don't, do not, always or no new, or contains "must". Parallax 72 vs 58 vs 24. Measured offline before the change at precision 0.64 and recall 0.08.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -105,7 +106,7 @@ A solo developer's ledger does not show up in `git status`; a team that wants to
 ### Functional Requirements
 
 - **FR-001**: Hardcopy MUST detect decisions in user prompts, final assistant messages, and assistant text written between tool calls in the turn just ended, using the corroborated rule from the brief: a commitment phrase together with a technical signal (inline code, file path, snake_case or CamelCase identifier, dotted name, version or number with a unit), or two different commitment phrases in the same message (brief section 3; docs/research/report-2026-11-10.md).
-- **FR-002**: Negative constraints ("never", "don't", "do not add", "no new dependencies" and similar) MUST be recorded as constraints even without a technical signal (brief section 3).
+- **FR-002**: Constraints MUST be recorded even without a technical signal when the sentence, after leading markdown and a bold label, opens with "never", "don't", "do not", "always" or "no new", or contains "must" (brief section 3; Clarifications). Narrative uses such as "it was never pushed" are not constraints.
 - **FR-003**: A detected decision or constraint containing a hedge ("maybe", "might", "not sure", "perhaps", "probably") MUST be recorded with status proposed; others are ratified.
 - **FR-004**: Decisions MUST be captured only from the user's prompts and the assistant's own text, never from tool output (constitution VI), and only after redaction.
 - **FR-005**: Each DECISIONS.md entry MUST hold: `id` (D-001 upward, never reused), `at` (time), `by` (user, assistant or developer), `decision` (the sentence, exact values kept), `why` (the reason clause when one is given), `scope` (the paths and identifiers it names), `supersedes` (an earlier id or none), and `status` (proposed, ratified or superseded) (brief section 4).

@@ -2,7 +2,7 @@
 
 Working state for Claude Code that survives compaction and `/clear`. Hardcopy captures decisions, constraints and in-flight work from hook payloads, writes a capped snapshot to disk before compaction, and re-injects it when the session returns. It runs no resident process and spends zero model tokens on capture.
 
-Status: features 001 (hook core) and 002 (compaction snapshot) are built: `install`, recording on every hook event, `show`, `purge`, `doctor`, `uninstall`, and the working-state snapshot that returns after compaction, `/clear`, resume and fork. The repository ledger (NOW.md and DECISIONS.md) and the reversion warning come in later features.
+Status: features 001 (hook core), 002 (compaction snapshot) and 003 (repository ledger) are built: `install`, recording on every hook event, `show`, `purge`, `doctor`, `uninstall`, the working-state snapshot that returns after compaction, `/clear`, resume and fork, and the per-repository NOW.md and DECISIONS.md. The reversion warning comes in a later feature.
 
 - `docs/v1-brief.md` is the decided v1 scope, build order and launch plan.
 - `docs/research/report-2026-11-10.md` is the research report the brief is built on.
@@ -56,9 +56,43 @@ The full block holds, in order: constraints with their exact values, chosen and 
 
 Limits:
 
-- Constraints and options are found by keywords: a sentence with "never", "do not", "must" or "always" is a constraint, and one with "chose" or "rejected" is an option. A later feature replaces this with a stricter detector.
+- Constraints and options (chosen, or ruled out with "ruling out" or "use X instead of Y") come from the decision detector described under [Repository ledger](#repository-ledger); hedged ones are shown with "Proposed: " in front.
 - Failed attempts appear only as edits that a later edit undid, because Hardcopy never reads tool output.
 - Token counts are estimated from characters, at three characters per token.
+
+## Repository ledger
+
+Inside a git repository, Hardcopy keeps a ledger in `<repo>/.hardcopy/`:
+
+- **DECISIONS.md**: decisions and constraints stated in the session, each with an id (`D-001` upward), time, who said it (user, assistant or developer), the sentence with its exact values, the reason after "because", "since" or "so that", the paths and identifiers it names, what it supersedes, and its status. Entries are never rewritten; past 200 entries the oldest superseded ones move to DECISIONS.archive.md.
+- **NOW.md**: at most 60 lines with the constraints in force, the files being edited, the current phase and one next task, rewritten on every prompt, edit and turn end.
+
+Hardcopy reads your prompts, the assistant's final message, and the assistant's text between tool calls in the turn just ended, after redaction. It never reads tool output.
+
+| Command | Does |
+|---|---|
+| `hardcopy decide <text> [--why <text>] [--scope <a,b>]` | Records a ratified decision by you and prints its id |
+| `hardcopy promote <id>` | Changes a proposed entry to ratified |
+| `hardcopy now` | Regenerates NOW.md from the repository's latest session and prints it |
+| `hardcopy handoff [<phase>]` | Writes a handoff block (next task, files, open proposals, constraints, phase) to NOW.md and handoff.json and prints it |
+| `hardcopy share` / `hardcopy unshare` | Lets git see `.hardcopy/` so the team shares the ledger, or hides it again |
+
+By default `.hardcopy/` is kept out of git by one line in `<gitdir>/info/exclude`, which is never committed.
+
+How the detector decides:
+
+- **Decision**: a commitment phrase ("let's go with", "we'll use", "switching to", "use X instead of Y" and others) together with an exact value in the same sentence (inline code, a path, an identifier, a version or a number with a unit), or two different commitment phrases in the same message. "Let's go with lunch" is not recorded.
+- **Constraint**: a sentence that opens with "never", "don't", "do not", "always" or "no new", after any leading markdown or bold label, or that contains "must". "It was never pushed" is not recorded.
+- **Proposed**: an entry with a hedge ("maybe", "might", "not sure", "perhaps", "probably", "could", "I think") is recorded as proposed until you run `hardcopy promote`.
+- **Supersede**: a new entry supersedes the most recent ratified entry only when it uses a change phrase ("instead of", "switch from", "no longer", "replace", "drop", "stop using") and names a path or identifier that entry also names.
+
+Measured on 300 sentences sampled from the owner's local Claude Code transcripts: precision 0.67 (two of three recorded entries are real decisions or constraints) and recall 0.10 (it records about one in ten). The coding agent labeled the sentences against the rubric in `specs/003-repo-ledger/research.md` (R6); nobody reviewed the labels independently. Use `hardcopy decide` for what the detector misses.
+
+Limits:
+
+- Outside a git repository there is no ledger; the trail and snapshot still work.
+- `/now` and `/handoff` slash commands arrive with the plugin; until then use `hardcopy now` and `hardcopy handoff`.
+- Questions are never recorded, and a sentence with two or more debugging words ("bug", "error", "panic" and others) is skipped.
 
 ## Redaction
 

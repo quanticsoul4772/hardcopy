@@ -63,4 +63,6 @@ cargo run -p fixtures -- detect-sample <out-file>
 cargo run -p fixtures -- detect-eval <out-file>
 ```
 
-Publish precision and recall in the README with how the labels were made.
+Measured on 2026-11-11 (research.md R6): precision 0.67, sample-weighted recall 0.10, on 300
+sentences from the owner's local transcripts. The coding agent labeled them against the R6 rubric;
+nobody reviewed the labels independently. The labeled file stays local and is never committed.

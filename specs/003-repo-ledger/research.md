@@ -18,9 +18,12 @@ a structure-only scan of a local transcript on 2026-11-11.
 - **Decision**: a sentence with a commitment phrase and a technical signal in that sentence; or
   a sentence with a commitment phrase when the message holds two different commitment phrases
   (spec FR-001). "use ... instead of" counts as a commitment phrase.
-- **Constraint**: never, don't, do not, must not, no new, don't add, do not add, must, always;
-  recorded without needing a technical signal (spec FR-002). "must" and "always" carry over from
-  feature 002's keyword pass, so positive requirements with exact values stay constraints.
+- **Constraint**: a sentence that, after leading markdown (whitespace, `>`, `|`, `-`, `#`, `◆`) and
+  a bold label such as `**Rule:**`, opens with never, don't, do not, always or no new, or that
+  contains "must" anywhere; recorded without needing a technical signal (spec FR-002). The first
+  version matched these words anywhere and measured precision 0.19 on the labeled fixture, because
+  most hits were narrative ("it was never pushed", "I don't know"); the owner chose this stricter
+  rule (spec Clarifications).
 - **Suppressors**: a commitment phrase directly followed by "your", "that", "this" or "the" plus a
   generic noun (idea, plan, suggestion, file, branch, test, next, default, same, above, below,
   rest, other, first, second) does not count; a sentence with two or more debugging words (bug,
@@ -96,3 +99,16 @@ forward; neither when it is a question, a report, a description of past events, 
 casual speech.
 
 **Rationale**: owner decision (spec Clarifications); constitution VIII.
+
+**Results** (2026-11-11, labels by the coding agent, not independently reviewed; R6 rubric):
+
+| Rule | Hits in transcripts | Labeled | Precision | Recall (sample-weighted) |
+|---|---|---|---|---|
+| Constraint words anywhere (first version) | 3,550 | 300 | 0.19 | 0.13 |
+| Imperative opening or "must" (shipped) | 767 | 300 | 0.67 | 0.10 |
+
+Each fixture holds up to 150 hits and 150 non-hits, drawn with a fixed seed from about 99,000
+prose sentences; recall scales each half back to its population. The second fixture was redrawn
+after the rule change, and 7 of its sentences carried their labels over from the first. Low recall
+means most decisions and constraints in conversation are phrased in ways the rule does not match;
+the ledger favors fewer, mostly correct entries, and `hardcopy decide` records what it misses.
