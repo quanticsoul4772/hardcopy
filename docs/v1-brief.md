@@ -30,10 +30,10 @@ All hooks are exec form pointing at the absolute path of `hardcopy.exe`, no `she
 | SessionStart | `startup\|resume\|clear\|compact\|fork` | `session-start` | Finds snapshot by normalized `cwd`, emits `additionalContext` block. Shorter variant on `compact` (CLAUDE.md and auto memory are already re-read then). | sync |
 | UserPromptSubmit | none | `prompt` | Appends prompt to trail. Runs corroborated decision detector (trigger phrase plus technical signal, or two trigger phrases). Negative constraints (`never`, `do not add`, `no new dependencies`) recorded as constraints. Hedged phrases recorded as `proposed`. | sync |
 | PreToolUse | `Edit\|Write` | `guard` | Free: hash each line of `old_string`/`new_string`; if an added line matches a line removed earlier this session, emit `additionalContext` warning with the timestamp of the removal. Paid: also match `file_path` against ratified DECISIONS.md scopes. Never `permissionDecision`. | sync |
-| PostToolUse | `Edit\|Write` | `tool` | Appends path and line hashes to trail. Updates in-flight file list in NOW.md. | async |
+| PostToolUse | `Edit\|Write` | `tool` | Appends path and line hashes to trail. Updates in-flight file list in NOW.md. | sync (amended 2026-11-10: async hooks' messages do not reach the session) |
 | Stop | none | `stop` | Appends `last_assistant_message`. Runs decision detector on it. Extracts markdown checkboxes as candidate next task. Exits early when `stop_hook_active`. | sync |
 | PreCompact | none | `pre-compact` | Writes snapshot keyed by normalized `cwd`. Prints instruction block (constraints, chosen and rejected options, in-flight files) under 10,000 characters. Never exits 2. | sync |
-| PostCompact | none | `post-compact` | Diffs `compact_summary` against snapshot. Logs dropped decisions to trail. | async |
+| PostCompact | none | `post-compact` | Diffs `compact_summary` against snapshot. Logs dropped decisions to trail. | sync (amended 2026-11-10) |
 
 Not used: SessionEnd (1.5 s shared budget, flush only if needed), SubagentStop, any Bash or PowerShell matcher.
 
@@ -91,10 +91,10 @@ Settings block written by `install`:
     "PreToolUse": [{ "matcher": "Edit|Write",
       "hooks": [{ "type": "command", "command": "<same>", "args": ["guard"], "timeout": 5 }] }],
     "PostToolUse": [{ "matcher": "Edit|Write",
-      "hooks": [{ "type": "command", "command": "<same>", "args": ["tool"], "timeout": 10, "async": true }] }],
+      "hooks": [{ "type": "command", "command": "<same>", "args": ["tool"], "timeout": 10 }] }],
     "Stop": [{ "hooks": [{ "type": "command", "command": "<same>", "args": ["stop"], "timeout": 10 }] }],
     "PreCompact": [{ "hooks": [{ "type": "command", "command": "<same>", "args": ["pre-compact"], "timeout": 10 }] }],
-    "PostCompact": [{ "hooks": [{ "type": "command", "command": "<same>", "args": ["post-compact"], "timeout": 10, "async": true }] }]
+    "PostCompact": [{ "hooks": [{ "type": "command", "command": "<same>", "args": ["post-compact"], "timeout": 10 }] }]
   }
 }
 ```

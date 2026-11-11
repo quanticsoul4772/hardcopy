@@ -10,10 +10,10 @@ argument and the event payload as JSON on stdin.
 | `session-start` | SessionStart | `startup\|resume\|clear\|compact\|fork` | sync | `session_start` |
 | `prompt` | UserPromptSubmit | none | sync | `prompt` |
 | `guard` | PreToolUse | `Edit\|Write` | sync | none in 001; exits 0 at once without reading stdin and is exempt from payload validation (feature 004 adds the warning) |
-| `tool` | PostToolUse | `Edit\|Write` | async | `tool` |
+| `tool` | PostToolUse | `Edit\|Write` | sync | `tool` |
 | `stop` | Stop | none | sync | `stop` |
 | `pre-compact` | PreCompact | none | sync | `pre_compact` |
-| `post-compact` | PostCompact | none | async | `post_compact` |
+| `post-compact` | PostCompact | none | sync | `post_compact` |
 
 ## Input
 

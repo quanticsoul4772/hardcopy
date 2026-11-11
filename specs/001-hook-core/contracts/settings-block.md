@@ -50,8 +50,9 @@ For each event, one matcher group appended to that event's array, creating the a
   and is `startup|resume|clear|compact|fork` for SessionStart.
 - Timeouts follow the brief: `"timeout": 5` for SessionStart, UserPromptSubmit and PreToolUse;
   `"timeout": 10` for Stop, PreCompact, PostToolUse and PostCompact.
-- PostToolUse and PostCompact hooks carry `"async": true`, unless the async-message spike shows
-  their fault messages do not reach the session, in which case they become synchronous.
+- Every hook is synchronous; no hook carries `"async"`. The T008 spike showed that an async hook's
+  `systemMessage` does not reach the session (research.md, spike 6), so PostToolUse and
+  PostCompact run synchronously to keep faults visible (constitution II).
 - No `shell` field.
 
 ## Identification
@@ -65,7 +66,7 @@ event, and exits 1.
 ## Idempotence and removal
 
 - "Current" means every Hardcopy group matches exactly what this binary's install would write:
-  binary path, subcommand, matcher, timeout and `async` flag for all seven events. Doctor uses the
+  binary path, subcommand, matcher and timeout for all seven events, and no `async` flag. Doctor uses the
   same comparison.
 - Install when current groups exist: no change.
 - Install when groups exist with an old binary path or timeouts: those groups are replaced.

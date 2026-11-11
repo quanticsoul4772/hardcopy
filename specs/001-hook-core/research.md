@@ -110,3 +110,23 @@ constitution names for CI.
 `cst` module documentation states it "keeps every comment and every piece of whitespace, so a
 document can be edited and written back out". Whether removing appended entries restores the exact
 original bytes in every layout is not yet verified and is the first test in the tasks.
+
+## Spike 6: Do async hooks' messages reach the session, and does a hook that skips stdin cause errors?
+
+Run on 2026-11-10 (task T008) in throwaway projects in the session scratchpad, headless Claude Code
+2.1.322 on Haiku, billed to the API key in the environment ($0.007, $0.007 and $0.11).
+
+**Decision**: every hook runs synchronously; `guard` keeps exiting without reading stdin.
+
+**Evidence, async messages**: a Write fired two PostToolUse hooks, one with `"async": true` and
+one synchronous, each reading the payload and printing a `systemMessage`. The helper's log shows
+both ran and read the payload (1,077 bytes). The stream-json output carried the synchronous one as
+a notice, "PostToolUse:Write says: SYNC-MSG-TEST"; the async one's message appeared nowhere. Under
+owner decision F6, PostToolUse and PostCompact become synchronous, and the contracts and brief are
+amended.
+
+**Evidence, unread stdin**: the model would not write a 130 KB file through the Write tool (it used
+Bash, then wrote 10 lines). The same hook runner was tested instead with a UserPromptSubmit hook
+that exits 0 at once without reading stdin, given a 202,054-byte prompt. The hook ran, Claude Code
+reported no hook error in the stream or on stderr, and the session completed normally. The
+PreToolUse path was not tested with a large payload; it uses the same hook runner.

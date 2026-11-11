@@ -504,6 +504,8 @@ run uninstall and compare the settings file to its pre-install state.
   check are delivered with this feature (spec-kit plan, feature 001).
 - Because older rotated files are deleted, a session longer than about 60 MiB of trail loses its
   earliest entries; the reversion warning (feature 004) cannot see edits from that deleted part.
-- Whether a fault message from an async hook reaches the session is unverified; an early live
-  spike in this feature decides whether PostToolUse and PostCompact stay async.
+- The T008 spike (research.md, spike 6) showed that an async hook's fault message does not reach
+  the session, so every hook, including PostToolUse and PostCompact, runs synchronously. It also
+  showed that a hook exiting without reading a 202 KB payload causes no hook error, so `guard`
+  keeps exiting without reading stdin.
 
