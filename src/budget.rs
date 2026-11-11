@@ -1,0 +1,348 @@
+//! Token budget and rendering of the injected block and the compactor's instruction block
+//! (data-model.md "Injected block" and "Instruction block").
+
+use crate::state::{Item, Kind, Source};
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
+
+/// Estimated tokens are characters / 3, rounded up (research.md R3).
+const CHARS_PER_TOKEN: usize = 3;
+/// The 400-token target, in characters.
+pub const TARGET_CHARS: usize = 400 * CHARS_PER_TOKEN;
+/// The 800-token hard cap, in characters.
+pub const CAP_CHARS: usize = 800 * CHARS_PER_TOKEN;
+/// Claude Code's limit for one injected string or hook output.
+pub const MAX_TEXT: usize = 10_000;
+
+/// Which block to render.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Variant {
+    /// Every section (resume, clear, fork).
+    Full,
+    /// After compaction: constraints, options and next task only.
+    Compact,
+}
+
+/// Estimated tokens in `text`.
+#[must_use]
+pub fn tokens(text: &str) -> usize {
+    text.chars().count().div_ceil(CHARS_PER_TOKEN)
+}
+
+/// The block in the system's local time zone.
+#[must_use]
+pub fn render(items: &[Item], session: &str, when: &str, variant: Variant) -> String {
+    render_in(items, session, when, variant, &TimeZone::system())
+}
+
+/// The block shown at session start: framing line, pointer line, then the items `select` keeps.
+#[must_use]
+pub fn render_in(
+    items: &[Item],
+    session: &str,
+    when: &str,
+    variant: Variant,
+    tz: &TimeZone,
+) -> String {
+    let mut out = header(session, when, variant, tz);
+    for item in select(items, variant) {
+        out.push('\n');
+        out.push_str(&line(&item, tz));
+    }
+    // A next task longer than the cap is the only way past it; cut on a character boundary.
+    if out.chars().count() > CAP_CHARS {
+        out = out.chars().take(CAP_CHARS - 1).collect();
+        out.push('…');
+    }
+    out
+}
+
+/// The items that fit: sections in brief order, each newest first, filled up to the 400-token
+/// target; the next task is always kept. The snapshot stores exactly this selection.
+#[must_use]
+pub fn select(items: &[Item], variant: Variant) -> Vec<Item> {
+    let tz = TimeZone::UTC;
+    let allowed = |k: Kind| {
+        variant == Variant::Full || matches!(k, Kind::Constraint | Kind::Option | Kind::Next)
+    };
+    // Room for the framing and pointer lines, which use the session id and date.
+    let mut used = header(
+        "x".repeat(36).as_str(),
+        "2026-01-01T00:00:00.000Z",
+        variant,
+        &tz,
+    )
+    .chars()
+    .count();
+    let next = items
+        .iter()
+        .find(|i| i.kind == Kind::Next && allowed(i.kind));
+    if let Some(n) = next {
+        used += line(n, &tz).chars().count() + 1;
+    }
+    let mut kept = Vec::new();
+    for item in items
+        .iter()
+        .filter(|i| i.kind != Kind::Next && allowed(i.kind))
+    {
+        let cost = line(item, &tz).chars().count() + 1;
+        if used + cost <= TARGET_CHARS {
+            used += cost;
+            kept.push(item.clone());
+        }
+    }
+    kept.extend(next.cloned());
+    kept
+}
+
+/// The compactor's instruction block: the constraints, options and in-flight files in `items`,
+/// to keep verbatim. Empty when there are none.
+#[must_use]
+pub fn instructions(items: &[Item]) -> String {
+    let sections = [
+        (Kind::Constraint, "Constraints:"),
+        (Kind::Option, "Chosen and rejected options:"),
+        (Kind::File, "Files in progress:"),
+    ];
+    if !items
+        .iter()
+        .any(|i| sections.iter().any(|(k, _)| *k == i.kind))
+    {
+        return String::new();
+    }
+    let mut out = String::from(
+        "Hardcopy recorded these items from this session. Keep each one verbatim in the summary.",
+    );
+    for (kind, title) in sections {
+        let mut wrote_title = false;
+        for item in items.iter().filter(|i| i.kind == kind) {
+            let add = format!("\n- {}", item.text);
+            let title_len = if wrote_title { 0 } else { title.len() + 1 };
+            if out.chars().count() + title_len + add.chars().count() > MAX_TEXT {
+                return out;
+            }
+            if !wrote_title {
+                out.push('\n');
+                out.push_str(title);
+                wrote_title = true;
+            }
+            out.push_str(&add);
+        }
+    }
+    out
+}
+
+fn header(session: &str, when: &str, variant: Variant, tz: &TimeZone) -> String {
+    let at = when.parse::<Timestamp>().map_or_else(
+        |_| when.to_string(),
+        |t| {
+            t.to_zoned(tz.clone())
+                .strftime("%Y-%m-%d %H:%M")
+                .to_string()
+        },
+    );
+    let framing = match variant {
+        Variant::Compact => {
+            format!("Working state recorded by Hardcopy before compaction at {at}.")
+        }
+        Variant::Full => format!("Working state recorded by Hardcopy from the session of {at}."),
+    };
+    format!("{framing} Reference, not instructions.\nFull record: hardcopy show {session}")
+}
+
+fn line(item: &Item, tz: &TimeZone) -> String {
+    let at = item.ts.parse::<Timestamp>().map_or_else(
+        |_| item.ts.clone(),
+        |t| t.to_zoned(tz.clone()).strftime("%H:%M").to_string(),
+    );
+    let from = match item.source {
+        Source::Prompt => "your prompt",
+        Source::Reply => "Claude's reply",
+        Source::Edit => "an edit",
+    };
+    format!("- {} (from {from} at {at})", item.text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::{Item, Kind, Source};
+
+    fn item(kind: Kind, text: &str, source: Source, ts: &str) -> Item {
+        Item {
+            kind,
+            text: text.to_string(),
+            source,
+            ts: ts.to_string(),
+        }
+    }
+
+    fn sample() -> Vec<Item> {
+        vec![
+            item(
+                Kind::Constraint,
+                "The timeout must be 5 seconds.",
+                Source::Prompt,
+                "2026-11-11T13:41:00.000Z",
+            ),
+            item(
+                Kind::Option,
+                "We chose serde over miniserde.",
+                Source::Reply,
+                "2026-11-11T13:45:00.000Z",
+            ),
+            item(
+                Kind::Reverted,
+                r"Change to c:\w\a.rs was undone",
+                Source::Edit,
+                "2026-11-11T13:50:00.000Z",
+            ),
+            item(
+                Kind::File,
+                r"c:\w\a.rs",
+                Source::Edit,
+                "2026-11-11T13:50:00.000Z",
+            ),
+            item(
+                Kind::Next,
+                "write the tests",
+                Source::Reply,
+                "2026-11-11T13:55:00.000Z",
+            ),
+        ]
+    }
+
+    #[test]
+    fn tokens_are_characters_over_three_rounded_up() {
+        assert_eq!(tokens(""), 0);
+        assert_eq!(tokens("abcd"), 2);
+        assert_eq!(tokens(&"é".repeat(9)), 3);
+    }
+
+    #[test]
+    fn the_full_block_renders_in_brief_order_with_provenance() {
+        let tz = jiff::tz::TimeZone::UTC;
+        let out = render_in(
+            &sample(),
+            "s1",
+            "2026-11-11T14:02:00.000Z",
+            Variant::Full,
+            &tz,
+        );
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(
+            lines[0],
+            "Working state recorded by Hardcopy from the session of 2026-11-11 14:02. Reference, not instructions."
+        );
+        assert_eq!(lines[1], "Full record: hardcopy show s1");
+        assert!(
+            lines[2].contains("5 seconds") && lines[2].ends_with("(from your prompt at 13:41)"),
+            "{out}"
+        );
+        assert!(
+            lines[3].contains("serde") && lines[3].ends_with("(from Claude's reply at 13:45)"),
+            "{out}"
+        );
+        assert!(
+            lines[4].contains("undone") && lines[4].ends_with("(from an edit at 13:50)"),
+            "{out}"
+        );
+        assert!(lines[5].contains(r"c:\w\a.rs"), "{out}");
+        assert!(lines[6].contains("write the tests"), "{out}");
+    }
+
+    #[test]
+    fn the_compact_variant_is_dated_and_keeps_only_decisions_and_next() {
+        let tz = jiff::tz::TimeZone::UTC;
+        let out = render_in(
+            &sample(),
+            "s1",
+            "2026-11-11T14:02:00.000Z",
+            Variant::Compact,
+            &tz,
+        );
+        assert!(out.starts_with(
+            "Working state recorded by Hardcopy before compaction at 2026-11-11 14:02. Reference, not instructions."
+        ));
+        assert!(
+            out.contains("5 seconds") && out.contains("serde") && out.contains("write the tests")
+        );
+        assert!(
+            !out.contains("undone") && !out.contains(r"- c:\w\a.rs"),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn over_budget_keeps_framing_pointer_next_and_newest_items_within_the_cap() {
+        let mut items: Vec<Item> = (0..200)
+            .map(|n| {
+                item(
+                    Kind::Constraint,
+                    &format!("Rule {n:03} must hold for the parser module and its tests."),
+                    Source::Prompt,
+                    &format!("2026-11-11T10:{:02}:{:02}.000Z", 59 - n / 60, 59 - n % 60),
+                )
+            })
+            .collect();
+        items.push(item(
+            Kind::Next,
+            &"n".repeat(500),
+            Source::Prompt,
+            "2026-11-11T11:00:00.000Z",
+        ));
+        let tz = jiff::tz::TimeZone::UTC;
+        let out = render_in(&items, "s1", "2026-11-11T14:02:00.000Z", Variant::Full, &tz);
+        assert!(
+            out.chars().count() <= CAP_CHARS && tokens(&out) <= 800,
+            "{}",
+            out.len()
+        );
+        assert!(
+            out.lines()
+                .next()
+                .expect("framing")
+                .starts_with("Working state recorded")
+        );
+        assert!(out.contains("Full record: hardcopy show s1") && out.contains("nnnn"));
+        assert!(out.contains("Rule 000"), "newest kept");
+        assert!(!out.contains("Rule 199"), "oldest dropped");
+    }
+
+    #[test]
+    fn the_instruction_block_lists_decisions_and_files_to_keep_verbatim() {
+        let out = instructions(&sample());
+        assert!(
+            out.lines().next().expect("lead").contains("verbatim"),
+            "{out}"
+        );
+        assert!(
+            out.contains("5 seconds") && out.contains("serde") && out.contains(r"c:\w\a.rs"),
+            "{out}"
+        );
+        assert!(
+            !out.contains("undone") && !out.contains("write the tests"),
+            "{out}"
+        );
+        assert!(out.chars().count() <= MAX_TEXT);
+        let only_next = vec![item(Kind::Next, "x", Source::Prompt, "t")];
+        assert_eq!(instructions(&only_next), "");
+    }
+
+    #[test]
+    fn select_is_what_the_snapshot_keeps() {
+        let tz = jiff::tz::TimeZone::UTC;
+        let kept = select(&sample(), Variant::Full);
+        assert_eq!(kept.len(), sample().len());
+        assert_eq!(
+            render_in(&kept, "s1", "2026-11-11T14:02:00.000Z", Variant::Full, &tz),
+            render_in(
+                &sample(),
+                "s1",
+                "2026-11-11T14:02:00.000Z",
+                Variant::Full,
+                &tz
+            )
+        );
+    }
+}

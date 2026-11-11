@@ -17,6 +17,8 @@ fn sandbox() -> PathBuf {
         std::process::id(),
         N.fetch_add(1, Ordering::SeqCst)
     ));
+    // Windows reuses process ids: start from an empty folder.
+    let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join(".hardcopy").join("trail")).expect("sandbox");
     dir
 }

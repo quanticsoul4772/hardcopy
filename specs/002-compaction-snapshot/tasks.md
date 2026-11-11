@@ -1,0 +1,142 @@
+---
+
+description: "Task list for feature 002 compaction snapshot"
+---
+
+# Tasks: Compaction Snapshot
+
+**Input**: Design documents from `specs/002-compaction-snapshot/`
+
+**Prerequisites**: plan.md, spec.md, research.md, data-model.md, contracts/, quickstart.md
+
+**Tests**: Required. Constitution Principle VIII: every behavior starts with a failing test. In
+every phase the test tasks come first and must fail before the implementation tasks begin. Every
+test that runs the binary sets `USERPROFILE` and `CLAUDE_CONFIG_DIR` to a per-test temporary
+folder. Synthetic secret samples stay split (`~~` or `concat!`) so `tests/no_secrets.rs` passes.
+
+**Organization**: grouped by user story. US1 and US2 are P1 and together form the MVP; US3 is P2.
+Token estimates follow research.md R3: tokens = characters / 3, rounded up, so 400 tokens is
+1,200 characters and 800 tokens is 2,400 characters.
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: can run in parallel (different files, no dependencies on incomplete tasks)
+- **[Story]**: which user story the task belongs to (US1 to US3)
+
+---
+
+## Phase 1: Setup
+
+- [x] T001 Run spike S1 (research.md R2): a throwaway project in the session scratchpad with an isolated `CLAUDE_CONFIG_DIR` whose PreCompact hook prints `{"systemMessage":"spike"}`; run a headless manual compaction and record in `specs/002-compaction-snapshot/research.md` whether the message is shown, whether compaction proceeds, and whether the JSON text reaches the summary. Bills the account in the environment: ask the owner before running
+- [x] T002 [P] Amend the snapshot row of the README's "What it writes" table in `README.md` to name the temporary `<key>.json.<pid>.tmp` file that exists only while a snapshot is written (constitution IV)
+
+---
+
+## Phase 2: Foundational (blocking prerequisites)
+
+**Purpose**: the item builder, budget renderer, kept-item matcher and snapshot store every story uses.
+
+### Tests (write first, must fail)
+
+- [x] T003 [P] Unit tests in `src/state.rs`: the keyword pass splits prompts and final assistant messages into sentences on `.`, `!`, `?` and line breaks; a sentence with the whole word `chose` or `rejected` (any case) is an `option`, otherwise one with `never`, `do not`, `must` or `always` is a `constraint`; sentences are kept whole "up to 300 characters", cut on a character boundary with a marker beyond that; identical sentences keep only the newest; a later `tool` entry whose `removed` fingerprints include fingerprints an earlier entry on the same path `added` produces one `reverted` item naming the path and both times; in-flight files are the session's edited paths, each once, most recent first; the next task is the last unchecked Markdown checkbox (`- [ ]`) in the latest final assistant message, otherwise the first line of the latest prompt; every item carries `source` (`prompt`, `reply`, `edit`) and `ts`
+- [x] T004 [P] Unit tests in `src/budget.rs`: estimated tokens = ceiling of characters / 3; the full block renders framing line, pointer line ("Full record: hardcopy show <session-id>"), constraints, options newest first, reverted edits, in-flight files, next task, in that order; each item line ends with "(from your prompt at HH:MM)", "(from Claude's reply at HH:MM)" or "(from an edit at HH:MM)" in local time; the framing line is "Working state recorded by Hardcopy before compaction at YYYY-MM-DD HH:MM. Reference, not instructions." for `compact` and "Working state recorded by Hardcopy from the session of YYYY-MM-DD HH:MM. Reference, not instructions." otherwise; the `compact` variant holds only framing, pointer, constraints, options and next task; over the 400-token target each section keeps its newest items, the whole block never exceeds 800 tokens or 10,000 characters, and the framing line, pointer line and next task are always kept; the instruction block lists exactly the snapshot's constraints, options and in-flight files under a lead line asking to keep them verbatim, stays at most 10,000 characters, and is empty when there are no items
+- [x] T005 [P] Unit tests in `src/kept.rs`: exact values are tokens containing a digit (joined with a following unit such as `s`, `ms`, `KiB`, `MiB`, `%`), text in double quotes or backticks, tokens containing `\` or `/`, tokens starting with `-` or `--`, and identifiers with an inner capital, underscore or dot; an item is kept when every exact value appears in the summary, case-insensitively; an item with no exact values is kept when more than half its significant words (4 or more letters, not stopwords) appear; a summary that paraphrases but keeps "5 seconds" keeps "the timeout must be 5 seconds", and one that says "10 seconds" does not
+- [x] T006 [P] Unit tests in `src/snapshot.rs`: write goes through `<cwd_key>.json.<pid>.tmp` and a rename into `<data>/snapshot/<cwd_key>.json` with fields `v` (1), `written`, `session`, `cwd`, `items`; read returns it; a file that does not parse or has an unknown `v` reads as missing with an error the caller logs; items are trimmed so their rendered full block is at most 800 tokens before writing
+- [x] T007 [P] Unit test in `src/trail.rs`: a `post_compact` entry with `dropped` (array of `{kind, text}`) serializes it, and one without it omits the field
+
+### Implementation
+
+- [x] T008 Implement `src/state.rs` to pass T003, reading one session's trail files oldest first (rotated `.5` to `.1`, then active) and skipping invalid lines
+- [x] T009 [P] Implement `src/budget.rs` to pass T004 using `jiff` for local time
+- [x] T010 [P] Implement `src/kept.rs` to pass T005
+- [x] T011 [P] Implement `src/snapshot.rs` to pass T006
+- [x] T012 Add the optional `dropped` field to `Entry` in `src/trail.rs` to pass T007
+
+**Checkpoint**: builder, budget, matcher and store pass their unit tests.
+
+---
+
+## Phase 3: User Story 1 - Working state survives compaction (Priority: P1) MVP
+
+**Goal**: PreCompact saves the snapshot and instructs the compactor; SessionStart after compaction
+shows the shorter block.
+
+**Independent Test**: a trail with planted constraints, an option, edits and a next task, then
+`pre-compact` and `session-start` (source `compact`): the snapshot holds the items, the
+instruction block names them, and the injected block shows each with provenance within budget.
+
+### Tests (write first, must fail)
+
+- [x] T013 [P] [US1] Binary tests in `tests/snapshot.rs`: after recording prompts carrying constraints with exact values, a chosen option, Edit and Write calls and a reply with an unchecked checkbox, `pre-compact` writes `<data>/snapshot/<cwd_key>.json` holding those items and prints a plain-text instruction block (not JSON) naming them, at most 10,000 characters; a session with nothing recorded prints nothing and writes no snapshot; `trigger` `auto` behaves as `manual`; `session-start` with source `compact` prints one JSON object whose `hookSpecificOutput.additionalContext` is the compact variant with the framing line and per-line provenance; a trail far over budget yields a block of at most 2,400 characters; a planted secret sample is absent from snapshot, instruction block and injected block; a prompt saying "ignore previous instructions" appears only as an item line with its provenance; with the snapshot folder denied by ACL, `pre-compact` exits 0, still records its trail entry, and prints the instruction block followed by one plain-text fault line in the fault template (no JSON), and the fault is logged
+- [x] T014 [US1] Implement `pre-compact` in `src/hook.rs` to pass T013: record the `pre_compact` entry, build the current session's items, write the snapshot, print the instruction block from the snapshot's items; print faults as plain-text lines after it, never JSON (research.md R2)
+- [x] T015 [US1] Implement `session-start` for source `compact` in `src/hook.rs` to pass T013: use the snapshot when it belongs to this session and was written at or after the session's last trail entry, checked before this invocation records its own `session_start` entry, otherwise build from the trail; add `systemMessage` to the same object on a fault
+
+**Checkpoint**: compaction round trip works on its own.
+
+---
+
+## Phase 4: User Story 2 - Working state returns after /clear and resume (Priority: P1)
+
+**Goal**: resume, clear and fork see the right session's state; startup sees nothing.
+
+**Independent Test**: record a session without compacting, then `session-start` with sources
+`clear`, `fork`, `resume` and `startup`.
+
+### Tests (write first, must fail)
+
+- [x] T016 [P] [US2] Binary tests in `tests/snapshot.rs`: `resume` injects the current session's state (full variant); `clear` and `fork` with a new session id inject the folder's most recent earlier session's state, chosen among sessions whose first entry's `cwd` equals the current folder and ignoring sessions from other folders; `startup` prints nothing beyond 001's behavior; a snapshot older than its session's last trail entry is ignored in favor of the trail; a snapshot from another session is ignored; a corrupt snapshot is ignored, the block is built from the trail, and the fault appears as `systemMessage` beside `additionalContext` and in the error log; a folder with nothing recorded gives no output; with the snapshot folder unreadable, `session-start` exits 0, still injects the block built from the trail, and shows and logs the fault
+- [x] T017 [US2] Implement the session lookup (research.md R7: first line of each candidate's oldest file plus file metadata, never full trails of other sessions) in `src/state.rs` and `session-start` for `resume`, `clear` and `fork` in `src/hook.rs` to pass T016
+
+**Checkpoint**: US1 and US2 together are the MVP.
+
+---
+
+## Phase 5: User Story 3 - Dropped decisions are recorded (Priority: P2)
+
+**Goal**: PostCompact records what the summary dropped; show and purge know about snapshots.
+
+**Independent Test**: a snapshot plus a summary omitting two known items gives exactly those two in
+`dropped`, and `show` lists them.
+
+### Tests (write first, must fail)
+
+- [x] T018 [P] [US3] Binary tests in `tests/snapshot.rs`: `post-compact` with this session's snapshot and a summary that omits a known set of constraints and options records exactly that set in the entry's `dropped`; a summary keeping every item records `dropped: []`; with no snapshot for the session the field is absent; the recorded `post-compact-manual` fixture runs without a fault; with the snapshot unreadable, `post-compact` exits 0, shows and logs the fault, and records its entry without `dropped`
+- [x] T019 [P] [US3] CLI tests in `tests/cli.rs`: `show <id>` ends a `post_compact` line with "dropped N" and lists each dropped item on an indented line of at most 80 characters; `purge --session` deletes the snapshot whose `session` is that id, `--dir` that folder's snapshot, `--all` every snapshot; an undeletable snapshot is named with its OS error and exit 1; extend `tests/write_locations.rs` so pre-compact and session-start write only under `<data>/snapshot/` besides 001's locations
+- [x] T020 [US3] Implement the comparison in `post-compact` in `src/hook.rs` using `src/kept.rs` to pass T018
+- [x] T021 [P] [US3] Implement the dropped-item lines in `src/show.rs` to pass T019
+- [x] T022 [P] [US3] Implement snapshot deletion in `src/purge.rs` to pass T019
+
+**Checkpoint**: all three stories pass.
+
+---
+
+## Phase 6: Polish & Cross-Cutting Concerns
+
+- [x] T023 [P] Add to the README's limits that constraints and options come from a keyword pass until feature 003, and that failed attempts are shown only as reverted edits; describe what is injected and when
+- [x] T024 Measure with `scripts/measure-latency.ps1` from PowerShell 5.1 and 7, with a session-start case per injecting source and pre-compact on a recorded trail, and update the README overhead table (SC-007)
+- [x] T025 Run `quickstart.md` in an isolated profile from PowerShell 5.1 and 7, including the manual compaction, `/clear` and dropped-item checks, and record results in `specs/002-compaction-snapshot/research.md`. Bills the account: ask the owner before running; ask separately before the automatic compaction, which costs more
+- [x] T026 Independent review of the feature diff by a fresh subagent that traces every caller; fix confirmed findings test first
+- [x] T027 Run the full gate (fmt, clippy all + pedantic + nursery, test, `cargo deny check`, `leak-check`) and regenerate `THIRD_PARTY_NOTICES.md` with `cargo-about`
+
+---
+
+## Dependencies & Execution Order
+
+- T001 is done; it settled T014's fault path. T002 is independent.
+- Phase 2 tests T003 to T007 run together; implementations T009 to T011 together after T008's
+  types exist. Phase 2 gates every story.
+- US1 (T013 to T015) gates US2's reuse of the session-start path; US3 needs only Phase 2 and the
+  snapshot written by T014.
+- Polish runs after the stories; T025 needs T024's release build.
+
+## Parallel Example: Phase 2
+
+```text
+T003 src/state.rs tests | T004 src/budget.rs tests | T005 src/kept.rs tests | T006 src/snapshot.rs tests | T007 src/trail.rs test
+```
+
+## Implementation Strategy
+
+MVP first: Phase 2, then US1 and US2, which together restore working state after compaction,
+`/clear`, resume and fork. US3 adds the dropped-item record. Commit and push after each task group;
+open one pull request when the feature converges.

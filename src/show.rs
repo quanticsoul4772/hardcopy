@@ -3,6 +3,7 @@
 use crate::paths;
 use crate::time;
 use serde_json::Value;
+use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
 /// Longest summary shown per entry, in characters.
@@ -114,14 +115,24 @@ pub fn list(dir: &Path, cwd: &str) -> Vec<String> {
 #[must_use]
 pub fn print(session: &Session) -> Vec<String> {
     let (entries, skipped) = session.read();
-    let mut lines: Vec<String> = entries
-        .iter()
-        .map(|(_, e)| {
-            let ts = e["ts"].as_str().unwrap_or_default();
-            let event = e["event"].as_str().unwrap_or_default();
-            format!("{}  {event}  {}", local(ts), summary(e))
-        })
-        .collect();
+    let mut lines: Vec<String> = Vec::new();
+    for (_, e) in &entries {
+        let ts = e["ts"].as_str().unwrap_or_default();
+        let event = e["event"].as_str().unwrap_or_default();
+        let mut line = format!("{}  {event}  {}", local(ts), summary(e));
+        // Feature 002: saved items the compaction summary dropped, one indented line each.
+        let dropped = e["dropped"].as_array().map_or(&[][..], Vec::as_slice);
+        if !dropped.is_empty() {
+            let _ = write!(line, "  dropped {}", dropped.len());
+        }
+        lines.push(line);
+        for d in dropped {
+            lines.push(format!(
+                "    {}",
+                short(d["text"].as_str().unwrap_or_default())
+            ));
+        }
+    }
     if skipped > 0 {
         let s = if skipped == 1 { "" } else { "s" };
         lines.push(format!("{skipped} invalid line{s} skipped"));

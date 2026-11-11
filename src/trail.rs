@@ -29,6 +29,13 @@ pub struct Edit {
     pub added: Vec<String>,
 }
 
+/// A saved item a compaction summary did not keep.
+#[derive(Debug, Clone, Serialize)]
+pub struct Dropped {
+    pub kind: String,
+    pub text: String,
+}
+
 /// Events missed between the previous entry and this invocation (data-model.md).
 #[derive(Debug, Clone, Serialize)]
 pub struct Gap {
@@ -61,6 +68,9 @@ pub struct Entry {
     pub summary: Option<Text>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gap: Option<Gap>,
+    /// On `post_compact`: saved items the compaction summary did not keep (feature 002).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dropped: Option<Vec<Dropped>>,
     pub redactions: usize,
 }
 
@@ -80,6 +90,7 @@ impl Default for Entry {
             trigger: None,
             summary: None,
             gap: None,
+            dropped: None,
             redactions: 0,
         }
     }
@@ -276,4 +287,33 @@ fn repair_partial_line(file: &mut File) -> io::Result<()> {
     file.read_to_end(&mut bytes)?;
     let keep = bytes.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
     file.set_len(keep as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dropped_is_written_only_when_present() {
+        let mut e = Entry {
+            event: "post_compact",
+            ..Entry::default()
+        };
+        assert!(!serde_json::to_string(&e).expect("json").contains("dropped"));
+        e.dropped = Some(vec![Dropped {
+            kind: "constraint".to_string(),
+            text: "keep 5 seconds".to_string(),
+        }]);
+        let json = serde_json::to_string(&e).expect("json");
+        assert!(
+            json.contains(r#""dropped":[{"kind":"constraint","text":"keep 5 seconds"}]"#),
+            "{json}"
+        );
+        e.dropped = Some(Vec::new());
+        assert!(
+            serde_json::to_string(&e)
+                .expect("json")
+                .contains(r#""dropped":[]"#)
+        );
+    }
 }

@@ -3,14 +3,18 @@
 //! Every invocation returns normally so the process exits 0 (constitution II). A [`Fault`] or a
 //! caught panic becomes a `systemMessage` on stdout and an error log line, every time.
 
+use crate::budget::{self, Variant};
 use crate::errlog::{Entry as LogEntry, ErrLog};
 use crate::fingerprint;
+use crate::kept;
 use crate::paths;
 use crate::payload::{self, Payload};
 use crate::redact;
 use crate::session;
+use crate::snapshot::{self, Snapshot};
+use crate::state;
 use crate::time;
-use crate::trail::{Edit, Entry, Text, Trail};
+use crate::trail::{Dropped, Edit, Entry, Text, Trail};
 use std::io::{self, Write};
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
@@ -72,6 +76,8 @@ pub enum Fault {
     Clock(jiff::Error),
     Write(io::Error),
     Panic,
+    SnapshotWrite(io::Error),
+    SnapshotRead(String),
 }
 
 impl Fault {
@@ -89,6 +95,8 @@ impl Fault {
             }
             Self::Write(_) => "trail not writable".into(),
             Self::Panic => "internal error".into(),
+            Self::SnapshotWrite(_) => "snapshot not writable".into(),
+            Self::SnapshotRead(_) => "snapshot unreadable".into(),
         }
     }
 
@@ -96,7 +104,8 @@ impl Fault {
     fn detail(&self) -> Option<String> {
         let raw = match self {
             Self::Write(e) if e.kind() == io::ErrorKind::TimedOut => return None,
-            Self::ReadStdin(e) | Self::Write(e) => e.to_string(),
+            Self::ReadStdin(e) | Self::Write(e) | Self::SnapshotWrite(e) => e.to_string(),
+            Self::SnapshotRead(message) => message.clone(),
             Self::Malformed(e) => format!("line {}, column {}", e.line(), e.column()),
             Self::Clock(e) => e.to_string(),
             _ => return None,
@@ -114,6 +123,10 @@ struct Ctx {
     session: String,
     marker: Option<PathBuf>,
     messages: Vec<String>,
+    /// The working-state block session-start injects.
+    context: Option<String>,
+    /// The instruction block pre-compact prints for the compactor.
+    instructions: Option<String>,
 }
 
 impl Ctx {
@@ -226,6 +239,8 @@ fn invoke(
         session: String::new(),
         marker: None,
         messages: Vec::new(),
+        context: None,
+        instructions: None,
     };
     let result = std::panic::catch_unwind(AssertUnwindSafe(|| handler(event, &mut ctx)));
     if let Some(marker) = ctx.marker.take() {
@@ -239,10 +254,23 @@ fn invoke(
     if let Some(f) = fault {
         ctx.fault(event.trail_name(), &f);
     }
-    if ctx.messages.is_empty() {
-        return None;
+    // PreCompact stdout is the compactor's instruction channel, JSON included (research.md R2):
+    // plain text only, the instruction block then any fault lines.
+    if event == Event::PreCompact {
+        let lines: Vec<String> = ctx.instructions.into_iter().chain(ctx.messages).collect();
+        return (!lines.is_empty()).then(|| lines.join("\n"));
     }
-    Some(serde_json::json!({ "systemMessage": ctx.messages.join("\n") }).to_string())
+    let mut out = serde_json::Map::new();
+    if let Some(block) = ctx.context {
+        out.insert(
+            "hookSpecificOutput".into(),
+            serde_json::json!({ "hookEventName": "SessionStart", "additionalContext": block }),
+        );
+    }
+    if !ctx.messages.is_empty() {
+        out.insert("systemMessage".into(), ctx.messages.join("\n").into());
+    }
+    (!out.is_empty()).then(|| serde_json::Value::Object(out).to_string())
 }
 
 fn record(event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
@@ -263,12 +291,106 @@ fn record(event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     if event == Event::Stop && p.stop_hook_active {
         return Ok(()); // a Stop hook's continuation, not a new turn end
     }
-    let Some(entry) = build(event, &p, session)? else {
+    let Some(mut entry) = build(event, &p, session)? else {
         return Ok(());
     };
-    Trail::new(trail_dir)
+    if event == Event::SessionStart {
+        // Before this invocation's own entry exists, so a current snapshot is not seen as stale.
+        let source = p.source.as_deref().unwrap_or_default();
+        ctx.context = inject(ctx, &data, &trail_dir, session, source, &entry);
+    }
+    if event == Event::PostCompact {
+        let summary = p.compact_summary.as_deref().unwrap_or_default();
+        entry.dropped = dropped_items(ctx, &data, session, &entry.cwd_key, summary);
+    }
+    Trail::new(trail_dir.clone())
         .append_after_gap(&entry, &ErrLog::new(data.join("errors.log")))
-        .map_err(Fault::Write)
+        .map_err(Fault::Write)?;
+    if event == Event::PreCompact {
+        save_snapshot(ctx, &data, &trail_dir, session, &entry);
+    }
+    Ok(())
+}
+
+/// The working-state block for a session start, or `None` when nothing applies.
+fn inject(
+    ctx: &mut Ctx,
+    data: &Path,
+    trail_dir: &Path,
+    session: &str,
+    source: &str,
+    entry: &Entry,
+) -> Option<String> {
+    let (feed, variant) = match source {
+        "compact" => (session.to_string(), Variant::Compact),
+        "resume" => (session.to_string(), Variant::Full),
+        // A new session id: the state of the session that came before it in this folder.
+        "clear" | "fork" => (
+            state::previous_session(trail_dir, &entry.cwd, session)?,
+            Variant::Full,
+        ),
+        _ => return None,
+    };
+    let entries = state::session_entries(trail_dir, &feed);
+    let last = entries
+        .last()
+        .and_then(|e| e["ts"].as_str())
+        .unwrap_or_default()
+        .to_string();
+    let snap = snapshot::read(&data.join("snapshot"), &entry.cwd_key).unwrap_or_else(|e| {
+        ctx.fault(Event::SessionStart.trail_name(), &Fault::SnapshotRead(e));
+        None
+    });
+    let (items, when) = match snap {
+        Some(s) if s.session == feed && s.written >= last => (s.items, s.written),
+        _ => (state::from_entries(&entries), last),
+    };
+    (!items.is_empty()).then(|| budget::render(&items, &feed, &when, variant))
+}
+
+/// The saved constraints and options the compaction summary did not keep, when this session
+/// has a snapshot.
+fn dropped_items(
+    ctx: &mut Ctx,
+    data: &Path,
+    session: &str,
+    cwd_key: &str,
+    summary: &str,
+) -> Option<Vec<Dropped>> {
+    match snapshot::read(&data.join("snapshot"), cwd_key) {
+        Err(e) => {
+            ctx.fault(Event::PostCompact.trail_name(), &Fault::SnapshotRead(e));
+            None
+        }
+        Ok(Some(s)) if s.session == session => Some(
+            kept::dropped(&s.items, summary)
+                .into_iter()
+                .map(|i| Dropped {
+                    kind: i.kind.name().to_string(),
+                    text: i.text,
+                })
+                .collect(),
+        ),
+        Ok(_) => None,
+    }
+}
+
+/// Builds the session's items, saves the folder's snapshot and prepares the instruction block.
+/// A failed save is shown and logged; the instruction block is still printed.
+fn save_snapshot(ctx: &mut Ctx, data: &Path, trail_dir: &Path, session: &str, entry: &Entry) {
+    let items = state::from_entries(&state::session_entries(trail_dir, session));
+    if items.is_empty() {
+        return;
+    }
+    let written = time::now().unwrap_or_default();
+    let snap = Snapshot::new(session, &entry.cwd, &written, &items);
+    if let Err(e) = snapshot::write(&data.join("snapshot"), &entry.cwd_key, &snap) {
+        ctx.fault(Event::PreCompact.trail_name(), &Fault::SnapshotWrite(e));
+    }
+    let text = budget::instructions(&snap.items);
+    if !text.is_empty() {
+        ctx.instructions = Some(text);
+    }
 }
 
 /// Creates `<session>.<pid>.running` in the trail folder.
@@ -410,6 +532,8 @@ mod tests {
     #[test]
     fn a_panicking_handler_becomes_a_logged_fault() {
         let dir = std::env::temp_dir().join(format!("hardcopy-wrapper-{}", std::process::id()));
+        // Windows reuses process ids: start from an empty folder.
+        let _ = std::fs::remove_dir_all(&dir);
         let out = invoke(Event::Prompt, Some(dir.clone()), |_, ctx| {
             ctx.session = "s1".to_string();
             panic!("handler failed");

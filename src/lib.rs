@@ -3,10 +3,12 @@
 //! The binary in `main.rs` is a thin wrapper; the modules live here so integration tests can use
 //! them.
 
+pub mod budget;
 pub mod doctor;
 pub mod errlog;
 pub mod fingerprint;
 pub mod hook;
+pub mod kept;
 pub mod paths;
 pub mod payload;
 pub mod purge;
@@ -14,5 +16,7 @@ pub mod redact;
 pub mod session;
 pub mod settings;
 pub mod show;
+pub mod snapshot;
+pub mod state;
 pub mod time;
 pub mod trail;

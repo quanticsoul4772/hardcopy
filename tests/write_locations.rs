@@ -49,6 +49,8 @@ fn fixture(name: &str) -> Vec<u8> {
 #[test]
 fn install_and_hooks_write_only_to_listed_locations() {
     let home = std::env::temp_dir().join(format!("hardcopy-writes-{}", std::process::id()));
+    // Windows reuses process ids: start from an empty folder.
+    let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(home.join(".claude")).expect("home");
     std::fs::write(home.join("unrelated.txt"), "keep").expect("seed");
     let mut before = BTreeMap::new();
@@ -80,6 +82,7 @@ fn install_and_hooks_write_only_to_listed_locations() {
     snapshot(&home, &mut after);
     let allowed = |p: &Path| {
         p.starts_with(home.join(".hardcopy").join("trail"))
+            || p.starts_with(home.join(".hardcopy").join("snapshot"))
             || p == home.join(".hardcopy").join("errors.log")
             || p == home.join(".claude").join("settings.json")
             || p == home.join(".claude").join("settings.json.hardcopy-tmp")
@@ -103,6 +106,8 @@ fn install_and_hooks_write_only_to_listed_locations() {
 #[test]
 fn show_and_purge_write_nothing_and_delete_only_trail_files() {
     let home = std::env::temp_dir().join(format!("hardcopy-writes-sp-{}", std::process::id()));
+    // Windows reuses process ids: start from an empty folder.
+    let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(home.join(".claude")).expect("home");
     std::fs::write(home.join("unrelated.txt"), "keep").expect("seed");
     run(&home, &["prompt"], &fixture("prompt"));

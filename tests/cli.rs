@@ -14,6 +14,8 @@ fn sandbox() -> PathBuf {
         std::process::id(),
         N.fetch_add(1, Ordering::SeqCst)
     ));
+    // Windows reuses process ids: start from an empty folder.
+    let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join(".claude")).expect("sandbox");
     dir
 }
@@ -440,6 +442,119 @@ mod show_and_purge {
         let err = String::from_utf8_lossy(&out.stderr);
         assert!(err.contains("a.1.jsonl"), "{err}");
         assert_eq!(files(&home), ["a.1.jsonl", "b.jsonl", "c.jsonl"]);
+    }
+    // Feature 002 (T019): dropped items in show, snapshots in purge.
+
+    #[test]
+    fn show_lists_dropped_items_under_the_post_compact_line() {
+        let home = sandbox();
+        let work = home.join("work");
+        std::fs::create_dir_all(&work).expect("work");
+        let w = norm(&work);
+        let long = format!("Always {}", "x".repeat(200));
+        write(
+            &trail(&home).join("d.jsonl"),
+            &[entry(
+                "d",
+                &w,
+                "2026-11-11T10:00:00.000Z",
+                "post_compact",
+                &json!({"trigger": "manual", "summary": {"text": "s", "truncated": false, "bytes": 1},
+                        "dropped": [{"kind": "constraint", "text": "Never add new dependencies."},
+                                    {"kind": "option", "text": long}]}),
+            )],
+        );
+        let text = stdout(&hc(&home, &work, &["show", "d"]));
+        let lines: Vec<&str> = text.lines().collect();
+        assert!(
+            lines[0].contains("post_compact") && lines[0].ends_with("dropped 2"),
+            "{text}"
+        );
+        assert!(
+            lines[1].starts_with("    ") && lines[1].contains("Never add new dependencies."),
+            "{text}"
+        );
+        assert!(
+            lines[2].starts_with("    ") && lines[2].trim().chars().count() <= 80,
+            "{text}"
+        );
+    }
+
+    fn snapshot_dir(home: &Path) -> PathBuf {
+        let dir = home.join(".hardcopy").join("snapshot");
+        std::fs::create_dir_all(&dir).expect("snapshot dir");
+        dir
+    }
+
+    /// Snapshots for the work folder (session `a`) and the home folder (session `b`).
+    fn snapshots(home: &Path, work: &Path) -> (PathBuf, PathBuf) {
+        let dir = snapshot_dir(home);
+        let mk = |session: &str, cwd: &str| {
+            let path = dir.join(format!("{}.json", hardcopy::paths::cwd_key(cwd)));
+            std::fs::write(
+                &path,
+                json!({"v": 1, "written": "2026-11-11T10:00:00.000Z", "session": session, "cwd": cwd, "items": []})
+                    .to_string(),
+            )
+            .expect("snapshot");
+            path
+        };
+        (mk("a", &norm(work)), mk("b", &norm(home)))
+    }
+
+    #[test]
+    fn purge_deletes_snapshots_in_scope() {
+        let (home, work) = recorded();
+        let (sa, sb) = snapshots(&home, &work);
+        assert_eq!(
+            hc(&home, &work, &["purge", "--session", "a"]).status.code(),
+            Some(0)
+        );
+        assert!(
+            !sa.exists() && sb.exists(),
+            "--session deletes only that session's snapshot"
+        );
+
+        let (home, work) = recorded();
+        let (sa, sb) = snapshots(&home, &work);
+        let wd = work.display().to_string();
+        assert_eq!(
+            hc(&home, &home, &["purge", "--dir", &wd]).status.code(),
+            Some(0)
+        );
+        assert!(
+            !sa.exists() && sb.exists(),
+            "--dir deletes only that folder's snapshot"
+        );
+
+        let (home, work) = recorded();
+        let (sa, sb) = snapshots(&home, &work);
+        let leftover = snapshot_dir(&home).join("k.json.4242.tmp");
+        std::fs::write(&leftover, "partial").expect("leftover");
+        assert_eq!(hc(&home, &work, &["purge", "--all"]).status.code(), Some(0));
+        assert!(!sa.exists() && !sb.exists(), "--all deletes every snapshot");
+        assert!(
+            !leftover.exists(),
+            "--all deletes leftover temporary snapshot files"
+        );
+    }
+
+    #[test]
+    fn an_undeletable_snapshot_is_named_and_exit_is_1() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let (home, work) = recorded();
+        let (sa, _) = snapshots(&home, &work);
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&sa)
+            .expect("hold");
+        let out = hc(&home, &work, &["purge", "--all"]);
+        drop(held);
+        assert_eq!(out.status.code(), Some(1));
+        let name = sa.file_name().expect("name").to_string_lossy().to_string();
+        assert!(String::from_utf8_lossy(&out.stderr).contains(&name));
+        assert!(files(&home).is_empty(), "trail files still deleted");
     }
 }
 

@@ -1,0 +1,155 @@
+//! The per-folder snapshot (data-model.md "Snapshot"): written atomically through a temporary
+//! file, read back for injection and the dropped-item check.
+
+use crate::budget::{self, Variant};
+use crate::state::Item;
+use serde::{Deserialize, Serialize};
+use std::io;
+use std::path::{Path, PathBuf};
+
+/// The snapshot format version.
+pub const VERSION: u32 = 1;
+
+/// One folder's latest working state.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Snapshot {
+    pub v: u32,
+    pub written: String,
+    pub session: String,
+    pub cwd: String,
+    pub items: Vec<Item>,
+}
+
+impl Snapshot {
+    /// A snapshot holding the items that fit the budget (the same selection the block renders).
+    #[must_use]
+    pub fn new(session: &str, cwd: &str, written: &str, items: &[Item]) -> Self {
+        Self {
+            v: VERSION,
+            written: written.to_string(),
+            session: session.to_string(),
+            cwd: cwd.to_string(),
+            items: budget::select(items, Variant::Full),
+        }
+    }
+}
+
+/// `<dir>/<cwd_key>.json`.
+#[must_use]
+pub fn path(dir: &Path, cwd_key: &str) -> PathBuf {
+    dir.join(format!("{cwd_key}.json"))
+}
+
+/// Writes through `<cwd_key>.json.<pid>.tmp` and a rename, replacing any earlier snapshot.
+///
+/// # Errors
+/// Fails when the folder or file cannot be created, written or renamed.
+pub fn write(dir: &Path, cwd_key: &str, snapshot: &Snapshot) -> io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let tmp = dir.join(format!("{cwd_key}.json.{}.tmp", std::process::id()));
+    std::fs::write(&tmp, serde_json::to_vec(snapshot)?)?;
+    std::fs::rename(&tmp, path(dir, cwd_key)).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
+}
+
+/// The folder's snapshot, `None` when there is none.
+///
+/// # Errors
+/// Fails with a message when the file cannot be read, does not parse, or has an unknown version.
+pub fn read(dir: &Path, cwd_key: &str) -> Result<Option<Snapshot>, String> {
+    let p = path(dir, cwd_key);
+    let bytes = match std::fs::read(&p) {
+        Ok(b) => b,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("cannot read {} ({e})", p.display())),
+    };
+    let snap: Snapshot = serde_json::from_slice(&bytes)
+        .map_err(|e| format!("{} is not a valid snapshot ({e})", p.display()))?;
+    if snap.v != VERSION {
+        return Err(format!("{} has unknown version {}", p.display(), snap.v));
+    }
+    Ok(Some(snap))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::{Item, Kind, Source};
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    fn temp_dir() -> PathBuf {
+        static N: AtomicU32 = AtomicU32::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "hardcopy-snapshot-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::SeqCst)
+        ));
+        // Windows reuses process ids: start from an empty folder.
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        dir
+    }
+
+    fn items(n: usize) -> Vec<Item> {
+        (0..n)
+            .map(|i| Item {
+                kind: Kind::Constraint,
+                text: format!("Rule {i:03} must hold for every module in the workspace."),
+                source: Source::Prompt,
+                ts: "2026-11-11T10:00:00.000Z".to_string(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn write_then_read_round_trips_through_a_temporary_file() {
+        let dir = temp_dir();
+        let snap = Snapshot::new("s1", r"c:\w", "2026-11-11T10:00:00.000Z", &items(3));
+        write(&dir, "key1", &snap).expect("write");
+        assert!(dir.join("key1.json").is_file());
+        let leftovers: Vec<_> = std::fs::read_dir(&dir)
+            .expect("dir")
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "temporary file removed by the rename");
+        let back = read(&dir, "key1").expect("read").expect("present");
+        assert_eq!(back.v, 1);
+        assert_eq!(back.session, "s1");
+        assert_eq!(back.items.len(), 3);
+    }
+
+    #[test]
+    fn a_missing_snapshot_reads_as_none() {
+        assert!(read(&temp_dir(), "nope").expect("ok").is_none());
+    }
+
+    #[test]
+    fn a_corrupt_or_unknown_version_snapshot_is_an_error() {
+        let dir = temp_dir();
+        std::fs::write(dir.join("bad.json"), "{ not json").expect("write");
+        assert!(read(&dir, "bad").is_err());
+        std::fs::write(
+            dir.join("future.json"),
+            r#"{"v":9,"written":"t","session":"s","cwd":"c","items":[]}"#,
+        )
+        .expect("write");
+        assert!(read(&dir, "future").is_err());
+    }
+
+    #[test]
+    fn items_are_trimmed_to_the_800_token_cap() {
+        let snap = Snapshot::new("s1", r"c:\w", "2026-11-11T10:00:00.000Z", &items(300));
+        assert!(snap.items.len() < 300);
+        let tz = jiff::tz::TimeZone::UTC;
+        let block = crate::budget::render_in(
+            &snap.items,
+            "s1",
+            &snap.written,
+            crate::budget::Variant::Full,
+            &tz,
+        );
+        assert!(crate::budget::tokens(&block) <= 800);
+    }
+}
