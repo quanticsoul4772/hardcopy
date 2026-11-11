@@ -115,3 +115,17 @@ filling the context window bills noticeably more than the earlier runs. Code tre
 
 **Rationale**: 001 deferred it (research.md spike 4); the payload shape is documented as identical
 apart from `custom_instructions` being null (hooks_reference.md line 42).
+
+## T025: Quickstart, live
+
+**Result**: pass from Windows PowerShell 5.1.26100 and PowerShell 7.7.0, each in an isolated
+`USERPROFILE` and `CLAUDE_CONFIG_DIR`, with headless Claude Code 2.1.322 sessions on Haiku (a few
+cents in total). In each shell: a prompt stating "the timeout must be 5 seconds", "never add new
+dependencies" and "we chose serde over miniserde" plus a Write call; then a manual `/compact` on
+resume and a `/clear`. The folder's snapshot held all three items; the stream after compaction
+carried the block opening "Working state recorded by Hardcopy before compaction at" with
+"5 seconds" and "serde"; the stream after `/clear` carried the block opening "Working state
+recorded by Hardcopy from the session of" with "5 seconds"; the `post_compact` entry recorded
+`dropped: []` because the summary kept every saved item; no error log was written. Automatic
+compaction was not run live (owner decision: it costs about a dollar or more); code and tests treat
+`trigger` `auto` like `manual`.

@@ -114,9 +114,9 @@ instruction block names them, and the injected block shows each with provenance 
 
 - [x] T023 [P] Add to the README's limits that constraints and options come from a keyword pass until feature 003, and that failed attempts are shown only as reverted edits; describe what is injected and when
 - [x] T024 Measure with `scripts/measure-latency.ps1` from PowerShell 5.1 and 7, with a session-start case per injecting source and pre-compact on a recorded trail, and update the README overhead table (SC-007)
-- [ ] T025 Run `quickstart.md` in an isolated profile from PowerShell 5.1 and 7, including the manual compaction, `/clear` and dropped-item checks, and record results in `specs/002-compaction-snapshot/research.md`. Bills the account: ask the owner before running; ask separately before the automatic compaction, which costs more
-- [ ] T026 Independent review of the feature diff by a fresh subagent that traces every caller; fix confirmed findings test first
-- [ ] T027 Run the full gate (fmt, clippy all + pedantic + nursery, test, `cargo deny check`, `leak-check`) and regenerate `THIRD_PARTY_NOTICES.md` with `cargo-about`
+- [x] T025 Run `quickstart.md` in an isolated profile from PowerShell 5.1 and 7, including the manual compaction, `/clear` and dropped-item checks, and record results in `specs/002-compaction-snapshot/research.md`. Bills the account: ask the owner before running; ask separately before the automatic compaction, which costs more
+- [x] T026 Independent review of the feature diff by a fresh subagent that traces every caller; fix confirmed findings test first
+- [x] T027 Run the full gate (fmt, clippy all + pedantic + nursery, test, `cargo deny check`, `leak-check`) and regenerate `THIRD_PARTY_NOTICES.md` with `cargo-about`
 
 ---
 
