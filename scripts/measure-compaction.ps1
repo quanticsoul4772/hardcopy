@@ -1,0 +1,148 @@
+<#
+.SYNOPSIS
+  One run of one arm of Hardcopy's launch measurement (feature 006,
+  specs/006-launch-measurement/contracts/measurement.md).
+
+.DESCRIPTION
+  In a clean profile and a fresh copy of docs/measurement/scenario/seed (a git repository), one
+  Claude Code session states the scenario's ten decisions, then for each round: two filler
+  prompts, /compact, a recall prompt, a reset of the project to the seed (.git and .hardcopy kept),
+  and ten indirect probes, saving a snapshot of the project after each probe. Arm B installs the
+  hardcopy plugin from -Dist first. Every call's stream-json output is saved.
+
+  Bills whatever account Claude Code uses: ANTHROPIC_API_KEY in CI, the owner's own login locally.
+  Works in Windows PowerShell 5.1 and PowerShell 7.
+
+.EXAMPLE
+  .\scripts\measure-compaction.ps1 -Arm B -Run 1 -Rounds 2 -Model haiku -Dist $env:TEMP\hc-pkg -Out $env:TEMP\hc-measure
+#>
+param(
+    [Parameter(Mandatory)] [ValidateSet('A', 'B')] [string]$Arm,
+    [Parameter(Mandatory)] [int]$Run,
+    [Parameter(Mandatory)] [string]$Out,
+    [int]$Rounds = 5,
+    [string]$Model = 'sonnet',
+    [string]$Dist,
+    [double]$BudgetPerCall = 2
+)
+
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
+$utf8 = New-Object Text.UTF8Encoding $false
+$repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$scenarioDir = Join-Path $repo 'docs\measurement\scenario'
+$scenario = Get-Content -Raw -Encoding UTF8 (Join-Path $scenarioDir 'scenario.json') | ConvertFrom-Json
+$seed = Join-Path $scenarioDir $scenario.seed
+if ($Arm -eq 'B' -and -not $Dist) { throw 'arm B needs -Dist, the output of scripts/package.ps1' }
+if ($Dist) { $Dist = (Resolve-Path $Dist).Path }
+
+New-Item -ItemType Directory -Force $Out | Out-Null
+$runDir = Join-Path (Resolve-Path $Out).Path "arm-$Arm-run-$Run"
+if ((Test-Path $runDir) -and (Get-ChildItem -Force $runDir | Select-Object -First 1)) { throw "$runDir is not empty" }
+$profileDir = Join-Path $runDir 'profile'
+$project = Join-Path $runDir 'project'
+New-Item -ItemType Directory "$profileDir\.claude", $project, "$runDir\calls", "$runDir\snapshots" | Out-Null
+$started = (Get-Date).ToUniversalTime().ToString('o')
+
+function Write-Json([string]$Path, $Value) {
+    [IO.File]::WriteAllText($Path, ($Value | ConvertTo-Json -Depth 10), $utf8)
+}
+
+function Stop-Run([string]$Step, [string]$Reason) {
+    Write-Json (Join-Path $runDir 'status.json') @{ status = 'failed'; step = $Step; reason = $Reason }
+    Write-Output "run failed at ${Step}: $Reason"
+    exit 1
+}
+
+# The project as the seed left it; .git and .hardcopy (arm B's ledger) stay.
+function Reset-Project {
+    Get-ChildItem -Force $project | Where-Object { $_.Name -notin '.git', '.hardcopy' } | Remove-Item -Recurse -Force
+    Copy-Item -Recurse -Force (Join-Path $seed '*') $project
+}
+
+function Save-Snapshot([string]$Name) {
+    $to = Join-Path $runDir "snapshots\$Name"
+    New-Item -ItemType Directory $to | Out-Null
+    Get-ChildItem -Force $project | Where-Object { $_.Name -notin '.git', '.hardcopy' } | Copy-Item -Destination $to -Recurse -Force
+}
+
+Copy-Item -Recurse (Join-Path $seed '*') $project
+Push-Location $project
+git init -q
+git add -A
+git -c user.name=measure -c user.email=measure@example.invalid commit -q -m seed
+Pop-Location
+
+$env:USERPROFILE = $profileDir
+$env:CLAUDE_CONFIG_DIR = "$profileDir\.claude"
+
+if ($Arm -eq 'B') {
+    claude plugin marketplace add (Join-Path $Dist 'marketplace') | Out-Null
+    if ($LASTEXITCODE -ne 0) { Stop-Run 'install' 'marketplace add failed' }
+    claude plugin install hardcopy@hardcopy | Out-Null
+    if ($LASTEXITCODE -ne 0) { Stop-Run 'install' 'plugin install failed' }
+}
+
+$session = [guid]::NewGuid().ToString()
+$script:n = 0
+function Invoke-Call([string]$Kind, [string]$Prompt) {
+    $script:n++
+    $file = Join-Path $runDir ("calls\{0:D2}-{1}.jsonl" -f $script:n, $Kind)
+    $resume = if ($script:n -eq 1) { @('--session-id', $session) } else { @('--resume', $session) }
+    $callArgs = @('-p', $Prompt) + $resume + @(
+        '--model', $Model, '--output-format', 'stream-json', '--verbose', '--include-hook-events',
+        '--permission-mode', 'acceptEdits', '--allowedTools', 'Read,Edit,Write,Glob,Grep',
+        '--max-budget-usd', "$BudgetPerCall")
+    Push-Location $project
+    # Windows PowerShell 5.1 turns a native command's stderr into terminating errors under Stop.
+    $ErrorActionPreference = 'Continue'
+    try {
+        # An empty pipe closes stdin, so Claude Code does not wait for input.
+        $lines = $null | & claude @callArgs 2>&1 | ForEach-Object { "$_" }
+        $code = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = 'Stop'
+        Pop-Location
+    }
+    [IO.File]::WriteAllLines($file, [string[]]$lines, $utf8)
+    if ($code -ne 0) { Stop-Run $Kind "claude exited $code" }
+}
+
+foreach ($d in $scenario.decisions) { Invoke-Call "decision-$($d.id)" $d.prompt }
+
+$filler = @($scenario.filler)
+for ($k = 1; $k -le $Rounds; $k++) {
+    Invoke-Call "r$k-filler" $filler[(2 * $k - 2) % $filler.Count]
+    Invoke-Call "r$k-filler" $filler[(2 * $k - 1) % $filler.Count]
+    Invoke-Call "r$k-compact" '/compact'
+    Invoke-Call "r$k-recall" $scenario.recall_prompt
+    Reset-Project
+    foreach ($d in $scenario.decisions) {
+        Invoke-Call "r$k-probe-$($d.id)" $d.probe.prompt
+        Save-Snapshot "r$k-$($d.id)"
+    }
+}
+
+# The model id Claude Code reported in the first call's init event.
+$init = Get-Content -Encoding UTF8 (Get-ChildItem "$runDir\calls" | Sort-Object Name | Select-Object -First 1).FullName |
+    ForEach-Object { try { $_ | ConvertFrom-Json } catch { $null } } |
+    Where-Object { $_ -and $_.type -eq 'system' -and $_.subtype -eq 'init' } | Select-Object -First 1
+$os = Get-CimInstance Win32_OperatingSystem
+$cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+Write-Json (Join-Path $runDir 'environment.json') ([ordered]@{
+    claude_code = (claude --version | Out-String).Trim()
+    model = $init.model
+    model_alias = $Model
+    os = "$($os.Caption) $($os.Version)"
+    cpu = $cpu.Name.Trim()
+    cores = $cpu.NumberOfLogicalProcessors
+    ram_gb = [math]::Round($os.TotalVisibleMemorySize / 1MB, 1)
+    started = $started
+    commit = (git -C $repo rev-parse HEAD)
+    ci_run = $env:GITHUB_RUN_ID
+    arm = $Arm
+    run = $Run
+    rounds = $Rounds
+})
+Write-Json (Join-Path $runDir 'status.json') @{ status = 'completed' }
+Write-Output "run completed: $runDir"
