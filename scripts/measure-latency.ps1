@@ -4,7 +4,9 @@
 
 .DESCRIPTION
   Spawns each hook subcommand -Runs times with a recorded payload on stdin, the way Claude Code
-  runs an exec-form hook, against a temporary USERPROFILE so no real data is touched. Prints the
+  runs an exec-form hook, against a temporary USERPROFILE so no real data is touched. Each
+  payload's folder is pointed at a scratch git repository, so the repository ledger is written as
+  in real use. Prints the
   median, p95 and max wall-clock time per subcommand as a Markdown table. Works in Windows
   PowerShell 5.1 and PowerShell 7.
 
@@ -35,6 +37,16 @@ $cases = @(
 
 $sandbox = Join-Path ([IO.Path]::GetTempPath()) ("hardcopy-latency-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $sandbox | Out-Null
+$repo = Join-Path $sandbox 'repo'
+git init -q $repo
+if ($LASTEXITCODE -ne 0) { throw "git init failed in $repo" }
+
+# The recorded payloads name a fixture folder; point them at the scratch repository instead.
+function Read-Payload([string]$Name) {
+    $text = [IO.File]::ReadAllText((Join-Path $fixtures ($Name + '.json')))
+    $text = $text.Replace('C:\\Users\\user\\hardcopy-fixture\\project', $repo.Replace('\', '\\'))
+    return [Text.Encoding]::UTF8.GetBytes($text)
+}
 
 # Seed one recorded session, so resume, compact and pre-compact have working state to build.
 foreach ($seed in @(@('prompt', 'prompt'), @('tool', 'tool-edit'), @('stop', 'stop'))) {
@@ -45,7 +57,7 @@ foreach ($seed in @(@('prompt', 'prompt'), @('tool', 'tool-edit'), @('stop', 'st
     $psi.RedirectStandardInput = $true
     $psi.EnvironmentVariables['USERPROFILE'] = $sandbox
     $proc = [Diagnostics.Process]::Start($psi)
-    $bytes = [IO.File]::ReadAllBytes((Join-Path $fixtures ($seed[1] + '.json')))
+    $bytes = Read-Payload $seed[1]
     $proc.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
     $proc.StandardInput.Close()
     $proc.WaitForExit()
@@ -63,9 +75,10 @@ Write-Output '| Subcommand (payload) | Median | p95 | Max |'
 Write-Output '|---|---|---|---|'
 
 try {
+    if (-not (Test-Path (Join-Path $repo '.hardcopy\NOW.md'))) { throw 'the seed runs wrote no ledger' }
     foreach ($case in $cases) {
         $sub = $case[0]
-        $payload = [IO.File]::ReadAllBytes((Join-Path $fixtures ($case[1] + '.json')))
+        $payload = Read-Payload $case[1]
         $times = New-Object 'System.Collections.Generic.List[double]'
         for ($i = 0; $i -lt $Runs; $i++) {
             $psi = New-Object System.Diagnostics.ProcessStartInfo

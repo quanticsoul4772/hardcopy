@@ -71,7 +71,7 @@ samples stay split so `tests/no_secrets.rs` passes.
 
 - [x] T019 Add `detect-sample` and `detect-eval` to `tools/fixtures/src/main.rs` (research.md R6) with unit tests; sample about 300 sentences from the owner's local transcripts to a file outside the repository, label them against the rubric, run the evaluation, and publish precision and recall with how the labels were made in `specs/003-repo-ledger/quickstart.md` and `README.md`
 - [x] T020 [P] Add a README section for the ledger: what is recorded and when, the commands, sharing, and the limits (detector rules, hedges, supersede rule, no ledger outside a repository, `/now` and `/handoff` arrive with the plugin)
-- [ ] T021 Re-measure hook overhead with `scripts/measure-latency.ps1` from PowerShell 5.1 and 7 inside a git repository and update the README table
+- [x] T021 Re-measure hook overhead with `scripts/measure-latency.ps1` from PowerShell 5.1 and 7 inside a git repository and update the README table
 - [ ] T022 Run `quickstart.md` in an isolated profile and scratch repository from PowerShell 5.1 and 7 and record results in `specs/003-repo-ledger/research.md`. Bills the account: ask the owner before running
 - [x] T023 Independent review of the feature diff by a fresh subagent that traces every caller; fix confirmed findings test first
 - [ ] T024 Run the full gate (fmt, clippy all + pedantic + nursery, test, `cargo deny check`, `leak-check`) and regenerate `THIRD_PARTY_NOTICES.md`

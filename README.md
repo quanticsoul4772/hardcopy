@@ -106,18 +106,20 @@ Before anything is written, Hardcopy scans prompts, final messages, compaction s
 
 ## Hook overhead
 
-Wall-clock time per hook event on Windows 11, measured with `scripts/measure-latency.ps1` (200 spawns per case, release build, recorded payloads on stdin, against one seeded session that grows as the runs add entries):
+Wall-clock time per hook event on Windows 11, measured with `scripts/measure-latency.ps1` (200 spawns per case, release build, recorded payloads on stdin, against one seeded session that grows as the runs add entries, with the payloads' folder inside a scratch git repository so the ledger is written):
 
 | Subcommand (payload) | PowerShell 5.1 median | p95 | PowerShell 7 median | p95 |
 |---|---|---|---|---|
-| `session-start` (fresh start, nothing injected) | 8.2 ms | 14.2 ms | 10.4 ms | 15.9 ms |
-| `session-start` (resume, block injected) | 9.9 ms | 13.7 ms | 11.8 ms | 18.3 ms |
-| `session-start` (after compaction, block injected) | 10.5 ms | 18.1 ms | 12.4 ms | 19.8 ms |
-| `prompt` | 8.0 ms | 11.3 ms | 10.6 ms | 13.6 ms |
-| `guard` | 5.7 ms | 10.4 ms | 8.0 ms | 14.3 ms |
-| `tool` | 8.1 ms | 10.0 ms | 10.5 ms | 17.9 ms |
-| `stop` | 8.2 ms | 13.9 ms | 10.2 ms | 14.5 ms |
-| `pre-compact` (snapshot written) | 21.6 ms | 27.6 ms | 24.0 ms | 31.1 ms |
-| `post-compact` | 8.1 ms | 9.8 ms | 11.1 ms | 18.2 ms |
+| `session-start` (fresh start, nothing injected) | 8.2 ms | 12.9 ms | 9.5 ms | 19.0 ms |
+| `session-start` (resume, block injected) | 9.8 ms | 14.8 ms | 11.5 ms | 19.7 ms |
+| `session-start` (after compaction, block injected) | 10.2 ms | 14.9 ms | 11.7 ms | 19.2 ms |
+| `prompt` (NOW.md rewritten) | 18.7 ms | 27.3 ms | 21.0 ms | 33.5 ms |
+| `guard` | 5.2 ms | 9.3 ms | 7.1 ms | 13.9 ms |
+| `tool` (NOW.md rewritten) | 20.3 ms | 28.0 ms | 22.5 ms | 36.2 ms |
+| `stop` (NOW.md rewritten) | 21.1 ms | 27.1 ms | 23.0 ms | 35.9 ms |
+| `pre-compact` (snapshot written) | 21.3 ms | 29.4 ms | 24.5 ms | 36.3 ms |
+| `post-compact` | 7.7 ms | 14.2 ms | 9.8 ms | 19.0 ms |
+
+Outside a git repository `prompt`, `tool` and `stop` skip the ledger and take about 8 ms (feature 002's measurement). The recorded `stop` payload names no real transcript, so these numbers leave out reading the assistant's text between tool calls, which reads at most the transcript's last 2 MiB.
 
 Hardcopy is an independent project and is not affiliated with or endorsed by Anthropic.
