@@ -11,7 +11,7 @@ use crate::redact;
 use crate::session;
 use crate::time;
 use crate::trail::{Edit, Entry, Text, Trail};
-use std::io;
+use std::io::{self, Write};
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -160,7 +160,9 @@ impl Ctx {
 
     /// Reports and deletes this session's markers older than [`STALE`], other than `own`.
     /// Best effort: an unreadable folder or marker is skipped.
-    fn cut_offs(&mut self, dir: &Path, session: &str, own: &Path) {
+    /// Runs before this invocation creates its own marker, so a stale marker left under a reused
+    /// process id is still reported.
+    fn cut_offs(&mut self, dir: &Path, session: &str) {
         let Ok(entries) = std::fs::read_dir(dir) else {
             return;
         };
@@ -172,7 +174,7 @@ impl Ctx {
                 .and_then(|n| n.strip_prefix(&prefix))
                 .and_then(|rest| rest.strip_suffix(".running"))
                 .is_some_and(|pid| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()));
-            if !is_marker || path == own {
+            if !is_marker {
                 continue;
             }
             let Ok(mtime) = std::fs::metadata(&path).and_then(|m| m.modified()) else {
@@ -181,11 +183,21 @@ impl Ctx {
             if mtime.elapsed().unwrap_or_default() <= STALE {
                 continue; // a live sibling
             }
+            // Only the invocation whose delete succeeds reports it, so parallel siblings that
+            // both saw the marker report it once.
+            if std::fs::remove_file(&path).is_err() {
+                continue;
+            }
             self.message("earlier event", "cut off before finishing", None);
-            // Logged at the marker's time, so the gap starts when the cut-off invocation did.
-            let ts = time::rfc3339_utc(mtime).unwrap_or_default();
-            self.log(ts, "earlier event", "cut_off", String::new());
-            let _ = std::fs::remove_file(&path);
+            // Logged now so the next gap counts it; the detail keeps the marker's time, which
+            // the gap uses as its start.
+            let started = time::rfc3339_utc(mtime).unwrap_or_default();
+            self.log(
+                time::now().unwrap_or_default(),
+                "earlier event",
+                "cut_off",
+                started,
+            );
         }
     }
 }
@@ -197,7 +209,8 @@ pub fn run(event: Event) {
         return;
     }
     if let Some(out) = invoke(event, paths::data_dir(), record) {
-        println!("{out}");
+        // A closed stdout must not turn into a non-zero exit.
+        let _ = writeln!(io::stdout(), "{out}");
     }
 }
 
@@ -245,9 +258,8 @@ fn record(event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     ctx.session = session.to_string();
     let data = ctx.data.clone().ok_or(Fault::NoDataDir)?;
     let trail_dir = data.join("trail");
-    let marker = create_marker(&trail_dir, session).map_err(Fault::Write)?;
-    ctx.cut_offs(&trail_dir, session, &marker);
-    ctx.marker = Some(marker);
+    ctx.cut_offs(&trail_dir, session);
+    ctx.marker = Some(create_marker(&trail_dir, session).map_err(Fault::Write)?);
     if event == Event::Stop && p.stop_hook_active {
         return Ok(()); // a Stop hook's continuation, not a new turn end
     }

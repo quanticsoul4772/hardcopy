@@ -145,8 +145,15 @@ impl Trail {
         let mut file = open_rw(&active)?;
         repair_partial_line(&mut file)?;
         if let Some(log) = log {
+            // Stamp the time under the lock, after any wait, so a fault a sibling logged during
+            // the wait falls inside this gap and is not counted again by the next one.
+            let mut stamped = entry.clone();
+            if let Ok(now) = crate::time::now() {
+                stamped.ts = now;
+            }
+            text = line(&stamped)?;
             let last = self.last_ts(session, &mut file)?;
-            if let Some(gap) = gap_entry(entry, log, last.as_deref().unwrap_or("")) {
+            if let Some(gap) = gap_entry(&stamped, log, last.as_deref().unwrap_or("")) {
                 text.insert_str(0, &line(&gap)?);
             }
         }

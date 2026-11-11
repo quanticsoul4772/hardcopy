@@ -30,7 +30,7 @@ pub struct Since {
     pub faults: usize,
     /// Cut-off notices.
     pub cut_off: usize,
-    /// Time of the earliest matching line.
+    /// Earliest start among matching lines: the line time, or for a cut-off its start time.
     pub first: Option<String>,
 }
 
@@ -132,8 +132,14 @@ impl ErrLog {
             } else {
                 out.faults += 1;
             }
-            if out.first.as_ref().is_none_or(|f| e.ts < *f) {
-                out.first = Some(e.ts);
+            // A cut-off line is logged when found; its detail holds when the cut-off began.
+            let start = if e.kind == "cut_off" && !e.detail.is_empty() {
+                e.detail
+            } else {
+                e.ts
+            };
+            if out.first.as_ref().is_none_or(|f| start < *f) {
+                out.first = Some(start);
             }
         }
         Ok(out)

@@ -252,3 +252,53 @@ fn each_invocation_creates_and_removes_its_own_marker() {
     assert!(seen, "the waiting invocation had its marker");
     assert!(markers(&home).is_empty(), "marker removed on exit");
 }
+
+#[test]
+fn a_cut_off_older_than_the_last_entry_still_reaches_the_next_gap() {
+    let home = sandbox();
+    let (_, mtime) = stale_marker(&home, SESSION, 999_995, Duration::from_mins(1));
+    // A sibling recorded after the cut-off invocation started but before anyone noticed it.
+    let sibling = format!(r#"{{"session_id":"{SESSION}","cwd":"C:\\work","prompt":"sibling"}}"#);
+    let marker = trail_dir(&home).join(format!("{SESSION}.999995.running"));
+    std::fs::rename(&marker, home.join("held-aside")).expect("hide marker");
+    run(&home, "prompt", sibling.as_bytes());
+    std::fs::rename(home.join("held-aside"), &marker).expect("restore marker");
+    let msg = message(&run(&home, "prompt", &prompt("later")));
+    assert!(msg.contains("cut off before finishing"), "{msg}");
+    let all = entries(&home);
+    let gaps: Vec<&Value> = all.iter().filter(|e| e["event"] == "gap").collect();
+    assert_eq!(gaps.len(), 1, "{all:?}");
+    assert_eq!(gaps[0]["gap"]["cut_off"], 1);
+    assert_eq!(
+        gaps[0]["gap"]["since"],
+        hardcopy::time::rfc3339_utc(mtime).expect("time")
+    );
+}
+
+#[test]
+fn a_fault_logged_while_waiting_for_the_lock_gives_one_ordered_gap() {
+    let home = sandbox();
+    let lock =
+        std::fs::File::create(trail_dir(&home).join(format!("{SESSION}.lock"))).expect("lock");
+    lock.lock().expect("hold");
+    let waiting = {
+        let home = home.clone();
+        std::thread::spawn(move || run(&home, "prompt", &prompt("waited")))
+    };
+    std::thread::sleep(Duration::from_millis(400));
+    log_fault(
+        &home,
+        SESSION,
+        "trail not writable",
+        &hardcopy::time::now().expect("now"),
+    );
+    std::thread::sleep(Duration::from_millis(100));
+    drop(lock);
+    waiting.join().expect("thread");
+    run(&home, "prompt", &prompt("after"));
+    let all = entries(&home);
+    let gaps: Vec<&Value> = all.iter().filter(|e| e["event"] == "gap").collect();
+    assert_eq!(gaps.len(), 1, "counted once: {all:?}");
+    let g = &gaps[0]["gap"];
+    assert!(g["since"].as_str() <= g["until"].as_str(), "{g}");
+}

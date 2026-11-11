@@ -526,6 +526,62 @@ fn with_the_error_log_also_denied_the_message_still_appears() {
 }
 
 #[test]
+fn a_trail_file_that_cannot_be_written_is_a_fault_for_every_subcommand() {
+    for (sub, name) in RECORDING {
+        let home = sandbox();
+        let session = session_of(&fixture_json(name));
+        // The marker can be created, but the active trail path is a folder.
+        std::fs::create_dir_all(trail_dir(&home).join(format!("{session}.jsonl"))).expect("block");
+        let msg = system_message(&run(&home, sub, &fixture(name)), &home);
+        assert!(msg.contains("trail not writable ("), "{sub}: {msg}");
+        assert_eq!(log_lines(&home)[0]["session"], session.as_str());
+    }
+}
+
+#[test]
+fn a_fault_after_parsing_holds_no_payload_text_or_secrets() {
+    let samples = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/secrets/samples.tsv"),
+    )
+    .expect("samples")
+    .replace("~~", "");
+    let texts: Vec<String> = samples
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+        .map(|l| l.split('\t').nth(1).expect("text").to_string())
+        .collect();
+    let payload = serde_json::json!({"session_id": "parsed", "prompt": texts.join("\n")});
+    let home = sandbox();
+    let out = run(&home, "prompt", payload.to_string().as_bytes());
+    let msg = system_message(&out, &home);
+    assert!(msg.contains("payload has no cwd"), "{msg}");
+    let log = std::fs::read_to_string(error_log(&home)).expect("log");
+    for text in &texts {
+        assert!(!msg.contains(text.as_str()) && !log.contains(text.as_str()));
+    }
+}
+
+#[test]
+fn a_closed_stdout_still_exits_zero() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_hardcopy"))
+        .arg("prompt")
+        .env("USERPROFILE", sandbox())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn");
+    drop(child.stdout.take());
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(b"not json")
+        .expect("write");
+    assert_eq!(child.wait().expect("wait").code(), Some(0));
+}
+
+#[test]
 fn fault_messages_and_the_error_log_hold_no_payload_text_or_secrets() {
     let samples = std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/secrets/samples.tsv"),
