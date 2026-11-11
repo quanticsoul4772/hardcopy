@@ -132,8 +132,11 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
             "prompt" => {
                 let text = e["prompt"]["text"].as_str().unwrap_or_default();
                 sentences.extend(keyword_items(text, Source::Prompt, ts));
-                // A slash command such as /hardcopy:now runs a command; it is not a task.
-                if !text.trim_start().starts_with('/') {
+                // A slash command such as /hardcopy:now runs a command; it is not a task. Its
+                // first word has one `/`, unlike a path such as /etc/hosts.
+                let first = text.split_whitespace().next().unwrap_or_default();
+                let slash_command = first.starts_with('/') && first.matches('/').count() == 1;
+                if !slash_command {
                     latest_prompt = Some((text.to_string(), ts.to_string()));
                 }
             }
@@ -502,6 +505,12 @@ mod tests {
         let n = of(&items, Kind::Next);
         assert_eq!(n.len(), 1);
         assert_eq!(n[0].text, "Fix the parser");
+        // A path is not a slash command.
+        let items = from_entries(&[
+            prompt("t1", "Fix the parser"),
+            prompt("t2", "/etc/hosts is wrong"),
+        ]);
+        assert_eq!(of(&items, Kind::Next)[0].text, "/etc/hosts is wrong");
     }
 
     #[test]

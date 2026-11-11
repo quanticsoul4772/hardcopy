@@ -12,7 +12,7 @@ Status: features 001 (hook core), 002 (compaction snapshot), 003 (repository led
 
 Windows 11 is the supported platform. The Linux and macOS builds in each release are built but untested and unsupported. The binary is not code-signed; check its SHA-256 against the release notes.
 
-Pick one way. Using two (for example the plugin and `hardcopy install`) runs every hook twice; `hardcopy doctor` reports it.
+Pick one way. Using two (for example the plugin and `hardcopy install`) runs every hook twice; `hardcopy doctor` reports it when the plugin is enabled in your user settings (it does not see a plugin enabled only in project or managed settings).
 
 **Claude Code plugin** (no settings edits; adds `/hardcopy:now` and `/hardcopy:handoff`):
 

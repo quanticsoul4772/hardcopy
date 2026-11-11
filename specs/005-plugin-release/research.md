@@ -103,3 +103,16 @@ and prompts starting with `/` are not taken as the next task; the rerun recorded
 Windows PowerShell 5.1 started from PowerShell 7 inherits PowerShell 7's module path, so
 `Get-FileHash` and `Expand-Archive` fail to load there; the scripts use .NET for hashing and
 unzipping. A user who starts Windows PowerShell 5.1 directly is not affected.
+
+## T013: Release workflow on a test tag
+
+**Result** (2026-11-11, run 43065343557, tag `v0.1.0-rc.1` on a throwaway commit that set the
+crate version): the gate, the five target builds and packaging passed; a draft release held the
+five archives, and every SHA-256 in its notes matched `sha256sum` of the downloaded file; the
+`dist` artifact held `marketplace/` and `bucket/hardcopy.json` with version `0.1.0-rc.1` and the
+Windows zip's hash; the Linux and macOS archives keep the binary's executable bit. The
+install-matrix job failed at its first check because the `ANTHROPIC_API_KEY` secret was empty
+(it fails rather than skips, as designed). The draft release and the tag were deleted afterwards.
+The independent review then found that the release did not wait for the install matrix, that the
+two leak checks shared one step, and that the Git-hiding step would fail on doctor's exit code;
+all three are fixed.

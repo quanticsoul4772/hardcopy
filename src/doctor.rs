@@ -91,26 +91,7 @@ pub fn check(inputs: &Inputs) -> Report {
             let text = text.unwrap_or_default();
             if let Some(v) = parse(&mut r, &user_shown, &text) {
                 layer_value(&mut r, &user_shown, &v, false);
-                double_registration(&mut r, &user_shown, &text, &v);
-                match settings::install_text(&text, &inputs.exe) {
-                    Ok(None) => r.add(
-                        Level::Ok,
-                        format!("Hardcopy's hooks block is current in {user_shown}"),
-                    ),
-                    Ok(Some(_)) => {
-                        r.block_fixable = true;
-                        r.add(
-                            Level::Problem,
-                            format!(
-                                "Hardcopy's hooks block is missing or not current in {user_shown}; \
-                                 run hardcopy install or hardcopy doctor --fix"
-                            ),
-                        );
-                    }
-                    // Reported by the parse above or the mixed-group scan.
-                    Err(InstallError::InvalidJson { .. } | InstallError::MixedGroup { .. }) => {}
-                    Err(e) => r.add(Level::Problem, format!("{user_shown} {e}")),
-                }
+                hooks_block(&mut r, &user_shown, &text, &v, &inputs.exe);
             }
         }
     }
@@ -197,19 +178,47 @@ fn layer(r: &mut Report, path: &Path, managed: bool) {
     }
 }
 
-/// The file's text, `None` when it does not exist.
-/// Hardcopy's settings block and its enabled plugin together would run every hook twice
-/// (feature 005 research R4).
-fn double_registration(r: &mut Report, shown: &str, text: &str, v: &Value) {
+/// Reports on Hardcopy's hooks in the user settings. With the hardcopy plugin enabled, the hooks
+/// come from the plugin, so a missing settings block is expected and a present one would run
+/// every hook twice (feature 005 research R4).
+fn hooks_block(r: &mut Report, shown: &str, text: &str, v: &Value, exe: &str) {
     let block = matches!(settings::uninstall_text(text), Ok(Some(_)));
-    if block && plugin_enabled(v) {
-        r.add(
-            Level::Problem,
-            format!(
-                "Hardcopy's hooks are registered twice: by the settings block in {shown} and by \
-                 the hardcopy plugin. Keep one: run hardcopy uninstall, or disable the plugin"
-            ),
-        );
+    if plugin_enabled(v) {
+        if block {
+            r.add(
+                Level::Problem,
+                format!(
+                    "Hardcopy's hooks are registered twice: by the settings block in {shown} and \
+                     by the hardcopy plugin. Keep one: run hardcopy uninstall, or disable the \
+                     plugin"
+                ),
+            );
+        } else {
+            r.add(
+                Level::Ok,
+                "Hardcopy's hooks come from the hardcopy plugin".to_string(),
+            );
+        }
+        return;
+    }
+    match settings::install_text(text, exe) {
+        Ok(None) => r.add(
+            Level::Ok,
+            format!("Hardcopy's hooks block is current in {shown}"),
+        ),
+        Ok(Some(_)) => {
+            r.block_fixable = true;
+            r.add(
+                Level::Problem,
+                format!(
+                    "Hardcopy's hooks block is missing or not current in {shown}; run hardcopy \
+                     install or hardcopy doctor --fix"
+                ),
+            );
+        }
+        // Reported by the parse above or the mixed-group scan.
+        Err(InstallError::InvalidJson { .. } | InstallError::MixedGroup { .. }) => {}
+        Err(e) => r.add(Level::Problem, format!("{shown} {e}")),
     }
 }
 
@@ -221,6 +230,7 @@ fn plugin_enabled(settings: &Value) -> bool {
     })
 }
 
+/// The file's text, `None` when it does not exist.
 fn read(path: &Path) -> std::io::Result<Option<String>> {
     match std::fs::read_to_string(path) {
         Ok(t) => Ok(Some(t)),

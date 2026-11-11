@@ -835,6 +835,16 @@ mod doctor_and_uninstall {
     }
 
     #[test]
+    fn a_plugin_only_setup_is_not_told_to_run_install() {
+        let dir = sandbox();
+        let i = inputs(&dir);
+        with_plugins(&i, false, serde_json::json!({"hardcopy@hardcopy": true}));
+        let r = doctor::check(&i);
+        assert!(!r.has_problems(), "{}", r.text());
+        assert!(!r.text().contains("run hardcopy install"), "{}", r.text());
+    }
+
+    #[test]
     fn managed_file_drop_in_and_policy_switches_say_they_cannot_be_changed_locally() {
         let dir = sandbox();
         let managed = dir.join("managed");

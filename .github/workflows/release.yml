@@ -41,10 +41,13 @@ jobs:
       - run: cargo clippy --all-targets --all-features -- -W clippy::all -W clippy::pedantic -W clippy::nursery -D warnings
       - run: cargo test
       - run: cargo deny check
-      - name: Leak checks
-        run: |
-          cargo run -p fixtures -- leak-check
-          cargo run -p fixtures -- leak-check docs
+      # One step each: a pwsh step's exit code is its last command's only.
+      - name: Fixture leak check
+        run: cargo run -p fixtures -- leak-check
+        env:
+          HARDCOPY_LEAK_VALUES: ${{ secrets.HARDCOPY_LEAK_VALUES }}
+      - name: Docs leak check
+        run: cargo run -p fixtures -- leak-check docs
         env:
           HARDCOPY_LEAK_VALUES: ${{ secrets.HARDCOPY_LEAK_VALUES }}
 
@@ -107,7 +110,8 @@ jobs:
 
   release:
     if: github.ref_type == 'tag'
-    needs: [gate, package]
+    # No release unless the install matrix passed (spec FR-006, FR-010).
+    needs: [gate, package, install-matrix]
     runs-on: windows-latest
     permissions:
       contents: write
@@ -184,6 +188,8 @@ jobs:
           Rename-Item 'C:\Program Files\Git' 'Git-hidden'
           $d = & exe/hardcopy.exe doctor 2>&1 | Out-String
           if ($d -notmatch 'Git Bash not found') { throw "Git Bash is still found: $d" }
+          # doctor exits 3 here (no settings in the runner's profile); only its Git Bash line matters.
+          $global:LASTEXITCODE = 0
       - name: Hook tests without Git Bash
         shell: pwsh
         run: "cargo test -- --skip ledger_commands::"

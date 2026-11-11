@@ -57,7 +57,7 @@ publishes a release (spec Clarifications).
 **Independent Test**: push a test tag in the private repository and inspect the draft release and artifacts.
 
 - [x] T012 [US2] Write `.github/workflows/release.yml` per research R1 and contracts/packaging.md: on `v*` tags and `workflow_dispatch`; job `gate` (Windows: fmt, clippy pedantic, test, deny, leak checks on fixtures and docs with the existing secret, tag equals crate version); job `build` (matrix of five targets, archives); job `release` (needs both: run `package.ps1` for the Windows zip, compute SHA-256 for all five, create a draft release with notes, upload archives, upload `marketplace/` and `bucket/` as artifacts)
-- [ ] T013 [US2] Run the workflow on a test tag `v0.1.0-rc.1` with the crate version set to match on a throwaway branch commit; check five archives, notes hashes equal `Get-FileHash` of the downloaded files, and both artifacts; then delete the draft release and the tag. Ask the owner before pushing the tag (it runs billed minutes on hosted runners for macOS)
+- [x] T013 [US2] Run the workflow on a test tag `v0.1.0-rc.1` with the crate version set to match on a throwaway branch commit; check five archives, notes hashes equal `Get-FileHash` of the downloaded files, and both artifacts; then delete the draft release and the tag. Ask the owner before pushing the tag (it runs billed minutes on hosted runners for macOS)
 
 ---
 
@@ -83,7 +83,7 @@ publishes a release (spec Clarifications).
 
 ## Phase 7: Polish
 
-- [ ] T020 Independent review of the feature diff by a fresh subagent that traces every caller; fix confirmed findings test first
+- [x] T020 Independent review of the feature diff by a fresh subagent that traces every caller; fix confirmed findings test first
 - [ ] T021 Run the full gate (fmt, clippy all + pedantic + nursery, test, `cargo deny check`, leak checks) and regenerate `THIRD_PARTY_NOTICES.md`
 
 ---
