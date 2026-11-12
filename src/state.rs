@@ -350,29 +350,46 @@ fn has_word(lower: &str, words: &[&str]) -> bool {
         .any(|w| words.contains(&w))
 }
 
-/// A rejected option says "rejected", "ruled out", "instead of", "rather than" or "not" about the
-/// option itself: a "not" in its "because" or "since" reason does not count (analyze decision).
+/// A rejected option says "rejected" or "ruled out", or says "not", "instead of" or "rather than"
+/// about the option itself: those three in its reason do not count (analyze decisions).
 fn is_rejected(lower: &str) -> bool {
-    let choice = [" because ", " since "]
-        .iter()
-        .filter_map(|w| lower.find(w))
-        .min()
-        .map_or(lower, |at| &lower[..at]);
+    let choice = reason_span(lower).map_or_else(
+        || lower.to_string(),
+        |(at, _, end)| format!("{}{}", &lower[..at], &lower[end..]),
+    );
     has_word(lower, &["rejected"])
-        || has_word(choice, &["not"])
         || lower.contains("ruled out")
-        || lower.contains("instead of")
-        || lower.contains("rather than")
+        || has_word(&choice, &["not"])
+        || choice.contains("instead of")
+        || choice.contains("rather than")
 }
 
-/// The reason an option's sentence states: the text after "because" or "since".
+/// Where a sentence states its reason, as byte offsets into `lower`: `(clause start, reason
+/// start, reason end)`. A leading "Because …," or "Since …," clause runs to its comma; otherwise
+/// the reason is everything after " because " or " since ".
+fn reason_span(lower: &str) -> Option<(usize, usize, usize)> {
+    for word in ["because ", "since "] {
+        if lower.starts_with(word) {
+            let comma = lower.find(',')?;
+            return Some((0, word.len(), comma));
+        }
+    }
+    [" because ", " since "]
+        .iter()
+        .filter_map(|w| lower.find(w).map(|i| (i, i + w.len(), lower.len())))
+        .min()
+}
+
+/// The reason an option's sentence states (see [`reason_span`]).
 fn reason(text: &str) -> Option<String> {
     let lower = text.to_lowercase();
-    let at = [" because ", " since "]
-        .iter()
-        .filter_map(|w| lower.find(w).map(|i| i + w.len()))
-        .min()?;
-    let r = text[at..].trim().trim_end_matches(['.', '!', '?']).trim();
+    let (_, start, end) = reason_span(&lower)?;
+    // Lowercasing can change byte lengths outside ASCII; fall back to no reason then.
+    let r = text
+        .get(start..end)?
+        .trim()
+        .trim_end_matches(['.', '!', '?'])
+        .trim();
     (!r.is_empty()).then(|| r.to_string())
 }
 
