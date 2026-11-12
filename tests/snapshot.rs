@@ -269,6 +269,25 @@ fn pre_compact_leaves_an_unreadable_snapshot_alone_with_one_fault() {
 }
 
 #[test]
+fn a_corrupt_snapshot_fault_never_quotes_its_text() {
+    let home = sandbox();
+    worked(&home, "s1");
+    pre_compact(&home, "s1");
+    std::fs::write(
+        snapshot_path(&home),
+        r#"{"v":1,"written":"t","session":"s1","cwd":"c","items":"the private prompt words"}"#,
+    )
+    .expect("corrupt");
+    let out = session_start(&home, "s1", "resume");
+    let v: Value = serde_json::from_str(stdout(&out).trim()).expect("one JSON object");
+    let msg = v["systemMessage"].as_str().expect("fault");
+    assert!(msg.contains("snapshot unreadable"), "{msg}");
+    assert!(!msg.contains("private prompt"), "{msg}");
+    let log = std::fs::read_to_string(home.join(".hardcopy/errors.log")).expect("log");
+    assert!(!log.contains("private prompt"), "{log}");
+}
+
+#[test]
 fn a_list_marker_is_not_part_of_a_captured_sentence() {
     let home = sandbox();
     reply(
