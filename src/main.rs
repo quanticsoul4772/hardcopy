@@ -465,7 +465,10 @@ fn repo_ledger() -> Result<(ledger::Repo, Ledger), ExitCode> {
 /// NOW.md input from the repository's latest session: the trail modified most recently whose
 /// first entry is in the repository root, matched by `cwd_key` so a path stored redacted is
 /// found, or in a folder under it, matched by the stored path (003 analyze decision).
-fn now_input(repo: &ledger::Repo) -> NowInput {
+///
+/// # Errors
+/// A trail file of that session exists but cannot be read; NOW.md is then left as it is.
+fn now_input(repo: &ledger::Repo) -> std::io::Result<NowInput> {
     let at = time::now().unwrap_or_default();
     let root = paths::normalize(&repo.root.display().to_string());
     let root_key = paths::cwd_key(&root);
@@ -486,14 +489,25 @@ fn now_input(repo: &ledger::Repo) -> NowInput {
             .map(|(_, id)| (trail, id))
     });
     let Some((trail, session)) = latest else {
-        return NowInput {
+        return Ok(NowInput {
             at,
             session: "none".to_string(),
             next: None,
             files: Vec::new(),
-        };
+        });
     };
-    NowInput::from_trail(&trail, &session, at)
+    if let Some(e) = show::session(&trail, &session).and_then(|s| s.unreadable()) {
+        return Err(e);
+    }
+    Ok(NowInput::from_trail(&trail, &session, at))
+}
+
+/// [`now_input`], or the refusal printed and exit 1 (003 analyze decision).
+fn now_input_or_refuse(repo: &ledger::Repo) -> Result<NowInput, ExitCode> {
+    now_input(repo).map_err(|e| {
+        eprintln!("hardcopy: cannot read the trail ({e})");
+        ExitCode::FAILURE
+    })
 }
 
 fn ledger_failed(e: &std::io::Error) -> ExitCode {
@@ -515,11 +529,14 @@ fn decide(text: &str, why: Option<&str>, scope: Option<&str>) -> ExitCode {
     let scope = scope.map_or_else(
         || detect::scope(&text),
         |s| {
-            // Everything written passes redaction (constitution VI, analyze decision).
-            s.split(',')
+            // Everything written passes redaction (constitution VI), as one string first, so a
+            // secret holding a comma is found (analyze decisions).
+            redact::redact(s)
+                .text
+                .split(',')
                 .map(str::trim)
                 .filter(|v| !v.is_empty())
-                .map(|v| redact::redact(v).text)
+                .map(str::to_string)
                 .collect()
         },
     );
@@ -550,7 +567,11 @@ fn decide(text: &str, why: Option<&str>, scope: Option<&str>) -> ExitCode {
         Ok(ids) => println!("Recorded {}", ids.join(", ")),
         Err(e) => return ledger_failed(&e),
     }
-    if let Err(e) = led.write_now(&now_input(&repo)) {
+    let input = match now_input_or_refuse(&repo) {
+        Ok(i) => i,
+        Err(code) => return code,
+    };
+    if let Err(e) = led.write_now(&input) {
         return ledger_failed(&e);
     }
     ExitCode::SUCCESS
@@ -577,7 +598,11 @@ fn promote(id: &str) -> ExitCode {
         }
         Err(ledger::LedgerError::Io(e)) => return ledger_failed(&e),
     }
-    if let Err(e) = led.write_now(&now_input(&repo)) {
+    let input = match now_input_or_refuse(&repo) {
+        Ok(i) => i,
+        Err(code) => return code,
+    };
+    if let Err(e) = led.write_now(&input) {
         return ledger_failed(&e);
     }
     ExitCode::SUCCESS
@@ -588,7 +613,11 @@ fn now() -> ExitCode {
         Ok(v) => v,
         Err(code) => return code,
     };
-    match led.write_now(&now_input(&repo)) {
+    let input = match now_input_or_refuse(&repo) {
+        Ok(i) => i,
+        Err(code) => return code,
+    };
+    match led.write_now(&input) {
         Ok(text) => {
             print!("{text}");
             ExitCode::SUCCESS
@@ -602,7 +631,10 @@ fn handoff(phase: Option<&str>) -> ExitCode {
         Ok(v) => v,
         Err(code) => return code,
     };
-    let input = now_input(&repo);
+    let input = match now_input_or_refuse(&repo) {
+        Ok(i) => i,
+        Err(code) => return code,
+    };
     let entries = match led.entries() {
         Ok(e) => e,
         Err(e) => return ledger_failed(&e),

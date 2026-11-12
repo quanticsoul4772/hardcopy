@@ -10,5 +10,6 @@ that there is none and exits 1.
 | `hardcopy promote <id>` | Changes that entry's heading status from proposed to ratified; nothing else changes. | 0; 1 unknown id, not proposed, or no repository; 2 malformed id |
 | `hardcopy now` | Regenerates NOW.md from the repository's latest session (the trail modified most recently whose first entry's folder is the repository or inside it) and prints it. | 0; 1 no repository |
 | `hardcopy handoff [<phase>]` | Writes a handoff block (next task, in-flight files, open proposals, constraints in force, phase), stores it and the phase in handoff.json, regenerates NOW.md and prints the phase and the block. | 0; 1 no repository or write failed |
+| (all four above) | Find the repository's latest session by the root's `cwd_key`, or by the stored path for a subfolder; when a trail file of that session exists but cannot be read, print `hardcopy: cannot read the trail (<error>)`, leave NOW.md as it is and exit 1. | 1 trail not readable |
 | `hardcopy share` | Writes `.hardcopy/shared` and removes the `.hardcopy/` line from the exclude file. | 0; 1 no repository or write failed |
 | `hardcopy unshare` | Deletes the marker and adds the exclude line back. | 0; 1 no repository or write failed |

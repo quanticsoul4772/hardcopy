@@ -45,6 +45,17 @@ impl Session {
         (entries, skipped)
     }
 
+    /// The error of the first trail file that exists but cannot be opened. A file another hook
+    /// just rotated away is gone, not unreadable.
+    #[must_use]
+    pub fn unreadable(&self) -> Option<std::io::Error> {
+        self.files.iter().find_map(|f| {
+            std::fs::File::open(f)
+                .err()
+                .filter(|e| e.kind() != std::io::ErrorKind::NotFound)
+        })
+    }
+
     /// The folder of the session's first entry as stored (normalized, then redacted).
     #[must_use]
     pub fn first_cwd(&self) -> Option<String> {

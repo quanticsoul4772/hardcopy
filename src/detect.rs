@@ -256,13 +256,11 @@ const TIME_WORDS: &[&str] = &[
     "december",
     "yesterday",
     "today",
-    "last",
     "then",
     "morning",
     "noon",
     "midnight",
     "tonight",
-    "earlier",
 ];
 
 const GENERIC_NOUNS: &[&str] = &[
@@ -917,7 +915,6 @@ mod tests {
             "We'll use `tokio` since Monday.",
             "We'll use `tokio` since March.",
             "We'll use `tokio` since yesterday.",
-            "We'll use `tokio` since last week.",
         ] {
             assert_eq!(detect(text)[0].why, None, "{text}");
         }

@@ -511,17 +511,9 @@ fn guard(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
         .map_err(Fault::Write)
 }
 
-/// The error of the first trail file of `session` that exists but cannot be opened. A file
-/// another hook just rotated away is gone, not unreadable.
+/// The error of the first trail file of `session` that exists but cannot be opened.
 fn unreadable_trail(trail_dir: &Path, session: &str) -> Option<io::Error> {
-    crate::show::session(trail_dir, session)?
-        .files
-        .iter()
-        .find_map(|f| {
-            std::fs::File::open(f)
-                .err()
-                .filter(|e| e.kind() != io::ErrorKind::NotFound)
-        })
+    crate::show::session(trail_dir, session)?.unreadable()
 }
 
 /// Feature 003: records detected decisions and regenerates NOW.md. A failure is shown and
