@@ -386,6 +386,42 @@ pub fn mixed_groups(settings: &Value) -> Vec<(String, usize)> {
         .collect()
 }
 
+/// Keys inside Hardcopy's own groups that install would not write, as `Event: key`, sorted.
+/// Install replaces such a group, so these are the keys it drops (spec FR-001).
+#[must_use]
+pub fn user_keys_in_hardcopy_groups(settings: &Value) -> Vec<String> {
+    const GROUP: [&str; 2] = ["matcher", "hooks"];
+    const HOOK: [&str; 4] = ["type", "command", "args", "timeout"];
+    let Some(hooks) = settings.get("hooks").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (event, groups) in hooks {
+        for group in groups.as_array().into_iter().flatten() {
+            if !matches!(classify(group), Kind::Hardcopy) {
+                continue;
+            }
+            let group_keys = group.as_object().into_iter().flat_map(|o| o.keys());
+            let hook_keys = group
+                .get("hooks")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_object)
+                .flat_map(|o| o.keys().filter(|k| !HOOK.contains(&k.as_str())));
+            for key in group_keys
+                .filter(|k| !GROUP.contains(&k.as_str()))
+                .chain(hook_keys)
+            {
+                out.push(format!("{event}: {key}"));
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
 enum Kind {
     Hardcopy,
     Mixed,

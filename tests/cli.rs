@@ -43,6 +43,31 @@ fn run(args: &[&str], stdin: &[u8]) -> Output {
 const VALID: &[u8] = br#"{"session_id":"test-session","cwd":"C:\\work","hook_event_name":"UserPromptSubmit","prompt":"hello"}"#;
 
 #[test]
+fn install_says_which_of_your_keys_it_drops_from_its_own_groups() {
+    let home = sandbox();
+    let install = || {
+        Command::new(env!("CARGO_BIN_EXE_hardcopy"))
+            .arg("install")
+            .env("USERPROFILE", &home)
+            .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+            .output()
+            .expect("run install")
+    };
+    assert_eq!(install().status.code(), Some(0));
+    let path = home.join(".claude").join("settings.json");
+    let mut v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).expect("read")).expect("json");
+    v["hooks"]["Stop"][0]["note"] = serde_json::json!("mine");
+    v["hooks"]["Stop"][0]["hooks"][0]["statusMessage"] = serde_json::json!("saving");
+    std::fs::write(&path, v.to_string()).expect("write");
+    let out = install();
+    assert_eq!(out.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("Stop: note"), "{stdout}");
+    assert!(stdout.contains("Stop: statusMessage"), "{stdout}");
+}
+
+#[test]
 fn every_hook_subcommand_exits_zero_with_empty_stdout() {
     for (sub, fixture) in [
         ("session-start", "session-start-startup"),

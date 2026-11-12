@@ -284,9 +284,20 @@ fn install() -> ExitCode {
         Ok(v) => v,
         Err(code) => return code,
     };
+    let dropped = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|t| serde_json::from_str(t.trim_start_matches('\u{feff}')).ok())
+        .map(|v| settings::user_keys_in_hardcopy_groups(&v))
+        .unwrap_or_default();
     match settings::install_file(&path, &exe) {
         Ok(settings::Outcome::Installed) => {
             println!("Installed Hardcopy's hooks in {}", path.display());
+            if !dropped.is_empty() {
+                println!("Dropped keys you added inside Hardcopy's own groups:");
+                for key in &dropped {
+                    println!("  {key}");
+                }
+            }
             ExitCode::SUCCESS
         }
         Ok(settings::Outcome::Current) => {
