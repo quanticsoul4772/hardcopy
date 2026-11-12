@@ -99,6 +99,21 @@ decided by the owner.
   the skills live check (90 vs 45).
 - Only the user settings' `enabledPlugins` counts; recorded in FR-004 (72 vs 68).
 
+#### After the third /speckit-analyze
+
+- `-V` stays as an alias of `--version`; recorded in FR-008 and the contract (72 vs 70).
+- doctor skips `%SystemRoot%\System32\bash.exe` (WSL's launcher) when looking for Git Bash;
+  recorded as FR-004b and in feature 001's contract (90 vs 35).
+- The no-Git CI step skips the ledger tests, which need git and run in the gate job, and runs
+  with `--locked`; recorded in FR-010 (92 vs 28).
+- Both plugin description fields start with "Hardcopy for Claude Code:", with a packaging test
+  (88 vs 40).
+- Process record: the tests for the `CLAUDE_CODE_PLUGIN_CACHE_DIR` lookup, the non-Unicode phase,
+  the skill's `MSYS2_ENV_CONV_EXCL` and the skills' shell forms were written after their code,
+  and those behaviors were built before the owner decided them. Each test was then shown to
+  fail with its behavior removed (or, for the skills, against main's text); constitution VIII's
+  test-first order was not followed for them.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Install Hardcopy as a Claude Code plugin (Priority: P1)
@@ -184,14 +199,15 @@ A developer who has never seen Hardcopy reads the README and learns how to insta
 - **FR-001**: The marketplace plugin MUST register all seven hooks in exec form, pointing at the plugin's own copy of the binary, with the same matchers, subcommands and timeouts as `hardcopy install` (brief sections 3 and 6). The binary runs in place from the plugin folder; there is no setup step (Clarifications).
 - **FR-002**: Hardcopy's data folder MUST be `%USERPROFILE%\.hardcopy` however it is installed; `CLAUDE_PLUGIN_DATA` is not used, and the README's write locations MUST drop the `${CLAUDE_PLUGIN_DATA}` alternatives (constitution IV; Clarifications).
 - **FR-003**: The plugin MUST provide `/hardcopy:now` and `/hardcopy:handoff [phase]`, which run `hardcopy now` and `hardcopy handoff` and show their output, whether Claude Code's command tool is bash or PowerShell. The phase reaches the binary exactly through the `HARDCOPY_PHASE` environment variable (`hardcopy handoff --phase-from-env`), never as a command-line argument; with the flag and the variable unset, or set but not valid Unicode, handoff is a usage error, exit 2, writing nothing, with a message naming which (spec audit).
-- **FR-004**: `hardcopy doctor` MUST report a problem when Hardcopy's hooks are registered both by the settings block and by the plugin. The plugin counts only when it is enabled in the user settings' `enabledPlugins` (project and managed settings are not consulted) and recorded in Claude Code's `installed_plugins.json`, which lives in `CLAUDE_CODE_PLUGIN_CACHE_DIR` when that is set and in `<config dir>\plugins` otherwise (Claude Code's plugin docs and its 2.1.322 binary). The record is read only when the plugin is enabled; when it then exists but cannot be read or is not valid JSON, doctor reports a problem naming the file, and neither judges the settings block nor offers `install` or `--fix` (spec audit).
+- **FR-004**: `hardcopy doctor` MUST report a problem when Hardcopy's hooks are registered both by the settings block and by the plugin. The plugin counts only when an entry named `hardcopy@<any marketplace>` (research R4) is enabled in the user settings' `enabledPlugins` (project and managed settings are not consulted) and recorded in Claude Code's `installed_plugins.json`, which lives in `CLAUDE_CODE_PLUGIN_CACHE_DIR` when that is set and in `<config dir>\plugins` otherwise (Claude Code's plugin docs and its 2.1.322 binary). The record is read only when the plugin is enabled; when it then exists but cannot be read or is not valid JSON, doctor reports a problem naming the file, and neither judges the settings block nor offers `install` or `--fix` (spec audit).
 - **FR-004a**: Run through a folder named `current` (any case) that is a junction or symlink, as Scoop's `apps\<app>\current` is, `hardcopy install` MUST register that path unresolved, so the hooks survive `scoop update` and `scoop cleanup`; every other path is registered resolved (spec audit).
 - **FR-005**: The plugin folder MUST pass `claude plugin validate`, with the name `hardcopy`, a version equal to the release version, a description that carries the non-affiliation statement, and no top-level `bin/` folder.
 - **FR-006**: A version tag MUST trigger a workflow that runs the full gate, builds `x86_64-pc-windows-msvc` and four unsupported targets, packages each with README.md, LICENSE and THIRD_PARTY_NOTICES.md, and creates a draft release with each archive's SHA-256 in the notes. No release is created when any step fails.
 - **FR-007**: The same workflow MUST produce the marketplace repository contents (marketplace manifest and plugin folder with the Windows binary) and a Scoop manifest pointing at the release archive with its SHA-256, as workflow artifacts.
-- **FR-008**: The binary MUST report its version (`hardcopy --version`), equal to the tag.
+- **FR-008**: The binary MUST report its version (`hardcopy --version`, or `-V`), equal to the tag (spec audit: `-V` kept).
+- **FR-004b**: When doctor looks for Git Bash as `bash.exe` on `PATH`, it MUST skip the one in `%SystemRoot%\System32`, which is WSL's launcher, not Git Bash (spec audit; feature 001's contract updated).
 - **FR-009**: The README MUST give exact install commands for the plugin, Scoop and the release archive, a waitlist section with the $29 price and the four paid features (brief section 5), and the non-affiliation statement; the wording is "Hardcopy for Claude Code", never "Claude Hardcopy" (brief section 9). Readers join the waitlist through a "Join the paid waitlist" GitHub issue form that asks which paid features matter; the GitHub handle is the contact (Clarifications). The README says the Scoop route needs git and that Claude Code clones a GitHub marketplace; the archive route checks the hash with `certutil -hashfile`, extracts with Windows' `tar.exe`, and adds the folder to the user PATH once, keeping `%VARS%`; it links LICENSE, THIRD_PARTY_NOTICES.md and docs/provenance.md, gives the waitlist an absolute link, and describes SmartScreen, Smart App Control and `Unblock-File` for the unsigned binary (spec audit).
-- **FR-010**: Before release, the full matrix MUST pass on Windows 11: plugin install, Scoop install and archive install, each under PowerShell 5.1 and 7, with Git Bash present (plugin and archive on the owner's machine; Scoop on the CI runner, which has Git, so the owner's machine needs no Scoop; spec audit) and with Git Bash absent (in CI on a disposable Windows runner with Git renamed away, including one headless Claude Code session; Clarifications) (constitution VII). The CI job fails, rather than skips, when the API key secret is missing.
+- **FR-010**: Before release, the full matrix MUST pass on Windows 11: plugin install, Scoop install and archive install, each under PowerShell 5.1 and 7, with Git Bash present (plugin and archive on the owner's machine; Scoop on the CI runner, which has Git, so the owner's machine needs no Scoop; spec audit) and with Git Bash absent (in CI on a disposable Windows runner with Git renamed away, including one headless Claude Code session; Clarifications) (constitution VII). The no-Git step runs the binary test suite with `--locked`, skipping the ledger tests, which need git and run in the gate job (spec audit). The CI job fails, rather than skips, when the API key secret is missing.
 - **FR-011**: No Anthropic branding or badges appear in the README, plugin metadata or release notes (brief section 9).
 
 ### Key Entities

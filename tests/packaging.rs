@@ -57,6 +57,18 @@ fn plugin_metadata_names_and_disclaims() {
         "{manifest}"
     );
     let market = json(&root().join("packaging/marketplace/.claude-plugin/marketplace.json"));
+    // US4 scenario 3: both plugin descriptions use the wording "Hardcopy for Claude Code".
+    for description in [
+        &manifest["description"],
+        &market["plugins"][0]["description"],
+    ] {
+        assert!(
+            description
+                .as_str()
+                .is_some_and(|d| d.starts_with("Hardcopy for Claude Code:")),
+            "{description}"
+        );
+    }
     assert_eq!(market["plugins"][0]["name"], "hardcopy");
     assert_eq!(market["plugins"][0]["source"], "./plugins/hardcopy");
     assert!(

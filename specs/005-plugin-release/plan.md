@@ -66,7 +66,7 @@ release workflow on a test tag in the private repository; the verification matri
 | V. Injected Text Is Reference Data | Unchanged. |
 | VI. Capture Trusts Only the User and the Assistant | Unchanged. |
 | VII. Windows First | Matrix of 3 install paths × PowerShell 5.1 and 7 × Git Bash present (plugin and archive on the owner's machine, Scoop on the CI runner) and absent (CI runner with Git renamed). |
-| VIII. Tests on Real Payloads | The CI live session and the owner-machine matrix use real Claude Code sessions. Every behavior change starts with a failing test: `--version`, `handoff --phase-from-env`, the doctor plugin checks, the Scoop `current` path, the skills' forms, the Scoop note and the leak-check roots (tasks T003, T022 to T025, T031 to T034, T037). |
+| VIII. Tests on Real Payloads | The CI live session and the owner-machine matrix use real Claude Code sessions. Every behavior change starts with a failing test (tasks T003, T022 to T025, T032 to T034). Not followed for four changes in the audit repair, whose tests came after the code and were then shown to fail with the behavior removed: the `CLAUDE_CODE_PLUGIN_CACHE_DIR` lookup, the non-Unicode phase, the skill's `MSYS2_ENV_CONV_EXCL` and the skills' shell forms (T031, T037; spec Clarifications). |
 | IX. Free and Paid Boundary | The Windows installer (`install.ps1`) stays paid and is not built; `dist`'s generated PowerShell installer is avoided for that reason (research R1). |
 | X. Simplicity | Templates plus one script; no release framework. |
 | XI. Licensing | Archives carry LICENSE and THIRD_PARTY_NOTICES.md; the plugin carries both. |

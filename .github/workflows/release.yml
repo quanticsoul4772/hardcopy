@@ -212,7 +212,8 @@ jobs:
           $global:LASTEXITCODE = 0
       - name: Hook tests without Git Bash
         shell: pwsh
-        run: "cargo test -- --skip ledger_commands::"
+        # The ledger tests need git, which is hidden here; they run in the gate job (FR-010).
+        run: "cargo test --locked -- --skip ledger_commands::"
       - name: All cells without Git Bash
         shell: pwsh
         env:
