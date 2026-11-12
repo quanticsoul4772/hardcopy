@@ -157,6 +157,17 @@ From the independent review of the third round's fixes:
   marker (88 vs 55).
 - A marker fault is shown and logged even when the payload then also fails (88 vs 34).
 
+From the review of B031–B033:
+
+- The repeat check's prefix rule is bounded: after normalizing, the texts are the same when equal,
+  when the shorter one was cut (ended in `…`) and the longer starts with it, or when the longer
+  continues the shorter only past a sentence end, so a short real next task is never dropped
+  because a constraint starts with the same words (88 vs 58).
+- When PreCompact's marker fails and the payload also fails, the marker fault is logged as not
+  losing the event, so the next gap counts one fault; a trail file of the session that exists but
+  cannot be read is a `trail not readable` fault, and PreCompact then leaves the snapshot as it is
+  (74 vs 68).
+
 #### Decided behaviors
 
 - A slash-command prompt (first word starts with one `/`) is not taken as the next task.
