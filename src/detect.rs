@@ -503,6 +503,12 @@ fn committed(lower: &str, phrase: &str) -> bool {
     })
 }
 
+/// The reason a text states, for `hardcopy decide` without `--why` (spec FR-008, audit).
+#[must_use]
+pub fn reason(text: &str) -> Option<String> {
+    why(text)
+}
+
 /// The reason clause: from the earliest "because", "since" or "so that" to the sentence end;
 /// "since" before a date or number marks a time, not a reason (spec audit).
 fn why(sentence: &str) -> Option<String> {

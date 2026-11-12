@@ -1103,6 +1103,18 @@ mod ledger_commands {
     }
 
     #[test]
+    fn decide_takes_the_texts_reason_caps_it_and_names_a_duplicate() {
+        let (home, repo) = repo();
+        hc(&home, &repo, &["decide", "Use `tokio` because it is fast."]);
+        assert_eq!(entries(&repo)[0].why.as_deref(), Some("it is fast"));
+        let long = format!("Use `axum` {}.", "x".repeat(400));
+        hc(&home, &repo, &["decide", &long]);
+        assert_eq!(entries(&repo)[1].decision.chars().count(), 300);
+        let again = hc(&home, &repo, &["decide", "Use `tokio` because it is fast."]);
+        assert!(out(&again).contains("D-001"), "{}", out(&again));
+    }
+
+    #[test]
     fn decide_without_text_or_with_a_bad_flag_is_a_usage_error() {
         let (home, repo) = repo();
         assert_eq!(hc(&home, &repo, &["decide"]).status.code(), Some(2));

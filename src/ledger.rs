@@ -209,11 +209,13 @@ impl Ledger {
         self.dir.join(name)
     }
 
-    /// Runs `f` holding `.hardcopy/.lock`, after making sure the folder exists and is excluded
-    /// from git unless shared.
+    /// Runs `f` holding `.hardcopy/.lock`, after making sure the folder exists. A ledger created
+    /// now is excluded from git unless shared; the line is added only then, so removing it by
+    /// hand sticks (spec FR-011, audit decision).
     fn locked<T>(&self, f: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+        let created = !self.dir.exists();
         self.with_lock(|| {
-            if !self.file("shared").exists() {
+            if created && !self.file("shared").exists() {
                 self.exclude(true)?;
             }
             f()
@@ -1133,6 +1135,31 @@ mod tests {
         assert!(
             !kept.contains("## D-001 ·"),
             "the superseded entry itself was archived"
+        );
+    }
+
+    #[test]
+    fn the_exclude_line_is_added_only_when_the_ledger_is_first_created() {
+        let (root, ledger) = repo();
+        let exclude = root.join(".git").join("info").join("exclude");
+        let rec = |text: &str| {
+            ledger
+                .record(&[new(Kind::Constraint, Found::Ratified, text, &[], false)])
+                .expect("record");
+        };
+        rec("Never add new dependencies.");
+        assert!(
+            std::fs::read_to_string(&exclude)
+                .expect("exclude")
+                .contains(EXCLUDE_LINE)
+        );
+        // Removed by hand later: it stays removed.
+        std::fs::write(&exclude, "").expect("clear");
+        rec("Never skip tests.");
+        assert!(
+            !std::fs::read_to_string(&exclude)
+                .expect("exclude")
+                .contains(EXCLUDE_LINE)
         );
     }
 

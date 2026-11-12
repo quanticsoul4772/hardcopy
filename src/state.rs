@@ -307,7 +307,8 @@ fn push_trimmed(out: &mut Vec<String>, chars: &[char]) {
 }
 
 /// At most [`MAX_SENTENCE`] characters, cut on a character boundary with a marker.
-pub(crate) fn cap(text: &str) -> String {
+#[must_use]
+pub fn cap(text: &str) -> String {
     if text.chars().count() <= MAX_SENTENCE {
         return text.to_string();
     }
