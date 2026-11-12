@@ -20,7 +20,9 @@ commands:
                                record a decision in this repository's ledger
   promote <id>                 ratify a proposed decision, for example D-014
   now                          print this repository's NOW.md
-  handoff [<phase>]            write a handoff block to NOW.md and print it
+  handoff [<phase> | --phase-from-env]
+                               write a handoff block to NOW.md and print it; with
+                               --phase-from-env the phase is read from HARDCOPY_PHASE
   share | unshare              track the ledger in git, or exclude it again
   --version                    print the version";
 
@@ -140,6 +142,20 @@ fn parse(name: &str, rest: &[String]) -> Result<Command, String> {
         ("promote", _) => Err("promote needs one id such as D-014".to_string()),
         ("now", []) => Ok(Command::Now),
         ("handoff", []) => Ok(Command::Handoff(None)),
+        // The plugin skill passes the phase this way: Windows PowerShell 5.1 drops double
+        // quotes inside native arguments, an environment variable arrives exactly (spec 005).
+        ("handoff", ["--phase-from-env"]) => match std::env::var("HARDCOPY_PHASE") {
+            Ok(phase) => Ok(Command::Handoff(Some(phase))),
+            Err(std::env::VarError::NotPresent) => Err(
+                "handoff --phase-from-env: HARDCOPY_PHASE is not set; nothing was written"
+                    .to_string(),
+            ),
+            Err(std::env::VarError::NotUnicode(_)) => Err(
+                "handoff --phase-from-env: HARDCOPY_PHASE is not valid Unicode; nothing was \
+                 written"
+                    .to_string(),
+            ),
+        },
         ("handoff", [phase]) => Ok(Command::Handoff(Some((*phase).to_string()))),
         ("share", []) => Ok(Command::Share),
         ("unshare", []) => Ok(Command::Unshare),

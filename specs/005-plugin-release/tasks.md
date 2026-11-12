@@ -99,6 +99,12 @@ Decisions are recorded in spec.md Clarifications, "Spec audit 2026-11-12". Code 
 - [x] T026 [US1] Skills give bash and PowerShell forms; the handoff phase goes in single quotes
 - [x] T027 [US2] Actions pinned to commit SHAs, Claude Code npm pinned, `cargo test --locked`, leak check also on README.md, specs and packaging; `leak-check` accepts a file root (test `leak_check_scans_a_single_file_root`)
 - [x] T028 [US4] README: git notes, Scoop `current` path, `certutil`, user PATH step, SmartScreen line, license and notices links, absolute waitlist link; quickstart, contract, research and brief aligned
+- [x] T031 [US1] Test that the skills give both shell forms and keep the phase out of arguments; shown to fail on main's skills (constitution VIII)
+- [x] T032 [US1] `hardcopy handoff --phase-from-env` reads `HARDCOPY_PHASE` exactly; unset is a usage error (test `handoff_reads_the_phase_exactly_from_the_environment`); the handoff skill uses it
+- [x] T033 [US1] doctor: an unreadable plugin record with the plugin enabled offers no install or `--fix` (test `an_unreadable_plugin_record_with_the_plugin_enabled_offers_no_install`)
+- [x] T034 [US2] `ANTHROPIC_API_KEY` only on the steps that run Claude Code; `ci.yml` runs `cargo test --locked` and the README, specs and packaging leak checks; a missing leak-check root fails (test `leak_check_fails_on_a_missing_root`)
+- [x] T035 [US4] README archive steps: Windows `tar.exe`, a PATH command that keeps `%VARS%` and adds once, accurate SmartScreen and Smart App Control note; quickstart sends the handoff prompt through stdin
+- [x] T036 spec FRs, edge cases, SC-001 and plan.md updated from `/speckit-analyze`
 - [ ] T029 Live check: `/hardcopy:now` and `/hardcopy:handoff` (phase with quotes and `$(`) with and without Git Bash (billed; ask the owner)
 - [ ] T030 After merge: pre-release test tag through the whole workflow to a draft release, then delete the draft and tag (billed; ask the owner)
 

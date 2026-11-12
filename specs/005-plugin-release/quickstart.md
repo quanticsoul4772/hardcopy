@@ -30,12 +30,13 @@ Set-Location "$root\work"; git init -q
 claude -p "Never add new dependencies. Reply ok." --model haiku
 Get-ChildItem "$root\.hardcopy\trail"; Get-Content .hardcopy\NOW.md
 claude -p "/hardcopy:now" --model haiku
-claude -p "/hardcopy:handoff it's `"done`" `$(whoami)" --model haiku
+'/hardcopy:handoff it''s "done" $(whoami) /api' | claude -p --model haiku
 Get-Content .hardcopy\NOW.md
 ```
 
-Expected: `/hardcopy:now` prints NOW.md; after the handoff, NOW.md's phase reads exactly
-`it's "done" $(whoami)`, with nothing expanded or run.
+The handoff prompt goes through stdin: Windows PowerShell 5.1 would drop its double quotes as an
+argument to `claude`. Expected: `/hardcopy:now` prints NOW.md; after the handoff, NOW.md's phase
+reads exactly `it's "done" $(whoami) /api`, with nothing expanded, run or rewritten.
 
 Run the same two commands again with Git for Windows hidden (rename `C:\Program Files\Git` away
 for the run, then back), so Claude Code uses PowerShell; the results must be the same (spec
@@ -49,13 +50,15 @@ locally:
 
 ```powershell
 certutil -hashfile $env:TEMP\hc-pkg\hardcopy-0.1.0-x86_64-pc-windows-msvc.zip SHA256
-Expand-Archive $env:TEMP\hc-pkg\hardcopy-0.1.0-x86_64-pc-windows-msvc.zip $root\bin
+New-Item -ItemType Directory -Force $root\bin | Out-Null
+& "$env:SystemRoot\System32\tar.exe" -xf $env:TEMP\hc-pkg\hardcopy-0.1.0-x86_64-pc-windows-msvc.zip -C $root\bin
 & $root\bin\hardcopy.exe install
-[Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path', 'User') + ";$root\bin", 'User')
 ```
 
-Expected: in a new terminal, `hardcopy --version` prints the version. Remove `$root\bin` from the
-user PATH afterwards.
+Then run the README's three PATH lines with `$dir` set to `$root\bin`, on a machine whose user
+PATH may change (a CI runner or a disposable account). Expected: in a new terminal,
+`hardcopy --version` prints the version; running the lines twice adds the folder once; entries
+written with `%VARS%` keep them.
 
 The README's real commands (`claude plugin marketplace add quanticsoul4772/hardcopy-marketplace`,
 `scoop bucket add hardcopy https://github.com/quanticsoul4772/scoop-hardcopy`) need the

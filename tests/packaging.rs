@@ -221,13 +221,34 @@ fn the_skills_give_bash_and_powershell_forms_and_quote_the_phase_safely() {
         let path = "\"${CLAUDE_PLUGIN_ROOT}/scripts/hardcopy.exe\"";
         assert!(text.contains("Bash"), "{skill}: {text}");
         assert!(text.contains("PowerShell"), "{skill}: {text}");
-        assert!(text.contains(&format!("& {path} {skill}")), "{skill}: {text}");
+        assert!(
+            text.contains(&format!("& {path} {skill}")),
+            "{skill}: {text}"
+        );
     }
-    let handoff =
-        std::fs::read_to_string(root().join(PLUGIN).join("skills/handoff/SKILL.md")).expect("skill");
+    // The phase travels in HARDCOPY_PHASE, set in single quotes: Windows PowerShell 5.1 drops
+    // double quotes inside native arguments.
+    let handoff = std::fs::read_to_string(root().join(PLUGIN).join("skills/handoff/SKILL.md"))
+        .expect("skill");
     assert!(!handoff.contains("\"$ARGUMENTS\""), "{handoff}");
-    assert!(handoff.contains("handoff '<phase>'"), "{handoff}");
-    assert!(handoff.contains("'\\''") && handoff.contains("`''`"), "{handoff}");
+    assert!(handoff.contains("HARDCOPY_PHASE='<phase>' \"${CLAUDE_PLUGIN_ROOT}/scripts/hardcopy.exe\" handoff --phase-from-env"), "{handoff}");
+    assert!(
+        handoff.contains("$env:HARDCOPY_PHASE = '<phase>'"),
+        "{handoff}"
+    );
+    assert!(
+        handoff
+            .contains("& \"${CLAUDE_PLUGIN_ROOT}/scripts/hardcopy.exe\" handoff --phase-from-env"),
+        "{handoff}"
+    );
+    assert!(
+        handoff.contains("'\\''") && handoff.contains("`''`"),
+        "{handoff}"
+    );
+    assert!(
+        handoff.contains('\u{2019}'),
+        "curly quotes named: {handoff}"
+    );
 }
 
 #[test]

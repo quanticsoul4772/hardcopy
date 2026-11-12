@@ -290,7 +290,6 @@ fn leak_check(root: &Path, values: &[String]) -> Result<(), Vec<String>> {
     while let Some(dir) = stack.pop() {
         let entries = match std::fs::read_dir(&dir) {
             Ok(e) => e,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound && dir == root => continue,
             Err(e) => {
                 hits.push(format!("{}: cannot read: {e}", dir.display()));
                 continue;
@@ -950,6 +949,15 @@ mod tests {
         );
         std::fs::write(&file, "clean").expect("write");
         assert!(leak_check(&file, &["someone".to_string()]).is_ok());
+    }
+
+    /// A missing root would make a release step check nothing (spec 005 audit).
+    #[test]
+    fn leak_check_fails_on_a_missing_root() {
+        let dir = temp_dir();
+        let hits = leak_check(&dir.join("README.md"), &["someone".to_string()])
+            .expect_err("a missing root must fail");
+        assert_eq!(hits.len(), 1, "{hits:?}");
     }
 
     #[test]

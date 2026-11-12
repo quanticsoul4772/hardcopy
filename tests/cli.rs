@@ -937,6 +937,22 @@ mod doctor_and_uninstall {
         std::fs::write(&inputs.user, v.to_string()).expect("write");
     }
 
+    /// Spec 005 audit: when the installed-plugins record cannot be read but the plugin is
+    /// enabled, doctor reports the record and does not offer install or --fix, which could
+    /// register the hooks twice.
+    #[test]
+    fn an_unreadable_plugin_record_with_the_plugin_enabled_offers_no_install() {
+        let dir = sandbox();
+        let i = inputs(&dir);
+        with_enabled(&i, false, serde_json::json!({"hardcopy@hardcopy": true}));
+        std::fs::write(&i.installed_plugins, "{not json").expect("write");
+        let r = doctor::check(&i);
+        assert!(r.has_problems(), "{}", r.text());
+        assert!(r.text().contains("is not valid JSON"), "{}", r.text());
+        assert!(!r.text().contains("run hardcopy install"), "{}", r.text());
+        assert!(!r.block_fixable, "{}", r.text());
+    }
+
     /// Spec 005 audit: a leftover `enabledPlugins` entry for a plugin that is not installed does
     /// not count, so doctor still says to run install.
     #[test]
@@ -1332,6 +1348,39 @@ mod ledger_commands {
             "{now}"
         );
         assert!(now.contains("## Handoff"), "{now}");
+    }
+
+    /// Spec 005 audit: the plugin's handoff skill passes the phase in `HARDCOPY_PHASE`, which
+    /// reaches the binary exactly; Windows PowerShell 5.1 drops double quotes inside arguments.
+    #[test]
+    fn handoff_reads_the_phase_exactly_from_the_environment() {
+        let (home, repo) = repo();
+        let phase = "it's \"done\" $(whoami) `x` \u{2019}curly\u{2019} /api";
+        let o = Command::new(env!("CARGO_BIN_EXE_hardcopy"))
+            .args(["handoff", "--phase-from-env"])
+            .env("USERPROFILE", &home)
+            .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+            .env("HARDCOPY_PHASE", phase)
+            .current_dir(&repo)
+            .output()
+            .expect("run");
+        assert_eq!(o.status.code(), Some(0), "{o:?}");
+        let now = std::fs::read_to_string(repo.join(".hardcopy").join("NOW.md")).expect("NOW.md");
+        assert!(now.contains(phase), "{now}");
+
+        let unset = Command::new(env!("CARGO_BIN_EXE_hardcopy"))
+            .args(["handoff", "--phase-from-env"])
+            .env("USERPROFILE", &home)
+            .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+            .env_remove("HARDCOPY_PHASE")
+            .current_dir(&repo)
+            .output()
+            .expect("run");
+        assert_eq!(unset.status.code(), Some(2), "{unset:?}");
+        assert!(
+            String::from_utf8_lossy(&unset.stderr).contains("HARDCOPY_PHASE is not set"),
+            "{unset:?}"
+        );
     }
 
     #[test]

@@ -22,7 +22,7 @@ jobs:
       - name: Lint
         run: cargo clippy --all-targets --all-features -- -W clippy::all -W clippy::pedantic -W clippy::nursery -D warnings
       - name: Test
-        run: cargo test
+        run: cargo test --locked
       - name: Dependency policy
         run: cargo deny check
       - name: Fixture leak check
@@ -31,5 +31,18 @@ jobs:
           HARDCOPY_LEAK_VALUES: ${{ secrets.HARDCOPY_LEAK_VALUES }}
       - name: Docs leak check
         run: cargo run -p fixtures -- leak-check docs
+        env:
+          HARDCOPY_LEAK_VALUES: ${{ secrets.HARDCOPY_LEAK_VALUES }}
+      # README, specs and packaging ship in the release and the plugin (spec 005 audit).
+      - name: README leak check
+        run: cargo run -p fixtures -- leak-check README.md
+        env:
+          HARDCOPY_LEAK_VALUES: ${{ secrets.HARDCOPY_LEAK_VALUES }}
+      - name: Specs leak check
+        run: cargo run -p fixtures -- leak-check specs
+        env:
+          HARDCOPY_LEAK_VALUES: ${{ secrets.HARDCOPY_LEAK_VALUES }}
+      - name: Packaging leak check
+        run: cargo run -p fixtures -- leak-check packaging
         env:
           HARDCOPY_LEAK_VALUES: ${{ secrets.HARDCOPY_LEAK_VALUES }}

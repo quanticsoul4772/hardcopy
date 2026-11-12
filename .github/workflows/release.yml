@@ -159,8 +159,8 @@ jobs:
   install-matrix:
     needs: [gate, build]
     runs-on: windows-latest
-    env:
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    # The API key is set only on the steps that run Claude Code sessions, so the unpinned Scoop
+    # installer never sees it (spec 005 audit).
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
@@ -172,6 +172,8 @@ jobs:
           path: exe
       - name: Require the API key
         shell: pwsh
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: if (-not $env:ANTHROPIC_API_KEY) { throw 'ANTHROPIC_API_KEY secret is not set' }
       - name: Package with a localhost zip URL and serve it
         shell: pwsh
@@ -185,12 +187,14 @@ jobs:
         shell: pwsh
         run: |
           npm install -g @anthropic-ai/claude-code@2.1.322
-          # Unpinned, so it runs only here, in a job with read-only repository access.
+          # Unpinned, so it runs only here: read-only repository access and no API key.
           Invoke-RestMethod https://get.scoop.sh -OutFile scoop-install.ps1
           ./scoop-install.ps1 -RunAsAdmin
           "$env:USERPROFILE\scoop\shims" >> $env:GITHUB_PATH
       - name: Scoop cells with Git Bash present
         shell: pwsh
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-check.ps1 -Path scoop -Dist dist
           if ($LASTEXITCODE -ne 0) { throw 'PowerShell 5.1 scoop failed' }
@@ -209,6 +213,8 @@ jobs:
         run: "cargo test -- --skip ledger_commands::"
       - name: All cells without Git Bash
         shell: pwsh
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           foreach ($p in 'plugin', 'scoop', 'archive') {
             powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-check.ps1 -Path $p -Dist dist

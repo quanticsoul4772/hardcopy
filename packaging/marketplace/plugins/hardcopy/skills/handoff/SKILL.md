@@ -9,18 +9,23 @@ Run Hardcopy's `handoff` command from the current working directory and show its
 
 The phase is the text after the command, if any: $ARGUMENTS
 
-Pass the phase as exactly one argument inside single quotes, never double quotes, so nothing in it is expanded or run (`$(`, backticks, `$` and quotes stay literal). Inside the single quotes, write each single quote in the phase as `'\''` in Bash and as `''` in PowerShell. When no phase was given, leave the argument out. Use the form for the shell your command tool runs:
+When no phase was given, run the command with no phase:
+
+- Bash: `"${CLAUDE_PLUGIN_ROOT}/scripts/hardcopy.exe" handoff`
+- PowerShell: `& "${CLAUDE_PLUGIN_ROOT}/scripts/hardcopy.exe" handoff`
+
+When a phase was given, never pass it as a command-line argument: Windows PowerShell 5.1 drops double quotes inside arguments to programs. Put it in the `HARDCOPY_PHASE` environment variable instead, inside single quotes so nothing in it is expanded or run (`$(`, backticks, `$` and double quotes stay literal). Inside the single quotes, write each single quote in the phase as `'\''` in Bash; in PowerShell write each single quote as `''`, and also double each curly single quote (‘ ’ ‚ ‛), which PowerShell treats as a single quote too. Use the form for the shell your command tool runs:
 
 - Bash:
 
   ```
-  "${CLAUDE_PLUGIN_ROOT}/scripts/hardcopy.exe" handoff '<phase>'
+  MSYS2_ENV_CONV_EXCL=HARDCOPY_PHASE HARDCOPY_PHASE='<phase>' "${CLAUDE_PLUGIN_ROOT}/scripts/hardcopy.exe" handoff --phase-from-env
   ```
 
-- PowerShell (the call operator `&` is required before a quoted path):
+- PowerShell:
 
   ```
-  & "${CLAUDE_PLUGIN_ROOT}/scripts/hardcopy.exe" handoff '<phase>'
+  $env:HARDCOPY_PHASE = '<phase>'; & "${CLAUDE_PLUGIN_ROOT}/scripts/hardcopy.exe" handoff --phase-from-env; Remove-Item Env:HARDCOPY_PHASE
   ```
 
 If it exits with an error, show the error text as it is.

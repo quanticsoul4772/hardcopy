@@ -181,12 +181,25 @@ fn layer(r: &mut Report, path: &Path, managed: bool) {
     }
 }
 
-/// Reports on Hardcopy's hooks in the user settings. With the hardcopy plugin enabled, the hooks
-/// come from the plugin, so a missing settings block is expected and a present one would run
-/// every hook twice (feature 005 research R4).
-fn hooks_block(r: &mut Report, shown: &str, text: &str, plugin: bool, exe: &str) {
+/// Reports on Hardcopy's hooks in the user settings. With the hardcopy plugin present (enabled
+/// and installed), the hooks come from the plugin, so a missing settings block is expected and a
+/// present one would run every hook twice (feature 005 research R4). With the plugin's state
+/// unknown, the block is not judged.
+fn hooks_block(r: &mut Report, shown: &str, text: &str, plugin: Plugin, exe: &str) {
     let block = matches!(settings::uninstall_text(text), Ok(Some(_)));
-    if plugin {
+    if plugin == Plugin::Unknown {
+        // Offering install here could register the hooks twice (spec 005 audit).
+        r.add(
+            Level::Problem,
+            format!(
+                "Hardcopy's hooks block in {shown} was not checked: the hardcopy plugin is \
+                 enabled but Claude Code's plugin record could not be read. Check the record \
+                 first"
+            ),
+        );
+        return;
+    }
+    if plugin == Plugin::Present {
         if block {
             r.add(
                 Level::Problem,
@@ -225,10 +238,21 @@ fn hooks_block(r: &mut Report, shown: &str, text: &str, plugin: bool, exe: &str)
     }
 }
 
+/// Whether the hardcopy plugin supplies the hooks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Plugin {
+    /// Enabled and recorded as installed.
+    Present,
+    /// Not enabled, or enabled but not recorded as installed (a leftover entry).
+    Absent,
+    /// Enabled, but Claude Code's plugin record cannot be read.
+    Unknown,
+}
+
 /// Whether a plugin named `hardcopy`, from any marketplace, is both turned on in
 /// `enabledPlugins` and recorded in Claude Code's installed plugins: a leftover entry for an
 /// uninstalled plugin does not count (spec 005 audit). An unreadable record is a problem.
-fn plugin_present(r: &mut Report, settings: &Value, installed: &Path) -> bool {
+fn plugin_present(r: &mut Report, settings: &Value, installed: &Path) -> Plugin {
     let enabled: Vec<&String> = settings["enabledPlugins"]
         .as_object()
         .map(|m| {
@@ -239,30 +263,38 @@ fn plugin_present(r: &mut Report, settings: &Value, installed: &Path) -> bool {
         })
         .unwrap_or_default();
     if enabled.is_empty() {
-        return false;
+        return Plugin::Absent;
     }
     let record = match read(installed) {
-        Ok(Some(t)) => serde_json::from_str::<Value>(&t).unwrap_or_else(|e| {
-            r.add(
-                Level::Problem,
-                format!("{} is not valid JSON ({e})", installed.display()),
-            );
-            Value::Null
-        }),
+        Ok(Some(t)) => match serde_json::from_str::<Value>(&t) {
+            Ok(v) => v,
+            Err(e) => {
+                r.add(
+                    Level::Problem,
+                    format!("{} is not valid JSON ({e})", installed.display()),
+                );
+                return Plugin::Unknown;
+            }
+        },
         Ok(None) => Value::Null,
         Err(e) => {
             r.add(
                 Level::Problem,
                 format!("cannot read {} ({e})", installed.display()),
             );
-            Value::Null
+            return Plugin::Unknown;
         }
     };
-    enabled.iter().any(|k| {
+    let present = enabled.iter().any(|k| {
         record["plugins"][k.as_str()]
             .as_array()
             .is_some_and(|a| !a.is_empty())
-    })
+    });
+    if present {
+        Plugin::Present
+    } else {
+        Plugin::Absent
+    }
 }
 
 /// The file's text, `None` when it does not exist.

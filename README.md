@@ -10,7 +10,7 @@ Status: features 001 (hook core), 002 (compaction snapshot), 003 (repository led
 
 ## Install
 
-Windows 11 is the supported platform. The Linux and macOS builds in each release are built but untested and unsupported. The binary is not code-signed; check its SHA-256 against the release notes. Because it is unsigned, SmartScreen or Smart App Control may block it the first time it runs; after checking the hash, `Unblock-File <path to hardcopy.exe>` removes the downloaded-file mark.
+Windows 11 is the supported platform. The Linux and macOS builds in each release are built but untested and unsupported. The binary is not code-signed; check its SHA-256 against the release notes. Because it is unsigned, SmartScreen may warn the first time it runs; after checking the hash, choose "Run anyway". Smart App Control, when it is on, may block unsigned programs and cannot be bypassed for one file. If you extracted the zip with Explorer, `Unblock-File <path to hardcopy.exe>` removes the downloaded-file mark; the commands below do not set it.
 
 Pick one way. Using two (for example the plugin and `hardcopy install`) runs every hook twice; `hardcopy doctor` reports it when the plugin is enabled in your user settings (it does not see a plugin enabled only in project or managed settings).
 
@@ -37,12 +37,16 @@ Run through Scoop, `hardcopy install` registers Scoop's `current` path, so the h
 
 ```powershell
 certutil -hashfile .\hardcopy-<version>-x86_64-pc-windows-msvc.zip SHA256   # compare with the release notes
-Expand-Archive .\hardcopy-<version>-x86_64-pc-windows-msvc.zip $env:LOCALAPPDATA\Programs\hardcopy
-& $env:LOCALAPPDATA\Programs\hardcopy\hardcopy.exe install
-[Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path', 'User') + ";$env:LOCALAPPDATA\Programs\hardcopy", 'User')
+$dir = "$env:LOCALAPPDATA\Programs\hardcopy"
+New-Item -ItemType Directory -Force $dir | Out-Null
+& "$env:SystemRoot\System32\tar.exe" -xf .\hardcopy-<version>-x86_64-pc-windows-msvc.zip -C $dir
+& "$dir\hardcopy.exe" install
+$key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+$path = $key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+if (($path -split ';') -notcontains $dir) { $key.SetValue('Path', ((@($path.TrimEnd(';'), $dir) | Where-Object { $_ }) -join ';'), 'ExpandString') }
 ```
 
-The last line adds the folder to your user PATH; open a new terminal before running `hardcopy` by name.
+The last three lines add the folder to your user PATH once, keeping its other entries as they are. Open a new terminal before running `hardcopy` by name; if it is still not found, sign out and back in.
 
 `hardcopy --version` prints the installed version. To remove the hooks, run `hardcopy uninstall` or uninstall the plugin; recorded data stays in `~/.hardcopy/` until `hardcopy purge --all`.
 

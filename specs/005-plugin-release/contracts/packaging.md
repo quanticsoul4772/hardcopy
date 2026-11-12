@@ -9,7 +9,11 @@
 `doctor` adds one problem: "Hardcopy's hooks are registered twice: by the settings block in
 <settings file> and by the hardcopy plugin. Keep one: run hardcopy uninstall, or disable the
 plugin". The plugin counts only when it is enabled in `enabledPlugins` and recorded in Claude
-Code's `plugins\installed_plugins.json` (spec audit).
+Code's `plugins\installed_plugins.json`. When that record cannot be read or is not valid JSON,
+doctor reports it, and with the plugin enabled it reports that the hooks block was not checked
+and offers neither `install` nor `--fix` (spec audit).
+
+| `hardcopy handoff --phase-from-env` | the handoff block, with the phase read from `HARDCOPY_PHASE` | 0; 2 when the variable is unset |
 
 ## Release (tag `vX.Y.Z`)
 
