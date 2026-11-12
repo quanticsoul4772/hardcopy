@@ -137,5 +137,5 @@ committed on its own before its fix. This branch stacks on the 002 repair (PR #2
 - [x] B017 `--scope` redacted whole before splitting
 - [x] B018 `decide` and `promote` check the trail before writing; refusal tested for all four commands
 - [x] B019 A candidate session with an unreadable trail file makes the commands refuse
-- [ ] B020 Docs: time words in R1; data-model duplicate rule; FR-010 and README refusal and subfolder limit; plan tree; research row
-- [ ] B014 Full gate, independent review, `/speckit-analyze`, live check in `D:\Projects\kurodyne\hc-live`
+- [x] B020 Docs: time words in R1; data-model duplicate rule; FR-010 and README refusal and subfolder limit; plan tree; research row
+- [x] B014 Full gate, independent review, `/speckit-analyze`, live check in `D:\Projects\kurodyne\hc-live`

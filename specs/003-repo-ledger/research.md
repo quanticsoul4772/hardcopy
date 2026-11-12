@@ -39,7 +39,8 @@ signal follows FR-001 (inline code, path, identifier, a fixed list of well-known
 names, flag, version, number with a unit or beside "port"; not a bare number or plain quoted
 text); hedges are FR-003's five (no "could", "i think"); "replace X with" and "drop X" need their
 object; the reason is the earliest "because", "since" or "so that" clause, and "since" before a
-number is a time; scope holds paths and identifiers only; only a ratified entry supersedes, and a
+number, a weekday, a month, or "yesterday", "today", "then", "morning", "noon", "midnight" or
+"tonight" is a time ("since earlier" and "since last" start a reason; analyze 2026-11-12); scope holds paths and identifiers only; only a ratified entry supersedes, and a
 superseded decision stated again supersedes its replacement. After the live check: two commitment
 phrases corroborate only within one sentence (the brief is amended), and in assistant text a
 sentence naming a ledger id is skipped and double-quoted text is set aside before judging.
@@ -118,7 +119,7 @@ casual speech.
 | Constraint words anywhere (first version) | 3,550 | 300 | 0.19 | 0.13 |
 | Imperative opening or "must" (shipped) | 767 | 300 | 0.67 | 0.10 |
 | Spec audit rules (2026-11-12), same 300 labels judged again, weighted by the original strata (`fixtures detect-eval <file> --rerun`) | n/a | 300 | 0.70 | 0.10 |
-| After the 003 analyze repair (2026-11-12, commit 333375c: one-sentence corroboration, determiner and "since" rules), same labels | n/a | 300 | 0.70 | 0.10 |
+| After the 003 analyze repair (2026-11-12, commit 333375c: one-sentence corroboration and determiner rules), same labels; later reason-clause changes ("since") do not affect detection | n/a | 300 | 0.70 | 0.10 |
 
 Each fixture holds up to 150 hits and 150 non-hits, drawn with a fixed seed from about 99,000
 prose sentences; recall scales each half back to its population. The second fixture was redrawn

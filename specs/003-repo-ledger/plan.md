@@ -90,9 +90,11 @@ src/
 ├── state.rs        # snapshot items take constraints and options from detect.rs
 ├── payload.rs      # reads transcript_path
 ├── hook.rs         # prompt, tool and stop update the ledger
+├── show.rs         # session first entry and unreadable-file check, used to pick the session
 └── main.rs         # new user commands
 tests/
 ├── ledger.rs       # binary tests in temporary git repositories
+├── cli.rs          # decide, promote, now, handoff, share and unshare
 tools/fixtures/src/main.rs  # detect-sample and detect-eval for the local labeled fixture
 ```
 

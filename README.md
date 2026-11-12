@@ -142,6 +142,8 @@ Limits:
 - With the plugin, `/hardcopy:now` and `/hardcopy:handoff` run `hardcopy now` and `hardcopy handoff`.
 - NOW.md keeps the latest phase and the last recorded next task until replaced; with two sessions open in one repository, the one that wrote last decides what NOW.md shows.
 - Questions are never recorded, and a sentence with two or more debugging words ("bug", "error", "panic" and others) is skipped.
+- `now`, `handoff`, `decide` and `promote` refuse with exit 1 and change nothing when a trail file of the session they would use exists but cannot be read.
+- A session started in a subfolder of a repository whose path contains a secret-like name (stored redacted) is not found by those commands; one started at the repository root is.
 
 ## Reversion warning
 
