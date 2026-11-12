@@ -87,10 +87,11 @@ pub fn session_entries(dir: &Path, session: &str) -> Vec<Value> {
 
 /// The folder's most recent session other than `exclude`.
 ///
-/// Among sessions whose first entry's `cwd` equals `cwd`, the one whose newest trail file was
-/// modified last. Reads only the first line of each candidate's oldest file (research.md R7).
+/// Among sessions whose first entry's `cwd_key` equals `cwd_key`, the one whose newest trail file
+/// was modified last. Reads only the first line of each candidate's oldest file (research.md R7).
+/// The key, not the stored `cwd`, so two folders stored redacted alike never share state.
 #[must_use]
-pub fn previous_session(dir: &Path, cwd: &str, exclude: &str) -> Option<String> {
+pub fn previous_session(dir: &Path, cwd_key: &str, exclude: &str) -> Option<String> {
     let mut ids: Vec<String> = std::fs::read_dir(dir)
         .ok()?
         .filter_map(|e| e.ok()?.file_name().into_string().ok())
@@ -109,7 +110,7 @@ pub fn previous_session(dir: &Path, cwd: &str, exclude: &str) -> Option<String> 
             let files = crate::show::session(dir, &id)?.files;
             let first = first_line(files.first()?)?;
             let v: Value = serde_json::from_str(&first).ok()?;
-            if v["cwd"].as_str()? != cwd {
+            if v["cwd_key"].as_str()? != cwd_key {
                 return None;
             }
             let modified = std::fs::metadata(files.last()?).ok()?.modified().ok()?;

@@ -544,7 +544,7 @@ fn inject(
         "resume" => (session.to_string(), Variant::Full),
         // A new session id: the state of the session that came before it in this folder.
         "clear" | "fork" => (
-            state::previous_session(trail_dir, &entry.cwd, session)?,
+            state::previous_session(trail_dir, &entry.cwd_key, session)?,
             Variant::Full,
         ),
         _ => return None,
