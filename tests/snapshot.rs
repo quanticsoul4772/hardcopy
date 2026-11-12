@@ -129,6 +129,41 @@ fn worked(home: &Path, session: &str) {
     );
 }
 
+/// SC-001: five constraints with exact values survive compaction, even when many edited files
+/// compete for room in the snapshot.
+#[test]
+fn five_constraints_with_exact_values_survive_compaction() {
+    let home = sandbox();
+    let rules = [
+        "The timeout must be 5 seconds.",
+        "Retries must stay at 3 per request.",
+        "Never raise the pool above 16 connections.",
+        "Always pin `tokio` to 1.38.",
+        "Logs must go to C:\\work\\proj\\logs\\app.log only.",
+    ];
+    prompt(&home, "s1", &rules.join(" "));
+    for i in 0..20 {
+        edit(
+            &home,
+            "s1",
+            &format!(r"C:\work\proj\src\module_{i:02}\handler_with_a_long_name.rs"),
+            "old line",
+            "new line",
+        );
+    }
+    pre_compact(&home, "s1");
+    let block = context(&session_start(&home, "s1", "compact")).expect("block");
+    for value in [
+        "5 seconds",
+        "3 per request",
+        "16 connections",
+        "1.38",
+        "app.log",
+    ] {
+        assert!(block.contains(value), "{value} missing:\n{block}");
+    }
+}
+
 #[test]
 fn pre_compact_saves_the_snapshot_and_instructs_the_compactor() {
     let home = sandbox();
