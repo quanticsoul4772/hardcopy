@@ -1772,17 +1772,65 @@ mod ledger_commands {
                 .expect("icacls");
             assert!(ok.success());
         };
+        Ledger::new(&ledger::find_repo(&repo).expect("repo"))
+            .record(&[NewEntry {
+                kind: Kind::Decision,
+                status: Found::Proposed,
+                at: "2026-11-11T10:00:00.000Z".to_string(),
+                by: "user".to_string(),
+                text: "Maybe use `redis`.".to_string(),
+                why: None,
+                scope: Vec::new(),
+                change: false,
+            }])
+            .expect("D-001");
+        let file = |name: &str| std::fs::read_to_string(repo.join(".hardcopy").join(name)).ok();
+        let decisions = file("DECISIONS.md");
         deny(&["/deny", &format!("{user}:(R)")]);
-        let o = hc(&home, &repo, &["now"]);
+        let outs: Vec<Output> = [
+            vec!["now"],
+            vec!["decide", "Use `tokio` here."],
+            vec!["promote", "D-001"],
+            vec!["handoff", "Wrapping up"],
+        ]
+        .iter()
+        .map(|args| hc(&home, &repo, args))
+        .collect();
         deny(&["/remove:d", &user]);
-        assert_eq!(o.status.code(), Some(1));
-        assert!(
-            String::from_utf8_lossy(&o.stderr).contains("cannot read the trail"),
-            "{}",
-            String::from_utf8_lossy(&o.stderr)
-        );
-        let after = std::fs::read_to_string(repo.join(".hardcopy").join("NOW.md")).expect("NOW");
-        assert_eq!(after, before, "NOW.md left as it is");
+        for o in &outs {
+            assert_eq!(o.status.code(), Some(1));
+            assert!(
+                String::from_utf8_lossy(&o.stderr).contains("cannot read the trail"),
+                "{}",
+                String::from_utf8_lossy(&o.stderr)
+            );
+        }
+        assert_eq!(file("NOW.md"), Some(before), "NOW.md left as it is");
+        assert_eq!(file("DECISIONS.md"), decisions, "a refusal changes nothing");
+        assert_eq!(file("handoff.json"), None);
+    }
+
+    #[test]
+    fn a_session_whose_only_trail_file_cannot_be_read_makes_now_refuse() {
+        let (home, repo) = repo();
+        wrote(&home, "s1", &repo, "a.rs");
+        let only = home.join(".hardcopy").join("trail").join("s1.jsonl");
+        let user = std::env::var("USERNAME").expect("USERNAME");
+        let icacls = |args: &[&str]| {
+            assert!(
+                Command::new("icacls")
+                    .arg(&only)
+                    .args(args)
+                    .status()
+                    .expect("icacls")
+                    .success()
+            );
+        };
+        icacls(&["/deny", &format!("{user}:(R)")]);
+        let o = hc(&home, &repo, &["now"]);
+        icacls(&["/remove:d", &user]);
+        assert_eq!(o.status.code(), Some(1), "{}", out(&o));
+        assert!(String::from_utf8_lossy(&o.stderr).contains("cannot read the trail"));
     }
 
     #[test]
