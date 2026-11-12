@@ -173,4 +173,4 @@ After compaction, Hardcopy compares the compactor's summary with the snapshot an
 - A snapshot of any age may be injected; the framing line states when it was recorded.
 - The snapshot folder is already listed in the README's "What it writes" section.
 - Whether a fault message on PreCompact's standard output is shown to the user or read as compaction instructions is verified by a spike in the plan before the fault path for that hook is built.
-- Automatic compaction is verified live in this feature, since feature 001 deferred it.
+- Automatic compaction is verified live in this feature, since feature 001 deferred it. (It was not run during the feature's own quickstart; the spec audit verified it live on 2026-11-12, research.md T025.)

@@ -148,3 +148,9 @@ recorded by Hardcopy from the session of" with "5 seconds"; the `post_compact` e
 `dropped: []` because the summary kept every saved item; no error log was written. Automatic
 compaction was not run live (owner decision: it costs about a dollar or more); code and tests treat
 `trigger` `auto` like `manual`.
+
+**Spec audit live check (2026-11-12, main at dc382e3, Claude Code 2.1.322, Haiku)**: automatic
+compaction ran live by setting `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=2` on a resumed turn, which gave
+`compact_metadata.trigger: "auto"`; the trail shows `pre_compact auto`, `session_start compact`,
+`post_compact auto`, and the injected block held the constraints and the option. The same check
+found the snapshot missing the plain-worded serde option on main, which this repair fixes.
