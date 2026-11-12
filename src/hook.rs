@@ -806,6 +806,36 @@ mod tests {
         assert!(!Fault::TrailRead(io()).loses_event());
     }
 
+    /// Spec FR-010 (analyze 2026-11-12): N in the truncation marker counts bytes of the original
+    /// text not shown, not bytes of the redacted text.
+    #[test]
+    fn the_truncation_marker_counts_original_bytes_not_shown() {
+        // Built at run time so the source holds no secret-shaped string (no_secrets.rs).
+        let key = format!("AKIA{}", "IOSFODNN7EXAMPLE");
+        // Secrets only in the middle, which is cut out; redaction shortens each (20 to 14 bytes).
+        let middle = format!(" {key}").repeat(200);
+        let raw = format!("{}{middle}{}", "a".repeat(MAX_TEXT), "b".repeat(MAX_TEXT));
+        let mut n = 0;
+        let t = store(&raw, &mut n);
+        assert!(t.truncated);
+        let start = t.text.find("\n[hardcopy: ").expect("marker");
+        let end = t.text[start..]
+            .find(" bytes removed]\n")
+            .expect("marker end")
+            + start;
+        let removed: usize = t.text[start + "\n[hardcopy: ".len()..end]
+            .parse()
+            .expect("N");
+        let shown = t.text.len() - (end + " bytes removed]\n".len() - start);
+        // Nothing redacted is shown, so shown bytes are original bytes.
+        assert!(
+            !t.text.contains("[REDACTED:"),
+            "{}",
+            &t.text[start - 20..end + 20]
+        );
+        assert_eq!(removed, raw.len() - shown);
+    }
+
     #[test]
     fn forward_slash_paths_stay_readable_and_match_backslash_paths() {
         let mut n = 0;
