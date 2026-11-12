@@ -553,12 +553,12 @@ fn handoff(phase: Option<&str>) -> ExitCode {
         list(&|e| e.status == ledger::Status::Proposed),
         list(&|e| e.kind == "constraint" && e.status == ledger::Status::Ratified),
     );
-    let saved = Handoff {
-        v: 1,
-        at: input.at.clone(),
-        phase: phase.map(|p| redact::redact(p).text),
-        block: redact::redact(&block).text,
-    };
+    let saved = Handoff::new_keeping_phase(
+        led.handoff().as_ref(),
+        input.at.clone(),
+        phase.map(|p| redact::redact(p).text),
+        redact::redact(&block).text,
+    );
     if let Err(e) = led
         .save_handoff(&saved)
         .and_then(|()| led.write_now(&input).map(drop))

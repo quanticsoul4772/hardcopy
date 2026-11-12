@@ -150,7 +150,38 @@ pub struct Handoff {
     pub v: u32,
     pub at: String,
     pub phase: Option<String>,
+    /// When the phase was set, when it is older than this handoff.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase_at: Option<String>,
     pub block: String,
+}
+
+impl Handoff {
+    /// A new handoff; with no phase given it keeps the previous handoff's phase and the time it
+    /// was set, because the latest phase stays until replaced (spec FR-007, Clarifications).
+    #[must_use]
+    pub fn new_keeping_phase(
+        previous: Option<&Self>,
+        at: String,
+        phase: Option<String>,
+        block: String,
+    ) -> Self {
+        let (phase, phase_at) = match (phase, previous) {
+            (Some(p), _) => (Some(p), None),
+            (None, Some(prev)) if prev.phase.is_some() => (
+                prev.phase.clone(),
+                Some(prev.phase_at.clone().unwrap_or_else(|| prev.at.clone())),
+            ),
+            _ => (None, None),
+        };
+        Self {
+            v: 1,
+            at,
+            phase,
+            phase_at,
+            block,
+        }
+    }
 }
 
 /// One repository's `.hardcopy/` folder.
@@ -393,6 +424,19 @@ impl Ledger {
     pub fn write_now(&self, input: &NowInput) -> io::Result<String> {
         self.locked(|| {
             let entries = parse_entries(&read_or_empty(&self.file("DECISIONS.md"))?);
+            // A session that recorded no next task keeps the last one (spec FR-007, audit).
+            let kept;
+            let input = if input.next.is_none()
+                && let Some(next) = previous_next(&read_or_empty(&self.file("NOW.md"))?)
+            {
+                kept = NowInput {
+                    next: Some(next),
+                    ..input.clone()
+                };
+                &kept
+            } else {
+                input
+            };
             let text = render_now(input, &entries, self.handoff().as_ref());
             std::fs::write(self.file("NOW.md"), &text)?;
             Ok(text)
@@ -568,6 +612,16 @@ fn take_block(text: &mut String, id: u32) -> Option<String> {
     Some(block)
 }
 
+/// The next task an existing NOW.md shows, if it shows one.
+fn previous_next(now: &str) -> Option<String> {
+    let mut lines = now
+        .lines()
+        .skip_while(|l| l.trim() != "## Next task")
+        .skip(1);
+    let task = lines.next()?.strip_prefix("- ")?;
+    (task != "none recorded").then(|| task.to_string())
+}
+
 /// NOW.md: header, next task, constraints in force (newest first), files in flight, phase and
 /// the latest handoff, within [`MAX_NOW_LINES`].
 #[must_use]
@@ -604,7 +658,10 @@ pub fn render_now(input: &NowInput, entries: &[Entry], handoff: Option<&Handoff>
             tail.extend([
                 String::new(),
                 "## Phase".to_string(),
-                format!("{phase} (set {})", local(&h.at)),
+                format!(
+                    "{phase} (set {})",
+                    local(h.phase_at.as_deref().unwrap_or(&h.at))
+                ),
             ]);
         }
         tail.extend([String::new(), format!("## Handoff ({})", local(&h.at))]);
@@ -963,6 +1020,46 @@ mod tests {
             std::fs::read_to_string(root.join(".hardcopy").join("NOW.md")).expect("file"),
             text
         );
+    }
+
+    #[test]
+    fn a_session_with_no_next_task_keeps_the_last_one_recorded() {
+        let (_, ledger) = repo();
+        let mut input = NowInput {
+            at: "2026-11-11T14:05:00.000Z".to_string(),
+            session: "s1".to_string(),
+            next: Some("write the tests (from your prompt at 14:04)".to_string()),
+            files: Vec::new(),
+        };
+        ledger.write_now(&input).expect("now");
+        input.session = "s2".to_string();
+        input.next = None;
+        let text = ledger.write_now(&input).expect("now");
+        assert!(
+            text.contains("- write the tests (from your prompt at 14:04)"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_handoff_without_a_phase_keeps_the_latest_phase_and_its_time() {
+        let (_, ledger) = repo();
+        let first = Handoff {
+            v: 1,
+            at: "2026-11-11T14:00:00.000Z".to_string(),
+            phase: Some("Building the queue".to_string()),
+            phase_at: None,
+            block: "b1".to_string(),
+        };
+        ledger.save_handoff(&first).expect("save");
+        let next = Handoff::new_keeping_phase(
+            ledger.handoff().as_ref(),
+            "2026-11-11T15:00:00.000Z".to_string(),
+            None,
+            "b2".to_string(),
+        );
+        assert_eq!(next.phase.as_deref(), Some("Building the queue"));
+        assert_eq!(next.phase_at.as_deref(), Some("2026-11-11T14:00:00.000Z"));
     }
 
     #[test]
