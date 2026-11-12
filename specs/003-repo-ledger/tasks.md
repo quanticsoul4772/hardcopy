@@ -108,4 +108,8 @@ change started with a failing test or changed a test that encoded a replaced rul
 - [x] A008 Precision and recall judged again on the labeled sample: 0.70 and 0.10
   (`fixtures detect-eval <file> --rerun`)
 - [x] A009 Tests: recorded prompt payload, instruction-like text, hooks' ledger write locations
-- [ ] A010 Full gate and the live quickstart on this branch's build, then the PR
+- [x] A010 Full gate and the live quickstart on this branch's build (real headless Haiku sessions,
+  Claude Code 2.1.322): install, decisions recorded, NOW.md and the commands, sharing, and repair
+  checks a to h pass; the live check found assistant echoes recorded as decisions and unrelated
+  sentences corroborating each other, fixed test first with tests from the live sentences (not
+  run live again)
