@@ -1232,6 +1232,15 @@ mod doctor_and_uninstall {
         std::fs::write(&i.user, v.to_string()).expect("write");
         let r = doctor::check(&i);
         assert!(r.text().contains("registered twice"), "{}", r.text());
+        // Uninstall refuses mixed groups, so the advice is the hand fix (analyze 2026-11-12).
+        let twice = r
+            .text()
+            .lines()
+            .find(|l| l.contains("registered twice"))
+            .unwrap_or_default()
+            .to_string();
+        assert!(!twice.contains("run hardcopy uninstall"), "{twice}");
+        assert!(twice.contains("by hand"), "{twice}");
     }
 
     #[test]
