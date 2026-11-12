@@ -172,7 +172,7 @@ committed on its own before its fix.
 - [x] B001 Scrub the real-summary fixture's paths and session id; record its named exception
 - [x] B002 Budget keeps each section's newest item past the target, up to the 800-token cap
 - [x] B003 Rejected only when "not" or "rather than" negates the option
-- [ ] B004 Only an unparsable snapshot is renamed `.corrupt`; other read errors are faults
+- [x] B004 Only an unparsable snapshot is renamed `.corrupt`; other read errors are faults
 - [ ] B005 Snapshot stores every item within its cap; budget at render time
 - [ ] B006 `purge --dir` and `purge --session` remove `.corrupt` and `.tmp` snapshot files
 - [ ] B007 PreCompact sets a corrupt snapshot aside with a fault before writing

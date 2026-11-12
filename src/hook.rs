@@ -559,8 +559,7 @@ fn inject(
         .unwrap_or_default()
         .to_string();
     let snap = snapshot::read(&data.join("snapshot"), &entry.cwd_key).unwrap_or_else(|e| {
-        ctx.fault(Event::SessionStart.trail_name(), &Fault::SnapshotRead(e));
-        let _ = snapshot::quarantine(&data.join("snapshot"), &entry.cwd_key);
+        snapshot_read_fault(ctx, Event::SessionStart, data, &entry.cwd_key, e);
         None
     });
     let (items, when) = match snap {
@@ -568,6 +567,22 @@ fn inject(
         _ => (state::from_entries(&entries), last),
     };
     (!items.is_empty()).then(|| budget::render(&items, &feed, &when, variant))
+}
+
+/// Shows and logs a snapshot read fault; only a corrupt snapshot is set aside as `.corrupt`, so a
+/// file another process holds stays in place (analyze decision).
+fn snapshot_read_fault(
+    ctx: &mut Ctx,
+    event: Event,
+    data: &Path,
+    cwd_key: &str,
+    e: snapshot::ReadError,
+) {
+    let corrupt = e.is_corrupt();
+    ctx.fault(event.trail_name(), &Fault::SnapshotRead(e.into_message()));
+    if corrupt {
+        let _ = snapshot::quarantine(&data.join("snapshot"), cwd_key);
+    }
 }
 
 /// The saved constraints and options the compaction summary did not keep, when this session
@@ -581,8 +596,7 @@ fn dropped_items(
 ) -> Option<Vec<Dropped>> {
     match snapshot::read(&data.join("snapshot"), cwd_key) {
         Err(e) => {
-            ctx.fault(Event::PostCompact.trail_name(), &Fault::SnapshotRead(e));
-            let _ = snapshot::quarantine(&data.join("snapshot"), cwd_key);
+            snapshot_read_fault(ctx, Event::PostCompact, data, cwd_key, e);
             None
         }
         Ok(Some(s)) if s.session == session => Some(

@@ -65,21 +65,55 @@ pub fn quarantine(dir: &Path, cwd_key: &str) -> io::Result<()> {
     )
 }
 
+/// Why a snapshot could not be used: only a corrupt one is set aside (analyze decision).
+#[derive(Debug)]
+pub enum ReadError {
+    /// The file could not be read, for example while another process holds it.
+    Unreadable(String),
+    /// The file was read but does not parse or has an unknown version.
+    Corrupt(String),
+}
+
+impl ReadError {
+    #[must_use]
+    pub const fn is_corrupt(&self) -> bool {
+        matches!(self, Self::Corrupt(_))
+    }
+
+    #[must_use]
+    pub fn into_message(self) -> String {
+        match self {
+            Self::Unreadable(m) | Self::Corrupt(m) => m,
+        }
+    }
+}
+
 /// The folder's snapshot, `None` when there is none.
 ///
 /// # Errors
-/// Fails with a message when the file cannot be read, does not parse, or has an unknown version.
-pub fn read(dir: &Path, cwd_key: &str) -> Result<Option<Snapshot>, String> {
+/// [`ReadError::Unreadable`] when the file cannot be read; [`ReadError::Corrupt`] when it does
+/// not parse or has an unknown version.
+pub fn read(dir: &Path, cwd_key: &str) -> Result<Option<Snapshot>, ReadError> {
     let p = path(dir, cwd_key);
     let bytes = match std::fs::read(&p) {
         Ok(b) => b,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(format!("cannot read {} ({e})", p.display())),
+        Err(e) => {
+            return Err(ReadError::Unreadable(format!(
+                "cannot read {} ({e})",
+                p.display()
+            )));
+        }
     };
-    let snap: Snapshot = serde_json::from_slice(&bytes)
-        .map_err(|e| format!("{} is not a valid snapshot ({e})", p.display()))?;
+    let snap: Snapshot = serde_json::from_slice(&bytes).map_err(|e| {
+        ReadError::Corrupt(format!("{} is not a valid snapshot ({e})", p.display()))
+    })?;
     if snap.v != VERSION {
-        return Err(format!("{} has unknown version {}", p.display(), snap.v));
+        return Err(ReadError::Corrupt(format!(
+            "{} has unknown version {}",
+            p.display(),
+            snap.v
+        )));
     }
     Ok(Some(snap))
 }
@@ -142,13 +176,13 @@ mod tests {
     fn a_corrupt_or_unknown_version_snapshot_is_an_error() {
         let dir = temp_dir();
         std::fs::write(dir.join("bad.json"), "{ not json").expect("write");
-        assert!(read(&dir, "bad").is_err());
+        assert!(read(&dir, "bad").is_err_and(|e| e.is_corrupt()));
         std::fs::write(
             dir.join("future.json"),
             r#"{"v":9,"written":"t","session":"s","cwd":"c","items":[]}"#,
         )
         .expect("write");
-        assert!(read(&dir, "future").is_err());
+        assert!(read(&dir, "future").is_err_and(|e| e.is_corrupt()));
     }
 
     #[test]
