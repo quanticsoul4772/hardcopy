@@ -230,10 +230,8 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
     }
     out.extend(reverted.into_iter().rev());
     out.extend(files.into_iter().rev().map(|(_, item)| item));
-    if let Some((next, captured_as)) = next_task(latest_reply.as_ref(), latest_prompt.as_ref())
-        && !sentences
-            .iter()
-            .any(|i| i.text.strip_prefix("Proposed: ").unwrap_or(&i.text) == captured_as)
+    if let Some((next, whole)) = next_task(latest_reply.as_ref(), latest_prompt.as_ref())
+        && !sentences.iter().any(|i| same_task(&i.text, &whole))
     {
         out.push(next);
     }
@@ -315,8 +313,8 @@ fn open_checkbox(line: &str) -> Option<&str> {
 }
 
 /// The last unchecked checkbox in the latest reply, otherwise the first sentence of the first
-/// line of the latest prompt, at most [`MAX_NEXT`] characters; with the text the same sentence
-/// has as a captured constraint or option, for the repeat check (analyze decision).
+/// line of the latest prompt, at most [`MAX_NEXT`] characters; with its whole, uncut text for the
+/// repeat check (analyze decision).
 fn next_task(
     reply: Option<&(String, String)>,
     prompt: Option<&(String, String)>,
@@ -325,14 +323,43 @@ fn next_task(
         let open = text.lines().rev().find_map(open_checkbox);
         if let Some(task) = open.filter(|t| !t.is_empty()) {
             let item = Item::new(Kind::Next, cap_next(task), Source::Reply, ts);
-            return Some((item, cap(task)));
+            return Some((item, task.to_string()));
         }
     }
     let (text, ts) = prompt?;
     let first = text.lines().map(str::trim).find(|l| !l.is_empty())?;
     let sentence = sentences(first).into_iter().next()?;
     let item = Item::new(Kind::Next, cap_next(&sentence), Source::Prompt, ts);
-    Some((item, without_list_marker(&cap(&sentence))))
+    Some((item, sentence))
+}
+
+/// Whether a captured item and the next task say the same thing (analyze decision): both lose a
+/// `Proposed: ` prefix, a list marker (`1) ` included), a checkbox, surrounding spaces and a
+/// trailing cut marker, and then one starts with the other, since each is cut at its own length.
+fn same_task(captured: &str, task: &str) -> bool {
+    fn key(s: &str) -> &str {
+        let s = s.trim();
+        let s = s.strip_prefix("Proposed: ").unwrap_or(s).trim_start();
+        let digits = s.len() - s.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        let s = ["- ", "* ", "+ "]
+            .iter()
+            .find_map(|m| s.strip_prefix(m))
+            .or_else(|| {
+                (digits > 0)
+                    .then(|| &s[digits..])
+                    .and_then(|r| r.strip_prefix(". ").or_else(|| r.strip_prefix(") ")))
+            })
+            .unwrap_or(s)
+            .trim_start();
+        let s = ["[ ]", "[x]", "[X]"]
+            .iter()
+            .find_map(|b| s.strip_prefix(b))
+            .unwrap_or(s);
+        s.trim().trim_end_matches('…').trim_end()
+    }
+    let (a, b) = (key(captured), key(task));
+    let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };
+    !short.is_empty() && long.starts_with(short)
 }
 
 /// At most [`MAX_NEXT`] characters, cut on a character boundary with a marker; every next task,
