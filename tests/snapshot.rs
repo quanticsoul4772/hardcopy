@@ -559,6 +559,75 @@ fn an_unreadable_snapshot_at_post_compact_is_shown_logged_and_recorded_without_d
     assert!(log.contains("snapshot unreadable"), "{log}");
 }
 
+/// Constitution VIII (spec audit): the dropped check on a real compactor summary. The fixture was
+/// recorded from a session of invented test content only, so its summary text is kept whole.
+#[test]
+fn a_real_compaction_summary_keeps_what_it_restates_and_drops_the_rest() {
+    let home = sandbox();
+    let payload: Value = serde_json::from_slice(
+        &std::fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/payloads/post-compact-real-summary.json"),
+        )
+        .expect("fixture"),
+    )
+    .expect("json");
+    let session = payload["session_id"].as_str().expect("session").to_string();
+    let cwd = payload["cwd"].as_str().expect("cwd").to_string();
+    let notes = format!(r"{cwd}\notes.txt");
+    // What the recorded session's hooks saw, plus one prompt the compactor never received.
+    run(
+        &home,
+        "prompt",
+        &json!({"session_id": session, "cwd": cwd,
+        "prompt": "The timeout must be 5 seconds. Never add new dependencies. We chose serde over miniserde. Use the Write tool to create notes.txt containing hi. Reply ok."}),
+    );
+    run(
+        &home,
+        "tool",
+        &json!({"session_id": session, "cwd": cwd, "tool_name": "Write",
+        "tool_input": {"file_path": notes, "content": "hi"}}),
+    );
+    run(
+        &home,
+        "prompt",
+        &json!({"session_id": session, "cwd": cwd,
+        "prompt": "Always run the formatter before a commit."}),
+    );
+    run(
+        &home,
+        "pre-compact",
+        &json!({"session_id": session, "cwd": cwd, "trigger": "manual"}),
+    );
+    run(&home, "post-compact", &payload);
+
+    let trail = home
+        .join(".hardcopy")
+        .join("trail")
+        .join(format!("{session}.jsonl"));
+    let last: Value = std::fs::read_to_string(trail)
+        .expect("trail")
+        .lines()
+        .rev()
+        .find_map(|l| {
+            serde_json::from_str::<Value>(l)
+                .ok()
+                .filter(|v| v["event"] == "post_compact")
+        })
+        .expect("post_compact entry");
+    let dropped: Vec<&str> = last["dropped"]
+        .as_array()
+        .expect("dropped list")
+        .iter()
+        .filter_map(|d| d["text"].as_str())
+        .collect();
+    assert_eq!(
+        dropped,
+        ["Always run the formatter before a commit."],
+        "{dropped:?}"
+    );
+}
+
 #[test]
 fn the_recorded_post_compact_fixture_runs_without_a_fault() {
     let home = sandbox();
