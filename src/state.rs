@@ -322,6 +322,30 @@ fn reason(text: &str) -> Option<String> {
     (!r.is_empty()).then(|| r.to_string())
 }
 
+/// `text` without a leading Markdown list marker (`- `, `* `, `+ `, `1. `); a "Proposed: "
+/// prefix stays in front (spec audit).
+fn without_list_marker(text: &str) -> String {
+    let (prefix, rest) = text
+        .strip_prefix("Proposed: ")
+        .map_or(("", text), |r| ("Proposed: ", r));
+    let trimmed = rest.trim_start();
+    let digits = trimmed.len()
+        - trimmed
+            .trim_start_matches(|c: char| c.is_ascii_digit())
+            .len();
+    let body = trimmed
+        .strip_prefix("- ")
+        .or_else(|| trimmed.strip_prefix("* "))
+        .or_else(|| trimmed.strip_prefix("+ "))
+        .or_else(|| {
+            (digits > 0)
+                .then(|| &trimmed[digits..])
+                .and_then(|r| r.strip_prefix(". "))
+        })
+        .unwrap_or(rest);
+    format!("{prefix}{body}")
+}
+
 /// Constraints and options in `text`, in sentence order: the decision detector's (feature 003
 /// research.md R5; a proposed entry is marked) and, for sentences it does not take, this feature's
 /// keyword pass (spec FR-003, audit decision).
@@ -347,7 +371,7 @@ fn keyword_items(text: &str, source: Source, ts: &str) -> Vec<Item> {
         } else {
             continue;
         };
-        let mut item = Item::new(kind, shown, source, ts);
+        let mut item = Item::new(kind, without_list_marker(&shown), source, ts);
         if kind == Kind::Chosen {
             if is_rejected(&lower) {
                 item.kind = Kind::Rejected;

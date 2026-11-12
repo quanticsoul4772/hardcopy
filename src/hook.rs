@@ -535,9 +535,18 @@ fn dropped_items(
 /// Builds the session's items, saves the folder's snapshot and prepares the instruction block.
 /// A failed save is shown and logged; the instruction block is still printed.
 fn save_snapshot(ctx: &mut Ctx, data: &Path, trail_dir: &Path, session: &str, entry: &Entry) {
-    // An empty working state still replaces the folder's snapshot, so no other session's state
-    // is injected later (spec edge case, audit decision).
+    // An empty working state is written only over this session's own snapshot or none: a
+    // compaction can still fail after PreCompact, and another session's state must survive it
+    // (spec edge case, audit decisions).
     let items = state::from_entries(&state::session_entries(trail_dir, session));
+    if items.is_empty()
+        && snapshot::read(&data.join("snapshot"), &entry.cwd_key)
+            .ok()
+            .flatten()
+            .is_some_and(|s| s.session != session)
+    {
+        return;
+    }
     let written = time::now().unwrap_or_default();
     let snap = Snapshot::new(session, &entry.cwd, &written, &items);
     if let Err(e) = snapshot::write(&data.join("snapshot"), &entry.cwd_key, &snap) {

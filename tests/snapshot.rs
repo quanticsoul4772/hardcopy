@@ -171,20 +171,41 @@ fn pre_compact_saves_the_snapshot_and_instructs_the_compactor() {
 }
 
 #[test]
-fn an_empty_session_replaces_the_snapshot_with_an_empty_one_and_prints_nothing() {
+fn an_empty_session_writes_an_empty_snapshot_but_never_over_another_sessions() {
+    let read = |home: &Path| -> Value {
+        serde_json::from_str(&std::fs::read_to_string(snapshot_path(home)).expect("snapshot"))
+            .expect("json")
+    };
+    // No snapshot yet: the empty one is written, and nothing is printed.
+    let home = sandbox();
+    let out = pre_compact(&home, "empty");
+    assert!(stdout(&out).trim().is_empty(), "{}", stdout(&out));
+    assert_eq!(read(&home)["items"].as_array().map(Vec::len), Some(0));
+    // Another session's snapshot stays: a compaction that then fails must not lose it.
     let home = sandbox();
     worked(&home, "s1");
     pre_compact(&home, "s1");
-    let out = pre_compact(&home, "empty");
-    assert!(stdout(&out).trim().is_empty(), "{}", stdout(&out));
-    let snap: Value =
-        serde_json::from_str(&std::fs::read_to_string(snapshot_path(&home)).expect("snapshot"))
-            .expect("json");
-    assert_eq!(
-        snap["session"], "empty",
-        "the other session's snapshot is replaced"
+    pre_compact(&home, "empty");
+    let snap = read(&home);
+    assert_eq!(snap["session"], "s1", "{snap}");
+    assert!(snap["items"].as_array().is_some_and(|a| !a.is_empty()));
+}
+
+#[test]
+fn a_list_marker_is_not_part_of_a_captured_sentence() {
+    let home = sandbox();
+    reply(
+        &home,
+        "s1",
+        "Plan:\n- Never touch `src/lib.rs`.\n* We chose serde over miniserde.",
     );
-    assert_eq!(snap["items"].as_array().map(Vec::len), Some(0));
+    pre_compact(&home, "s1");
+    let snap = std::fs::read_to_string(snapshot_path(&home)).expect("snapshot");
+    assert!(snap.contains("\"Never touch `src/lib.rs`.\""), "{snap}");
+    assert!(
+        snap.contains("\"We chose serde over miniserde.\""),
+        "{snap}"
+    );
 }
 
 #[test]

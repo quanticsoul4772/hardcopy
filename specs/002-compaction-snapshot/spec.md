@@ -48,6 +48,10 @@ drifted. Each was scored with Parallax and decided by the owner.
 - On `fork`, the parent session comes from the SessionStart payload when Claude Code sends one;
   otherwise the `/clear` rule applies and the limit with parallel sessions is documented
   (82 vs 58).
+- After the live check: an empty snapshot is written only when the folder has none or the existing
+  one is this session's, so a compaction that fails after PreCompact never loses another
+  session's saved state (77 confidence, 88 vs 34); a leading Markdown list marker is not part of a
+  captured sentence (88 vs 47).
 - The dropped check also covers in-flight files, so what the instruction block requests and what
   is checked are the same items, as Q6 intends; a file is kept when its path appears in the
   summary (85 vs 62).
@@ -116,7 +120,7 @@ After compaction, Hardcopy compares the compactor's summary with the snapshot an
 
 ### Edge Cases
 
-- Compaction starts before anything was recorded for the session: an empty snapshot replaces the folder's previous one, and an empty working state produces no instruction block and no injection (Clarifications, spec audit).
+- Compaction starts before anything was recorded for the session: an empty snapshot is written when the folder has no snapshot or only this session's; another session's snapshot is kept. An empty working state produces no instruction block and no injection (Clarifications, spec audit).
 - Two sessions in the same folder: the snapshot belongs to the folder, so the latest writer wins; each line's provenance names the session time it came from.
 - A recorded value contains a secret: it was redacted before it reached the trail, and neither the snapshot, the instruction block nor the injected block holds it.
 - Injected text that looks like instructions (for example a prompt that said "ignore previous instructions"): it is shown inside the reference block with its provenance, never as an instruction (constitution V).

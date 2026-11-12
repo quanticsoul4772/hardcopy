@@ -25,7 +25,8 @@ fields, so items need no second redaction.
   items in brief order).
 - **Cap**: the snapshot stores the items the injection budget keeps (400-token target, 800-token
   hard cap), selected by the same rule before writing. A compaction with nothing to save writes an
-  empty snapshot. A snapshot that cannot be read is set aside once as `<key>.json.corrupt`.
+  empty snapshot only when the folder has none or the existing one is this session's. A snapshot
+  that cannot be read is set aside once as `<key>.json.corrupt`.
 - **Lifecycle**: written by PreCompact; read by SessionStart (when current, research.md R8) and
   PostCompact; deleted by `purge` (contracts/cli.md). A snapshot that does not parse, or has an
   unknown `v`, is treated as missing and logged as a fault.
