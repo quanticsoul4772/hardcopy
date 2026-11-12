@@ -116,6 +116,60 @@ fn end_turn(home: &Path) {
 }
 
 #[test]
+fn show_says_one_line_in_the_singular() {
+    let home = temp();
+    remove_retries(&home);
+    run(
+        &home,
+        "guard",
+        &edit("guard-edit", SESSION, FILE, "x", "    retries = 3"),
+    );
+    let show = Command::new(env!("CARGO_BIN_EXE_hardcopy"))
+        .args(["show", SESSION])
+        .env("USERPROFILE", &home)
+        .output()
+        .expect("show");
+    let listed = String::from_utf8_lossy(&show.stdout);
+    assert!(listed.contains("guard  1 line back in"), "{listed}");
+}
+
+#[test]
+fn an_unreadable_trail_is_a_visible_fault_and_never_blocks() {
+    let home = temp();
+    remove_retries(&home);
+    let file = home
+        .join(".hardcopy/trail")
+        .join(format!("{SESSION}.jsonl"));
+    // Everyone's SID, so no account-name lookup is needed.
+    let deny = |action: &str| {
+        let status = Command::new("icacls")
+            .arg(&file)
+            .args(if action == "/deny" {
+                [action, "*S-1-1-0:(R)"]
+            } else {
+                [action, "*S-1-1-0"]
+            })
+            .output()
+            .expect("icacls");
+        assert!(status.status.success(), "{status:?}");
+    };
+    deny("/deny");
+    let out = run(
+        &home,
+        "guard",
+        &edit("guard-edit", SESSION, FILE, "x", "    retries = 3"),
+    );
+    deny("/remove:d");
+    let v: Value = serde_json::from_slice(&out.stdout).expect("json");
+    assert!(
+        v["systemMessage"]
+            .as_str()
+            .is_some_and(|m| m.contains("trail not readable")),
+        "{v}"
+    );
+}
+
+#[test]
 fn a_move_within_the_same_turn_does_not_warn() {
     let home = temp();
     remove_retries_same_turn(&home);

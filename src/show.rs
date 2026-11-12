@@ -161,8 +161,13 @@ fn summary(e: &Value) -> String {
         }
         "pre_compact" => s(&e["trigger"]),
         "guard" => format!(
-            "{} lines back in {} (removed {})",
+            "{} {} back in {} (removed {})",
             e["warning"]["lines"],
+            if e["warning"]["lines"] == 1 {
+                "line"
+            } else {
+                "lines"
+            },
             s(&e["warning"]["path"]),
             local(&s(&e["warning"]["removed_at"]))
         ),

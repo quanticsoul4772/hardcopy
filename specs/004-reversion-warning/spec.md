@@ -144,5 +144,6 @@ If Hardcopy cannot read the session's record or the payload is malformed, the ed
 
 - The session's record of completed Edit calls from feature 001 (per-line fingerprints of old and new text, the normalized path and time) is the only source of removals; no new data is captured.
 - Feature 001's fingerprint ignores trailing whitespace and line endings; indentation changes make a different line.
+- Claude Code fires PostToolUse only for an Edit or Write that succeeded, so a failed edit records no removal. This is not checked against a recorded payload of a failed call; it is stated as an assumption (spec audit 2026-11-12).
 - The cross-session guard that matches ratified DECISIONS.md scopes is the paid tier and out of scope (brief section 5).
 - The warning reaches the agent through the PreToolUse hook's reference context output. No earlier feature has confirmed that the model sees PreToolUse context on Windows; planning confirms it with a live spike before building.

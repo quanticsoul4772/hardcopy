@@ -84,6 +84,22 @@ recorded Edit and Write payloads from `tests/fixtures/payloads/`, changing only 
 
 ---
 
+## Phase 7: Spec Audit 2026-11-12
+
+Decisions are recorded in spec.md Clarifications, "Spec audit 2026-11-12". Each fix is test first.
+
+- [x] T022 [US1] Read the edited file, hash its lines and warn only for returning lines it does not already hold, in `src/hook.rs`; test `a_line_already_on_disk_does_not_warn` in `tests/guard.rs` (FR-005)
+- [x] T023 [US2] A move within the same turn does not warn (`revert::moved`); test `a_move_within_the_same_turn_does_not_warn` (FR-004)
+- [x] T024 [US2] Record warned fingerprints in `warning.warned` and drop them from standing removals, so a retried edit warns once; test `a_failed_edit_retried_warns_only_once` (FR-004)
+- [x] T025 [US1] Dated framing line, a removal time on each quoted line, indentation kept, in `src/revert.rs`; test `the_warning_is_dated_and_each_line_carries_its_removal_time_and_indentation` (FR-004)
+- [x] T026 [US3] A missing `tool_name`, `old_string`, `new_string` or `content` is a fault, never a warning; test `a_payload_missing_its_text_field_is_a_fault_and_never_a_warning` (FR-007)
+- [x] T027 [US3] Automated test for an unreadable trail: `an_unreadable_trail_is_a_visible_fault_and_never_blocks` (US3 scenario 2)
+- [x] T028 [US1] `hardcopy show` says "1 line" for one line in `src/show.rs`; test `show_says_one_line_in_the_singular`
+- [x] T029 README, data-model.md, contracts/hook-io.md and the spec's Assumptions updated: rotation window, cost growth, the file read, the `warned` field, the warning text, the failed-edit assumption
+- [ ] T030 Full gate, then `quickstart.md` live in an isolated profile under `D:\hc-verify\r004` (bills the owner's login; approved)
+
+---
+
 ## Dependencies
 
 - Phase 2 before all stories; T006 before T010.
