@@ -1730,6 +1730,58 @@ mod ledger_commands {
         );
     }
 
+    /// Records a Write by session `session` in folder `cwd` through the `tool` hook.
+    fn wrote(home: &Path, session: &str, cwd: &Path, file: &str) {
+        use std::io::Write;
+        let payload = serde_json::json!({
+            "session_id": session, "cwd": cwd.display().to_string(),
+            "hook_event_name": "PostToolUse", "tool_name": "Write",
+            "tool_input": {"file_path": cwd.join(file).display().to_string(), "content": "x"}
+        });
+        let mut child = Command::new(env!("CARGO_BIN_EXE_hardcopy"))
+            .arg("tool")
+            .env("USERPROFILE", home)
+            .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .expect("tool hook");
+        child
+            .stdin
+            .take()
+            .expect("stdin")
+            .write_all(payload.to_string().as_bytes())
+            .expect("payload");
+        assert!(child.wait().expect("wait").success());
+    }
+
+    #[test]
+    fn ledger_commands_find_the_repositorys_latest_session() {
+        // Root session in a repository whose path is stored redacted.
+        let home = sandbox();
+        let repo = home.join(format!("AKIA{}", "IOSFODNN7EXAMPLE"));
+        std::fs::create_dir_all(&repo).expect("repo");
+        let ok = Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&repo)
+            .status()
+            .expect("git");
+        assert!(ok.success());
+        wrote(&home, "s-root", &repo, "a.rs");
+        let now = out(&hc(&home, &repo, &["now"]));
+        assert!(now.contains("hardcopy show s-root"), "redacted root: {now}");
+        // A session started in a subfolder, newer, wins.
+        let sub = repo.join("sub");
+        std::fs::create_dir_all(&sub).expect("sub");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        wrote(&home, "s-sub", &sub, "b.rs");
+        let now = out(&hc(&home, &repo, &["now"]));
+        assert!(
+            now.contains("hardcopy show s-sub"),
+            "newest, in a subfolder: {now}"
+        );
+    }
+
     #[test]
     fn now_and_handoff_print_and_write_now_md() {
         let (home, repo) = repo();
