@@ -732,3 +732,29 @@ fn a_junction_to_a_secret_named_folder_stores_the_target_redacted() {
     );
     assert!(text.contains("[REDACTED:"), "{text}");
 }
+
+/// Spec 001 FR-011 (analyze 2026-11-12): a session belongs to its folder by `cwd_key`. Two folders
+/// whose names redact to the same marker store the same `cwd`, so `/clear` in one must not inject
+/// the other's working state.
+#[test]
+fn clear_never_injects_another_folders_state_when_both_are_stored_redacted() {
+    let home = sandbox();
+    // Built from parts so the source holds no secret-shaped string.
+    let a = home.join(format!("{}{}", "Build7xQ2mZ9", "pL4rT8vW1nK3jH6"));
+    let b = home.join(format!("{}{}", "Zeta9kR3vQ7m", "Lw2xT5nB8pJ4sD1"));
+    std::fs::create_dir_all(&a).expect("a");
+    std::fs::create_dir_all(&b).expect("b");
+    let prompt = serde_json::json!({"session_id": "in-a", "cwd": a.display().to_string(),
+        "hook_event_name": "UserPromptSubmit", "prompt": "Never use unsafe code."});
+    run(&home, "prompt", prompt.to_string().as_bytes());
+    let stored = std::fs::read_to_string(trail_dir(&home).join("in-a.jsonl")).expect("trail");
+    assert!(stored.contains("[REDACTED:"), "{stored}");
+    let clear = serde_json::json!({"session_id": "in-b", "cwd": b.display().to_string(),
+        "hook_event_name": "SessionStart", "source": "clear"});
+    let out = run(&home, "session-start", clear.to_string().as_bytes());
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        !text.contains("unsafe"),
+        "folder A's state reached folder B: {text}"
+    );
+}
