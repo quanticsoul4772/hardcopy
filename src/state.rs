@@ -415,7 +415,13 @@ fn without_list_marker(text: &str) -> String {
                 .then(|| &trimmed[digits..])
                 .and_then(|r| r.strip_prefix(". "))
         })
-        .unwrap_or(rest);
+        // A task-list checkbox after the marker is not part of the sentence (analyze decision).
+        .map_or(rest, |b| {
+            ["[ ] ", "[x] ", "[X] "]
+                .iter()
+                .find_map(|bx| b.strip_prefix(bx))
+                .unwrap_or(b)
+        });
     format!("{prefix}{body}")
 }
 
