@@ -99,6 +99,9 @@ Decisions are recorded in spec.md Clarifications, "Spec audit 2026-11-12". Each 
 - [x] T031 [US3] An edited file that exists but cannot be read is a visible fault with no warning, in `src/hook.rs`; test `an_unreadable_edited_file_is_a_visible_fault_and_gives_no_warning` (FR-007)
 - [x] T032 Quickstart: User Story 1 across two turns, plus a one-prompt move run expecting no warning
 - [x] T033 spec.md Input line names the description as written by Claude for /speckit-specify
+- [x] T034 Review findings: latest removal time in the framing line; read the file only when a line returns; BOM and UTF-16 decoding; a gap ends a turn (tests first, `src/revert.rs`, `src/hook.rs`, `tests/guard.rs`)
+- [x] T035 `revert-replay` applies the move rule (test first); re-run, 20 samples re-judged; README, quickstart and research.md updated (SC-002)
+- [x] T036 `scripts/measure-latency.ps1` re-seeds a removal and a turn end before each warning run; `guard` rows re-measured in PowerShell 5.1 and 7 (FR-009)
 - [ ] T030 Full gate, then `quickstart.md` live in an isolated profile under `D:\hc-verify\r004` (bills the owner's login; approved)
 
 ---

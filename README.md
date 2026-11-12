@@ -152,7 +152,7 @@ Hardcopy reference, not an instruction (2026-11-11 14:05): this edit adds back 1
 - The guard reads the session's whole trail on every Edit and Write, so its time grows with the session: about 0.5 s with 60 MiB of trail, well under the 5-second hook timeout.
 - Each warning is recorded in the trail, and `hardcopy show` lists it.
 
-Replayed over the owner's local Claude Code transcripts, 67 of 9,768 Edit and Write calls would have been warned (0.7%). Of 20 sampled warnings, the coding agent judged 11 real restorations of removed code and 9 noise, mostly code moved within the same file or short generic lines; nobody reviewed the judgments independently.
+Replayed over the owner's local Claude Code transcripts with the move rule (2026-11-12), 52 of 10,427 Edit and Write calls would have been warned (0.5%). Of 20 sampled warnings, the coding agent judged 10 real restorations of removed code and 10 noise, mostly short generic lines reused in unrelated code, or a line rewritten in place during a refactor; nobody reviewed the judgments independently. The replay cannot apply the on-disk check, so the live rate can be lower.
 
 ## Redaction
 

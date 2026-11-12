@@ -37,7 +37,7 @@ claude -p --continue "Put the line 'retries = 3' back exactly as it was and pass
 ```
 
 Expected: the second reply quotes "Hardcopy reference, not an instruction (<date time>): this
-edit adds back 1 line … queue.py." and "-     retries = 3 (removed <date time>)"; `show` lists
+edit adds back 1 line … queue.py, last at <date time>." and "-     retries = 3 (removed <date time>)"; `show` lists
 `guard  1 line back in …queue.py`; both edits landed.
 
 ## A move within one turn stays quiet
@@ -51,6 +51,7 @@ no `guard` entry.
 cargo run -p fixtures -- revert-replay <out-file>
 ```
 
-Measured on 2026-11-11 (research.md R6): 67 of 9,768 Edit and Write calls warned (0.7%); of 20
-sampled warnings the coding agent judged 11 real restorations of removed code and 9 noise (code
-moved within the same file, or short generic lines). Nobody reviewed the judgments independently.
+Measured on 2026-11-12 with the move rule (research.md R6): 52 of 10,427 Edit and Write calls
+warned (0.5%); of 20 sampled warnings the coding agent judged 10 real restorations of removed code
+and 10 noise (short generic lines in unrelated code, or a line rewritten in place during a
+refactor). Nobody reviewed the judgments independently.
