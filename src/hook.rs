@@ -586,7 +586,9 @@ fn inject(
         }
         _ => (state::from_entries(&entries), last),
     };
-    (!items.is_empty()).then(|| budget::render(&items, &feed, &when, variant))
+    // Empty when the variant keeps none of the items, e.g. a compact start with only files.
+    (!budget::select(&items, variant).is_empty())
+        .then(|| budget::render(&items, &feed, &when, variant))
 }
 
 /// Shows and logs a snapshot read fault; only a corrupt snapshot is set aside as `.corrupt`, so a
