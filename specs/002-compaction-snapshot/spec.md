@@ -21,6 +21,47 @@ Each answer was scored with Parallax first; the owner chose.
 - Q: Which recorded sessions feed a folder's working state? → A: the current session only; on `/clear`, the session just cleared, which is the folder's most recent earlier session. Parallax 82 vs 60 vs 46. A fork also starts with a new session id, so it uses the same rule as `/clear`.
 - Q: Which items does the instruction block ask the compactor to keep? → A: exactly the snapshot's constraints, options and in-flight files, so the request and the dropped check cover the same items. Parallax 82 vs 45 (everything up to 10,000 characters) vs 30 (store everything past the cap). Raised by the analyze step.
 
+### Spec audit 2026-11-12
+
+An audit of main against this spec found behaviors the documents did not settle or that had
+drifted. Each was scored with Parallax and decided by the owner.
+
+- The snapshot's constraints and options come from both 003's detector and this feature's keyword
+  pass (chose or rejected for options; never, do not, must or always anywhere in a sentence for
+  constraints), de-duplicated by text; the ledger (003) keeps the detector only (Parallax 82 vs 30).
+- Options are two kinds, chosen and rejected; a sentence is rejected when it says "rejected",
+  "ruled out", "instead of" or "not <X>" about the choice. Each carries its reason when the
+  sentence states one (a "because" or "since" clause) and is shown under "Chosen" or "Rejected"
+  (88 vs 54).
+- The budget keeps at least the newest item of every non-empty section, then gives the remaining
+  room to newer items across sections, dropping the oldest first within each section, within the
+  400-token target (90 vs 40).
+- Removing lines that an earlier Edit or Write in the session added counts as undoing that edit,
+  whether or not replaced lines come back (68 vs 55).
+- The next task taken from a prompt is the first sentence of its first line, at most 160
+  characters, and is left out when it is the same text as a captured constraint or option
+  (88 vs 60).
+- A corrupt snapshot is reported once and renamed to `<key>.json.corrupt` (replacing an older
+  one), kept for inspection; the README lists it (88 vs 55).
+- When nothing is saved at a compaction, an empty snapshot replaces the folder's previous one, so
+  no other session's state is injected (90 vs 62).
+- On `fork`, the parent session comes from the SessionStart payload when Claude Code sends one;
+  otherwise the `/clear` rule applies and the limit with parallel sessions is documented
+  (82 vs 58).
+- The remaining behaviors are decided as they are, except two: `+ [ ]` and numbered `1. [ ]`
+  also count as unchecked checkboxes, and sentences from one prompt keep their order in the
+  prompt (90 vs 62).
+
+#### Decided behaviors
+
+- A slash-command prompt (first word starts with one `/`) is not taken as the next task.
+- On the trail path, the framing time is the time of the last trail entry.
+- The rendered block is cut at 2,400 characters with `…` as a last guard.
+- The instruction block's wording and section titles are as the code writes them.
+- `hardcopy show` prints dropped text without its kind; `purge --session` reads each snapshot to
+  match its session; `purge --all` also deletes leftover `.tmp` files.
+- Item lines carry the local `HH:MM`; the framing line carries the date.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Working state survives compaction (Priority: P1)
@@ -72,13 +113,13 @@ After compaction, Hardcopy compares the compactor's summary with the snapshot an
 
 ### Edge Cases
 
-- Compaction starts before anything was recorded for the session: the snapshot holds only what exists, and an empty working state produces no instruction block and no injection.
+- Compaction starts before anything was recorded for the session: an empty snapshot replaces the folder's previous one, and an empty working state produces no instruction block and no injection (Clarifications, spec audit).
 - Two sessions in the same folder: the snapshot belongs to the folder, so the latest writer wins; each line's provenance names the session time it came from.
 - A recorded value contains a secret: it was redacted before it reached the trail, and neither the snapshot, the instruction block nor the injected block holds it.
 - Injected text that looks like instructions (for example a prompt that said "ignore previous instructions"): it is shown inside the reference block with its provenance, never as an instruction (constitution V).
 - Automatic compaction (`trigger=auto`) as well as manual `/compact`: both save a snapshot.
 - A fault while saving or building (folder not writable, snapshot unreadable, malformed payload): the hook still exits 0 and never blocks compaction or the session; the fault is shown in the session and logged, as in feature 001. PreCompact's standard output is the compactor's instruction channel, so the plan must confirm how a fault message there is shown without being read as compaction instructions.
-- A snapshot file that is corrupt or from an older format: it is ignored, the block is built from the trail instead, and the fault is shown and logged.
+- A snapshot file that is corrupt or from an older format: it is ignored, the block is built from the trail instead, and the fault is shown and logged once; the file is renamed to `<key>.json.corrupt` so later starts do not repeat the fault (Clarifications, spec audit).
 - Very old state: the framing line states when it was recorded, so the agent can judge it.
 
 ## Requirements *(mandatory)*
@@ -86,16 +127,16 @@ After compaction, Hardcopy compares the compactor's summary with the snapshot an
 ### Functional Requirements
 
 - **FR-001**: Before every compaction, manual or automatic, Hardcopy MUST save a snapshot of the session's working state, keyed by the normalized working folder, replacing that folder's previous snapshot.
-- **FR-002**: The working state MUST be built only from what feature 001 records from the user's prompts, the assistant's final messages and Edit and Write calls; never from tool output (constitution VI). It MUST draw on the current session only, except that on source `clear` or `fork`, which start a new session, it draws on the folder's most recent earlier session (Clarifications).
-- **FR-003**: The working state MUST hold, in this order: a pointer line; constraints with exact values; chosen versus rejected options with a one-line reason, newest first; failed attempts and reverted edits; in-flight files; one next task (brief section 4). Constraints and chosen or rejected options come from a keyword pass over prompts and final assistant messages: a sentence containing "never", "do not", "must" or "always" is a constraint, and a sentence containing "chose" or "rejected" is a chosen or rejected option. The sentence is kept whole so exact values survive. Feature 003 replaces this pass with the corroborated decision detector (Clarifications).
-- **FR-004**: A reverted edit MUST be identified when lines added by an Edit or Write in the session are later removed by another Edit, using the line fingerprints feature 001 records.
+- **FR-002**: The working state MUST be built only from what feature 001 records from the user's prompts, the assistant's final messages and Edit and Write calls; never from tool output (constitution VI). It MUST draw on the current session only, except that on source `clear` or `fork`, which start a new session, it draws on the folder's most recent earlier session (Clarifications). On `fork`, the parent session named in the payload is used when Claude Code sends one (Clarifications, spec audit).
+- **FR-003**: The working state MUST hold, in this order: a pointer line; constraints with exact values; chosen versus rejected options with a one-line reason, newest first; failed attempts and reverted edits; in-flight files; one next task (brief section 4). Constraints and chosen or rejected options come from a keyword pass over prompts and final assistant messages: a sentence containing "never", "do not", "must" or "always" is a constraint, and a sentence containing "chose" or "rejected" is a chosen or rejected option. The sentence is kept whole so exact values survive. On main the snapshot uses both 003's corroborated detector and this keyword pass, de-duplicated; options are chosen or rejected, each with its stated reason (Clarifications, spec audit).
+- **FR-004**: A reverted edit MUST be identified when lines added by an Edit or Write in the session are later removed by another Edit, using the line fingerprints feature 001 records. Removal is enough; replaced lines need not come back (Clarifications, spec audit).
 - **FR-005**: In-flight files MUST be the files edited in the session, most recent first.
-- **FR-006**: The next task MUST be the last unchecked Markdown checkbox in the latest final assistant message when one exists, otherwise the first line of the latest prompt.
+- **FR-006**: The next task MUST be the last unchecked Markdown checkbox in the latest final assistant message when one exists, otherwise the first sentence of the first line of the latest prompt, at most 160 characters, left out when it is the same text as a captured constraint or option (Clarifications, spec audit).
 - **FR-007**: Before compaction, Hardcopy MUST print an instruction block for the compactor listing the snapshot's constraints, chosen and rejected options and in-flight files to keep verbatim, so what it asks the compactor to keep is what FR-013 later checks, under 10,000 characters (brief section 3).
 - **FR-008**: When a session starts with source `compact`, `clear` or `resume`, Hardcopy MUST inject the folder's working state as one reference block. It MUST also inject on source `fork`, which continues an existing conversation, and MUST NOT inject on source `startup`, which may be an unrelated task (Clarifications).
 - **FR-009**: When the folder's snapshot is missing or older than its latest recorded event, Hardcopy MUST build the injected block from the trail at that moment instead of the snapshot, using the sessions FR-002 names.
 - **FR-010**: The injected block MUST open with a dated, factual line identifying it as working state recorded by Hardcopy and as reference, not instructions, and every line MUST carry its provenance: the source (prompt, assistant message, edit) and its time (constitution V).
-- **FR-011**: The injected block MUST target 400 tokens and MUST NOT exceed 800 tokens; when content exceeds the target, the oldest items in each section are dropped first and the pointer line and next task are kept (brief section 4). The block MUST also stay under Claude Code's 10,000-character limit for injected text.
+- **FR-011**: The injected block MUST target 400 tokens and MUST NOT exceed 800 tokens; when content exceeds the target, every non-empty section keeps at least its newest item, the oldest items in each section are dropped first, and the pointer line and next task are kept (brief section 4; Clarifications, spec audit). The block MUST also stay under Claude Code's 10,000-character limit for injected text.
 - **FR-012**: On source `compact` the block MUST be the shorter variant the brief names: the pointer line, constraints with exact values, chosen versus rejected options, and the next task only. In-flight files and failed attempts are left out, on the unverified expectation that the compactor's summary keeps them (Clarifications).
 - **FR-013**: After compaction, Hardcopy MUST compare the compactor's summary with the snapshot and record in the trail, with the post-compaction entry, each saved constraint and decision the summary did not keep. An item is kept when every exact value in it appears in the summary: numbers with units, quoted text, file paths, identifiers and flags. An item with no exact values is kept when most of its significant words appear (Clarifications).
 - **FR-014**: The snapshot MUST be capped at 800 tokens and MUST be written only to the snapshot location listed in the README's "What it writes" section (constitution IV).
