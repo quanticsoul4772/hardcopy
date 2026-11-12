@@ -541,8 +541,8 @@ fn committed(lower: &str, phrase: &str) -> bool {
             .next()
             .unwrap_or_default()
             .trim_matches(|c: char| !c.is_alphanumeric());
-        let casual = AFTER_DETERMINER.contains(&first)
-            && (first != "the" || GENERIC_NOUNS.contains(&second))
+        // A determiner makes it casual only before a generic noun (research R1, analyze decision).
+        let casual = AFTER_DETERMINER.contains(&first) && GENERIC_NOUNS.contains(&second)
             || first == "lunch"
             || first == "dinner";
         !casual
