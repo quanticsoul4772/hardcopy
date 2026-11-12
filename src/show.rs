@@ -53,6 +53,16 @@ impl Session {
             .first()
             .and_then(|(_, v)| v["cwd"].as_str().map(str::to_string))
     }
+
+    /// The first entry's `cwd_key`: the hash of the real folder, so a folder stored redacted
+    /// still matches (spec FR-011, FR-012).
+    #[must_use]
+    pub fn first_cwd_key(&self) -> Option<String> {
+        let (entries, _) = self.read();
+        entries
+            .first()
+            .and_then(|(_, v)| v["cwd_key"].as_str().map(str::to_string))
+    }
 }
 
 /// Every session with a trail file in `dir`, by id.
@@ -91,15 +101,17 @@ pub fn session(dir: &Path, id: &str) -> Option<Session> {
     })
 }
 
-/// Lines listing the sessions whose first entry's folder is `cwd` (normalized).
+/// Lines listing the sessions whose first entry's folder is `cwd` (normalized), matched by
+/// `cwd_key` so a folder stored redacted is found too.
 #[must_use]
 pub fn list(dir: &Path, cwd: &str) -> Vec<String> {
+    let key = paths::cwd_key(cwd);
     let mut rows: Vec<(String, String)> = sessions(dir)
         .into_iter()
         .filter_map(|s| {
             let (entries, _) = s.read();
             let first = &entries.first()?.1;
-            if first["cwd"].as_str()? != cwd {
+            if first["cwd_key"].as_str()? != key {
                 return None;
             }
             let ts = first["ts"].as_str().unwrap_or_default().to_string();

@@ -33,10 +33,11 @@ pub fn purge(dir: &Path, scope: &Scope) -> Report {
     let ids: Vec<String> = match scope {
         Scope::Session(id) => vec![(*id).to_string()],
         Scope::Dir(path) => {
-            let want = crate::paths::normalize(path);
+            // By cwd_key, so a folder stored redacted is matched too (spec FR-012).
+            let want = crate::paths::cwd_key(&crate::paths::normalize(path));
             show::sessions(dir)
                 .into_iter()
-                .filter(|s| s.first_cwd().as_deref() == Some(want.as_str()))
+                .filter(|s| s.first_cwd_key().as_deref() == Some(want.as_str()))
                 .map(|s| s.id)
                 .collect()
         }
