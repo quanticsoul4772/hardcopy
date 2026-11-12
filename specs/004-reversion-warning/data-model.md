@@ -14,7 +14,7 @@ rotation and redaction apply).
 
 | Field | Rule |
 |---|---|
-| `warning.path` | the payload's `file_path`, redacted then normalized exactly as `tool` stores `edit.path` |
+| `warning.path` | the payload's `file_path`, stored exactly as `tool` stores `edit.path` (feature 001 FR-005: backslashed, each component redacted, the canonical path redacted when nothing was found, then lowercased) |
 | `warning.path_key` | the same key `tool` stores as `edit.path_key` |
 | `warning.lines` | number of distinct added qualifying lines whose removal still stands, at least 1; a removal is tracked per distinct line, so a line added twice counts once |
 | `warning.removed_at` | RFC 3339 UTC time of the latest of those removals |

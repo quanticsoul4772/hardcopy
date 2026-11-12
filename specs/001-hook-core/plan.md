@@ -98,7 +98,7 @@ src/
 ├── hook.rs              # the seven hook subcommands, exit-0 wrapper, systemMessage on fault
 ├── trail.rs             # entry building, lock, append, rotation
 ├── redact.rs            # secret pattern scanners and high-entropy check
-├── paths.rs             # data directory, cwd normalization, cwd_key
+├── paths.rs             # data directory, cwd normalization, cwd_key, file_key (edit.path_key)
 ├── session.rs           # session id allow-list
 ├── fingerprint.rs       # SHA-256 line fingerprints
 ├── errlog.rs            # error log append and 1 MiB cap

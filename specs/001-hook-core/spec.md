@@ -282,8 +282,9 @@ From the independent review and the second `/speckit-analyze`:
   command on a refusal too (66 vs 61).
 - Live-check sessions run in `D:\Projects\kurodyne\hc-live`, which no parent CLAUDE.md reaches,
   emptied after each feature's PR (88 vs 45; folder named by the owner).
-- The constitution's per-commit gate exempts failing-test commits except fmt and clippy; the
-  merge gate is unchanged (83 vs 58; amended in its own PR).
+- The constitution's per-commit gate exempts failing-test commits; the merge gate is unchanged
+  (83 vs 58; amended in its own PR; the exact wording is the round-3 decision below, which
+  supersedes "except fmt and clippy").
 
 From the second review and the third `/speckit-analyze`:
 
@@ -298,9 +299,10 @@ From the second review and the third `/speckit-analyze`:
   entries match by `path` (72 vs 48).
 - The key hashes the path as given, backslashed and lowercased, never resolved on disk, so a file
   deleted and recreated keeps its key (independent review; 88 vs 47).
-- NOW.md groups edits by `path_key` too, falling back to `path`, so two files whose paths redact
-  alike are never one file or one undone edit (002's working state, fixed here for the shared
-  cause; independent review; 88 vs 55).
+- NOW.md groups edits by `path_key` too, so two files whose paths redact alike are never one file
+  or one undone edit (002's working state, fixed here for the shared cause; independent review;
+  88 vs 55). An entry written before `path_key` existed matches by `path`, as the reversion
+  warning does (fourth analyze; 86 vs 34).
 - Settings checks report a non-object root before any duplicate key (independent review; 82 vs
   45).
 - Duplicate keys are refused at any depth of a settings file, named by their path such as
@@ -495,7 +497,7 @@ run uninstall and compare the settings file to its pre-install state.
 - **FR-003**: On each event except PreToolUse, Hardcopy
   MUST append one entry to the trail for that session with the
   time, event, session, normalized working directory and the event's content: prompt text;
-  edited file path with fingerprints of removed and added lines; final assistant message;
+  edited file path, its `path_key`, and fingerprints of removed and added lines; final assistant message;
   compaction trigger; compaction summary; session start source. Write calls record the file path
   and fingerprints of the written lines as added lines. A prompt over 16 KiB MUST be stored with
   its beginning and end kept and the entry marked truncated; the 16 KiB limit applies to the final
@@ -516,7 +518,7 @@ run uninstall and compare the settings file to its pre-install state.
   best-effort. The known pattern set is the list recorded in `plan.md` ("Redaction"), which covers
   Engram's documented set, and is repeated in the README. Redaction scans free-text and path
   fields (prompt, final message and compaction summary text, file paths, `cwd`, and the error
-  log's detail); generated fields (`cwd_key`, fingerprints, session id, times, counts) are never
+  log's detail); generated fields (`cwd_key`, `path_key`, fingerprints, session id, times, counts) are never
   scanned. `source` and `trigger` are redacted and kept, lowercase, only when they are a
   documented value in any case, otherwise stored as `other` with no redaction counted. Token
   characters for the entropy check in free text are letters, digits, `+`, `/`, `=`, `_` and `-`.

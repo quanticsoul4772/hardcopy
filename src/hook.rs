@@ -682,8 +682,9 @@ fn build(event: Event, p: &Payload, session: &str) -> Result<Option<Entry>, Faul
     Ok(Some(entry))
 }
 
-/// The Edit or Write record: the path normalized then redacted, and fingerprints of the removed
-/// and added lines. Fingerprints are generated, so they are never redacted.
+/// The Edit or Write record: the path redacted as [`redacted_path`] does, its unredacted
+/// [`paths::file_key`], and fingerprints of the removed and added lines. Fingerprints and the key
+/// are generated, so they are never redacted.
 fn edit(p: &Payload, redactions: &mut usize) -> Result<Option<Edit>, Fault> {
     let tool = required(p.tool_name.as_ref(), "tool_name")?;
     let input = p.tool_input.as_ref().ok_or(Fault::Missing("tool_input"))?;

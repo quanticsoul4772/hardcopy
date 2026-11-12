@@ -128,7 +128,7 @@ If Hardcopy cannot read the session's record or the payload is malformed, the ed
 - Many lines come back at once: the warning names how many and quotes a capped number of them, staying far below the 10,000-character hook limit.
 - A returning line contains a secret: the quoted text is redacted like everything else Hardcopy shows.
 - Whitespace differences: trailing whitespace and line-ending differences do not prevent a match (feature 001's fingerprint); a change of indentation does.
-- The edit is in a file path with spaces, non-ASCII characters or a different case or slash style: paths are compared after feature 001's normalization.
+- The edit is in a file path with spaces, non-ASCII characters or a different case or slash style: files are matched by feature 001's `path_key`, the path as given with quotes, the `\\?\` prefix and the Git Bash drive form handled, backslashed and lowercased, never resolved on disk. A short (8.3) name and its long name, or a path with `.` or `..` segments, therefore count as different files. Entries written before `path_key` existed match by their stored path.
 - Edits that failed are not in the record, because only completed Edit and Write calls are recorded.
 
 ## Requirements *(mandatory)*

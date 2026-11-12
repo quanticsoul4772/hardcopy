@@ -47,7 +47,7 @@ One JSON object per line, UTF-8, written in a single write call under the lock.
 | `cwd_key` | string | always | First 16 bytes of SHA-256 of the unredacted normalized working directory, hex; `show` and `purge --dir` match on it, so a `cwd` stored redacted still matches |
 | `source` | string | `session_start` | `startup`, `resume`, `clear`, `compact` or `fork` in any case, stored lowercase; any other value is stored as `other` and adds no redaction count |
 | `prompt` | object | `prompt` | `text` (redacted), `truncated` (bool), `bytes` (original size) |
-| `edit` | object | `tool` | `tool` (`Edit` or `Write`), `path` (normalized, then redacted), `path_key` (hex16 of the unredacted path as given, backslashed and lowercased but never resolved on disk, so two files whose paths redact alike stay apart and a file keeps its key whether or not it exists), `removed` and `added` (arrays of line fingerprints) |
+| `edit` | object | `tool` | `tool` (`Edit` or `Write`), `path` (backslashed, each component redacted, the canonical path redacted when nothing was found, then lowercased; FR-005), `path_key` (hex16 of the unredacted path as given, backslashed and lowercased but never resolved on disk, so two files whose paths redact alike stay apart and a file keeps its key whether or not it exists), `removed` and `added` (arrays of line fingerprints) |
 | `message` | object | `stop` | `text` (redacted final assistant message), `truncated` (bool), `bytes` |
 | `trigger` | string | `pre_compact`, `post_compact` | `manual` or `auto` in any case, stored lowercase; any other value is stored as `other` and adds no redaction count |
 | `summary` | object | `post_compact` | `text` (redacted compaction summary), `truncated`, `bytes` |
