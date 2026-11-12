@@ -644,7 +644,8 @@ fn build(event: Event, p: &Payload, session: &str) -> Result<Option<Entry>, Faul
     };
     match event {
         Event::SessionStart => {
-            entry.source = Some(required(p.source.as_ref(), "source")?.clone());
+            let raw = required(p.source.as_ref(), "source")?;
+            entry.source = Some(known(raw, SOURCES, &mut redactions));
         }
         Event::Prompt => {
             entry.prompt = Some(store(
@@ -663,10 +664,12 @@ fn build(event: Event, p: &Payload, session: &str) -> Result<Option<Entry>, Faul
             entry.message = Some(store(text, &mut redactions));
         }
         Event::PreCompact => {
-            entry.trigger = Some(required(p.trigger.as_ref(), "trigger")?.clone());
+            let raw = required(p.trigger.as_ref(), "trigger")?;
+            entry.trigger = Some(known(raw, TRIGGERS, &mut redactions));
         }
         Event::PostCompact => {
-            entry.trigger = Some(required(p.trigger.as_ref(), "trigger")?.clone());
+            let raw = required(p.trigger.as_ref(), "trigger")?;
+            entry.trigger = Some(known(raw, TRIGGERS, &mut redactions));
             let text = required(p.compact_summary.as_ref(), "compact_summary")?;
             entry.summary = Some(store(text, &mut redactions));
         }
@@ -734,6 +737,22 @@ fn redacted_path(raw: &str, redactions: &mut usize) -> String {
 
 fn required<'a>(value: Option<&'a String>, name: &'static str) -> Result<&'a String, Fault> {
     value.ok_or(Fault::Missing(name))
+}
+
+/// The `SessionStart` sources and compaction triggers Claude Code documents.
+const SOURCES: &[&str] = &["startup", "resume", "clear", "compact", "fork"];
+const TRIGGERS: &[&str] = &["manual", "auto"];
+
+/// A payload field with a fixed set of values: redacted, then kept only when it is one of
+/// `allowed`, otherwise stored as `other`, so payload text never reaches the trail (spec FR-005).
+fn known(raw: &str, allowed: &[&str], redactions: &mut usize) -> String {
+    let redacted = redact::redact(raw);
+    *redactions += redacted.count;
+    if allowed.contains(&redacted.text.as_str()) {
+        redacted.text
+    } else {
+        "other".to_string()
+    }
 }
 
 /// Redacts, then truncates, user or assistant text. `bytes` is the original size.
