@@ -381,6 +381,21 @@ fn read_or_empty(path: &Path) -> Result<Vec<u8>, Error> {
     }
 }
 
+/// Whether any group, pure or mixed, on any event runs a Hardcopy command.
+#[must_use]
+pub fn has_hardcopy_hook(settings: &Value) -> bool {
+    settings
+        .get("hooks")
+        .and_then(Value::as_object)
+        .is_some_and(|hooks| {
+            hooks
+                .values()
+                .filter_map(Value::as_array)
+                .flatten()
+                .any(|g| !matches!(classify(g), Kind::Other))
+        })
+}
+
 /// Every group, on any event, that mixes Hardcopy with other commands: (event, 0-based index).
 #[must_use]
 pub fn mixed_groups(settings: &Value) -> Vec<(String, usize)> {

@@ -94,7 +94,7 @@ pub fn check(inputs: &Inputs) -> Report {
             if let Some(v) = parse(&mut r, &user_shown, &text) {
                 layer_value(&mut r, &user_shown, &v, false);
                 let plugin = plugin_present(&mut r, &v, &inputs.installed_plugins);
-                hooks_block(&mut r, &user_shown, &text, plugin, &inputs.exe);
+                hooks_block(&mut r, &user_shown, &text, &v, plugin, &inputs.exe);
             }
         }
     }
@@ -185,8 +185,10 @@ fn layer(r: &mut Report, path: &Path, managed: bool) {
 /// and installed), the hooks come from the plugin, so a missing settings block is expected and a
 /// present one would run every hook twice (feature 005 research R4). With the plugin's state
 /// unknown, the block is not judged.
-fn hooks_block(r: &mut Report, shown: &str, text: &str, plugin: Plugin, exe: &str) {
-    let block = matches!(settings::uninstall_text(text), Ok(Some(_)));
+fn hooks_block(r: &mut Report, shown: &str, text: &str, v: &Value, plugin: Plugin, exe: &str) {
+    // Any group running a Hardcopy command, mixed groups included: those still run (analyze
+    // 2026-11-12).
+    let block = settings::has_hardcopy_hook(v);
     if plugin == Plugin::Unknown {
         // Offering install here could register the hooks twice (spec 005 audit).
         r.add(
