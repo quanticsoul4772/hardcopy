@@ -756,13 +756,16 @@ fn required<'a>(value: Option<&'a String>, name: &'static str) -> Result<&'a Str
 const SOURCES: &[&str] = &["startup", "resume", "clear", "compact", "fork"];
 const TRIGGERS: &[&str] = &["manual", "auto"];
 
-/// A payload field with a fixed set of values: redacted, then kept only when it is one of
-/// `allowed`, otherwise stored as `other`, so payload text never reaches the trail (spec FR-005).
+/// A payload field with a fixed set of values: redacted, then kept, lowercased, only when it is
+/// one of `allowed` in any case, otherwise stored as `other`, so payload text never reaches the
+/// trail. A value stored as `other` adds no redaction count, since none of it is stored
+/// (spec FR-005, analyze 2026-11-12).
 fn known(raw: &str, allowed: &[&str], redactions: &mut usize) -> String {
     let redacted = redact::redact(raw);
-    *redactions += redacted.count;
-    if allowed.contains(&redacted.text.as_str()) {
-        redacted.text
+    let lower = redacted.text.to_lowercase();
+    if allowed.contains(&lower.as_str()) {
+        *redactions += redacted.count;
+        lower
     } else {
         "other".to_string()
     }

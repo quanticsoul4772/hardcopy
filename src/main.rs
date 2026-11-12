@@ -356,21 +356,28 @@ fn uninstall() -> ExitCode {
         );
         return ExitCode::FAILURE;
     };
-    match settings::uninstall_file(&path) {
-        Ok(true) => println!("Removed Hardcopy's hooks from {}", path.display()),
-        Ok(false) => println!(
-            "Hardcopy's hooks are not installed in {}; nothing was changed",
-            path.display()
-        ),
-        Err(e) => return settings_error(&path, e),
-    }
+    let code = match settings::uninstall_file(&path) {
+        Ok(true) => {
+            println!("Removed Hardcopy's hooks from {}", path.display());
+            ExitCode::SUCCESS
+        }
+        Ok(false) => {
+            println!(
+                "Hardcopy's hooks are not installed in {}; nothing was changed",
+                path.display()
+            );
+            ExitCode::SUCCESS
+        }
+        Err(e) => settings_error(&path, e),
+    };
+    // Printed on a refusal too (spec FR-002, analyze 2026-11-12).
     if let Some(data) = paths::data_dir() {
         println!(
             "Recorded data stays in {}; delete it with: hardcopy purge --all",
             data.display()
         );
     }
-    ExitCode::SUCCESS
+    code
 }
 
 /// Exit 0 when healthy, 3 when problems remain, 1 when doctor or its repair cannot run.
