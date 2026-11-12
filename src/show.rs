@@ -101,6 +101,21 @@ pub fn session(dir: &Path, id: &str) -> Option<Session> {
     })
 }
 
+/// The normalized current folder and the sessions started in it, or the message for a folder
+/// that cannot be read (spec 001: shown as an error, exit 1).
+///
+/// # Errors
+/// Returns the message when `cwd` is an error.
+pub fn list_in(
+    dir: &Path,
+    cwd: std::io::Result<std::path::PathBuf>,
+) -> Result<(String, Vec<String>), String> {
+    let cwd = cwd.map_err(|e| format!("cannot read the current folder ({e})"))?;
+    let folder = paths::normalize(&cwd.display().to_string());
+    let lines = list(dir, &folder);
+    Ok((folder, lines))
+}
+
 /// Lines listing the sessions whose first entry's folder is `cwd` (normalized), matched by
 /// `cwd_key` so a folder stored redacted is found too.
 #[must_use]
@@ -207,12 +222,4 @@ fn short(text: &str) -> String {
     let mut out: String = flat.chars().take(SUMMARY - 1).collect();
     out.push('…');
     out
-}
-
-/// The normalized current folder.
-#[must_use]
-pub fn current_dir() -> Option<String> {
-    std::env::current_dir()
-        .ok()
-        .map(|d| paths::normalize(&d.display().to_string()))
 }

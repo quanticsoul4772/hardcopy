@@ -201,8 +201,13 @@ fn show_command(session: Option<&str>, json: bool) -> ExitCode {
         return ExitCode::FAILURE;
     };
     let Some(id) = session else {
-        let cwd = show::current_dir().unwrap_or_default();
-        let lines = show::list(&dir, &cwd);
+        let (cwd, lines) = match show::list_in(&dir, std::env::current_dir()) {
+            Ok(v) => v,
+            Err(message) => {
+                eprintln!("hardcopy: {message}");
+                return ExitCode::FAILURE;
+            }
+        };
         if lines.is_empty() {
             println!("No recorded sessions started in {cwd}");
         }
