@@ -98,6 +98,21 @@ test committed on its own.
   ambiguities and stale tasks, contract, data model and plan are aligned, and an SC-001 test
   checks five constraints with exact values (92 vs 52).
 
+From the independent review of these fixes:
+
+- The snapshot stores the union of the full and compact blocks' selections, so a block built from
+  the snapshot always matches the one built from the trail; it passes 800 tokens only when the two
+  selections together do (FR-014; 88 vs 47).
+- The budget reserves header room for the longest valid session id, 128 characters, so the next
+  task is always kept; every rejection cue ("not", "rather than", "instead of") counts only in the
+  choice clause, and a leading "Because …," or "Since …," clause is the reason (92 vs 45).
+- When the existing snapshot cannot be read and is not corrupt, PreCompact leaves it alone and
+  skips the snapshot write that time, with the one read fault; the instruction block is still
+  printed (90 vs 55).
+- Purge skips a `.tmp` snapshot file younger than 30 seconds, as it does in-progress markers;
+  `--session` removes the folder's `.corrupt` file even when an earlier session's snapshot was set
+  aside there (82 vs 48).
+
 #### Decided behaviors
 
 - A slash-command prompt (first word starts with one `/`) is not taken as the next task.
