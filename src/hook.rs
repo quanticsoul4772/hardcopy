@@ -629,15 +629,29 @@ fn edit(p: &Payload, redactions: &mut usize) -> Result<Option<Edit>, Fault> {
     }))
 }
 
-/// Redacts a path before normalizing it, because normalizing lowercases and case-sensitive key
-/// formats would then be missed. A path with no secret is normalized as is.
+/// Redacts each path component on its own, so a separator is never part of an entropy token,
+/// and before lowercasing, so case-sensitive key formats are still found (spec FR-005). A path
+/// with no secret is normalized as is; otherwise it is lowercased with the markers kept as
+/// `[REDACTED:<kind>]`.
 fn redacted_path(raw: &str, redactions: &mut usize) -> String {
-    let r = redact::redact(raw);
-    *redactions += r.count;
-    if r.count == 0 {
+    let separated = paths::backslashed(raw);
+    let mut count = 0;
+    let parts: Vec<String> = separated
+        .split('\\')
+        .map(|part| {
+            let r = redact::redact(part);
+            count += r.count;
+            r.text
+        })
+        .collect();
+    *redactions += count;
+    if count == 0 {
         paths::normalize(raw)
     } else {
-        paths::normalize(&r.text)
+        parts
+            .join("\\")
+            .to_lowercase()
+            .replace("[redacted:", "[REDACTED:")
     }
 }
 
@@ -683,6 +697,32 @@ fn truncate(text: &str) -> (String, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn forward_slash_paths_stay_readable_and_match_backslash_paths() {
+        let mut n = 0;
+        // Split by "~~": the whole path reads as high entropy to the free-text scan (no_secrets.rs).
+        let slash = "C:/Users/Alex/Documents/GitHub/~~WebApp~~2024/src/~~components/Header.tsx"
+            .replace("~~", "");
+        let slash = slash.as_str();
+        let back = r"C:\Users\Alex\Documents\GitHub\WebApp2024\src\components\Header.tsx";
+        assert_eq!(redacted_path(slash, &mut n), redacted_path(back, &mut n));
+        assert_eq!(
+            redacted_path(slash, &mut n),
+            r"c:\users\alex\documents\github\webapp2024\src\components\header.tsx"
+        );
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn a_secret_in_one_path_component_is_redacted_with_the_documented_marker() {
+        let mut n = 0;
+        // Split by "~~" so no committed file holds a whole secret-shaped string (no_secrets.rs).
+        let raw = r"C:\keys\AKIA~~IOSFODNN7~~EXAMPLE\notes.txt".replace("~~", "");
+        let out = redacted_path(&raw, &mut n);
+        assert_eq!(out, r"c:\keys\[REDACTED:aws]\notes.txt");
+        assert_eq!(n, 1);
+    }
 
     #[test]
     fn a_panicking_handler_becomes_a_logged_fault() {
