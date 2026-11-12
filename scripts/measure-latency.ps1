@@ -27,6 +27,8 @@ $cases = @(
     @('session-start', 'session-start-startup'),
     @('session-start', 'session-start-resume'),
     @('session-start', 'session-start-compact'),
+    @('session-start', 'session-start-clear'),
+    @('session-start', 'session-start-fork'),
     @('prompt', 'prompt'),
     @('guard', 'guard-edit'),
     # A guard call that adds back the line the last seed removed, so a warning is built and recorded.

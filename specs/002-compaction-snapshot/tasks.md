@@ -140,3 +140,26 @@ T003 src/state.rs tests | T004 src/budget.rs tests | T005 src/kept.rs tests | T0
 MVP first: Phase 2, then US1 and US2, which together restore working state after compaction,
 `/clear`, resume and fork. US3 adds the dropped-item record. Commit and push after each task group;
 open one pull request when the feature converges.
+
+## Spec audit repair (2026-11-12)
+
+Each item records an owner decision (spec Clarifications, "Spec audit 2026-11-12"); each code
+change started with a failing test or changed a test that encoded the replaced rule.
+
+- [x] A001 Record the decisions in spec.md, research.md (R4, R5, R7, T025), data-model.md, README
+- [x] A002 Snapshot capture: 003's detector plus 002's keyword pass, de-duplicated; 002's plain
+  serde test sentence restored
+- [x] A003 Chosen and rejected options with stated reasons; labeled in the block, titled in the
+  instruction block; sentences of one message keep their order
+- [x] A004 Budget keeps every non-empty section's newest item before the rest
+- [x] A005 Removing lines an earlier edit added counts as undoing it (FR-004)
+- [x] A006 Next task: first sentence, at most 160 characters, not a repeat; `+ [ ]` and `1. [ ]`
+- [x] A007 Corrupt snapshot set aside once as `.corrupt`; empty snapshot replaces the old one;
+  `purge --all` removes `.corrupt`; README write list updated
+- [x] A008 Fork parent: the recorded payload has no parent field; `/clear` rule kept, limit in
+  README and research R7
+- [x] A009 Dropped check covers in-flight files (FR-013)
+- [x] A010 Dropped-item test on a real compaction summary (new fixture, invented content only)
+- [x] A011 Latency: clear and fork cases (T024); README table remeasured with conditions
+- [x] A012 Full gate and the live quickstart on this branch's build (real headless Haiku sessions, Claude Code 2.1.322): install, manual compaction with the plain serde option kept, `/clear` and resume, dropped items, and every repair check pass; the live check found two more issues (failed compaction losing another session's snapshot, list markers in captured text), fixed test first
+- [ ] A013 Fault message for faults that did not stop the entry ("hit a problem during"), after the 001 repair (PR #12) merges

@@ -521,6 +521,7 @@ fn inject(
         .to_string();
     let snap = snapshot::read(&data.join("snapshot"), &entry.cwd_key).unwrap_or_else(|e| {
         ctx.fault(Event::SessionStart.trail_name(), &Fault::SnapshotRead(e));
+        let _ = snapshot::quarantine(&data.join("snapshot"), &entry.cwd_key);
         None
     });
     let (items, when) = match snap {
@@ -542,6 +543,7 @@ fn dropped_items(
     match snapshot::read(&data.join("snapshot"), cwd_key) {
         Err(e) => {
             ctx.fault(Event::PostCompact.trail_name(), &Fault::SnapshotRead(e));
+            let _ = snapshot::quarantine(&data.join("snapshot"), cwd_key);
             None
         }
         Ok(Some(s)) if s.session == session => Some(
@@ -560,8 +562,16 @@ fn dropped_items(
 /// Builds the session's items, saves the folder's snapshot and prepares the instruction block.
 /// A failed save is shown and logged; the instruction block is still printed.
 fn save_snapshot(ctx: &mut Ctx, data: &Path, trail_dir: &Path, session: &str, entry: &Entry) {
+    // An empty working state is written only over this session's own snapshot or none: a
+    // compaction can still fail after PreCompact, and another session's state must survive it
+    // (spec edge case, audit decisions).
     let items = state::from_entries(&state::session_entries(trail_dir, session));
-    if items.is_empty() {
+    if items.is_empty()
+        && snapshot::read(&data.join("snapshot"), &entry.cwd_key)
+            .ok()
+            .flatten()
+            .is_some_and(|s| s.session != session)
+    {
         return;
     }
     let written = time::now().unwrap_or_default();

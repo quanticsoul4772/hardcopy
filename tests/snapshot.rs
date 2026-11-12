@@ -113,7 +113,8 @@ fn worked(home: &Path, session: &str) {
         session,
         "The timeout must be 5 seconds. Never add new dependencies.",
     );
-    prompt(home, session, "We chose `serde` over `miniserde`.");
+    // 002's own sentence, plain words: the snapshot's keyword pass keeps it (spec audit).
+    prompt(home, session, "We chose serde over miniserde.");
     edit(
         home,
         session,
@@ -170,11 +171,41 @@ fn pre_compact_saves_the_snapshot_and_instructs_the_compactor() {
 }
 
 #[test]
-fn an_empty_session_writes_no_snapshot_and_prints_nothing() {
+fn an_empty_session_writes_an_empty_snapshot_but_never_over_another_sessions() {
+    let read = |home: &Path| -> Value {
+        serde_json::from_str(&std::fs::read_to_string(snapshot_path(home)).expect("snapshot"))
+            .expect("json")
+    };
+    // No snapshot yet: the empty one is written, and nothing is printed.
     let home = sandbox();
     let out = pre_compact(&home, "empty");
     assert!(stdout(&out).trim().is_empty(), "{}", stdout(&out));
-    assert!(!snapshot_path(&home).exists());
+    assert_eq!(read(&home)["items"].as_array().map(Vec::len), Some(0));
+    // Another session's snapshot stays: a compaction that then fails must not lose it.
+    let home = sandbox();
+    worked(&home, "s1");
+    pre_compact(&home, "s1");
+    pre_compact(&home, "empty");
+    let snap = read(&home);
+    assert_eq!(snap["session"], "s1", "{snap}");
+    assert!(snap["items"].as_array().is_some_and(|a| !a.is_empty()));
+}
+
+#[test]
+fn a_list_marker_is_not_part_of_a_captured_sentence() {
+    let home = sandbox();
+    reply(
+        &home,
+        "s1",
+        "Plan:\n- Never touch `src/lib.rs`.\n* We chose serde over miniserde.",
+    );
+    pre_compact(&home, "s1");
+    let snap = std::fs::read_to_string(snapshot_path(&home)).expect("snapshot");
+    assert!(snap.contains("\"Never touch `src/lib.rs`.\""), "{snap}");
+    assert!(
+        snap.contains("\"We chose serde over miniserde.\""),
+        "{snap}"
+    );
 }
 
 #[test]
@@ -419,6 +450,13 @@ fn a_corrupt_snapshot_is_shown_logged_and_the_trail_used() {
     assert!(msg.contains("snapshot unreadable"), "{msg}");
     let log = std::fs::read_to_string(home.join(".hardcopy/errors.log")).expect("log");
     assert!(log.contains("snapshot unreadable"), "{log}");
+    // Reported once: the file is set aside as .corrupt and the next start has no fault.
+    let mut corrupt = snapshot_path(&home).into_os_string();
+    corrupt.push(".corrupt");
+    assert!(PathBuf::from(corrupt).exists(), "kept for inspection");
+    let again: Value =
+        serde_json::from_str(stdout(&session_start(&home, "s1", "resume")).trim()).expect("json");
+    assert!(again.get("systemMessage").is_none(), "{again}");
 }
 
 #[test]
@@ -491,12 +529,14 @@ fn post_compact_records_exactly_the_items_the_summary_dropped() {
         .iter()
         .filter_map(|d| d["text"].as_str())
         .collect();
-    assert_eq!(texts.len(), 2, "{texts:?}");
+    // FR-013 (spec audit): the in-flight file the instruction block requested is checked too.
+    assert_eq!(texts.len(), 3, "{texts:?}");
     assert!(
         texts.iter().any(|t| t.contains("new dependencies")),
         "{texts:?}"
     );
     assert!(texts.iter().any(|t| t.contains("serde")), "{texts:?}");
+    assert!(texts.iter().any(|t| t.contains("main.rs")), "{texts:?}");
 }
 
 #[test]
@@ -507,7 +547,8 @@ fn a_summary_that_keeps_everything_records_an_empty_list() {
     post_compact(
         &home,
         "s1",
-        "The timeout is 5 seconds; never add new dependencies; we chose serde over miniserde.",
+        "The timeout is 5 seconds; never add new dependencies; we chose serde over miniserde; \
+         work continues in C:\\work\\proj\\src\\main.rs.",
     );
     assert_eq!(last_post_compact(&home, "s1")["dropped"], json!([]));
 }
@@ -537,6 +578,75 @@ fn an_unreadable_snapshot_at_post_compact_is_shown_logged_and_recorded_without_d
     assert!(last_post_compact(&home, "s1").get("dropped").is_none());
     let log = std::fs::read_to_string(home.join(".hardcopy/errors.log")).expect("log");
     assert!(log.contains("snapshot unreadable"), "{log}");
+}
+
+/// Constitution VIII (spec audit): the dropped check on a real compactor summary. The fixture was
+/// recorded from a session of invented test content only, so its summary text is kept whole.
+#[test]
+fn a_real_compaction_summary_keeps_what_it_restates_and_drops_the_rest() {
+    let home = sandbox();
+    let payload: Value = serde_json::from_slice(
+        &std::fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/payloads/post-compact-real-summary.json"),
+        )
+        .expect("fixture"),
+    )
+    .expect("json");
+    let session = payload["session_id"].as_str().expect("session").to_string();
+    let cwd = payload["cwd"].as_str().expect("cwd").to_string();
+    let notes = format!(r"{cwd}\notes.txt");
+    // What the recorded session's hooks saw, plus one prompt the compactor never received.
+    run(
+        &home,
+        "prompt",
+        &json!({"session_id": session, "cwd": cwd,
+        "prompt": "The timeout must be 5 seconds. Never add new dependencies. We chose serde over miniserde. Use the Write tool to create notes.txt containing hi. Reply ok."}),
+    );
+    run(
+        &home,
+        "tool",
+        &json!({"session_id": session, "cwd": cwd, "tool_name": "Write",
+        "tool_input": {"file_path": notes, "content": "hi"}}),
+    );
+    run(
+        &home,
+        "prompt",
+        &json!({"session_id": session, "cwd": cwd,
+        "prompt": "Always run the formatter before a commit."}),
+    );
+    run(
+        &home,
+        "pre-compact",
+        &json!({"session_id": session, "cwd": cwd, "trigger": "manual"}),
+    );
+    run(&home, "post-compact", &payload);
+
+    let trail = home
+        .join(".hardcopy")
+        .join("trail")
+        .join(format!("{session}.jsonl"));
+    let last: Value = std::fs::read_to_string(trail)
+        .expect("trail")
+        .lines()
+        .rev()
+        .find_map(|l| {
+            serde_json::from_str::<Value>(l)
+                .ok()
+                .filter(|v| v["event"] == "post_compact")
+        })
+        .expect("post_compact entry");
+    let dropped: Vec<&str> = last["dropped"]
+        .as_array()
+        .expect("dropped list")
+        .iter()
+        .filter_map(|d| d["text"].as_str())
+        .collect();
+    assert_eq!(
+        dropped,
+        ["Always run the formatter before a commit."],
+        "{dropped:?}"
+    );
 }
 
 #[test]

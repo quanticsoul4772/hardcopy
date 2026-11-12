@@ -64,6 +64,15 @@ sentence is cut on a character boundary with a marker. Identical sentences keep 
 **Alternatives considered**: inflections (`choose`, `don't`), which widen recall and noise; left to
 003's detector.
 
+**Amended by the spec audit (2026-11-12)**: 003's detector did replace this pass and narrowed what
+the snapshot kept. The snapshot now uses both, in sentence order: a sentence the detector takes
+keeps the detector's text (with "Proposed: " for hedged entries); any other sentence goes through
+this keyword pass, with `never`, `must` and `always` as whole words anywhere and `do not` as a
+phrase. Options are chosen or rejected: rejected when the sentence says `rejected`, `ruled out`,
+`instead of` or the word `not`; each keeps the text after `because` or `since` as its reason.
+Sentences from one message keep their order; messages come newest first. The ledger (003) uses the
+detector only.
+
 ## R5: How is a reverted edit found?
 
 **Decision**: for each Edit or Write, the lines it introduced are its `added` fingerprints minus
@@ -75,6 +84,11 @@ it removes some introduced line and brings back some replaced line. The item rea
 **Rationale**: uses only 001's fingerprints (constitution VI). Requiring both sides keeps ordinary
 follow-up edits, refinements and shared context lines from showing as undone (independent review
 finding). Other failure signals would need tool output.
+
+**Amended by the spec audit (2026-11-12)**: the owner chose the spec's rule (FR-004): removing some
+introduced line is enough; replaced lines need not come back, so deleting what an earlier Write
+created counts. A refinement that removes a line an earlier edit added now shows as undone; shared
+context and blank or bracket-only lines still never count.
 
 ## R6: What counts as an exact value for the kept-item rule?
 
@@ -96,6 +110,11 @@ normalized folder, excluding the current session, the one whose active file was 
 Only the first line of each candidate's oldest file is read, plus file metadata.
 
 **Rationale**: the owner's scope (spec Clarifications); bounded work at session start.
+
+**Fork parent (spec audit, 2026-11-12)**: the recorded `fork` SessionStart payload
+(`tests/fixtures/payloads/session-start-fork.json`, Claude Code 2.1.322) carries no parent session
+field, so `fork` keeps this rule. Limit: with several sessions in one folder, a fork can receive
+another session's state; the README says so.
 
 ## R8: Snapshot or trail?
 
@@ -129,3 +148,9 @@ recorded by Hardcopy from the session of" with "5 seconds"; the `post_compact` e
 `dropped: []` because the summary kept every saved item; no error log was written. Automatic
 compaction was not run live (owner decision: it costs about a dollar or more); code and tests treat
 `trigger` `auto` like `manual`.
+
+**Spec audit live check (2026-11-12, main at dc382e3, Claude Code 2.1.322, Haiku)**: automatic
+compaction ran live by setting `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=2` on a resumed turn, which gave
+`compact_metadata.trigger: "auto"`; the trail shows `pre_compact auto`, `session_start compact`,
+`post_compact auto`, and the injected block held the constraints and the option. The same check
+found the snapshot missing the plain-worded serde option on main, which this repair fixes.

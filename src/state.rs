@@ -15,7 +15,10 @@ const MAX_SENTENCE: usize = 300;
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     Constraint,
-    Option,
+    /// A chosen option; snapshots written before the spec audit stored it as `option`.
+    #[serde(alias = "option")]
+    Chosen,
+    Rejected,
     Reverted,
     File,
     Next,
@@ -27,7 +30,8 @@ impl Kind {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Constraint => "constraint",
-            Self::Option => "option",
+            Self::Chosen => "chosen",
+            Self::Rejected => "rejected",
             Self::Reverted => "reverted",
             Self::File => "file",
             Self::Next => "next",
@@ -50,6 +54,9 @@ pub struct Item {
     pub text: String,
     pub source: Source,
     pub ts: String,
+    /// For an option, the reason its sentence states ("because" or "since"), when it states one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 impl Item {
@@ -59,7 +66,14 @@ impl Item {
             text,
             source,
             ts: ts.to_string(),
+            reason: None,
         }
+    }
+
+    /// An option or a constraint, the items the compactor is asked to keep.
+    #[must_use]
+    pub const fn is_decision(&self) -> bool {
+        matches!(self.kind, Kind::Constraint | Kind::Chosen | Kind::Rejected)
     }
 }
 
@@ -118,7 +132,9 @@ fn first_line(path: &Path) -> Option<String> {
 /// constraints, options, reverted edits, in-flight files, next task; newest first within each.
 #[must_use]
 pub fn from_entries(entries: &[Value]) -> Vec<Item> {
-    let mut sentences: Vec<Item> = Vec::new();
+    // One group per prompt or reply, so a message's sentences keep their order when the groups
+    // are put newest first.
+    let mut sentences: Vec<Vec<Item>> = Vec::new();
     let mut files: Vec<Item> = Vec::new();
     let mut reverted: Vec<Item> = Vec::new();
     let mut changes: HashMap<String, Vec<Change>> = HashMap::new();
@@ -131,7 +147,7 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
         match e["event"].as_str().unwrap_or_default() {
             "prompt" => {
                 let text = e["prompt"]["text"].as_str().unwrap_or_default();
-                sentences.extend(keyword_items(text, Source::Prompt, ts));
+                sentences.push(keyword_items(text, Source::Prompt, ts));
                 // A slash command such as /hardcopy:now runs a command; it is not a task. Its
                 // first word has one `/`, unlike a path such as /etc/hosts.
                 let first = text.split_whitespace().next().unwrap_or_default();
@@ -142,7 +158,7 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
             }
             "stop" => {
                 let text = e["message"]["text"].as_str().unwrap_or_default();
-                sentences.extend(keyword_items(text, Source::Reply, ts));
+                sentences.push(keyword_items(text, Source::Reply, ts));
                 latest_reply = Some((text.to_string(), ts.to_string()));
             }
             "tool" => {
@@ -160,9 +176,9 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
                 let (removed, added) = (set("removed"), set("added"));
                 let earlier = changes.entry(path.clone()).or_default();
                 earlier.retain(|c| {
-                    // Undone: this edit removes lines that change introduced and brings back
-                    // lines it replaced.
-                    if c.introduced.is_disjoint(&removed) || c.replaced.is_disjoint(&added) {
+                    // Undone: this edit removes lines that change introduced; replaced lines need
+                    // not come back (spec FR-004, audit decision).
+                    if c.introduced.is_disjoint(&removed) {
                         return true;
                     }
                     reverted.push(Item::new(
@@ -188,7 +204,6 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
                 earlier.push(Change {
                     ts: ts.to_string(),
                     introduced: meaningful(&added, &removed),
-                    replaced: meaningful(&removed, &added),
                 });
                 files.retain(|f| f.text != path);
                 files.push(Item::new(Kind::File, path, Source::Edit, ts));
@@ -197,22 +212,24 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
         }
     }
 
-    // Newest first, and an identical sentence keeps only its newest copy.
+    // Newest message first, each message's sentences in their order; an identical sentence keeps
+    // only its newest copy.
     let mut seen = HashSet::new();
     let sentences: Vec<Item> = sentences
         .into_iter()
         .rev()
+        .flatten()
         .filter(|i| seen.insert(i.text.clone()))
         .collect();
-    let mut out: Vec<Item> = sentences
-        .iter()
-        .filter(|i| i.kind == Kind::Constraint)
-        .cloned()
-        .collect();
-    out.extend(sentences.iter().filter(|i| i.kind == Kind::Option).cloned());
+    let mut out: Vec<Item> = Vec::new();
+    for kind in [Kind::Constraint, Kind::Chosen, Kind::Rejected] {
+        out.extend(sentences.iter().filter(|i| i.kind == kind).cloned());
+    }
     out.extend(reverted.into_iter().rev());
     out.extend(files.into_iter().rev());
-    if let Some(next) = next_task(latest_reply.as_ref(), latest_prompt.as_ref()) {
+    if let Some(next) = next_task(latest_reply.as_ref(), latest_prompt.as_ref())
+        && !sentences.iter().any(|i| i.text == next.text)
+    {
         out.push(next);
     }
     out
@@ -222,7 +239,6 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
 struct Change {
     ts: String,
     introduced: HashSet<String>,
-    replaced: HashSet<String>,
 }
 
 /// Fingerprints of lines too common to show intent.
@@ -240,42 +256,131 @@ fn hhmm(ts: &str) -> String {
         .map_or_else(|| ts.to_string(), |t| t.chars().skip(11).take(5).collect())
 }
 
-/// The last unchecked checkbox in the latest reply, otherwise the first line of the latest prompt.
+/// Longest next task taken from a prompt, in characters (spec FR-006, audit decision).
+const MAX_NEXT: usize = 160;
+
+/// The text after an unchecked Markdown checkbox: `- [ ]`, `* [ ]`, `+ [ ]` or `1. [ ]`.
+fn open_checkbox(line: &str) -> Option<&str> {
+    let l = line.trim_start();
+    let rest = l
+        .strip_prefix("- ")
+        .or_else(|| l.strip_prefix("* "))
+        .or_else(|| l.strip_prefix("+ "))
+        .or_else(|| {
+            let digits = l.len() - l.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+            (digits > 0)
+                .then(|| &l[digits..])
+                .and_then(|r| r.strip_prefix(". ").or_else(|| r.strip_prefix(") ")))
+        })?;
+    rest.strip_prefix("[ ]").map(str::trim)
+}
+
+/// The last unchecked checkbox in the latest reply, otherwise the first sentence of the first
+/// line of the latest prompt, at most [`MAX_NEXT`] characters.
 fn next_task(reply: Option<&(String, String)>, prompt: Option<&(String, String)>) -> Option<Item> {
     if let Some((text, ts)) = reply {
-        let open = text.lines().rev().find_map(|l| {
-            let l = l.trim_start();
-            l.strip_prefix("- [ ]")
-                .or_else(|| l.strip_prefix("* [ ]"))
-                .map(str::trim)
-        });
+        let open = text.lines().rev().find_map(open_checkbox);
         if let Some(task) = open.filter(|t| !t.is_empty()) {
             return Some(Item::new(Kind::Next, cap(task), Source::Reply, ts));
         }
     }
     let (text, ts) = prompt?;
     let first = text.lines().map(str::trim).find(|l| !l.is_empty())?;
-    Some(Item::new(Kind::Next, cap(first), Source::Prompt, ts))
+    let sentence = sentences(first).into_iter().next()?;
+    let task = if sentence.chars().count() > MAX_NEXT {
+        let mut s: String = sentence.chars().take(MAX_NEXT - 1).collect();
+        s.push('…');
+        s
+    } else {
+        sentence
+    };
+    Some(Item::new(Kind::Next, task, Source::Prompt, ts))
 }
 
-/// Sentences of `text` holding an option or constraint keyword.
-/// Constraints and options from the decision detector (feature 003 research.md R5); a proposed
-/// entry is marked.
+/// Whether a whole word of `words` (lowercase) appears in `lower`.
+fn has_word(lower: &str, words: &[&str]) -> bool {
+    lower
+        .split(|c: char| !c.is_alphanumeric() && c != '\'')
+        .any(|w| words.contains(&w))
+}
+
+/// A rejected option says "rejected", "ruled out", "instead of" or "not" (spec audit).
+fn is_rejected(lower: &str) -> bool {
+    has_word(lower, &["rejected", "not"])
+        || lower.contains("ruled out")
+        || lower.contains("instead of")
+}
+
+/// The reason an option's sentence states: the text after "because" or "since".
+fn reason(text: &str) -> Option<String> {
+    let lower = text.to_lowercase();
+    let at = [" because ", " since "]
+        .iter()
+        .filter_map(|w| lower.find(w).map(|i| i + w.len()))
+        .min()?;
+    let r = text[at..].trim().trim_end_matches(['.', '!', '?']).trim();
+    (!r.is_empty()).then(|| r.to_string())
+}
+
+/// `text` without a leading Markdown list marker (`- `, `* `, `+ `, `1. `); a "Proposed: "
+/// prefix stays in front (spec audit).
+fn without_list_marker(text: &str) -> String {
+    let (prefix, rest) = text
+        .strip_prefix("Proposed: ")
+        .map_or(("", text), |r| ("Proposed: ", r));
+    let trimmed = rest.trim_start();
+    let digits = trimmed.len()
+        - trimmed
+            .trim_start_matches(|c: char| c.is_ascii_digit())
+            .len();
+    let body = trimmed
+        .strip_prefix("- ")
+        .or_else(|| trimmed.strip_prefix("* "))
+        .or_else(|| trimmed.strip_prefix("+ "))
+        .or_else(|| {
+            (digits > 0)
+                .then(|| &trimmed[digits..])
+                .and_then(|r| r.strip_prefix(". "))
+        })
+        .unwrap_or(rest);
+    format!("{prefix}{body}")
+}
+
+/// Constraints and options in `text`, in sentence order: the decision detector's (feature 003
+/// research.md R5; a proposed entry is marked) and, for sentences it does not take, this feature's
+/// keyword pass (spec FR-003, audit decision).
 fn keyword_items(text: &str, source: Source, ts: &str) -> Vec<Item> {
-    crate::detect::detect(text)
-        .into_iter()
-        .map(|d| {
+    let detected = crate::detect::detect(text);
+    let mut out = Vec::new();
+    for sentence in sentences(text) {
+        let lower = sentence.to_lowercase();
+        let (kind, shown) = if let Some(d) = detected.iter().find(|d| d.text == sentence) {
             let kind = match d.kind {
-                crate::detect::Kind::Decision => Kind::Option,
+                crate::detect::Kind::Decision => Kind::Chosen,
                 crate::detect::Kind::Constraint => Kind::Constraint,
             };
-            let text = match d.status {
+            let shown = match d.status {
                 crate::detect::Status::Proposed => cap(&format!("Proposed: {}", d.text)),
-                crate::detect::Status::Ratified => d.text,
+                crate::detect::Status::Ratified => d.text.clone(),
             };
-            Item::new(kind, text, source, ts)
-        })
-        .collect()
+            (kind, shown)
+        } else if has_word(&lower, &["chose", "rejected"]) {
+            (Kind::Chosen, cap(&sentence))
+        } else if has_word(&lower, &["never", "must", "always"]) || lower.contains("do not") {
+            (Kind::Constraint, cap(&sentence))
+        } else {
+            continue;
+        };
+        let mut item = Item::new(kind, without_list_marker(&shown), source, ts);
+        if kind == Kind::Chosen {
+            if is_rejected(&lower) {
+                item.kind = Kind::Rejected;
+            }
+            item.reason = reason(&sentence);
+        }
+        out.push(item);
+    }
+    out
 }
 
 /// Splits on line breaks, and on `.`, `!` or `?` followed by whitespace or the end, so decimals
@@ -347,7 +452,7 @@ mod tests {
             .iter()
             .map(|i| i.text.as_str())
             .collect();
-        let o: Vec<&str> = of(&items, Kind::Option)
+        let o: Vec<&str> = of(&items, Kind::Chosen)
             .iter()
             .map(|i| i.text.as_str())
             .collect();
@@ -369,7 +474,7 @@ mod tests {
         )]);
         assert_eq!(of(&items, Kind::Constraint).len(), 1, "{items:?}");
         assert!(
-            of(&items, Kind::Option).is_empty(),
+            of(&items, Kind::Chosen).is_empty(),
             "casual speech is no decision: {items:?}"
         );
     }
@@ -431,7 +536,7 @@ mod tests {
     }
 
     #[test]
-    fn refining_a_line_or_touching_shared_context_is_not_a_revert() {
+    fn removing_only_shared_context_or_trivial_lines_is_not_a_revert() {
         let brace = crate::fingerprint::line("}");
         let blank = crate::fingerprint::line("");
         let items = from_entries(&[
@@ -442,14 +547,14 @@ mod tests {
                 &["ctx", &brace, &blank, "x"],
                 &["ctx", &brace, &blank, "y"],
             ),
-            // Edit 2 removes the shared context, the brace and the blank line, and refines `y`.
-            edit("t2", r"c:\w\a.rs", &["ctx", &brace, &blank, "y"], &["z"]),
+            // Edit 2 removes only the shared context, the brace and the blank line; `y` stays.
+            edit("t2", r"c:\w\a.rs", &["ctx", &brace, &blank], &["w"]),
         ]);
         assert!(of(&items, Kind::Reverted).is_empty(), "{items:?}");
-        // A trivial line restored is not a revert either.
+        // A trivial line an edit added, removed again, is not a revert either.
         let items = from_entries(&[
-            edit("t1", r"c:\w\a.rs", &[&brace], &["n"]),
-            edit("t2", r"c:\w\a.rs", &["n"], &[&brace]),
+            edit("t1", r"c:\w\a.rs", &["n"], &[&brace]),
+            edit("t2", r"c:\w\a.rs", &[&brace], &["m"]),
         ]);
         assert!(of(&items, Kind::Reverted).is_empty(), "{items:?}");
     }
@@ -517,7 +622,7 @@ mod tests {
     fn items_come_out_in_brief_order_newest_first_within_a_section() {
         let items = from_entries(&[
             prompt("t1", "Never use unsafe."),
-            prompt("t2", "We chose `A`. You must log faults."),
+            prompt("t2", "Add logging. We chose `A`. You must log faults."),
             edit("t3", r"c:\w\a.rs", &[], &["x"]),
         ]);
         let kinds: Vec<Kind> = items.iter().map(|i| i.kind).collect();
@@ -526,7 +631,7 @@ mod tests {
             vec![
                 Kind::Constraint,
                 Kind::Constraint,
-                Kind::Option,
+                Kind::Chosen,
                 Kind::File,
                 Kind::Next
             ]
@@ -538,7 +643,7 @@ mod tests {
     fn proposed_decisions_are_marked() {
         let items = from_entries(&[prompt("t1", "Maybe we'll use `redis` here.")]);
         assert_eq!(
-            of(&items, Kind::Option)[0].text,
+            of(&items, Kind::Chosen)[0].text,
             "Proposed: Maybe we'll use `redis` here."
         );
     }
@@ -546,5 +651,89 @@ mod tests {
     #[test]
     fn nothing_recorded_gives_no_items() {
         assert!(from_entries(&[]).is_empty());
+    }
+
+    fn texts(items: &[Item], kind: Kind) -> Vec<String> {
+        of(items, kind).iter().map(|i| i.text.clone()).collect()
+    }
+
+    #[test]
+    fn the_keyword_pass_adds_what_the_detector_misses() {
+        let items = from_entries(&[prompt(
+            "t1",
+            "We chose serde over miniserde. We rejected redis for the cache. \
+             I want you to never touch src/lib.rs. \
+             The timeout must stay at 5 seconds or the test turns flaky and we get a timeout error.",
+        )]);
+        assert_eq!(
+            texts(&items, Kind::Chosen),
+            ["We chose serde over miniserde."]
+        );
+        assert_eq!(
+            texts(&items, Kind::Rejected),
+            ["We rejected redis for the cache."]
+        );
+        let c = texts(&items, Kind::Constraint);
+        assert!(
+            c.contains(&"I want you to never touch src/lib.rs.".to_string()),
+            "{c:?}"
+        );
+        assert!(
+            c.iter()
+                .any(|t| t.starts_with("The timeout must stay at 5 seconds")),
+            "{c:?}"
+        );
+    }
+
+    #[test]
+    fn rejected_options_and_reasons() {
+        let items = from_entries(&[prompt(
+            "t1",
+            "We rejected sqlite because it locks under load. Use `httpx` instead of requests.",
+        )]);
+        let r = of(&items, Kind::Rejected);
+        assert_eq!(r.len(), 2, "{items:?}");
+        let rejected = r
+            .iter()
+            .find(|i| i.text.contains("sqlite"))
+            .expect("sqlite");
+        assert_eq!(rejected.reason.as_deref(), Some("it locks under load"));
+    }
+
+    #[test]
+    fn sentences_from_one_prompt_keep_their_order() {
+        let items = from_entries(&[prompt("t1", "Never use unwrap. Always run fmt.")]);
+        assert_eq!(
+            texts(&items, Kind::Constraint),
+            ["Never use unwrap.", "Always run fmt."]
+        );
+    }
+
+    #[test]
+    fn the_next_task_is_the_first_sentence_and_never_repeats_a_constraint() {
+        let items = from_entries(&[prompt("t1", "Add the parser. Never use unwrap.")]);
+        assert_eq!(texts(&items, Kind::Next), ["Add the parser."]);
+        let long = format!("{} end", "word ".repeat(60));
+        let items = from_entries(&[prompt("t1", &long)]);
+        assert!(texts(&items, Kind::Next)[0].chars().count() <= 160);
+        let items = from_entries(&[prompt("t1", "Never use unwrap.")]);
+        assert!(of(&items, Kind::Next).is_empty(), "{items:?}");
+    }
+
+    #[test]
+    fn removing_lines_an_earlier_write_added_is_an_undo() {
+        let items = from_entries(&[
+            json!({"event": "tool", "ts": "t1", "edit": {"tool": "Write", "path": r"c:\w\a.rs", "removed": [], "added": ["l1", "l2"]}}),
+            edit("t2", r"c:\w\a.rs", &["l1"], &[]),
+        ]);
+        assert_eq!(of(&items, Kind::Reverted).len(), 1, "{items:?}");
+    }
+
+    #[test]
+    fn plus_and_numbered_checkboxes_count() {
+        for list in ["+ [ ] write the tests", "1. [ ] write the tests"] {
+            let items = from_entries(&[prompt("t1", "Go"), reply("t2", &format!("Plan:\n{list}"))]);
+            assert_eq!(texts(&items, Kind::Next), ["write the tests"], "{list}");
+        }
     }
 }

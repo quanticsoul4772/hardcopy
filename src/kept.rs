@@ -35,13 +35,21 @@ const STOPWORDS: &[&str] = &[
     "only", "very", "more", "most", "some", "such", "each", "every", "been", "being", "were",
 ];
 
-/// The saved constraints and options that `summary` did not keep.
+/// The saved constraints, options and in-flight files that `summary` did not keep.
+///
+/// These are the items the instruction block asks the compactor to keep (spec FR-013, audit
+/// decision). A file is kept when its path appears in the summary, in either separator form,
+/// ignoring case.
 #[must_use]
 pub fn dropped(items: &[Item], summary: &str) -> Vec<Item> {
+    let flat = |s: &str| s.to_lowercase().replace('/', "\\");
+    let flat_summary = flat(summary);
     items
         .iter()
-        .filter(|i| matches!(i.kind, Kind::Constraint | Kind::Option))
-        .filter(|i| !is_kept(&i.text, summary))
+        .filter(|i| match i.kind {
+            Kind::File => !flat_summary.contains(&flat(&i.text)),
+            _ => i.is_decision() && !is_kept(&i.text, summary),
+        })
         .cloned()
         .collect()
 }
@@ -236,15 +244,46 @@ mod tests {
             text: text.to_string(),
             source: Source::Prompt,
             ts: "t".to_string(),
+            reason: None,
         };
         let items = vec![
             mk(Kind::Constraint, "The timeout must be 5 seconds."),
-            mk(Kind::Option, "We chose serde over miniserde."),
+            mk(Kind::Chosen, "We chose serde over miniserde."),
             mk(Kind::File, r"c:\w\gone.rs"),
             mk(Kind::Next, "write the tests"),
         ];
         let out = dropped(&items, "The timeout is 5 seconds.");
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0].text, "We chose serde over miniserde.");
+        let texts: Vec<&str> = out.iter().map(|i| i.text.as_str()).collect();
+        // In-flight files are requested by the instruction block, so they are checked too.
+        assert_eq!(texts, ["We chose serde over miniserde.", r"c:\w\gone.rs"]);
+    }
+
+    #[test]
+    fn a_file_is_kept_when_its_path_appears_in_any_separator_form() {
+        let file = Item {
+            kind: Kind::File,
+            text: r"c:\w\src\main.rs".to_string(),
+            source: Source::Edit,
+            ts: "t".to_string(),
+            reason: None,
+        };
+        assert!(
+            dropped(
+                std::slice::from_ref(&file),
+                "Editing C:/w/src/main.rs next."
+            )
+            .is_empty()
+        );
+        assert!(
+            dropped(
+                std::slice::from_ref(&file),
+                r"Editing C:\W\src\main.rs next."
+            )
+            .is_empty()
+        );
+        assert_eq!(
+            dropped(std::slice::from_ref(&file), "Editing main.rs next.").len(),
+            1
+        );
     }
 }
