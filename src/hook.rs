@@ -104,6 +104,20 @@ impl Fault {
         )
     }
 
+    /// What failed, for the message: "could not record <event>" when the entry was lost,
+    /// otherwise the step beside the recorded entry (analyze decision).
+    fn lead(&self, event: &str) -> String {
+        match self {
+            Self::SnapshotWrite(_) => format!("could not save the snapshot during {event}"),
+            Self::SnapshotRead(_) => format!("could not read the snapshot during {event}"),
+            Self::Ledger(_) => format!("could not save the ledger during {event}"),
+            Self::TrailRead(_) => format!("could not read the trail during {event}"),
+            Self::EditedFileRead(_) => format!("could not read the edited file during {event}"),
+            Self::EmptyCwd => format!("recorded {event} without its folder"),
+            _ => format!("could not record {event}"),
+        }
+    }
+
     /// The fault kind shown in the message and stored in the error log.
     fn kind(&self) -> String {
         match self {
@@ -166,16 +180,16 @@ impl Ctx {
         self.data.as_ref().map(|d| d.join("errors.log"))
     }
 
-    /// Adds a line in the fault template (contracts/hook-io.md).
-    fn message(&mut self, event: &str, kind: &str, detail: Option<&str>) {
+    /// Adds a line in the fault template (contracts/hook-io.md); `lead` says what failed, such as
+    /// "could not record prompt".
+    fn message(&mut self, lead: &str, kind: &str, detail: Option<&str>) {
         let detail = detail.map(|d| format!(" ({d})")).unwrap_or_default();
         let details = self
             .log_path()
             .map(|p| format!(" Details in {}.", p.display()))
             .unwrap_or_default();
-        self.messages.push(format!(
-            "Hardcopy could not record {event}: {kind}{detail}.{details}"
-        ));
+        self.messages
+            .push(format!("Hardcopy {lead}: {kind}{detail}.{details}"));
     }
 
     /// Appends to the error log; a log that cannot be written is skipped, the message stays.
@@ -195,7 +209,7 @@ impl Ctx {
     fn fault(&mut self, event: &str, fault: &Fault) {
         let kind = fault.kind();
         let detail = fault.detail();
-        self.message(event, &kind, detail.as_deref());
+        self.message(&fault.lead(event), &kind, detail.as_deref());
         self.log(
             time::now().unwrap_or_default(),
             event,
@@ -235,7 +249,11 @@ impl Ctx {
             if std::fs::remove_file(&path).is_err() {
                 continue;
             }
-            self.message("earlier event", "cut off before finishing", None);
+            self.message(
+                "could not record earlier event",
+                "cut off before finishing",
+                None,
+            );
             // Logged now so the next gap counts it; the detail keeps the marker's time, which
             // the gap uses as its start.
             let started = time::rfc3339_utc(mtime).unwrap_or_default();

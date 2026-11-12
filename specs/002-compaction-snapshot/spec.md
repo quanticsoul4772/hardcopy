@@ -87,8 +87,11 @@ test committed on its own.
   only on a boundary-checked match, as exact values do (88 vs 80).
 - FR-002 is reworded to the R7 rule: no recorded payload names a parent session, so a fork uses
   the `/clear` rule, with its documented limit (85 vs 35).
-- A snapshot fault after the entry is recorded says `hardcopy: could not save the snapshot during
-  pre_compact (<error>)`, added to the 001 contract (88 vs 47).
+- A snapshot fault after the entry is recorded says it could not save the snapshot during
+  pre_compact, added to the 001 contract (88 vs 47). In the existing template that is "Hardcopy
+  could not save the snapshot during pre_compact: <kind> (<detail>). Details in …", and every
+  fault beside a recorded entry names its step the same way, an empty `cwd` saying "recorded
+  <event> without its folder" (92 vs 55).
 - The remaining drift is fixed in this PR: FR-001 carries the empty-state exception, the
   `Proposed: ` prefix and the reason shown inside the kept sentence are recorded, wording
   ambiguities and stale tasks, contract, data model and plan are aligned, and an SC-001 test

@@ -178,7 +178,7 @@ committed on its own before its fix.
 - [x] B007 PreCompact sets a corrupt snapshot aside with a fault before writing
 - [x] B008 Every next task capped at 160 characters
 - [x] B009 A file is kept only on a boundary-checked match
-- [ ] B010 Snapshot fault wording "could not save the snapshot during pre_compact", in the 001 contract
+- [x] B010 Snapshot fault wording "could not save the snapshot during pre_compact", in the 001 contract
 - [ ] B011 SC-001 test: five constraints with exact values survive compaction
 - [ ] B012 Docs: FR-001, FR-002, FR-010/SC-003 framing lines, edge case wording, superseded audit item, `Proposed: `, reason, T003, T013, T018, contract, data model, plan
 - [ ] B013 Full gate, independent review, `/speckit-analyze`, live check in `D:\Projects\kurodyne\hc-live`
