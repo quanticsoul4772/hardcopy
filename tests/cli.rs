@@ -797,6 +797,35 @@ mod show_and_purge {
     }
 
     #[test]
+    fn purge_dir_and_session_delete_the_folders_corrupt_and_temporary_snapshots() {
+        let extras = |snapshot: &Path| {
+            let corrupt = PathBuf::from(format!("{}.corrupt", snapshot.display()));
+            let tmp = PathBuf::from(format!("{}.4242.tmp", snapshot.display()));
+            std::fs::write(&corrupt, "{ not json").expect("corrupt");
+            std::fs::write(&tmp, "partial").expect("tmp");
+            (corrupt, tmp)
+        };
+        for by_session in [false, true] {
+            let (home, work) = recorded();
+            let (sa, sb) = snapshots(&home, &work);
+            let (ca, ta) = extras(&sa);
+            let (cb, tb) = extras(&sb);
+            let wd = work.display().to_string();
+            let args: &[&str] = if by_session {
+                &["purge", "--session", "a"]
+            } else {
+                &["purge", "--dir", &wd]
+            };
+            assert_eq!(hc(&home, &home, args).status.code(), Some(0));
+            assert!(
+                !ca.exists() && !ta.exists(),
+                "{args:?} deletes the folder's .corrupt and .tmp"
+            );
+            assert!(cb.exists() && tb.exists(), "{args:?} leaves other folders");
+        }
+    }
+
+    #[test]
     fn an_undeletable_snapshot_is_named_and_exit_is_1() {
         use std::os::windows::fs::OpenOptionsExt;
         let (home, work) = recorded();
