@@ -90,6 +90,15 @@ From the independent review of these fixes (90 vs 68):
 - `decide --scope` is redacted as one string before it is split on commas, so a secret holding a
   comma is still found.
 
+From the second `/speckit-analyze` on these fixes (90 vs 58):
+
+- `decide` and `promote` check the trail before they write, as `handoff` does, so a refusal
+  changes nothing; the refusal is tested for all four commands.
+- A session whose trail has a file that exists but cannot be read makes the commands refuse
+  when that session is a candidate: its first entry is in the repository, or its oldest file is
+  the unreadable one, so its folder cannot be known.
+- The time words after "since" are listed in research R1.
+
 #### Decided behaviors
 
 - "We'll use ... instead of" counts as two different commitment phrases, so it needs no signal.

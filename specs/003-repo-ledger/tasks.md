@@ -135,4 +135,7 @@ committed on its own before its fix. This branch stacks on the 002 repair (PR #2
 - [x] B015 Ledger commands refuse with exit 1 when a trail file is unreadable
 - [x] B016 "since earlier" and "since last" start a reason
 - [x] B017 `--scope` redacted whole before splitting
+- [ ] B018 `decide` and `promote` check the trail before writing; refusal tested for all four commands
+- [ ] B019 A candidate session with an unreadable trail file makes the commands refuse
+- [ ] B020 Docs: time words in R1; data-model duplicate rule; FR-010 and README refusal and subfolder limit; plan tree; research row
 - [ ] B014 Full gate, independent review, `/speckit-analyze`, live check in `D:\Projects\kurodyne\hc-live`
