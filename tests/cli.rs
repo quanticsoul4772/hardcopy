@@ -315,6 +315,20 @@ mod show_and_purge {
         (home, work)
     }
 
+    /// Spec 001 (analyze 2026-11-12): when the current folder cannot be read, `show` reports it
+    /// and exits 1 instead of listing against an empty folder name.
+    #[test]
+    fn show_reports_an_unreadable_current_folder() {
+        let (home, _) = recorded();
+        let err = hardcopy::show::list_in(&trail(&home), Err(std::io::Error::other("gone")))
+            .expect_err("an error");
+        assert_eq!(err, "cannot read the current folder (gone)");
+        let (folder, lines) =
+            hardcopy::show::list_in(&trail(&home), Ok(home.join("work"))).expect("listed");
+        assert!(folder.ends_with("work"), "{folder}");
+        assert_eq!(lines.len(), 1, "{lines:?}");
+    }
+
     #[test]
     fn show_lists_sessions_started_in_the_current_folder() {
         let (home, work) = recorded();
