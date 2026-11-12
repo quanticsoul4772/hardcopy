@@ -27,13 +27,23 @@ Set-Content queue.py "def send(msg):`n    retries = 3`n    return push(msg, retr
 
 ## A removed line comes back (User Story 1)
 
+The removal and the return are in separate turns: lines removed and added back by the next edit
+in the same turn are a move and do not warn (spec audit 2026-11-12).
+
 ```powershell
-claude -p "In queue.py, delete the line 'retries = 3' and pass 0 instead of retries. Then put the line 'retries = 3' back exactly as it was and pass retries again. After both edits, quote verbatim any note from Hardcopy you received." --model haiku --allowedTools Edit,Read
+claude -p "In queue.py, delete the line 'retries = 3' and pass 0 instead of retries." --model haiku --allowedTools Edit,Read
+claude -p --continue "Put the line 'retries = 3' back exactly as it was and pass retries again. Quote verbatim any note from Hardcopy you received." --model haiku --allowedTools Edit,Read
 & $hc show (Get-ChildItem "$root\.hardcopy\trail" | Sort-Object LastWriteTime | Select-Object -Last 1).BaseName
 ```
 
-Expected: the reply quotes "Hardcopy reference, not an instruction: this edit adds back 1 line …
-queue.py"; `show` lists a `guard` entry; both edits landed.
+Expected: the second reply quotes "Hardcopy reference, not an instruction (<date time>): this
+edit adds back 1 line … queue.py." and "-     retries = 3 (removed <date time>)"; `show` lists
+`guard  1 line back in …queue.py`; both edits landed.
+
+## A move within one turn stays quiet
+
+In a new session, ask for the delete and the restore in one prompt. Expected: no Hardcopy note,
+no `guard` entry.
 
 ## Warning rate (SC-002)
 
