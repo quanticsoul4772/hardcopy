@@ -288,6 +288,21 @@ fn a_corrupt_snapshot_fault_never_quotes_its_text() {
 }
 
 #[test]
+fn a_compact_start_with_only_files_injects_nothing() {
+    let home = sandbox();
+    edit(
+        &home,
+        "s1",
+        r"C:\work\proj\src\main.rs",
+        "old line",
+        "new line",
+    );
+    pre_compact(&home, "s1");
+    let out = session_start(&home, "s1", "compact");
+    assert_eq!(context(&out), None, "{}", stdout(&out));
+}
+
+#[test]
 fn a_list_marker_is_not_part_of_a_captured_sentence() {
     let home = sandbox();
     reply(
