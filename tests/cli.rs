@@ -1711,6 +1711,17 @@ mod ledger_commands {
     }
 
     #[test]
+    fn promoting_an_unknown_id_creates_nothing() {
+        let (home, repo) = repo();
+        let o = hc(&home, &repo, &["promote", "D-001"]);
+        assert_eq!(o.status.code(), Some(1));
+        assert!(!repo.join(".hardcopy").exists(), "no ledger created");
+        let exclude = std::fs::read_to_string(repo.join(".git").join("info").join("exclude"))
+            .unwrap_or_default();
+        assert!(!exclude.contains(".hardcopy"), "{exclude}");
+    }
+
+    #[test]
     fn decide_scope_values_are_redacted() {
         let (home, repo) = repo();
         let key = format!("AKIA{}", "IOSFODNN7EXAMPLE");
