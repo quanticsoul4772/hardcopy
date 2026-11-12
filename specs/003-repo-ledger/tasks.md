@@ -41,7 +41,7 @@ samples stay split so `tests/no_secrets.rs` passes.
 - [x] T007 Implement `src/detect.rs` to pass T003
 - [x] T008 [P] Implement `src/transcript.rs` to pass T004
 - [x] T009 Implement `src/ledger.rs` to pass T005, holding `.hardcopy/.lock` (001's bounded lock) for every write
-- [x] T010 Switch `src/state.rs` from the keyword pass to `src/detect.rs` to pass T006
+- [x] T010 Switch `src/state.rs` from the keyword pass to `src/detect.rs` to pass T006 (amended by 002's spec audit: the keyword pass stays for sentences the detector does not take)
 
 ---
 
@@ -131,5 +131,5 @@ committed on its own before its fix. This branch stacks on the 002 repair (PR #2
 - [x] B010 An unreadable trail file is a fault for NOW.md writes; an unreadable transcript is a fault, a missing one is not
 - [x] B011 Tests: stop and tool ledger work on recorded payloads; decision-and-constraint sentence; handoff block cut to 60 lines; hook write locations for tool and stop
 - [ ] B012 Detector precision and recall rerun with the current rules and republished
-- [ ] B013 Docs: FR-012, plan, R5 and T010 cite 002's kept keyword pass; the Assumptions' supersede example matches the Clarifications
+- [x] B013 Docs: FR-012, plan, R5 and T010 cite 002's kept keyword pass; the Assumptions' supersede example matches the Clarifications
 - [ ] B014 Full gate, independent review, `/speckit-analyze`, live check in `D:\Projects\kurodyne\hc-live`

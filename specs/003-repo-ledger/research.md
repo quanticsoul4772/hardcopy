@@ -90,7 +90,8 @@ at most 2 seconds with 001's lock helper; a timeout is a visible fault.
 
 **Decision**: `state::from_entries` takes constraints and options from the detector on the same
 prompt and reply texts; detected decisions become `option` items, constraints `constraint` items,
-and a proposed entry's text is prefixed "Proposed: ". The keyword pass is removed.
+and a proposed entry's text is prefixed "Proposed: ". Amended by 002's spec audit: the keyword
+pass is kept for the sentences the detector does not take, de-duplicated by text.
 
 **Rationale**: spec FR-012; one detector for both features.
 

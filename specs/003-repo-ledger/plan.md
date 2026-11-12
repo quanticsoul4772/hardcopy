@@ -14,7 +14,8 @@ on their own; hedges make an entry proposed. Detected entries go to `<repo>/.har
 under a lock, with automatic supersede only on an explicit change phrase plus a shared scope.
 `NOW.md` is regenerated after each prompt, edit and turn end. New user commands: `decide`,
 `promote`, `now`, `handoff`, `share`, `unshare`. Feature 002's snapshot takes constraints and
-options from the detector instead of its keyword pass. No new dependency.
+options from the detector, keeping its keyword pass for sentences the detector does not take
+(002 spec audit). No new dependency.
 
 ## Technical Context
 
