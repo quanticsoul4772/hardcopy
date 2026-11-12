@@ -199,4 +199,30 @@ mod tests {
         );
         assert!(crate::budget::tokens(&block) <= 800);
     }
+
+    #[test]
+    fn the_compact_block_from_a_snapshot_keeps_constraints_the_full_block_left_out() {
+        let mut all = items(12);
+        for i in 0..12 {
+            all.push(Item {
+                kind: Kind::File,
+                text: format!(r"c:\work\project\src\module_{i:02}\file_with_a_long_name.rs"),
+                source: Source::Edit,
+                ts: "2026-11-11T10:00:00.000Z".to_string(),
+                reason: None,
+            });
+        }
+        let tz = jiff::tz::TimeZone::UTC;
+        let render = |items: &[Item]| {
+            crate::budget::render_in(
+                items,
+                "s1",
+                "2026-11-11T10:00:00.000Z",
+                crate::budget::Variant::Compact,
+                &tz,
+            )
+        };
+        let snap = Snapshot::new("s1", r"c:\w", "2026-11-11T10:00:00.000Z", &all);
+        assert_eq!(render(&snap.items), render(&all));
+    }
 }
