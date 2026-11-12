@@ -44,6 +44,8 @@ pub enum InstallError {
     NotAnArray(String),
     /// A group on `event` mixes Hardcopy with other commands; `index` is 0-based.
     MixedGroup { event: String, index: usize },
+    /// Uninstall found Hardcopy in a mixed group it will not edit; `index` is 0-based.
+    MixedGroupLeft { event: String, index: usize },
     /// A key on the edit path appears twice, so the edit could hit the copy Claude Code ignores.
     DuplicateKey(String),
 }
@@ -70,6 +72,13 @@ impl fmt::Display for InstallError {
                 f,
                 "has {event} hook group {} mixing Hardcopy with other commands; remove Hardcopy \
                  from that group, then run install again",
+                index + 1
+            ),
+            Self::MixedGroupLeft { event, index } => write!(
+                f,
+                "has {event} hook group {} mixing Hardcopy with other commands; uninstall does \
+                 not edit it, so Hardcopy's hook there would still run. Remove Hardcopy from \
+                 that group by hand, then run uninstall again",
                 index + 1
             ),
         }
@@ -236,6 +245,11 @@ pub fn uninstall_text(text: &str) -> Result<Option<String>, InstallError> {
     let Some(hooks_value) = value.get("hooks").and_then(Value::as_object) else {
         return Ok(None);
     };
+    // A mixed group is never edited, so Hardcopy's hook in it would keep running: change nothing
+    // and say so (spec FR-002).
+    if let Some((event, index)) = mixed_groups(&value).into_iter().next() {
+        return Err(InstallError::MixedGroupLeft { event, index });
+    }
 
     let mut removed = false;
     for prop in hooks.properties() {

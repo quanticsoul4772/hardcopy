@@ -389,16 +389,19 @@ mod uninstall {
         assert_eq!(out, original);
     }
 
+    /// Spec FR-002 (analyze 2026-11-12, replacing the earlier keep-and-remove-the-rest rule): a
+    /// mixed group holding Hardcopy makes uninstall refuse and change nothing.
     #[test]
-    fn a_real_mixed_group_is_kept() {
+    fn a_real_mixed_group_makes_uninstall_refuse() {
         let hc = serde_json::to_string(HARDCOPY).expect("json string");
         let original = format!(
             "{{\n  \"hooks\": {{\n    \"Notification\": [\n      {{ \"hooks\": [{{ \"type\": \"command\", \"command\": \"x.exe\" }}, {{ \"type\": \"command\", \"command\": {hc}, \"args\": [\"stop\"] }}] }}\n    ]\n  }}\n}}"
         );
-        let out = settings::uninstall_text(&installed(&original))
-            .expect("uninstall")
-            .expect("removed");
-        assert_eq!(out, original);
+        let err = settings::uninstall_text(&installed(&original)).expect_err("refused");
+        assert!(
+            matches!(&err, settings::InstallError::MixedGroupLeft { event, index: 0 } if event == "Notification"),
+            "{err:?}"
+        );
     }
 
     #[test]
