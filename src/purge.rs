@@ -63,7 +63,8 @@ pub fn purge(dir: &Path, scope: &Scope) -> Report {
         }
         drop(held);
     }
-    for path in snapshots(dir, scope) {
+    // A temporary snapshot younger than STALE belongs to a write in progress (analyze decision).
+    for path in snapshots(dir, scope).into_iter().filter(|p| !fresh_tmp(p)) {
         remove(&mut report, path);
     }
     // `--all` deletes everything Hardcopy wrote under the data folder, the error log included
@@ -85,8 +86,9 @@ fn remove(report: &mut Report, path: PathBuf) {
     }
 }
 
-/// Feature 002 snapshots in scope, from the `snapshot` folder beside the trail folder: the one
-/// whose `session` is the id, the folder's own, or all of them.
+/// Feature 002 snapshots in scope, from the `snapshot` folder beside the trail folder: the ones
+/// whose `session` is the id, the folder's own, or all of them, each with its `.corrupt` and
+/// `.tmp` copies.
 fn snapshots(trail_dir: &Path, scope: &Scope) -> Vec<PathBuf> {
     let Some(dir) = trail_dir.parent().map(|d| d.join("snapshot")) else {
         return Vec::new();
@@ -94,12 +96,17 @@ fn snapshots(trail_dir: &Path, scope: &Scope) -> Vec<PathBuf> {
     if let Scope::Dir(path) = scope {
         let key = crate::paths::cwd_key(&crate::paths::normalize(path));
         let p = crate::snapshot::path(&dir, &key);
-        return if p.is_file() { vec![p] } else { Vec::new() };
+        // A set-aside or half-written copy holds recorded text too (analyze decision).
+        let mut out = companions(&dir, &p);
+        if p.is_file() {
+            out.insert(0, p);
+        }
+        return out;
     }
     let Ok(entries) = std::fs::read_dir(&dir) else {
         return Vec::new();
     };
-    entries
+    let found: Vec<PathBuf> = entries
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| {
             let ext = |e: &str| p.extension().is_some_and(|x| x.eq_ignore_ascii_case(e));
@@ -114,7 +121,35 @@ fn snapshots(trail_dir: &Path, scope: &Scope) -> Vec<PathBuf> {
                 .is_some_and(|v| v["session"] == *id),
             _ => true,
         })
-        .collect()
+        .collect();
+    if !matches!(scope, Scope::Session(_)) {
+        return found;
+    }
+    // The session wrote these folders' snapshots: their set-aside and half-written copies go too.
+    let extra: Vec<PathBuf> = found.iter().flat_map(|p| companions(&dir, p)).collect();
+    found.into_iter().chain(extra).collect()
+}
+
+/// `<snapshot>.corrupt` and `<snapshot>.<pid>.tmp` beside `snapshot` in `dir`.
+fn companions(dir: &Path, snapshot: &Path) -> Vec<PathBuf> {
+    let Some(name) = snapshot.file_name().and_then(|n| n.to_str()) else {
+        return Vec::new();
+    };
+    let corrupt = format!("{name}.corrupt");
+    let prefix = format!("{name}.");
+    std::fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| {
+                    let tmp = p.extension().is_some_and(|x| x.eq_ignore_ascii_case("tmp"));
+                    p.file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| n == corrupt || (tmp && n.starts_with(&prefix)))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Every session id with any file in `dir`: the file name up to its first dot.
@@ -131,6 +166,15 @@ fn all_ids(dir: &Path) -> Vec<String> {
     ids.sort();
     ids.dedup();
     ids
+}
+
+/// A `.tmp` file modified less than [`STALE`] ago.
+fn fresh_tmp(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|x| x.eq_ignore_ascii_case("tmp"))
+        && std::fs::metadata(path)
+            .and_then(|m| m.modified())
+            .is_ok_and(|t| t.elapsed().unwrap_or_default() <= STALE)
 }
 
 fn deletable(dir: &Path, id: &str) -> Vec<PathBuf> {

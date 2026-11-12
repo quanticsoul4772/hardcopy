@@ -59,9 +59,11 @@ pub fn render_in(
 
 /// The items that fit within the 400-token target; the next task is always kept.
 ///
-/// Every non-empty section keeps at least its newest item, then the rest of the room goes to
-/// newer items across sections, the oldest in each section dropped first (spec FR-011, audit
-/// decision). Items come out in brief order. The snapshot stores exactly this selection.
+/// Every non-empty section keeps at least its newest item, past the target if need be but within
+/// the 800-token cap; then the rest of the room up to the target goes to newer items across
+/// sections, the oldest in each section dropped first (spec FR-011, analyze decision). Items come
+/// out in brief order. Selecting a selection again returns it unchanged, so the snapshot stores
+/// each variant's selection and a block built from it matches one built from the trail.
 #[must_use]
 pub fn select(items: &[Item], variant: Variant) -> Vec<Item> {
     let tz = TimeZone::UTC;
@@ -74,7 +76,8 @@ pub fn select(items: &[Item], variant: Variant) -> Vec<Item> {
     };
     // Room for the framing and pointer lines, which use the session id and date.
     let mut used = header(
-        "x".repeat(36).as_str(),
+        // The longest valid id, so a real one never needs more room (analyze decision).
+        "x".repeat(crate::session::MAX_LEN).as_str(),
         "2026-01-01T00:00:00.000Z",
         variant,
         &tz,
@@ -94,9 +97,9 @@ pub fn select(items: &[Item], variant: Variant) -> Vec<Item> {
         .filter(|(_, i)| i.kind != Kind::Next && allowed(i.kind))
         .collect();
     let mut keep = vec![false; items.len()];
-    let mut take = |index: usize, item: &Item, used: &mut usize| {
+    let mut take = |index: usize, item: &Item, limit: usize, used: &mut usize| {
         let cost = line(item, &tz).chars().count() + 1;
-        if !keep[index] && *used + cost <= TARGET_CHARS {
+        if !keep[index] && *used + cost <= limit {
             *used += cost;
             keep[index] = true;
         }
@@ -114,8 +117,10 @@ pub fn select(items: &[Item], variant: Variant) -> Vec<Item> {
         .map(|&(i, item)| (rank(i, item), i, item))
         .collect();
     order.sort_by_key(|&(r, i, _)| (r, i));
-    for (_, index, item) in order {
-        take(index, item, &mut used);
+    for (rank, index, item) in order {
+        // A section's newest item may pass the target, up to the hard cap (spec FR-011).
+        let limit = if rank == 0 { CAP_CHARS } else { TARGET_CHARS };
+        take(index, item, limit, &mut used);
     }
     let mut kept: Vec<Item> = items
         .iter()
@@ -410,6 +415,97 @@ mod tests {
     }
 
     #[test]
+    fn long_newest_items_keep_every_section_past_the_target_within_the_cap() {
+        let long = |c: char| format!("{} must hold.", c.to_string().repeat(280));
+        let mut items = Vec::new();
+        for kind in [
+            Kind::Constraint,
+            Kind::Chosen,
+            Kind::Rejected,
+            Kind::Reverted,
+            Kind::File,
+        ] {
+            for c in ['a', 'b'] {
+                items.push(item(
+                    kind,
+                    &long(c),
+                    Source::Prompt,
+                    "2026-11-11T10:00:00.000Z",
+                ));
+            }
+        }
+        items.push(item(
+            Kind::Next,
+            &"n".repeat(160),
+            Source::Prompt,
+            "2026-11-11T10:00:00.000Z",
+        ));
+        let kept = select(&items, Variant::Full);
+        for kind in [
+            Kind::Constraint,
+            Kind::Chosen,
+            Kind::Rejected,
+            Kind::Reverted,
+            Kind::File,
+        ] {
+            assert!(
+                kept.iter().any(|i| i.kind == kind),
+                "{kind:?} section emptied"
+            );
+        }
+        let tz = jiff::tz::TimeZone::UTC;
+        let out = render_in(&items, "s1", "2026-11-11T14:02:00.000Z", Variant::Full, &tz);
+        assert!(
+            out.chars().count() > TARGET_CHARS,
+            "test needs items past the target"
+        );
+        assert!(out.chars().count() <= CAP_CHARS, "{}", out.chars().count());
+        assert!(!out.contains(&long('b')), "only the newest of each section");
+    }
+
+    #[test]
+    fn a_128_character_session_id_never_pushes_out_the_next_task() {
+        let tz = jiff::tz::TimeZone::UTC;
+        let when = "2026-11-11T14:02:00.000Z";
+        let next = item(Kind::Next, &"n".repeat(50), Source::Prompt, "t");
+        let empty = item(Kind::Constraint, "", Source::Prompt, "t");
+        // One constraint sized so a 36-character id fills the block exactly to the cap.
+        let room = CAP_CHARS
+            - header(&"x".repeat(36), when, Variant::Full, &tz)
+                .chars()
+                .count()
+            - (line(&next, &tz).chars().count() + 1)
+            - (line(&empty, &tz).chars().count() + 1);
+        let items = vec![
+            item(Kind::Constraint, &"c".repeat(room), Source::Prompt, "t"),
+            next,
+        ];
+        let out = render_in(&items, &"s".repeat(128), when, Variant::Full, &tz);
+        assert!(out.chars().count() <= CAP_CHARS, "{}", out.chars().count());
+        assert!(out.contains(&"n".repeat(50)), "next task kept:\n{out}");
+    }
+
+    #[test]
+    fn a_block_from_the_stored_items_matches_one_from_all_items() {
+        let tz = jiff::tz::TimeZone::UTC;
+        let mut items = vec![
+            item(Kind::Constraint, &"a".repeat(800), Source::Prompt, "t"),
+            item(Kind::Constraint, &"b".repeat(1300), Source::Prompt, "t"),
+            item(Kind::Constraint, &"c".repeat(100), Source::Prompt, "t"),
+        ];
+        items.push(item(Kind::File, r"c:\w\a.rs", Source::Edit, "t"));
+        // The snapshot stores each variant's own selection (analyze decision).
+        for variant in [Variant::Full, Variant::Compact] {
+            let kept = select(&items, variant);
+            assert_eq!(
+                render_in(&kept, "s1", "2026-11-11T14:02:00.000Z", variant, &tz),
+                render_in(&items, "s1", "2026-11-11T14:02:00.000Z", variant, &tz),
+                "{variant:?}"
+            );
+        }
+    }
+
+    #[test]
     fn options_are_labeled_chosen_or_rejected() {
         let tz = jiff::tz::TimeZone::UTC;
         let items = vec![
@@ -427,7 +523,7 @@ mod tests {
     }
 
     #[test]
-    fn select_is_what_the_snapshot_keeps() {
+    fn select_is_what_the_block_renders() {
         let tz = jiff::tz::TimeZone::UTC;
         let kept = select(&sample(), Variant::Full);
         assert_eq!(kept.len(), sample().len());

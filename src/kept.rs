@@ -38,8 +38,8 @@ const STOPWORDS: &[&str] = &[
 /// The saved constraints, options and in-flight files that `summary` did not keep.
 ///
 /// These are the items the instruction block asks the compactor to keep (spec FR-013, audit
-/// decision). A file is kept when its path appears in the summary, in either separator form,
-/// ignoring case.
+/// decision). A file is kept when its whole path appears in the summary, in either separator
+/// form, ignoring case.
 #[must_use]
 pub fn dropped(items: &[Item], summary: &str) -> Vec<Item> {
     let flat = |s: &str| s.to_lowercase().replace('/', "\\");
@@ -47,7 +47,7 @@ pub fn dropped(items: &[Item], summary: &str) -> Vec<Item> {
     items
         .iter()
         .filter(|i| match i.kind {
-            Kind::File => !flat_summary.contains(&flat(&i.text)),
+            Kind::File => !path_present(&flat_summary, &flat(&i.text)),
             _ => i.is_decision() && !is_kept(&i.text, summary),
         })
         .cloned()
@@ -163,6 +163,21 @@ fn present(hay: &str, needle: &str) -> bool {
         let bad_after =
             a1.is_some_and(|c| c.is_alphanumeric() || (joins(c) && c != '-' && digit(a2.as_ref())));
         !bad_before && !bad_after
+    })
+}
+
+/// Whether `path` appears in `hay` as a whole path: not preceded by a name character (a letter,
+/// digit or `_`), and not followed by one or by `.`, `\` or `-` that continues into a name, as in
+/// `a.rs.bak` (analyze decision).
+fn path_present(hay: &str, path: &str) -> bool {
+    let name = |c: char| c.is_alphanumeric() || c == '_';
+    hay.match_indices(path).any(|(i, _)| {
+        let before = hay[..i].chars().next_back();
+        let mut after = hay[i + path.len()..].chars();
+        let (a1, a2) = (after.next(), after.next());
+        let continues =
+            a1.is_some_and(|c| name(c) || (matches!(c, '.' | '\\' | '-') && a2.is_some_and(name)));
+        !before.is_some_and(name) && !continues
     })
 }
 
@@ -290,5 +305,33 @@ mod tests {
             dropped(std::slice::from_ref(&file), "Editing main.rs next.").len(),
             1
         );
+    }
+
+    #[test]
+    fn a_longer_path_containing_the_file_does_not_keep_it() {
+        let file = Item {
+            kind: Kind::File,
+            text: r"c:\w\a.rs".to_string(),
+            source: Source::Edit,
+            ts: "t".to_string(),
+            reason: None,
+        };
+        for summary in [
+            r"Backed up c:\w\a.rs.bak first.",
+            r"See c:\w\a.rs_old for the draft.",
+            r"Moved to xc:\w\a.rs today.",
+        ] {
+            assert_eq!(
+                dropped(std::slice::from_ref(&file), summary).len(),
+                1,
+                "{summary}"
+            );
+        }
+        for summary in [r"Edited c:\w\a.rs.", r"Edited (c:\w\a.rs), then stopped."] {
+            assert!(
+                dropped(std::slice::from_ref(&file), summary).is_empty(),
+                "{summary}"
+            );
+        }
     }
 }

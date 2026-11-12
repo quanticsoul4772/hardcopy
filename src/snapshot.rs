@@ -17,11 +17,16 @@ pub struct Snapshot {
     pub written: String,
     pub session: String,
     pub cwd: String,
+    /// The full block's selection.
     pub items: Vec<Item>,
+    /// The compact block's selection; absent in snapshots written before it existed.
+    #[serde(default)]
+    pub compact: Vec<Item>,
 }
 
 impl Snapshot {
-    /// A snapshot holding the items that fit the budget (the same selection the block renders).
+    /// A snapshot holding each block's own selection, so a block built from it matches one built
+    /// from the trail (analyze decision).
     #[must_use]
     pub fn new(session: &str, cwd: &str, written: &str, items: &[Item]) -> Self {
         Self {
@@ -30,7 +35,34 @@ impl Snapshot {
             session: session.to_string(),
             cwd: cwd.to_string(),
             items: budget::select(items, Variant::Full),
+            compact: budget::select(items, Variant::Compact),
         }
+    }
+
+    /// The items `variant` renders from; an older snapshot has only the full selection.
+    #[must_use]
+    pub fn for_variant(&self, variant: Variant) -> &[Item] {
+        if variant == Variant::Compact && !self.compact.is_empty() {
+            &self.compact
+        } else {
+            &self.items
+        }
+    }
+
+    /// Every saved item, both selections without repeats: what the instruction block asks the
+    /// compactor to keep and the dropped check compares.
+    #[must_use]
+    pub fn saved(&self) -> Vec<Item> {
+        let mut out = self.items.clone();
+        for item in &self.compact {
+            if !out
+                .iter()
+                .any(|i| i.kind == item.kind && i.text == item.text)
+            {
+                out.push(item.clone());
+            }
+        }
+        out
     }
 }
 
@@ -53,7 +85,7 @@ pub fn write(dir: &Path, cwd_key: &str, snapshot: &Snapshot) -> io::Result<()> {
     })
 }
 
-/// Sets a snapshot that could not be read aside as `<cwd_key>.json.corrupt`, replacing an older
+/// Sets a corrupt snapshot aside as `<cwd_key>.json.corrupt`, replacing an older
 /// one, so the fault is reported once and the file stays for inspection (spec audit).
 ///
 /// # Errors
@@ -65,21 +97,61 @@ pub fn quarantine(dir: &Path, cwd_key: &str) -> io::Result<()> {
     )
 }
 
+/// Why a snapshot could not be used: only a corrupt one is set aside (analyze decision).
+#[derive(Debug)]
+pub enum ReadError {
+    /// The file could not be read, for example while another process holds it.
+    Unreadable(String),
+    /// The file was read but does not parse or has an unknown version.
+    Corrupt(String),
+}
+
+impl ReadError {
+    #[must_use]
+    pub const fn is_corrupt(&self) -> bool {
+        matches!(self, Self::Corrupt(_))
+    }
+
+    #[must_use]
+    pub fn into_message(self) -> String {
+        match self {
+            Self::Unreadable(m) | Self::Corrupt(m) => m,
+        }
+    }
+}
+
 /// The folder's snapshot, `None` when there is none.
 ///
 /// # Errors
-/// Fails with a message when the file cannot be read, does not parse, or has an unknown version.
-pub fn read(dir: &Path, cwd_key: &str) -> Result<Option<Snapshot>, String> {
+/// [`ReadError::Unreadable`] when the file cannot be read; [`ReadError::Corrupt`] when it does
+/// not parse or has an unknown version.
+pub fn read(dir: &Path, cwd_key: &str) -> Result<Option<Snapshot>, ReadError> {
     let p = path(dir, cwd_key);
     let bytes = match std::fs::read(&p) {
         Ok(b) => b,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(format!("cannot read {} ({e})", p.display())),
+        Err(e) => {
+            return Err(ReadError::Unreadable(format!(
+                "cannot read {} ({e})",
+                p.display()
+            )));
+        }
     };
-    let snap: Snapshot = serde_json::from_slice(&bytes)
-        .map_err(|e| format!("{} is not a valid snapshot ({e})", p.display()))?;
+    let snap: Snapshot = serde_json::from_slice(&bytes).map_err(|e| {
+        // Only the position: serde_json's message can quote the snapshot's text (analyze decision).
+        ReadError::Corrupt(format!(
+            "{} is not a valid snapshot (line {}, column {})",
+            p.display(),
+            e.line(),
+            e.column()
+        ))
+    })?;
     if snap.v != VERSION {
-        return Err(format!("{} has unknown version {}", p.display(), snap.v));
+        return Err(ReadError::Corrupt(format!(
+            "{} has unknown version {}",
+            p.display(),
+            snap.v
+        )));
     }
     Ok(Some(snap))
 }
@@ -142,13 +214,13 @@ mod tests {
     fn a_corrupt_or_unknown_version_snapshot_is_an_error() {
         let dir = temp_dir();
         std::fs::write(dir.join("bad.json"), "{ not json").expect("write");
-        assert!(read(&dir, "bad").is_err());
+        assert!(read(&dir, "bad").is_err_and(|e| e.is_corrupt()));
         std::fs::write(
             dir.join("future.json"),
             r#"{"v":9,"written":"t","session":"s","cwd":"c","items":[]}"#,
         )
         .expect("write");
-        assert!(read(&dir, "future").is_err());
+        assert!(read(&dir, "future").is_err_and(|e| e.is_corrupt()));
     }
 
     #[test]
@@ -164,5 +236,34 @@ mod tests {
             &tz,
         );
         assert!(crate::budget::tokens(&block) <= 800);
+    }
+
+    #[test]
+    fn the_compact_block_from_a_snapshot_keeps_constraints_the_full_block_left_out() {
+        let mut all = items(12);
+        for i in 0..12 {
+            all.push(Item {
+                kind: Kind::File,
+                text: format!(r"c:\work\project\src\module_{i:02}\file_with_a_long_name.rs"),
+                source: Source::Edit,
+                ts: "2026-11-11T10:00:00.000Z".to_string(),
+                reason: None,
+            });
+        }
+        let tz = jiff::tz::TimeZone::UTC;
+        let render = |items: &[Item]| {
+            crate::budget::render_in(
+                items,
+                "s1",
+                "2026-11-11T10:00:00.000Z",
+                crate::budget::Variant::Compact,
+                &tz,
+            )
+        };
+        let snap = Snapshot::new("s1", r"c:\w", "2026-11-11T10:00:00.000Z", &all);
+        assert_eq!(
+            render(snap.for_variant(crate::budget::Variant::Compact)),
+            render(&all)
+        );
     }
 }

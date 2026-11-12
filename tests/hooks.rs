@@ -386,7 +386,10 @@ fn an_empty_cwd_is_a_visible_fault_and_the_entry_is_still_recorded() {
     payload["cwd"] = Value::String(String::new());
     let out = run(&home, "prompt", payload.to_string().as_bytes());
     let msg = system_message(&out, &home, "prompt");
-    assert!(msg.contains("empty cwd"), "{msg}");
+    assert!(
+        msg.starts_with("Hardcopy recorded prompt without its folder: payload has an empty cwd"),
+        "{msg}"
+    );
     let e = only_entry(&home, &session_of(&payload));
     assert_eq!(e["event"], "prompt");
 }
@@ -415,7 +418,8 @@ fn system_message(out: &Output, home: &Path, sub: &str) -> String {
     };
     let tail = format!("Details in {}.", error_log(home).display());
     for line in msg.lines() {
-        assert!(line.starts_with("Hardcopy could not record "), "{line}");
+        // "could not record" when the entry was lost; otherwise the step that failed.
+        assert!(line.starts_with("Hardcopy "), "{line}");
         assert!(line.ends_with(&tail), "{line}");
     }
     msg

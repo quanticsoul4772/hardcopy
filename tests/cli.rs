@@ -753,6 +753,35 @@ mod show_and_purge {
         (mk("a", &norm(work)), mk("b", &norm(home)))
     }
 
+    /// Writes a temporary snapshot file a minute old: no running hook is still writing it.
+    fn old_tmp(path: &Path) {
+        let file = std::fs::File::create(path).expect("tmp");
+        file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_mins(1))
+            .expect("age");
+    }
+
+    #[test]
+    fn a_fresh_temporary_snapshot_is_left_for_the_write_in_progress() {
+        let (home, work) = recorded();
+        let wd = work.display().to_string();
+        let scopes: [&[&str]; 3] = [
+            &["purge", "--session", "a"],
+            &["purge", "--dir", &wd],
+            &["purge", "--all"],
+        ];
+        for args in scopes {
+            let (sa, _) = snapshots(&home, &work);
+            let fresh = PathBuf::from(format!("{}.4242.tmp", sa.display()));
+            std::fs::write(&fresh, "partial").expect("fresh");
+            assert_eq!(hc(&home, &home, args).status.code(), Some(0));
+            assert!(
+                fresh.exists(),
+                "{args:?} leaves a .tmp younger than 30 seconds"
+            );
+            std::fs::remove_file(&fresh).expect("clean");
+        }
+    }
+
     #[test]
     fn purge_deletes_snapshots_in_scope() {
         let (home, work) = recorded();
@@ -781,7 +810,7 @@ mod show_and_purge {
         let (home, work) = recorded();
         let (sa, sb) = snapshots(&home, &work);
         let leftover = snapshot_dir(&home).join("k.json.4242.tmp");
-        std::fs::write(&leftover, "partial").expect("leftover");
+        old_tmp(&leftover);
         let corrupt = snapshot_dir(&home).join("k.json.corrupt");
         std::fs::write(&corrupt, "{ not json").expect("corrupt");
         assert_eq!(hc(&home, &work, &["purge", "--all"]).status.code(), Some(0));
@@ -794,6 +823,35 @@ mod show_and_purge {
             !leftover.exists(),
             "--all deletes leftover temporary snapshot files"
         );
+    }
+
+    #[test]
+    fn purge_dir_and_session_delete_the_folders_corrupt_and_temporary_snapshots() {
+        let extras = |snapshot: &Path| {
+            let corrupt = PathBuf::from(format!("{}.corrupt", snapshot.display()));
+            let tmp = PathBuf::from(format!("{}.4242.tmp", snapshot.display()));
+            std::fs::write(&corrupt, "{ not json").expect("corrupt");
+            old_tmp(&tmp);
+            (corrupt, tmp)
+        };
+        for by_session in [false, true] {
+            let (home, work) = recorded();
+            let (sa, sb) = snapshots(&home, &work);
+            let (ca, ta) = extras(&sa);
+            let (cb, tb) = extras(&sb);
+            let wd = work.display().to_string();
+            let args: &[&str] = if by_session {
+                &["purge", "--session", "a"]
+            } else {
+                &["purge", "--dir", &wd]
+            };
+            assert_eq!(hc(&home, &home, args).status.code(), Some(0));
+            assert!(
+                !ca.exists() && !ta.exists(),
+                "{args:?} deletes the folder's .corrupt and .tmp"
+            );
+            assert!(cb.exists() && tb.exists(), "{args:?} leaves other folders");
+        }
     }
 
     #[test]

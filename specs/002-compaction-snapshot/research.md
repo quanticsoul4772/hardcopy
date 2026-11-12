@@ -69,7 +69,9 @@ the snapshot kept. The snapshot now uses both, in sentence order: a sentence the
 keeps the detector's text (with "Proposed: " for hedged entries); any other sentence goes through
 this keyword pass, with `never`, `must` and `always` as whole words anywhere and `do not` as a
 phrase. Options are chosen or rejected: rejected when the sentence says `rejected`, `ruled out`,
-`instead of` or the word `not`; each keeps the text after `because` or `since` as its reason.
+`instead of`, `rather than` or the word `not` outside its reason; the reason is the text
+after `because` or `since`, or a leading "Because …," / "Since …," clause up to its comma, read
+after any list marker is removed (analyze 2026-11-12).
 Sentences from one message keep their order; messages come newest first. The ledger (003) uses the
 detector only.
 
@@ -98,7 +100,9 @@ backticks, tokens containing `\` or `/` (paths), tokens starting with `-` or `--
 identifiers with an inner capital, an underscore, or dots between parts of two or more characters (`CamelCase`, `snake_case`, `serde.json`, but not `e.g`). A `.`, `,` or `-` touching a digit belongs to the number, so "5" is not found in "1.5" or "-5". An
 item is kept when every exact value appears in the summary, compared case-insensitively. With no
 exact values, it is kept when more than half its significant words (4 or more letters, not in a
-short stopword list) appear.
+short stopword list) appear. An in-flight file is kept when its whole path appears, in either
+separator form, ignoring case; a longer path that contains it, such as `a.rs.bak`, does not count
+(FR-013, analyze 2026-11-12).
 
 **Rationale**: the owner's rule (spec Clarifications); deterministic and testable.
 

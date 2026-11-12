@@ -312,7 +312,7 @@ fn a_ledger_that_cannot_be_written_is_a_visible_logged_fault_and_the_trail_still
             v["systemMessage"]
                 .as_str()
                 .expect("message")
-                .contains("ledger not writable"),
+                .contains("Hardcopy could not save the ledger during "),
             "{sub}: {v}"
         );
     }

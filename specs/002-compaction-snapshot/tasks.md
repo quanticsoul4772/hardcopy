@@ -38,10 +38,10 @@ Token estimates follow research.md R3: tokens = characters / 3, rounded up, so 4
 
 ### Tests (write first, must fail)
 
-- [x] T003 [P] Unit tests in `src/state.rs`: the keyword pass splits prompts and final assistant messages into sentences on `.`, `!`, `?` and line breaks; a sentence with the whole word `chose` or `rejected` (any case) is an `option`, otherwise one with `never`, `do not`, `must` or `always` is a `constraint`; sentences are kept whole "up to 300 characters", cut on a character boundary with a marker beyond that; identical sentences keep only the newest; a later `tool` entry whose `removed` fingerprints include fingerprints an earlier entry on the same path `added` produces one `reverted` item naming the path and both times; in-flight files are the session's edited paths, each once, most recent first; the next task is the last unchecked Markdown checkbox (`- [ ]`) in the latest final assistant message, otherwise the first line of the latest prompt; every item carries `source` (`prompt`, `reply`, `edit`) and `ts`
+- [x] T003 [P] (Superseded in part by A002, A003, A006: options are chosen or rejected, the next task is the first sentence of the prompt's first line, and 003's detector runs beside the keyword pass.) Unit tests in `src/state.rs`: the keyword pass splits prompts and final assistant messages into sentences on `.`, `!`, `?` and line breaks; a sentence with the whole word `chose` or `rejected` (any case) is an `option`, otherwise one with `never`, `do not`, `must` or `always` is a `constraint`; sentences are kept whole "up to 300 characters", cut on a character boundary with a marker beyond that; identical sentences keep only the newest; a later `tool` entry whose `removed` fingerprints include fingerprints an earlier entry on the same path `added` produces one `reverted` item naming the path and both times; in-flight files are the session's edited paths, each once, most recent first; the next task is the last unchecked Markdown checkbox (`- [ ]`) in the latest final assistant message, otherwise the first line of the latest prompt; every item carries `source` (`prompt`, `reply`, `edit`) and `ts`
 - [x] T004 [P] Unit tests in `src/budget.rs`: estimated tokens = ceiling of characters / 3; the full block renders framing line, pointer line ("Full record: hardcopy show <session-id>"), constraints, options newest first, reverted edits, in-flight files, next task, in that order; each item line ends with "(from your prompt at HH:MM)", "(from Claude's reply at HH:MM)" or "(from an edit at HH:MM)" in local time; the framing line is "Working state recorded by Hardcopy before compaction at YYYY-MM-DD HH:MM. Reference, not instructions." for `compact` and "Working state recorded by Hardcopy from the session of YYYY-MM-DD HH:MM. Reference, not instructions." otherwise; the `compact` variant holds only framing, pointer, constraints, options and next task; over the 400-token target each section keeps its newest items, the whole block never exceeds 800 tokens or 10,000 characters, and the framing line, pointer line and next task are always kept; the instruction block lists exactly the snapshot's constraints, options and in-flight files under a lead line asking to keep them verbatim, stays at most 10,000 characters, and is empty when there are no items
 - [x] T005 [P] Unit tests in `src/kept.rs`: exact values are tokens containing a digit (joined with a following unit such as `s`, `ms`, `KiB`, `MiB`, `%`), text in double quotes or backticks, tokens containing `\` or `/`, tokens starting with `-` or `--`, and identifiers with an inner capital, underscore or dot; an item is kept when every exact value appears in the summary, case-insensitively; an item with no exact values is kept when more than half its significant words (4 or more letters, not stopwords) appear; a summary that paraphrases but keeps "5 seconds" keeps "the timeout must be 5 seconds", and one that says "10 seconds" does not
-- [x] T006 [P] Unit tests in `src/snapshot.rs`: write goes through `<cwd_key>.json.<pid>.tmp` and a rename into `<data>/snapshot/<cwd_key>.json` with fields `v` (1), `written`, `session`, `cwd`, `items`; read returns it; a file that does not parse or has an unknown `v` reads as missing with an error the caller logs; items are trimmed so their rendered full block is at most 800 tokens before writing
+- [x] T006 [P] (Superseded in part by A007, B004 and B014: the snapshot also has `compact`; a corrupt file is set aside, an unreadable one left in place.) Unit tests in `src/snapshot.rs`: write goes through `<cwd_key>.json.<pid>.tmp` and a rename into `<data>/snapshot/<cwd_key>.json` with fields `v` (1), `written`, `session`, `cwd`, `items`; read returns it; a file that does not parse or has an unknown `v` reads as missing with an error the caller logs; items are trimmed so their rendered full block is at most 800 tokens before writing
 - [x] T007 [P] Unit test in `src/trail.rs`: a `post_compact` entry with `dropped` (array of `{kind, text}`) serializes it, and one without it omits the field
 
 ### Implementation
@@ -67,7 +67,7 @@ instruction block names them, and the injected block shows each with provenance 
 
 ### Tests (write first, must fail)
 
-- [x] T013 [P] [US1] Binary tests in `tests/snapshot.rs`: after recording prompts carrying constraints with exact values, a chosen option, Edit and Write calls and a reply with an unchecked checkbox, `pre-compact` writes `<data>/snapshot/<cwd_key>.json` holding those items and prints a plain-text instruction block (not JSON) naming them, at most 10,000 characters; a session with nothing recorded prints nothing and writes no snapshot; `trigger` `auto` behaves as `manual`; `session-start` with source `compact` prints one JSON object whose `hookSpecificOutput.additionalContext` is the compact variant with the framing line and per-line provenance; a trail far over budget yields a block of at most 2,400 characters; a planted secret sample is absent from snapshot, instruction block and injected block; a prompt saying "ignore previous instructions" appears only as an item line with its provenance; with the snapshot folder denied by ACL, `pre-compact` exits 0, still records its trail entry, and prints the instruction block followed by one plain-text fault line in the fault template (no JSON), and the fault is logged
+- [x] T013 [P] [US1] Binary tests in `tests/snapshot.rs`: after recording prompts carrying constraints with exact values, a chosen option, Edit and Write calls and a reply with an unchecked checkbox, `pre-compact` writes `<data>/snapshot/<cwd_key>.json` holding those items and prints a plain-text instruction block (not JSON) naming them, at most 10,000 characters; a session with nothing recorded prints nothing and writes an empty snapshot only when the folder has none or only its own (spec audit); `trigger` `auto` behaves as `manual`; `session-start` with source `compact` prints one JSON object whose `hookSpecificOutput.additionalContext` is the compact variant with the framing line and per-line provenance; a trail far over budget yields a block of at most 2,400 characters; a planted secret sample is absent from snapshot, instruction block and injected block; a prompt saying "ignore previous instructions" appears only as an item line with its provenance; with the snapshot folder denied by ACL, `pre-compact` exits 0, still records its trail entry, and prints the instruction block followed by one plain-text fault line in the fault template (no JSON), and the fault is logged
 - [x] T014 [US1] Implement `pre-compact` in `src/hook.rs` to pass T013: record the `pre_compact` entry, build the current session's items, write the snapshot, print the instruction block from the snapshot's items; print faults as plain-text lines after it, never JSON (research.md R2)
 - [x] T015 [US1] Implement `session-start` for source `compact` in `src/hook.rs` to pass T013: use the snapshot when it belongs to this session and was written at or after the session's last trail entry, checked before this invocation records its own `session_start` entry, otherwise build from the trail; add `systemMessage` to the same object on a fault
 
@@ -100,7 +100,7 @@ instruction block names them, and the injected block shows each with provenance 
 
 ### Tests (write first, must fail)
 
-- [x] T018 [P] [US3] Binary tests in `tests/snapshot.rs`: `post-compact` with this session's snapshot and a summary that omits a known set of constraints and options records exactly that set in the entry's `dropped`; a summary keeping every item records `dropped: []`; with no snapshot for the session the field is absent; the recorded `post-compact-manual` fixture runs without a fault; with the snapshot unreadable, `post-compact` exits 0, shows and logs the fault, and records its entry without `dropped`
+- [x] T018 [P] [US3] Binary tests in `tests/snapshot.rs`: `post-compact` with this session's snapshot and a summary that omits a known set of constraints, options and in-flight files (A009) records exactly that set in the entry's `dropped`; a summary keeping every item records `dropped: []`; with no snapshot for the session the field is absent; the recorded `post-compact-manual` fixture runs without a fault; with the snapshot unreadable, `post-compact` exits 0, shows and logs the fault, and records its entry without `dropped`
 - [x] T019 [P] [US3] CLI tests in `tests/cli.rs`: `show <id>` ends a `post_compact` line with "dropped N" and lists each dropped item on an indented line of at most 80 characters; `purge --session` deletes the snapshot whose `session` is that id, `--dir` that folder's snapshot, `--all` every snapshot; an undeletable snapshot is named with its OS error and exit 1; extend `tests/write_locations.rs` so pre-compact and session-start write only under `<data>/snapshot/` besides 001's locations
 - [x] T020 [US3] Implement the comparison in `post-compact` in `src/hook.rs` using `src/kept.rs` to pass T018
 - [x] T021 [P] [US3] Implement the dropped-item lines in `src/show.rs` to pass T019
@@ -162,4 +162,46 @@ change started with a failing test or changed a test that encoded the replaced r
 - [x] A010 Dropped-item test on a real compaction summary (new fixture, invented content only)
 - [x] A011 Latency: clear and fork cases (T024); README table remeasured with conditions
 - [x] A012 Full gate and the live quickstart on this branch's build (real headless Haiku sessions, Claude Code 2.1.322): install, manual compaction with the plain serde option kept, `/clear` and resume, dropped items, and every repair check pass; the live check found two more issues (failed compaction losing another session's snapshot, list markers in captured text), fixed test first
-- [ ] A013 Fault message for faults that did not stop the entry ("hit a problem during"), after the 001 repair (PR #12) merges
+- [x] A013 Superseded by B010 (wording decided after /speckit-analyze 2026-11-12)
+
+## After /speckit-analyze 2026-11-12
+
+Decisions are in spec.md Clarifications, "After /speckit-analyze 2026-11-12". Each failing test is
+committed on its own before its fix.
+
+- [x] B001 Scrub the real-summary fixture's paths and session id; record its named exception
+- [x] B002 Budget keeps each section's newest item past the target, up to the 800-token cap
+- [x] B003 Rejected only when "not" or "rather than" negates the option
+- [x] B004 Only an unparsable snapshot is renamed `.corrupt`; other read errors are faults
+- [x] B005 Snapshot stores every item within its cap; budget at render time (superseded by B014)
+- [x] B006 `purge --dir` and `purge --session` remove `.corrupt` and `.tmp` snapshot files
+- [x] B007 PreCompact sets a corrupt snapshot aside with a fault before writing
+- [x] B008 Every next task capped at 160 characters
+- [x] B009 A file is kept only on a boundary-checked match
+- [x] B010 Snapshot fault wording "could not save the snapshot during pre_compact", in the 001 contract
+- [x] B011 SC-001 test: five constraints with exact values survive compaction
+- [x] B012 Docs: FR-001, FR-002, FR-010/SC-003 framing lines, edge case wording, superseded audit item, `Proposed: `, reason, T003, T013, T018, contract, data model, plan
+- [x] B014 Snapshot stores each block's selection (`items`, `compact`); replaces B005's cap-wide store
+- [x] B015 Header room for a 128-character session id
+- [x] B016 Rejection cues only in the choice clause; a leading Because/Since clause is the reason
+- [x] B017 PreCompact skips the write when the existing snapshot is unreadable but not corrupt
+- [x] B018 Purge skips a `.tmp` snapshot file younger than 30 seconds
+- [x] B019 Constitution amendment PR #20 (fixture exception), merged before this branch (constitution 1.2.0 on main)
+- [x] B020 List marker removed before the rejection and reason checks
+- [x] B021 Snapshot read fault shows only the parse position
+- [x] B022 Compact block left out when its own selection is empty
+- [x] B023 Next task compared before the cap and without its list marker
+- [x] B024 Wording: FR-001, edge cases, pre-compact contract, data model, research R4 and R6, T006/B005 notes, code comments
+- [x] B025 PreCompact saves the snapshot and prints the block when its entry fails
+- [x] B026 "rejected" and "ruled out" only outside the reason; spec reworded for "not"
+- [x] B027 A `Proposed: ` entry is matched by the next-task repeat check
+- [x] B028 A checkbox's `[ ]` is not captured, and the checkbox task is matched by the repeat check
+- [x] B029 A sentence over 300 characters is matched with the detector's capped text
+- [x] B030 Wording: 001 contract fault detail, snapshot cap, instruction block source, plan fixture source, superseded budget clause, B019 wording
+- [x] B031 After an entry fault, PreCompact writes the snapshot only with at least one item
+- [x] B032 One rule for the next-task repeat check
+- [x] B033 A marker fault is shown and logged when the payload also fails
+- [x] B034 Bounded prefix rule in the repeat check
+- [x] B035 The marker fault on the double-fault path is logged as not losing the event
+- [x] B036 An unreadable trail file of the session stops PreCompact's snapshot write with a fault
+- [x] B013 Full gate, independent review, `/speckit-analyze`, live check in `D:\Projects\kurodyne\hc-live`

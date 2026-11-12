@@ -230,8 +230,8 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
     }
     out.extend(reverted.into_iter().rev());
     out.extend(files.into_iter().rev().map(|(_, item)| item));
-    if let Some(next) = next_task(latest_reply.as_ref(), latest_prompt.as_ref())
-        && !sentences.iter().any(|i| i.text == next.text)
+    if let Some((next, whole)) = next_task(latest_reply.as_ref(), latest_prompt.as_ref())
+        && !sentences.iter().any(|i| same_task(&i.text, &whole))
     {
         out.push(next);
     }
@@ -293,7 +293,7 @@ fn hhmm(ts: &str) -> String {
         .map_or_else(|| ts.to_string(), |t| t.chars().skip(11).take(5).collect())
 }
 
-/// Longest next task taken from a prompt, in characters (spec FR-006, audit decision).
+/// Longest next task, in characters (spec FR-006, audit and analyze decisions).
 const MAX_NEXT: usize = 160;
 
 /// The text after an unchecked Markdown checkbox: `- [ ]`, `* [ ]`, `+ [ ]` or `1. [ ]`.
@@ -313,25 +313,78 @@ fn open_checkbox(line: &str) -> Option<&str> {
 }
 
 /// The last unchecked checkbox in the latest reply, otherwise the first sentence of the first
-/// line of the latest prompt, at most [`MAX_NEXT`] characters.
-fn next_task(reply: Option<&(String, String)>, prompt: Option<&(String, String)>) -> Option<Item> {
+/// line of the latest prompt, at most [`MAX_NEXT`] characters; with its whole, uncut text for the
+/// repeat check (analyze decision).
+fn next_task(
+    reply: Option<&(String, String)>,
+    prompt: Option<&(String, String)>,
+) -> Option<(Item, String)> {
     if let Some((text, ts)) = reply {
         let open = text.lines().rev().find_map(open_checkbox);
         if let Some(task) = open.filter(|t| !t.is_empty()) {
-            return Some(Item::new(Kind::Next, cap(task), Source::Reply, ts));
+            let item = Item::new(Kind::Next, cap_next(task), Source::Reply, ts);
+            return Some((item, task.to_string()));
         }
     }
     let (text, ts) = prompt?;
     let first = text.lines().map(str::trim).find(|l| !l.is_empty())?;
     let sentence = sentences(first).into_iter().next()?;
-    let task = if sentence.chars().count() > MAX_NEXT {
-        let mut s: String = sentence.chars().take(MAX_NEXT - 1).collect();
-        s.push('…');
-        s
-    } else {
-        sentence
-    };
-    Some(Item::new(Kind::Next, task, Source::Prompt, ts))
+    let item = Item::new(Kind::Next, cap_next(&sentence), Source::Prompt, ts);
+    Some((item, sentence))
+}
+
+/// Whether a captured item and the next task say the same thing (analyze decision): both lose a
+/// `Proposed: ` prefix, a list marker (`1) ` included), a checkbox and surrounding spaces, and
+/// then they are equal, or the shorter was cut (`…`) and starts the longer, or the longer goes on
+/// past the shorter only after a sentence end.
+fn same_task(captured: &str, task: &str) -> bool {
+    fn key(s: &str) -> &str {
+        let s = s.trim();
+        let s = s.strip_prefix("Proposed: ").unwrap_or(s).trim_start();
+        let digits = s.len() - s.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        let s = ["- ", "* ", "+ "]
+            .iter()
+            .find_map(|m| s.strip_prefix(m))
+            .or_else(|| {
+                (digits > 0)
+                    .then(|| &s[digits..])
+                    .and_then(|r| r.strip_prefix(". ").or_else(|| r.strip_prefix(") ")))
+            })
+            .unwrap_or(s)
+            .trim_start();
+        let s = ["[ ]", "[x]", "[X]"]
+            .iter()
+            .find_map(|b| s.strip_prefix(b))
+            .unwrap_or(s);
+        s.trim()
+    }
+    let (a, b) = (key(captured), key(task));
+    let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };
+    // The cut marker is set aside for comparing; a cut text may match the start of the other.
+    let short_cut = short.ends_with('…');
+    let short = short.trim_end_matches('…').trim_end();
+    let long = long.trim_end_matches('…').trim_end();
+    if short.is_empty() || !long.starts_with(short) {
+        return false;
+    }
+    // Bounded (analyze decision): equal, or the shorter was cut, or the longer goes on only past a
+    // sentence end, so "Run the tests" is not the same as "Run the tests before every commit".
+    let rest = &long[short.len()..];
+    rest.is_empty()
+        || short_cut
+        || rest.starts_with(['.', '!', '?'])
+        || (short.ends_with(['.', '!', '?']) && rest.starts_with(char::is_whitespace))
+}
+
+/// At most [`MAX_NEXT`] characters, cut on a character boundary with a marker; every next task,
+/// from a prompt or a reply checkbox (analyze decision).
+fn cap_next(task: &str) -> String {
+    if task.chars().count() <= MAX_NEXT {
+        return task.to_string();
+    }
+    let mut s: String = task.chars().take(MAX_NEXT - 1).collect();
+    s.push('…');
+    s
 }
 
 /// Whether a whole word of `words` (lowercase) appears in `lower`.
@@ -341,21 +394,45 @@ fn has_word(lower: &str, words: &[&str]) -> bool {
         .any(|w| words.contains(&w))
 }
 
-/// A rejected option says "rejected", "ruled out", "instead of" or "not" (spec audit).
+/// A rejected option says "rejected", "ruled out", "not", "instead of" or "rather than" outside
+/// its reason; in the reason they do not count (analyze decisions).
 fn is_rejected(lower: &str) -> bool {
-    has_word(lower, &["rejected", "not"])
-        || lower.contains("ruled out")
-        || lower.contains("instead of")
+    let choice = reason_span(lower).map_or_else(
+        || lower.to_string(),
+        |(at, _, end)| format!("{}{}", &lower[..at], &lower[end..]),
+    );
+    has_word(&choice, &["rejected", "not"])
+        || choice.contains("ruled out")
+        || choice.contains("instead of")
+        || choice.contains("rather than")
 }
 
-/// The reason an option's sentence states: the text after "because" or "since".
+/// Where a sentence states its reason, as byte offsets into `lower`: `(clause start, reason
+/// start, reason end)`. A leading "Because …," or "Since …," clause runs to its comma; otherwise
+/// the reason is everything after " because " or " since ".
+fn reason_span(lower: &str) -> Option<(usize, usize, usize)> {
+    for word in ["because ", "since "] {
+        if lower.starts_with(word) {
+            let comma = lower.find(',')?;
+            return Some((0, word.len(), comma));
+        }
+    }
+    [" because ", " since "]
+        .iter()
+        .filter_map(|w| lower.find(w).map(|i| (i, i + w.len(), lower.len())))
+        .min()
+}
+
+/// The reason an option's sentence states (see [`reason_span`]).
 fn reason(text: &str) -> Option<String> {
     let lower = text.to_lowercase();
-    let at = [" because ", " since "]
-        .iter()
-        .filter_map(|w| lower.find(w).map(|i| i + w.len()))
-        .min()?;
-    let r = text[at..].trim().trim_end_matches(['.', '!', '?']).trim();
+    let (_, start, end) = reason_span(&lower)?;
+    // Lowercasing can change byte lengths outside ASCII; fall back to no reason then.
+    let r = text
+        .get(start..end)?
+        .trim()
+        .trim_end_matches(['.', '!', '?'])
+        .trim();
     (!r.is_empty()).then(|| r.to_string())
 }
 
@@ -379,7 +456,13 @@ fn without_list_marker(text: &str) -> String {
                 .then(|| &trimmed[digits..])
                 .and_then(|r| r.strip_prefix(". "))
         })
-        .unwrap_or(rest);
+        // A task-list checkbox after the marker is not part of the sentence (analyze decision).
+        .map_or(rest, |b| {
+            ["[ ] ", "[x] ", "[X] "]
+                .iter()
+                .find_map(|bx| b.strip_prefix(bx))
+                .unwrap_or(b)
+        });
     format!("{prefix}{body}")
 }
 
@@ -391,7 +474,9 @@ fn keyword_items(text: &str, source: Source, ts: &str) -> Vec<Item> {
     let mut out = Vec::new();
     for sentence in sentences(text) {
         let lower = sentence.to_lowercase();
-        let (kind, shown) = if let Some(d) = detected.iter().find(|d| d.text == sentence) {
+        // The detector keeps the sentence capped, as captured items are (analyze decision).
+        let capped = cap(&sentence);
+        let (kind, shown) = if let Some(d) = detected.iter().find(|d| d.text == capped) {
             let kind = match d.kind {
                 crate::detect::Kind::Decision => Kind::Chosen,
                 crate::detect::Kind::Constraint => Kind::Constraint,
@@ -410,10 +495,12 @@ fn keyword_items(text: &str, source: Source, ts: &str) -> Vec<Item> {
         };
         let mut item = Item::new(kind, without_list_marker(&shown), source, ts);
         if kind == Kind::Chosen {
-            if is_rejected(&lower) {
+            // Without its list marker, so a leading "Because …," clause is seen (analyze decision).
+            let plain = without_list_marker(&sentence);
+            if is_rejected(&plain.to_lowercase()) {
                 item.kind = Kind::Rejected;
             }
-            item.reason = reason(&sentence);
+            item.reason = reason(&plain);
         }
         out.push(item);
     }
@@ -753,6 +840,65 @@ mod tests {
     }
 
     #[test]
+    fn not_in_the_reason_does_not_reject_the_option() {
+        let items = from_entries(&[prompt(
+            "t1",
+            "We chose serde because miniserde does not support enums. \
+             We chose tokio, not async-std. We chose axum rather than warp.",
+        )]);
+        assert_eq!(
+            texts(&items, Kind::Chosen),
+            ["We chose serde because miniserde does not support enums."],
+            "{items:?}"
+        );
+        assert_eq!(
+            texts(&items, Kind::Rejected),
+            [
+                "We chose tokio, not async-std.",
+                "We chose axum rather than warp."
+            ],
+            "{items:?}"
+        );
+    }
+
+    #[test]
+    fn cues_in_any_reason_clause_do_not_reject_the_option() {
+        let items = from_entries(&[prompt(
+            "t1",
+            "We chose axum because it composes rather than inherits. \
+             Because warp does not scale, we chose axum. \
+             Since redis is used instead of memcached elsewhere, we chose redis.",
+        )]);
+        assert!(texts(&items, Kind::Rejected).is_empty(), "{items:?}");
+        assert_eq!(texts(&items, Kind::Chosen).len(), 3, "{items:?}");
+    }
+
+    #[test]
+    fn a_list_marker_does_not_hide_the_reason_or_the_rejection() {
+        let items = from_entries(&[reply(
+            "t1",
+            "Plan:\n- Because warp is slow, we chose axum, not warp.\n- We chose serde because it is fast.",
+        )]);
+        let rejected = of(&items, Kind::Rejected);
+        assert_eq!(rejected.len(), 1, "{items:?}");
+        assert_eq!(rejected[0].reason.as_deref(), Some("warp is slow"));
+        let chosen = of(&items, Kind::Chosen);
+        assert_eq!(chosen.len(), 1, "{items:?}");
+        assert_eq!(chosen[0].reason.as_deref(), Some("it is fast"));
+    }
+
+    #[test]
+    fn rejected_or_ruled_out_in_the_reason_does_not_reject_the_option() {
+        let items = from_entries(&[prompt(
+            "t1",
+            "We chose axum because warp was rejected. \
+             Since redis was ruled out, we chose memcached.",
+        )]);
+        assert!(texts(&items, Kind::Rejected).is_empty(), "{items:?}");
+        assert_eq!(texts(&items, Kind::Chosen).len(), 2, "{items:?}");
+    }
+
+    #[test]
     fn rejected_options_and_reasons() {
         let items = from_entries(&[prompt(
             "t1",
@@ -802,5 +948,103 @@ mod tests {
             let items = from_entries(&[prompt("t1", "Go"), reply("t2", &format!("Plan:\n{list}"))]);
             assert_eq!(texts(&items, Kind::Next), ["write the tests"], "{list}");
         }
+    }
+
+    #[test]
+    fn a_marked_or_long_constraint_is_never_repeated_as_the_next_task() {
+        let long = format!("The timeout must be 5 seconds {}.", "x".repeat(200));
+        for text in ["- Never add new dependencies.", long.as_str()] {
+            let items = from_entries(&[prompt("t1", text)]);
+            assert_eq!(of(&items, Kind::Constraint).len(), 1, "{items:?}");
+            assert!(of(&items, Kind::Next).is_empty(), "{items:?}");
+        }
+    }
+
+    #[test]
+    fn a_long_sentence_only_the_detector_takes_is_captured() {
+        let long = format!(
+            "Let's go with `sqlx` for the queue because SQLite locks under load {}.",
+            "and more ".repeat(40)
+        );
+        assert!(long.chars().count() > 300);
+        let items = from_entries(&[prompt("t1", &long)]);
+        let chosen = texts(&items, Kind::Chosen);
+        assert_eq!(chosen.len(), 1, "{items:?}");
+        assert!(chosen[0].starts_with("Let's go with `sqlx`"), "{chosen:?}");
+    }
+
+    #[test]
+    fn a_checkbox_constraint_is_captured_without_its_box_and_not_repeated() {
+        let items = from_entries(&[
+            prompt("t1", "Go"),
+            reply("t2", "Plan:\n- [ ] Never add new dependencies"),
+        ]);
+        assert_eq!(
+            texts(&items, Kind::Constraint),
+            ["Never add new dependencies"],
+            "{items:?}"
+        );
+        assert!(of(&items, Kind::Next).is_empty(), "{items:?}");
+    }
+
+    #[test]
+    fn a_short_next_task_is_kept_when_a_constraint_only_starts_like_it() {
+        for (rule, task) in [
+            (
+                "Run the tests before every commit, always.",
+                "Run the tests",
+            ),
+            ("Go must stay at 1.22, never upgrade it.", "Go"),
+            ("Fix it so the timeout must stay at 5 seconds.", "Fix it"),
+        ] {
+            let items = from_entries(&[prompt("t1", rule), prompt("t2", task)]);
+            assert_eq!(texts(&items, Kind::Next), [task], "{rule}: {items:?}");
+        }
+        let items = from_entries(&[
+            prompt("t1", "Deploy must never happen on Fridays."),
+            reply("t2", "Plan:\n- [ ] Deploy"),
+        ]);
+        assert_eq!(texts(&items, Kind::Next), ["Deploy"], "{items:?}");
+    }
+
+    #[test]
+    fn the_next_task_is_never_a_repeat_whatever_its_form() {
+        let hedged = format!("Maybe we'll use `redis` here {}.", "and more ".repeat(40));
+        let prompts = [
+            "Proposed: we must keep the timeout at 5 seconds.".to_string(),
+            hedged,
+        ];
+        for text in &prompts {
+            let items = from_entries(&[prompt("t1", text)]);
+            assert!(of(&items, Kind::Next).is_empty(), "{text}: {items:?}");
+        }
+        for line in [
+            "- [ ]  Never add new dependencies",
+            "- [ ] Never add new dependencies. Then run tests.",
+            "1) [ ] Never add new dependencies",
+        ] {
+            let items = from_entries(&[prompt("t1", "Go"), reply("t2", &format!("Plan:\n{line}"))]);
+            assert_eq!(of(&items, Kind::Constraint).len(), 1, "{line}: {items:?}");
+            assert!(of(&items, Kind::Next).is_empty(), "{line}: {items:?}");
+        }
+    }
+
+    #[test]
+    fn a_proposed_entry_is_never_repeated_as_the_next_task() {
+        let items = from_entries(&[prompt("t1", "Maybe we'll use `redis` here.")]);
+        assert!(
+            items.iter().any(|i| i.text.starts_with("Proposed: ")),
+            "{items:?}"
+        );
+        assert!(of(&items, Kind::Next).is_empty(), "{items:?}");
+    }
+
+    #[test]
+    fn a_next_task_from_a_reply_checkbox_is_capped_at_160_characters() {
+        let long = "w".repeat(250);
+        let items = from_entries(&[prompt("t1", "Go"), reply("t2", &format!("- [ ] {long}"))]);
+        let next = texts(&items, Kind::Next);
+        assert_eq!(next[0].chars().count(), 160, "{next:?}");
+        assert!(next[0].ends_with('…'));
     }
 }

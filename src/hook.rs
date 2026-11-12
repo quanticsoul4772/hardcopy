@@ -104,6 +104,20 @@ impl Fault {
         )
     }
 
+    /// What failed, for the message: "could not record <event>" when the entry was lost,
+    /// otherwise the step beside the recorded entry (analyze decision).
+    fn lead(&self, event: &str) -> String {
+        match self {
+            Self::SnapshotWrite(_) => format!("could not save the snapshot during {event}"),
+            Self::SnapshotRead(_) => format!("could not read the snapshot during {event}"),
+            Self::Ledger(_) => format!("could not save the ledger during {event}"),
+            Self::TrailRead(_) => format!("could not read the trail during {event}"),
+            Self::EditedFileRead(_) => format!("could not read the edited file during {event}"),
+            Self::EmptyCwd => format!("recorded {event} without its folder"),
+            _ => format!("could not record {event}"),
+        }
+    }
+
     /// The fault kind shown in the message and stored in the error log.
     fn kind(&self) -> String {
         match self {
@@ -166,16 +180,16 @@ impl Ctx {
         self.data.as_ref().map(|d| d.join("errors.log"))
     }
 
-    /// Adds a line in the fault template (contracts/hook-io.md).
-    fn message(&mut self, event: &str, kind: &str, detail: Option<&str>) {
+    /// Adds a line in the fault template (contracts/hook-io.md); `lead` says what failed, such as
+    /// "could not record prompt".
+    fn message(&mut self, lead: &str, kind: &str, detail: Option<&str>) {
         let detail = detail.map(|d| format!(" ({d})")).unwrap_or_default();
         let details = self
             .log_path()
             .map(|p| format!(" Details in {}.", p.display()))
             .unwrap_or_default();
-        self.messages.push(format!(
-            "Hardcopy could not record {event}: {kind}{detail}.{details}"
-        ));
+        self.messages
+            .push(format!("Hardcopy {lead}: {kind}{detail}.{details}"));
     }
 
     /// Appends to the error log; a log that cannot be written is skipped, the message stays.
@@ -193,15 +207,21 @@ impl Ctx {
     }
 
     fn fault(&mut self, event: &str, fault: &Fault) {
+        self.fault_counted(event, fault, fault.loses_event());
+    }
+
+    /// [`Self::fault`] with the error log's `lost` flag given: one missed event is counted once
+    /// even when two faults stopped it (analyze decision, spec 001 FR-010b).
+    fn fault_counted(&mut self, event: &str, fault: &Fault, lost: bool) {
         let kind = fault.kind();
         let detail = fault.detail();
-        self.message(event, &kind, detail.as_deref());
+        self.message(&fault.lead(event), &kind, detail.as_deref());
         self.log(
             time::now().unwrap_or_default(),
             event,
             &kind,
             detail.unwrap_or_default(),
-            fault.loses_event(),
+            lost,
         );
     }
 
@@ -235,7 +255,11 @@ impl Ctx {
             if std::fs::remove_file(&path).is_err() {
                 continue;
             }
-            self.message("earlier event", "cut off before finishing", None);
+            self.message(
+                "could not record earlier event",
+                "cut off before finishing",
+                None,
+            );
             // Logged now so the next gap counts it; the detail keeps the marker's time, which
             // the gap uses as its start.
             let started = time::rfc3339_utc(mtime).unwrap_or_default();
@@ -329,13 +353,30 @@ fn record(event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     let data = ctx.data.clone().ok_or(Fault::NoDataDir)?;
     let trail_dir = data.join("trail");
     ctx.cut_offs(&trail_dir, session);
-    ctx.marker = Some(create_marker(&trail_dir, session).map_err(Fault::Write)?);
+    // PreCompact still saves the snapshot when the trail cannot be written (analyze decision).
+    let mut entry_fault = None;
+    match create_marker(&trail_dir, session).map_err(Fault::Write) {
+        Ok(marker) => ctx.marker = Some(marker),
+        Err(f) if event == Event::PreCompact => entry_fault = Some(f),
+        Err(f) => return Err(f),
+    }
     if event == Event::Stop && p.stop_hook_active {
         return Ok(()); // a Stop hook's continuation, not a new turn end
     }
-    let Some(mut entry) = build(event, &p, session)? else {
+    // A marker fault is shown even when the payload then fails too (analyze decision).
+    let built = build(event, &p, session).inspect_err(|_| {
+        if let Some(f) = &entry_fault {
+            // The payload fault returned next counts the lost event.
+            ctx.fault_counted(event.trail_name(), f, false);
+        }
+    });
+    let Some(mut entry) = built? else {
         return Ok(());
     };
+    if let Some(f) = entry_fault {
+        save_snapshot(ctx, &data, &trail_dir, session, &entry, true);
+        return Err(f);
+    }
     if event == Event::SessionStart {
         // Before this invocation's own entry exists, so a current snapshot is not seen as stale.
         // The same lowercased documented value the trail stores (spec FR-005).
@@ -346,15 +387,18 @@ fn record(event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
         let summary = p.compact_summary.as_deref().unwrap_or_default();
         entry.dropped = dropped_items(ctx, &data, session, &entry.cwd_key, summary);
     }
-    Trail::new(trail_dir.clone())
+    let appended = Trail::new(trail_dir.clone())
         .append_after_gap(&entry, &ErrLog::new(data.join("errors.log")))
-        .map_err(Fault::Write)?;
+        .map_err(Fault::Write);
+    // The snapshot comes from earlier entries, so it is saved and the compactor instructed even
+    // when this entry could not be recorded (analyze decision, FR-001, FR-007).
+    if event == Event::PreCompact {
+        save_snapshot(ctx, &data, &trail_dir, session, &entry, appended.is_err());
+    }
+    appended?;
     let empty_cwd = p.cwd.as_deref().is_some_and(|c| c.trim().is_empty());
     if empty_cwd {
         ctx.fault(event.trail_name(), &Fault::EmptyCwd);
-    }
-    if event == Event::PreCompact {
-        save_snapshot(ctx, &data, &trail_dir, session, &entry);
     }
     // No folder means no repository to find; an empty path would resolve to the current folder.
     if !empty_cwd && matches!(event, Event::Prompt | Event::Tool | Event::Stop) {
@@ -559,18 +603,37 @@ fn inject(
         .unwrap_or_default()
         .to_string();
     let snap = snapshot::read(&data.join("snapshot"), &entry.cwd_key).unwrap_or_else(|e| {
-        ctx.fault(Event::SessionStart.trail_name(), &Fault::SnapshotRead(e));
-        let _ = snapshot::quarantine(&data.join("snapshot"), &entry.cwd_key);
+        snapshot_read_fault(ctx, Event::SessionStart, data, &entry.cwd_key, e);
         None
     });
     let (items, when) = match snap {
-        Some(s) if s.session == feed && s.written >= last => (s.items, s.written),
+        Some(s) if s.session == feed && s.written >= last => {
+            (s.for_variant(variant).to_vec(), s.written)
+        }
         _ => (state::from_entries(&entries), last),
     };
-    (!items.is_empty()).then(|| budget::render(&items, &feed, &when, variant))
+    // Empty when the variant keeps none of the items, e.g. a compact start with only files.
+    (!budget::select(&items, variant).is_empty())
+        .then(|| budget::render(&items, &feed, &when, variant))
 }
 
-/// The saved constraints and options the compaction summary did not keep, when this session
+/// Shows and logs a snapshot read fault; only a corrupt snapshot is set aside as `.corrupt`, so a
+/// file another process holds stays in place (analyze decision).
+fn snapshot_read_fault(
+    ctx: &mut Ctx,
+    event: Event,
+    data: &Path,
+    cwd_key: &str,
+    e: snapshot::ReadError,
+) {
+    let corrupt = e.is_corrupt();
+    ctx.fault(event.trail_name(), &Fault::SnapshotRead(e.into_message()));
+    if corrupt {
+        let _ = snapshot::quarantine(&data.join("snapshot"), cwd_key);
+    }
+}
+
+/// The saved constraints, options and in-flight files the compaction summary did not keep, when this session
 /// has a snapshot.
 fn dropped_items(
     ctx: &mut Ctx,
@@ -581,12 +644,11 @@ fn dropped_items(
 ) -> Option<Vec<Dropped>> {
     match snapshot::read(&data.join("snapshot"), cwd_key) {
         Err(e) => {
-            ctx.fault(Event::PostCompact.trail_name(), &Fault::SnapshotRead(e));
-            let _ = snapshot::quarantine(&data.join("snapshot"), cwd_key);
+            snapshot_read_fault(ctx, Event::PostCompact, data, cwd_key, e);
             None
         }
         Ok(Some(s)) if s.session == session => Some(
-            kept::dropped(&s.items, summary)
+            kept::dropped(&s.saved(), summary)
                 .into_iter()
                 .map(|i| Dropped {
                     kind: i.kind.name().to_string(),
@@ -599,26 +661,56 @@ fn dropped_items(
 }
 
 /// Builds the session's items, saves the folder's snapshot and prepares the instruction block.
-/// A failed save is shown and logged; the instruction block is still printed.
-fn save_snapshot(ctx: &mut Ctx, data: &Path, trail_dir: &Path, session: &str, entry: &Entry) {
+/// A failed save is shown and logged; the instruction block is still printed. `entry_failed`:
+/// this event's own entry could not be recorded, so the trail may be unreadable too.
+fn save_snapshot(
+    ctx: &mut Ctx,
+    data: &Path,
+    trail_dir: &Path,
+    session: &str,
+    entry: &Entry,
+    entry_failed: bool,
+) {
     // An empty working state is written only over this session's own snapshot or none: a
     // compaction can still fail after PreCompact, and another session's state must survive it
     // (spec edge case, audit decisions).
+    // A trail file that exists but cannot be read would leave the items partial: report it and
+    // keep the snapshot as it is (analyze decision). A file just rotated away is not a fault.
+    if let Some(s) = crate::show::session(trail_dir, session) {
+        for file in &s.files {
+            if let Err(e) = std::fs::File::open(file)
+                && e.kind() != io::ErrorKind::NotFound
+            {
+                ctx.fault(Event::PreCompact.trail_name(), &Fault::TrailRead(e));
+                return;
+            }
+        }
+    }
     let items = state::from_entries(&state::session_entries(trail_dir, session));
-    if items.is_empty()
-        && snapshot::read(&data.join("snapshot"), &entry.cwd_key)
-            .ok()
-            .flatten()
-            .is_some_and(|s| s.session != session)
-    {
+    // After an entry fault, no items may mean an unreadable trail: keep the snapshot as it is
+    // (analyze decision).
+    if entry_failed && items.is_empty() {
+        return;
+    }
+    // A corrupt snapshot is set aside with a fault before it is replaced; one that cannot be read
+    // at all is left alone and not written over that time (analyze decisions).
+    let (existing, keep) = match snapshot::read(&data.join("snapshot"), &entry.cwd_key) {
+        Ok(s) => (s, false),
+        Err(e) => {
+            let keep = !e.is_corrupt();
+            snapshot_read_fault(ctx, Event::PreCompact, data, &entry.cwd_key, e);
+            (None, keep)
+        }
+    };
+    if items.is_empty() && existing.is_some_and(|s| s.session != session) {
         return;
     }
     let written = time::now().unwrap_or_default();
     let snap = Snapshot::new(session, &entry.cwd, &written, &items);
-    if let Err(e) = snapshot::write(&data.join("snapshot"), &entry.cwd_key, &snap) {
+    if !keep && let Err(e) = snapshot::write(&data.join("snapshot"), &entry.cwd_key, &snap) {
         ctx.fault(Event::PreCompact.trail_name(), &Fault::SnapshotWrite(e));
     }
-    let text = budget::instructions(&snap.items);
+    let text = budget::instructions(&snap.saved());
     if !text.is_empty() {
         ctx.instructions = Some(text);
     }

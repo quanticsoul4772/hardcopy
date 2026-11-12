@@ -129,6 +129,41 @@ fn worked(home: &Path, session: &str) {
     );
 }
 
+/// SC-001: five constraints with exact values survive compaction, even when many edited files
+/// compete for room in the snapshot.
+#[test]
+fn five_constraints_with_exact_values_survive_compaction() {
+    let home = sandbox();
+    let rules = [
+        "The timeout must be 5 seconds.",
+        "Retries must stay at 3 per request.",
+        "Never raise the pool above 16 connections.",
+        "Always pin `tokio` to 1.38.",
+        "Logs must go to C:\\work\\proj\\logs\\app.log only.",
+    ];
+    prompt(&home, "s1", &rules.join(" "));
+    for i in 0..20 {
+        edit(
+            &home,
+            "s1",
+            &format!(r"C:\work\proj\src\module_{i:02}\handler_with_a_long_name.rs"),
+            "old line",
+            "new line",
+        );
+    }
+    pre_compact(&home, "s1");
+    let block = context(&session_start(&home, "s1", "compact")).expect("block");
+    for value in [
+        "5 seconds",
+        "3 per request",
+        "16 connections",
+        "1.38",
+        "app.log",
+    ] {
+        assert!(block.contains(value), "{value} missing:\n{block}");
+    }
+}
+
 #[test]
 fn pre_compact_saves_the_snapshot_and_instructs_the_compactor() {
     let home = sandbox();
@@ -189,6 +224,177 @@ fn an_empty_session_writes_an_empty_snapshot_but_never_over_another_sessions() {
     let snap = read(&home);
     assert_eq!(snap["session"], "s1", "{snap}");
     assert!(snap["items"].as_array().is_some_and(|a| !a.is_empty()));
+}
+
+#[test]
+fn pre_compact_sets_a_corrupt_snapshot_aside_with_a_fault_before_writing() {
+    let home = sandbox();
+    worked(&home, "s1");
+    std::fs::create_dir_all(snapshot_path(&home).parent().expect("dir")).expect("dir");
+    std::fs::write(snapshot_path(&home), "{ not json").expect("corrupt");
+    let text = stdout(&pre_compact(&home, "s1"));
+    assert!(text.contains("snapshot unreadable"), "{text}");
+    let corrupt = PathBuf::from(format!("{}.corrupt", snapshot_path(&home).display()));
+    assert_eq!(
+        std::fs::read_to_string(&corrupt).expect("set aside"),
+        "{ not json"
+    );
+    let snap: Value =
+        serde_json::from_str(&std::fs::read_to_string(snapshot_path(&home)).expect("new"))
+            .expect("json");
+    assert_eq!(snap["session"], "s1");
+}
+
+#[test]
+fn pre_compact_leaves_an_unreadable_snapshot_alone_with_one_fault() {
+    let home = sandbox();
+    worked(&home, "s1");
+    std::fs::create_dir_all(snapshot_path(&home)).expect("block");
+    let text = stdout(&pre_compact(&home, "s1"));
+    assert!(
+        text.contains("5 seconds"),
+        "instruction block printed: {text}"
+    );
+    let faults: Vec<&str> = text
+        .lines()
+        // Fault lines end with the log path; the instruction block's lead line also starts "Hardcopy".
+        .filter(|l| l.contains("Details in"))
+        .collect();
+    assert_eq!(faults.len(), 1, "{text}");
+    assert!(
+        faults[0].starts_with("Hardcopy could not read the snapshot during pre_compact"),
+        "{text}"
+    );
+    assert!(snapshot_path(&home).is_dir(), "left alone");
+}
+
+#[test]
+fn a_corrupt_snapshot_fault_never_quotes_its_text() {
+    let home = sandbox();
+    worked(&home, "s1");
+    pre_compact(&home, "s1");
+    std::fs::write(
+        snapshot_path(&home),
+        r#"{"v":1,"written":"t","session":"s1","cwd":"c","items":"the private prompt words"}"#,
+    )
+    .expect("corrupt");
+    let out = session_start(&home, "s1", "resume");
+    let v: Value = serde_json::from_str(stdout(&out).trim()).expect("one JSON object");
+    let msg = v["systemMessage"].as_str().expect("fault");
+    assert!(msg.contains("snapshot unreadable"), "{msg}");
+    assert!(!msg.contains("private prompt"), "{msg}");
+    let log = std::fs::read_to_string(home.join(".hardcopy/errors.log")).expect("log");
+    assert!(!log.contains("private prompt"), "{log}");
+}
+
+#[test]
+fn a_compact_start_with_only_files_injects_nothing() {
+    let home = sandbox();
+    edit(
+        &home,
+        "s1",
+        r"C:\work\proj\src\main.rs",
+        "old line",
+        "new line",
+    );
+    pre_compact(&home, "s1");
+    let out = session_start(&home, "s1", "compact");
+    assert_eq!(context(&out), None, "{}", stdout(&out));
+}
+
+#[test]
+fn pre_compact_saves_and_instructs_even_when_its_entry_cannot_be_recorded() {
+    let home = sandbox();
+    worked(&home, "s1");
+    // No new files in the trail folder, so the entry cannot be recorded; the trail stays readable
+    // (an inherited write deny also blocks reads on Windows).
+    let trail = home.join(".hardcopy").join("trail");
+    icacls(&trail, &["/deny", "USER:(WD,AD)"]);
+    let text = stdout(&pre_compact(&home, "s1"));
+    icacls(&trail, &["/remove:d", "USER"]);
+    assert!(
+        text.lines()
+            .any(|l| l.starts_with("Hardcopy could not record pre_compact")),
+        "{text}"
+    );
+    assert!(
+        text.contains("5 seconds"),
+        "instruction block printed: {text}"
+    );
+    assert!(snapshot_path(&home).is_file(), "snapshot saved");
+}
+
+#[test]
+fn a_marker_fault_is_shown_even_when_the_payload_also_fails() {
+    let home = sandbox();
+    worked(&home, "s1");
+    let trail = home.join(".hardcopy").join("trail");
+    icacls(&trail, &["/deny", "USER:(WD,AD)"]);
+    let text = stdout(&run(
+        &home,
+        "pre-compact",
+        &json!({"session_id": "s1", "cwd": CWD}),
+    ));
+    icacls(&trail, &["/remove:d", "USER"]);
+    assert!(text.contains("trail not writable"), "marker fault: {text}");
+    assert!(
+        text.contains("payload has no trigger"),
+        "payload fault: {text}"
+    );
+}
+
+#[test]
+fn an_unreadable_trail_file_stops_the_snapshot_write_with_a_fault() {
+    let home = sandbox();
+    worked(&home, "s1");
+    pre_compact(&home, "s1");
+    let before = std::fs::read_to_string(snapshot_path(&home)).expect("snapshot");
+    let rotated = home.join(".hardcopy").join("trail").join("s1.1.jsonl");
+    std::fs::write(&rotated, "{\"event\":\"prompt\"}\n").expect("rotated");
+    icacls(&rotated, &["/deny", "USER:(R)"]);
+    let text = stdout(&pre_compact(&home, "s1"));
+    icacls(&rotated, &["/remove:d", "USER"]);
+    assert!(text.contains("trail not readable"), "{text}");
+    assert_eq!(
+        std::fs::read_to_string(snapshot_path(&home)).expect("snapshot"),
+        before,
+        "snapshot left as it was"
+    );
+}
+
+#[test]
+fn one_lost_pre_compact_counts_once_in_the_error_log() {
+    let home = sandbox();
+    worked(&home, "s1");
+    let trail = home.join(".hardcopy").join("trail");
+    icacls(&trail, &["/deny", "USER:(WD,AD)"]);
+    run(
+        &home,
+        "pre-compact",
+        &json!({"session_id": "s1", "cwd": CWD}),
+    );
+    icacls(&trail, &["/remove:d", "USER"]);
+    let log = std::fs::read_to_string(home.join(".hardcopy/errors.log")).expect("log");
+    let lost = log
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter(|v| v["lost"] == true)
+        .count();
+    assert_eq!(lost, 1, "{log}");
+}
+
+#[test]
+fn an_unreadable_trail_never_empties_the_sessions_snapshot() {
+    let home = sandbox();
+    worked(&home, "s1");
+    pre_compact(&home, "s1");
+    let trail = home.join(".hardcopy").join("trail");
+    icacls(&trail, &["/deny", "USER:(OI)(CI)(R,WD,AD)"]);
+    let text = stdout(&pre_compact(&home, "s1"));
+    icacls(&trail, &["/remove:d", "USER"]);
+    assert!(text.contains("could not record pre_compact"), "{text}");
+    let snap = std::fs::read_to_string(snapshot_path(&home)).expect("snapshot");
+    assert!(snap.contains("5 seconds"), "earlier snapshot kept: {snap}");
 }
 
 #[test]
@@ -345,8 +551,9 @@ fn a_snapshot_that_cannot_be_written_still_instructs_and_shows_the_fault() {
         "instruction block still printed: {text}"
     );
     assert!(
-        text.lines()
-            .any(|l| l.starts_with("Hardcopy could not record pre_compact: snapshot not writable")),
+        text.lines().any(|l| l.starts_with(
+            "Hardcopy could not save the snapshot during pre_compact: snapshot not writable"
+        )),
         "{text}"
     );
     let trail = std::fs::read_to_string(home.join(".hardcopy/trail/s1.jsonl")).expect("trail");
@@ -464,7 +671,12 @@ fn a_corrupt_snapshot_is_shown_logged_and_the_trail_used() {
         .expect("block");
     assert!(block.contains("5 seconds"), "{block}");
     let msg = v["systemMessage"].as_str().expect("fault shown");
-    assert!(msg.contains("snapshot unreadable"), "{msg}");
+    assert!(
+        msg.starts_with(
+            "Hardcopy could not read the snapshot during session_start: snapshot unreadable"
+        ),
+        "{msg}"
+    );
     let log = std::fs::read_to_string(home.join(".hardcopy/errors.log")).expect("log");
     assert!(log.contains("snapshot unreadable"), "{log}");
     // Reported once: the file is set aside as .corrupt and the next start has no fault.
@@ -498,6 +710,36 @@ fn an_unreadable_snapshot_folder_still_injects_from_the_trail() {
             .expect("fault")
             .contains("snapshot unreadable")
     );
+}
+
+#[test]
+fn a_snapshot_that_cannot_be_read_is_never_set_aside() {
+    let home = sandbox();
+    worked(&home, "s1");
+    pre_compact(&home, "s1");
+    // Unreadable as a file, but not corrupt: it must stay where it is.
+    std::fs::remove_file(snapshot_path(&home)).expect("remove");
+    std::fs::create_dir_all(snapshot_path(&home)).expect("block");
+    let mut corrupt = snapshot_path(&home).into_os_string();
+    corrupt.push(".corrupt");
+    for _ in 0..2 {
+        let out = session_start(&home, "s1", "resume");
+        let v: Value = serde_json::from_str(stdout(&out).trim()).expect("one JSON object");
+        assert!(
+            v["systemMessage"]
+                .as_str()
+                .expect("fault each time")
+                .contains("snapshot unreadable"),
+            "{v}"
+        );
+    }
+    run(
+        &home,
+        "post-compact",
+        &json!({"session_id": "s1", "cwd": CWD, "trigger": "manual", "compact_summary": "x"}),
+    );
+    assert!(snapshot_path(&home).is_dir(), "left in place");
+    assert!(!PathBuf::from(corrupt).exists(), "not set aside");
 }
 
 #[test]
@@ -598,7 +840,8 @@ fn an_unreadable_snapshot_at_post_compact_is_shown_logged_and_recorded_without_d
 }
 
 /// Constitution VIII (spec audit): the dropped check on a real compactor summary. The fixture was
-/// recorded from a session of invented test content only, so its summary text is kept whole.
+/// recorded from a session of invented test content only, so its summary text is kept as a named
+/// exception (spec, after /speckit-analyze 2026-11-12); its paths and session id were scrubbed.
 #[test]
 fn a_real_compaction_summary_keeps_what_it_restates_and_drops_the_rest() {
     let home = sandbox();

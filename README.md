@@ -59,7 +59,7 @@ This is the only list of places Hardcopy writes. Code writes nowhere else, and a
 | Location | What | Tier |
 |---|---|---|
 | `~/.hardcopy/trail/` | One trail file per session (including a `guard` entry each time a reversion warning is given), up to five rotated older files, a lock file per session, and a short-lived in-progress marker per running hook | Free |
-| `~/.hardcopy/snapshot/` | One snapshot per working directory, a short-lived temporary copy (`<key>.json.<pid>.tmp`) while a snapshot is written, and a snapshot that could not be read, set aside once as `<key>.json.corrupt` for inspection | Free |
+| `~/.hardcopy/snapshot/` | One snapshot per working directory, a short-lived temporary copy (`<key>.json.<pid>.tmp`) while a snapshot is written, and a corrupt snapshot, set aside once as `<key>.json.corrupt` for inspection; `purge` removes both with the snapshot | Free |
 | `~/.hardcopy/errors.log` | Hardcopy's own faults | Free |
 | `<repo>/.hardcopy/` | NOW.md, DECISIONS.md, DECISIONS.archive.md, handoff.json, a `shared` marker when the repository opts in to sharing, and a `.lock` file used while writing | Free |
 | `<gitdir>/info/exclude` (usually `<repo>/.git/info/exclude`) | One `.hardcopy/` line, added when a repository's ledger is first created unless the repository is shared; removed by `hardcopy share` | Free |
@@ -102,8 +102,8 @@ The full block holds, in order: constraints with their exact values, chosen and 
 
 Limits:
 
-- Constraints and options come from the decision detector described under [Repository ledger](#repository-ledger), plus a keyword pass for sentences it does not take: "chose" or "rejected" marks an option, and "never", "must", "always" or "do not" anywhere marks a constraint. Options are shown as "Chosen:" or "Rejected:" (a sentence with "rejected", "ruled out", "instead of" or "not"); hedged ones have "Proposed: " in front.
-- When the budget is tight, every section keeps at least its newest item.
+- Constraints and options come from the decision detector described under [Repository ledger](#repository-ledger), plus a keyword pass for sentences it does not take: "chose" or "rejected" marks an option, and "never", "must", "always" or "do not" anywhere marks a constraint. Options are shown as "Chosen:" or "Rejected:" (a sentence with "rejected", "ruled out", "instead of", "rather than" or "not" outside its "because" or "since" reason); hedged ones have "Proposed: " in front.
+- When the budget is tight, every section keeps at least its newest item, even past the 400-token target, within the 800-token cap.
 - After `/clear` or a fork, the block comes from the folder's most recent earlier session; with several sessions in one folder, that can be a different session than the one you forked.
 - Failed attempts appear only as edits that a later edit undid, because Hardcopy never reads tool output.
 - Token counts are estimated from characters, at three characters per token.

@@ -149,9 +149,9 @@ fn an_unreadable_trail_is_a_visible_fault_and_never_blocks() {
     deny_read(&file, false);
     let v: Value = serde_json::from_slice(&out.stdout).expect("json");
     assert!(
-        v["systemMessage"]
-            .as_str()
-            .is_some_and(|m| m.contains("trail not readable")),
+        v["systemMessage"].as_str().is_some_and(
+            |m| m.contains("could not read the trail during guard: trail not readable")
+        ),
         "{v}"
     );
 }
@@ -253,7 +253,8 @@ fn an_unreadable_edited_file_is_a_visible_fault_and_gives_no_warning() {
     assert!(
         v["systemMessage"]
             .as_str()
-            .is_some_and(|m| m.contains("edited file not readable")),
+            .is_some_and(|m| m
+                .contains("could not read the edited file during guard: edited file not readable")),
         "{v}"
     );
     assert!(v.get("hookSpecificOutput").is_none(), "{v}");

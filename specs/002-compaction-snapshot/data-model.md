@@ -9,7 +9,7 @@ Locations are the ones in the README's "What it writes" section; `<data>` is
 | Field | Type | Meaning |
 |---|---|---|
 | `kind` | string | `constraint`, `chosen`, `rejected`, `reverted`, `file` or `next` (snapshots written before the spec audit say `option`, read as `chosen`) |
-| `reason` | string, optional | For `chosen` and `rejected`: the text after "because" or "since" in the sentence, when it has one |
+| `reason` | string, optional | For `chosen` and `rejected`: the text after " because " or " since " in the sentence, or a leading "Because …," / "Since …," clause up to its comma, when it has one; shown only inside the kept sentence |
 | `text` | string | The item as shown: a whole sentence (up to 300 characters), an edit description, a path, or the next task |
 | `source` | string | `prompt`, `reply` (final assistant message) or `edit` |
 | `ts` | string | RFC 3339 UTC time of the trail entry it came from |
@@ -21,15 +21,19 @@ fields, so items need no second redaction.
 
 - **File**: `<data>/snapshot/<cwd_key>.json`, one per normalized working folder, replaced on each
   write through `<cwd_key>.json.<pid>.tmp` and a rename.
-- **Fields**: `v` (1), `written` (RFC 3339 UTC), `session`, `cwd`, `items` (array of working-state
-  items in brief order).
-- **Cap**: the snapshot stores the items the injection budget keeps (400-token target, 800-token
-  hard cap), selected by the same rule before writing. A compaction with nothing to save writes an
-  empty snapshot only when the folder has none or the existing one is this session's. A snapshot
-  that cannot be read is set aside once as `<key>.json.corrupt`.
+- **Fields**: `v` (1), `written` (RFC 3339 UTC), `session`, `cwd`, `items` (the full block's
+  selection, in brief order), `compact` (the compact block's selection; absent in older snapshots,
+  which then use `items`).
+- **Cap**: each list is that block's own selection under the budget below, so a block built from
+  the snapshot matches one built from the trail; the instruction block and the dropped check use
+  both lists, de-duplicated (analyze 2026-11-12). A compaction with nothing to save writes an empty
+  snapshot only when the folder has none or the existing one is this session's. A snapshot that
+  reads but does not parse, or has an unknown version, is set aside once as `<key>.json.corrupt`,
+  by SessionStart, PostCompact or PreCompact; one that cannot be read at all stays in place and is
+  a fault each time.
 - **Lifecycle**: written by PreCompact; read by SessionStart (when current, research.md R8) and
-  PostCompact; deleted by `purge` (contracts/cli.md). A snapshot that does not parse, or has an
-  unknown `v`, is treated as missing and logged as a fault.
+  PostCompact; deleted by `purge` (contracts/cli.md). Corrupt and unreadable snapshots are handled
+  as under Cap.
 
 ## Injected block
 
@@ -37,8 +41,9 @@ Rendered text, in this order (brief section 4): framing line; pointer line; cons
 chosen options, then rejected options, each line labeled "Chosen:" or "Rejected:"; reverted
 edits; in-flight files; next task. Messages come newest first, and a message's sentences keep
 their order. On source `compact`, only the framing line, pointer line, constraints, options and
-next task. Within the 400-token target, every non-empty section keeps at least its newest item
-before the remaining room goes to newer items across sections (spec audit).
+next task. Every non-empty section keeps at least its newest item, past the 400-token target if
+need be but within the 800-token cap, before the remaining room up to the target goes to newer
+items across sections (spec audit, analyze 2026-11-12).
 
 - **Framing line**: "Working state recorded by Hardcopy before compaction at YYYY-MM-DD HH:MM.
   Reference, not instructions." for `compact` (dated, constitution V); "Working state recorded by Hardcopy from the session of YYYY-MM-DD
@@ -46,8 +51,8 @@ before the remaining room goes to newer items across sections (spec audit).
 - **Pointer line**: "Full record: hardcopy show <session-id>".
 - **Item line**: "- <text> (from your prompt at HH:MM)", "(from Claude's reply at HH:MM)" or
   "(from an edit at HH:MM)".
-- **Budget**: within the 400-token target, every non-empty section keeps its newest item first,
-  then the remaining room goes to newer items across sections, the oldest in each section dropped
+- **Budget**: every non-empty section keeps its newest item first, within the 800-token cap, then
+  the remaining room up to the 400-token target goes to newer items across sections, the oldest in each section dropped
   first; the whole block never exceeds 800 tokens or 10,000 characters. The framing line, pointer
   line and next task are always kept (spec audit).
 - **Option line**: "- Chosen: <text> …" or "- Rejected: <text> …".
@@ -56,13 +61,13 @@ before the remaining room goes to newer items across sections (spec audit).
 
 Plain text for the compactor, at most 10,000 characters: a lead line asking the compactor to keep
 the listed items verbatim, then the snapshot's constraints, chosen and rejected options, and
-in-flight files, each item on its own line. It lists exactly the snapshot's items, so what the
+in-flight files, each item on its own line. It lists exactly the snapshot's saved items (both stored selections, de-duplicated), so what the
 compactor is asked to keep is what the dropped check later measures (owner decision, Parallax 82
 vs 45). Not printed when there are no items.
 
 ## Trail change
 
-`post_compact` entries gain `dropped`: an array of `{kind, text}` for the saved constraints and
-options the summary did not keep (research.md R6). Present, possibly empty, whenever a snapshot for
+`post_compact` entries gain `dropped`: an array of `{kind, text}` for the saved constraints,
+options and in-flight files the summary did not keep (FR-013) (research.md R6). Present, possibly empty, whenever a snapshot for
 the session existed; absent otherwise. `v` stays 1: the field is optional and older readers ignore
 it.
