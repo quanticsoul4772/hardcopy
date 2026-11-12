@@ -147,6 +147,16 @@ From the third `/speckit-analyze` on these fixes:
   quoted phrases (84 vs 72).
 - The remaining wording drift is fixed in this PR (85 vs 55).
 
+From the independent review of the third round's fixes:
+
+- When PreCompact's entry could not be recorded, it writes the snapshot only if it built at least
+  one item, so an unreadable trail never empties the session's earlier snapshot (88 vs 62).
+- The next-task repeat check uses one rule: both texts lose a `Proposed: ` prefix, a list marker
+  (`1) ` included), a checkbox, surrounding spaces and a trailing cap marker, and they are the same
+  when one starts with the other. `1) ` stays in captured text; the check alone treats it as a
+  marker (88 vs 55).
+- A marker fault is shown and logged even when the payload then also fails (88 vs 34).
+
 #### Decided behaviors
 
 - A slash-command prompt (first word starts with one `/`) is not taken as the next task.
