@@ -200,5 +200,5 @@ committed on its own before its fix.
 - [x] B030 Wording: 001 contract fault detail, snapshot cap, instruction block source, plan fixture source, superseded budget clause, B019 wording
 - [x] B031 After an entry fault, PreCompact writes the snapshot only with at least one item
 - [x] B032 One rule for the next-task repeat check
-- [ ] B033 A marker fault is shown and logged when the payload also fails
+- [x] B033 A marker fault is shown and logged when the payload also fails
 - [x] B013 Full gate, independent review, `/speckit-analyze`, live check in `D:\Projects\kurodyne\hc-live`

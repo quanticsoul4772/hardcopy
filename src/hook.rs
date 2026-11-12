@@ -357,7 +357,13 @@ fn record(event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     if event == Event::Stop && p.stop_hook_active {
         return Ok(()); // a Stop hook's continuation, not a new turn end
     }
-    let Some(mut entry) = build(event, &p, session)? else {
+    // A marker fault is shown even when the payload then fails too (analyze decision).
+    let built = build(event, &p, session).inspect_err(|_| {
+        if let Some(f) = &entry_fault {
+            ctx.fault(event.trail_name(), f);
+        }
+    });
+    let Some(mut entry) = built? else {
         return Ok(());
     };
     if let Some(f) = entry_fault {
