@@ -262,10 +262,26 @@ impl Ledger {
             let mut ids = Vec::new();
             for n in new {
                 let decision = n.text.replace(['\r', '\n'], " ");
-                if entries.iter().any(|e| e.decision == decision) {
+                // A text already in force is a duplicate; a superseded one restated is a switch
+                // back, recorded again over the entry that replaced it (spec audit).
+                let same: Vec<&Entry> = entries.iter().filter(|e| e.decision == decision).collect();
+                if same.iter().any(|e| e.status != Status::Superseded) {
                     continue;
                 }
-                let supersedes = if n.change {
+                let switched_back = same.iter().find_map(|old| {
+                    entries
+                        .iter()
+                        .rev()
+                        .find(|e| e.supersedes == Some(old.id) && e.status == Status::Ratified)
+                        .map(|e| e.id)
+                });
+                let ratified = n.status == detect::Status::Ratified;
+                let supersedes = if !ratified {
+                    // Only a ratified entry retires another (spec audit).
+                    None
+                } else if switched_back.is_some() {
+                    switched_back
+                } else if n.change {
                     entries
                         .iter()
                         .rev()
@@ -809,6 +825,70 @@ mod tests {
             ledger.entries().expect("entries")[1].status,
             Status::Ratified
         );
+    }
+
+    #[test]
+    fn a_proposed_entry_supersedes_nothing() {
+        let (_, ledger) = repo();
+        ledger
+            .record(&[new(
+                Kind::Decision,
+                Found::Ratified,
+                "Use `sqlx` here.",
+                &["sqlx"],
+                false,
+            )])
+            .expect("record");
+        ledger
+            .record(&[new(
+                Kind::Decision,
+                Found::Proposed,
+                "Maybe we'll use `redis` instead of `sqlx`.",
+                &["redis", "sqlx"],
+                true,
+            )])
+            .expect("record");
+        let all = ledger.entries().expect("entries");
+        assert_eq!(all[0].status, Status::Ratified, "{all:?}");
+        assert_eq!(all[1].supersedes, None, "{all:?}");
+    }
+
+    #[test]
+    fn restating_a_superseded_decision_switches_back() {
+        let (_, ledger) = repo();
+        let first = "We'll use `tokio` here.";
+        ledger
+            .record(&[new(
+                Kind::Decision,
+                Found::Ratified,
+                first,
+                &["tokio"],
+                false,
+            )])
+            .expect("record");
+        ledger
+            .record(&[new(
+                Kind::Decision,
+                Found::Ratified,
+                "We'll use `smol` instead of `tokio`.",
+                &["smol", "tokio"],
+                true,
+            )])
+            .expect("record");
+        let ids = ledger
+            .record(&[new(
+                Kind::Decision,
+                Found::Ratified,
+                first,
+                &["tokio"],
+                false,
+            )])
+            .expect("record");
+        assert_eq!(ids, ["D-003"], "recorded again");
+        let all = ledger.entries().expect("entries");
+        assert_eq!(all[1].status, Status::Superseded, "{all:?}");
+        assert_eq!(all[2].supersedes, Some(2), "{all:?}");
+        assert_eq!(all[2].status, Status::Ratified, "{all:?}");
     }
 
     #[test]
