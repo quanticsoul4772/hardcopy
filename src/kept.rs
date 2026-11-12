@@ -291,4 +291,32 @@ mod tests {
             1
         );
     }
+
+    #[test]
+    fn a_longer_path_containing_the_file_does_not_keep_it() {
+        let file = Item {
+            kind: Kind::File,
+            text: r"c:\w\a.rs".to_string(),
+            source: Source::Edit,
+            ts: "t".to_string(),
+            reason: None,
+        };
+        for summary in [
+            r"Backed up c:\w\a.rs.bak first.",
+            r"See c:\w\a.rs_old for the draft.",
+            r"Moved to xc:\w\a.rs today.",
+        ] {
+            assert_eq!(
+                dropped(std::slice::from_ref(&file), summary).len(),
+                1,
+                "{summary}"
+            );
+        }
+        for summary in [r"Edited c:\w\a.rs.", r"Edited (c:\w\a.rs), then stopped."] {
+            assert!(
+                dropped(std::slice::from_ref(&file), summary).is_empty(),
+                "{summary}"
+            );
+        }
+    }
 }
