@@ -303,6 +303,26 @@ fn a_compact_start_with_only_files_injects_nothing() {
 }
 
 #[test]
+fn pre_compact_saves_and_instructs_even_when_its_entry_cannot_be_recorded() {
+    let home = sandbox();
+    worked(&home, "s1");
+    let text = {
+        let _deny = DenyWrite::new(&home.join(".hardcopy").join("trail"));
+        stdout(&pre_compact(&home, "s1"))
+    };
+    assert!(
+        text.lines()
+            .any(|l| l.starts_with("Hardcopy could not record pre_compact")),
+        "{text}"
+    );
+    assert!(
+        text.contains("5 seconds"),
+        "instruction block printed: {text}"
+    );
+    assert!(snapshot_path(&home).is_file(), "snapshot saved");
+}
+
+#[test]
 fn a_list_marker_is_not_part_of_a_captured_sentence() {
     let home = sandbox();
     reply(
