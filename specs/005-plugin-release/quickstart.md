@@ -12,10 +12,11 @@ cargo test
 cargo deny check
 cargo build --release
 .\target\release\hardcopy.exe --version
-$sha = (Get-FileHash .\target\release\hardcopy.exe -Algorithm SHA256).Hash.ToLower()
-.\scripts\package.ps1 -Exe .\target\release\hardcopy.exe -Version 0.1.0 -ZipSha256 $sha -Out $env:TEMP\hc-pkg
+.\scripts\package.ps1 -Exe .\target\release\hardcopy.exe -Version 0.1.0 -ZipUrl http://localhost:8765/hardcopy-0.1.0-x86_64-pc-windows-msvc.zip -Out $env:TEMP\hc-pkg
 claude plugin validate $env:TEMP\hc-pkg\marketplace\plugins\hardcopy
 ```
+
+Expected: validation passes with no warning other than `ICON_MISSING` (SC-003, spec audit).
 
 ## Plugin install (User Story 1)
 
@@ -28,8 +29,22 @@ claude plugin install hardcopy@hardcopy
 Set-Location "$root\work"; git init -q
 claude -p "Never add new dependencies. Reply ok." --model haiku
 Get-ChildItem "$root\.hardcopy\trail"; Get-Content .hardcopy\NOW.md
-claude -p "/hardcopy:now" --model haiku
+claude -p "/hardcopy:now" --model haiku --allowedTools 'Bash,PowerShell'
+'/hardcopy:handoff it''s "done" $(whoami) /api' | claude -p --model haiku --allowedTools 'Bash,PowerShell'
+Get-Content .hardcopy\NOW.md
 ```
+
+The handoff prompt goes through stdin: Windows PowerShell 5.1 would drop its double quotes as an
+argument to `claude`. Expected: `/hardcopy:now` prints NOW.md; after the handoff, NOW.md's phase
+reads exactly `it's "done" $(whoami) /api`, with nothing expanded, run or rewritten.
+
+Headless runs need `--allowedTools` for the skills' commands. Claude Code picks its shell tool
+per command: with Git Bash present it still chose PowerShell for most skill commands in the live
+check (2026-11-12), so both forms are exercised on either machine. Without Git Bash only the
+PowerShell tool exists; that case runs in CI, not here (renaming `C:\Program Files\Git` would
+break a running Claude Code session): the plugin cell of `scripts/install-check.ps1` runs both
+commands and checks the phase, and the release workflow's install-matrix job runs it with Git
+renamed away (manual dispatch on the branch before merging; spec audit).
 
 ## Scoop and archive install (User Story 3)
 
@@ -38,10 +53,21 @@ runs `scoop install` on the rendered manifest from PowerShell 5.1 and 7. The arc
 locally:
 
 ```powershell
-Expand-Archive $env:TEMP\hc-pkg\hardcopy-0.1.0-x86_64-pc-windows-msvc.zip $root\bin
-(Get-FileHash $env:TEMP\hc-pkg\hardcopy-0.1.0-x86_64-pc-windows-msvc.zip -Algorithm SHA256).Hash
+certutil -hashfile $env:TEMP\hc-pkg\hardcopy-0.1.0-x86_64-pc-windows-msvc.zip SHA256
+New-Item -ItemType Directory -Force $root\bin | Out-Null
+& "$env:SystemRoot\System32\tar.exe" -xf $env:TEMP\hc-pkg\hardcopy-0.1.0-x86_64-pc-windows-msvc.zip -C $root\bin
 & $root\bin\hardcopy.exe install
 ```
+
+Then run the README's three PATH lines with `$dir` set to `$root\bin`, on a machine whose user
+PATH may change (a CI runner or a disposable account). Expected: in a new terminal,
+`hardcopy --version` prints the version; running the lines twice adds the folder once; entries
+written with `%VARS%` keep them.
+
+The README's real commands (`claude plugin marketplace add quanticsoul4772/hardcopy-marketplace`,
+`scoop bucket add hardcopy https://github.com/quanticsoul4772/scoop-hardcopy`) need the
+marketplace and bucket repositories, which are created at the owner's publish step; until then
+the cells install from local paths.
 
 ## Release (User Story 2)
 

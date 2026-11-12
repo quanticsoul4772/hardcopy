@@ -42,6 +42,48 @@ fn run(args: &[&str], stdin: &[u8]) -> Output {
 
 const VALID: &[u8] = br#"{"session_id":"test-session","cwd":"C:\\work","hook_event_name":"UserPromptSubmit","prompt":"hello"}"#;
 
+/// Scoop runs apps\<app>\current\<exe>, where `current` is a junction to the version folder.
+/// Hooks must name the `current` path so they survive `scoop update` and `scoop cleanup`
+/// (spec 005 audit).
+#[test]
+fn install_through_a_scoop_current_junction_registers_the_current_path() {
+    let home = sandbox();
+    let app = home.join("scoop").join("apps").join("hardcopy");
+    let version = app.join("0.1.0");
+    std::fs::create_dir_all(&version).expect("version folder");
+    std::fs::copy(env!("CARGO_BIN_EXE_hardcopy"), version.join("hardcopy.exe")).expect("copy");
+    let current = app.join("current");
+    let mk = Command::new("cmd")
+        .args(["/c", "mklink", "/J"])
+        .arg(&current)
+        .arg(&version)
+        .output()
+        .expect("mklink");
+    assert!(mk.status.success(), "{mk:?}");
+    let out = Command::new(current.join("hardcopy.exe"))
+        .arg("install")
+        .env("USERPROFILE", &home)
+        .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+        .output()
+        .expect("run install");
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let settings =
+        std::fs::read_to_string(home.join(".claude").join("settings.json")).expect("settings");
+    let v: serde_json::Value = serde_json::from_str(&settings).expect("json");
+    let command = v["hooks"]["Stop"][0]["hooks"][0]["command"]
+        .as_str()
+        .expect("command");
+    assert!(
+        command.ends_with(r"\apps\hardcopy\current\hardcopy.exe"),
+        "{command}"
+    );
+    // Remove the junction itself, never what it points to.
+    let _ = Command::new("cmd")
+        .args(["/c", "rmdir"])
+        .arg(&current)
+        .output();
+}
+
 #[test]
 fn install_says_which_of_your_keys_it_drops_from_its_own_groups() {
     let home = sandbox();
@@ -852,6 +894,7 @@ mod doctor_and_uninstall {
             managed_dir: dir.join("managed"),
             policies: Vec::new(),
             exe,
+            installed_plugins: dir.join("installed_plugins.json"),
             shells: Shells {
                 git_bash: Some(PathBuf::from(r"C:\Program Files\Git\bin\bash.exe")),
                 powershell5: Some(PathBuf::from("powershell.exe")),
@@ -866,8 +909,24 @@ mod doctor_and_uninstall {
         assert!(!doctor::check(&inputs(&dir)).has_problems());
     }
 
-    /// Feature 005 T006: the user settings with `enabledPlugins` merged in.
+    /// Feature 005 T006: the user settings with `enabledPlugins` merged in; each listed plugin
+    /// is also recorded as installed, as Claude Code does.
     fn with_plugins(inputs: &Inputs, block: bool, plugins: serde_json::Value) {
+        let installed: serde_json::Map<String, serde_json::Value> = plugins
+            .as_object()
+            .expect("object")
+            .keys()
+            .map(|k| (k.clone(), serde_json::json!([{"scope": "user"}])))
+            .collect();
+        with_enabled(inputs, block, plugins);
+        std::fs::write(
+            &inputs.installed_plugins,
+            serde_json::json!({"version": 2, "plugins": installed}).to_string(),
+        )
+        .expect("write");
+    }
+
+    fn with_enabled(inputs: &Inputs, block: bool, plugins: serde_json::Value) {
         let base = if block {
             std::fs::read_to_string(&inputs.user).expect("read")
         } else {
@@ -876,6 +935,98 @@ mod doctor_and_uninstall {
         let mut v: serde_json::Value = serde_json::from_str(&base).expect("json");
         v["enabledPlugins"] = plugins;
         std::fs::write(&inputs.user, v.to_string()).expect("write");
+    }
+
+    /// Spec 005 FR-004: with `CLAUDE_CODE_PLUGIN_CACHE_DIR` set, Claude Code keeps
+    /// `installed_plugins.json` there, so doctor reads it there.
+    #[test]
+    fn doctor_reads_the_plugin_record_from_the_plugin_cache_dir() {
+        let env = Env::new();
+        std::fs::write(
+            env.settings(),
+            serde_json::json!({"enabledPlugins": {"hardcopy@hardcopy": true}}).to_string(),
+        )
+        .expect("settings");
+        let cache = env.home.join("plugin-cache");
+        std::fs::create_dir_all(&cache).expect("cache");
+        std::fs::write(
+            cache.join("installed_plugins.json"),
+            serde_json::json!({"version": 2, "plugins": {"hardcopy@hardcopy": [{"scope": "user"}]}})
+                .to_string(),
+        )
+        .expect("record");
+        let out = Command::new(env!("CARGO_BIN_EXE_hardcopy"))
+            .arg("doctor")
+            .env("USERPROFILE", &env.home)
+            .env("CLAUDE_CONFIG_DIR", env.home.join(".claude"))
+            .env("CLAUDE_CODE_PLUGIN_CACHE_DIR", &cache)
+            .current_dir(&env.project)
+            .output()
+            .expect("run");
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(text.contains("come from the hardcopy plugin"), "{text}");
+    }
+
+    /// Spec 005 FR-004: a record that exists but cannot be read is a problem, and with the
+    /// plugin enabled doctor offers no install.
+    #[test]
+    fn an_unreadable_plugin_record_file_is_a_problem_and_offers_no_install() {
+        let dir = sandbox();
+        let i = inputs(&dir);
+        with_enabled(&i, false, serde_json::json!({"hardcopy@hardcopy": true}));
+        std::fs::write(&i.installed_plugins, "{}").expect("write");
+        let icacls = |args: [&str; 2]| {
+            let o = Command::new("icacls")
+                .arg(&i.installed_plugins)
+                .args(args)
+                .output()
+                .expect("icacls");
+            assert!(o.status.success(), "{o:?}");
+        };
+        icacls(["/deny", "*S-1-1-0:(R)"]);
+        let r = doctor::check(&i);
+        icacls(["/remove:d", "*S-1-1-0"]);
+        assert!(r.text().contains("cannot read"), "{}", r.text());
+        assert!(!r.text().contains("run hardcopy install"), "{}", r.text());
+        assert!(!r.block_fixable, "{}", r.text());
+    }
+
+    /// Spec 005 FR-004: the record is judged only when hardcopy is enabled.
+    #[test]
+    fn a_corrupt_plugin_record_with_the_plugin_off_is_not_reported() {
+        let dir = sandbox();
+        let i = inputs(&dir);
+        std::fs::write(&i.installed_plugins, "{not json").expect("write");
+        let r = doctor::check(&i);
+        assert!(!r.text().contains("installed_plugins"), "{}", r.text());
+    }
+
+    /// Spec 005 audit: when the installed-plugins record cannot be read but the plugin is
+    /// enabled, doctor reports the record and does not offer install or --fix, which could
+    /// register the hooks twice.
+    #[test]
+    fn an_unreadable_plugin_record_with_the_plugin_enabled_offers_no_install() {
+        let dir = sandbox();
+        let i = inputs(&dir);
+        with_enabled(&i, false, serde_json::json!({"hardcopy@hardcopy": true}));
+        std::fs::write(&i.installed_plugins, "{not json").expect("write");
+        let r = doctor::check(&i);
+        assert!(r.has_problems(), "{}", r.text());
+        assert!(r.text().contains("is not valid JSON"), "{}", r.text());
+        assert!(!r.text().contains("run hardcopy install"), "{}", r.text());
+        assert!(!r.block_fixable, "{}", r.text());
+    }
+
+    /// Spec 005 audit: a leftover `enabledPlugins` entry for a plugin that is not installed does
+    /// not count, so doctor still says to run install.
+    #[test]
+    fn an_enabled_but_uninstalled_plugin_does_not_count() {
+        let dir = sandbox();
+        let i = inputs(&dir);
+        with_enabled(&i, false, serde_json::json!({"hardcopy@hardcopy": true}));
+        let r = doctor::check(&i);
+        assert!(r.has_problems(), "{}", r.text());
+        assert!(r.text().contains("run hardcopy install"), "{}", r.text());
     }
 
     #[test]
@@ -1261,6 +1412,75 @@ mod ledger_commands {
             "{now}"
         );
         assert!(now.contains("## Handoff"), "{now}");
+    }
+
+    /// Spec 005 audit: the plugin's handoff skill passes the phase in `HARDCOPY_PHASE`, which
+    /// reaches the binary exactly; Windows PowerShell 5.1 drops double quotes inside arguments.
+    #[test]
+    fn handoff_reads_the_phase_exactly_from_the_environment() {
+        let (home, repo) = repo();
+        let phase = "it's \"done\" $(whoami) `x` \u{2019}curly\u{2019} /api";
+        let o = Command::new(env!("CARGO_BIN_EXE_hardcopy"))
+            .args(["handoff", "--phase-from-env"])
+            .env("USERPROFILE", &home)
+            .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+            .env("HARDCOPY_PHASE", phase)
+            .current_dir(&repo)
+            .output()
+            .expect("run");
+        assert_eq!(o.status.code(), Some(0), "{o:?}");
+        let now = std::fs::read_to_string(repo.join(".hardcopy").join("NOW.md")).expect("NOW.md");
+        assert!(now.contains(phase), "{now}");
+
+        let unset = Command::new(env!("CARGO_BIN_EXE_hardcopy"))
+            .args(["handoff", "--phase-from-env"])
+            .env("USERPROFILE", &home)
+            .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+            .env_remove("HARDCOPY_PHASE")
+            .current_dir(&repo)
+            .output()
+            .expect("run");
+        assert_eq!(unset.status.code(), Some(2), "{unset:?}");
+        assert!(
+            String::from_utf8_lossy(&unset.stderr).contains("HARDCOPY_PHASE is not set"),
+            "{unset:?}"
+        );
+
+        // A phase that starts with `/` arrives as is.
+        let slash = Command::new(env!("CARGO_BIN_EXE_hardcopy"))
+            .args(["handoff", "--phase-from-env"])
+            .env("USERPROFILE", &home)
+            .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+            .env("HARDCOPY_PHASE", "/api cleanup")
+            .current_dir(&repo)
+            .output()
+            .expect("run");
+        assert_eq!(slash.status.code(), Some(0), "{slash:?}");
+        let now = std::fs::read_to_string(repo.join(".hardcopy").join("NOW.md")).expect("NOW.md");
+        assert!(now.contains("/api cleanup"), "{now}");
+    }
+
+    /// Spec 005 FR-003: a `HARDCOPY_PHASE` that is not valid Unicode is a usage error naming the
+    /// problem; nothing is written.
+    #[test]
+    fn handoff_rejects_a_phase_that_is_not_valid_unicode() {
+        use std::os::windows::ffi::OsStringExt;
+        let (home, repo) = repo();
+        let bad = std::ffi::OsString::from_wide(&[0x0061, 0xD800, 0x0062]);
+        let o = Command::new(env!("CARGO_BIN_EXE_hardcopy"))
+            .args(["handoff", "--phase-from-env"])
+            .env("USERPROFILE", &home)
+            .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+            .env("HARDCOPY_PHASE", bad)
+            .current_dir(&repo)
+            .output()
+            .expect("run");
+        assert_eq!(o.status.code(), Some(2), "{o:?}");
+        assert!(
+            String::from_utf8_lossy(&o.stderr).contains("HARDCOPY_PHASE is not valid Unicode"),
+            "{o:?}"
+        );
+        assert!(!repo.join(".hardcopy").join("NOW.md").exists());
     }
 
     #[test]

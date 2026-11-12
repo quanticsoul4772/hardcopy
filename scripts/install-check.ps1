@@ -8,8 +8,10 @@
   -Path scoop    installs <Dist>\bucket\hardcopy.json with Scoop, then runs hardcopy install
   -Path archive  expands the release zip, checks its SHA-256 against the Scoop manifest, then runs
                  hardcopy install
-  The session runs on Haiku and bills whichever account the environment selects
-  (ANTHROPIC_API_KEY in CI). Prints one line: "cell: <shell> <path> git-bash=<yes|no> seconds=<n> ok".
+  The session runs on Haiku and bills whichever account the environment selects. In CI the key
+  arrives as HC_SESSION_ANTHROPIC_API_KEY, and ANTHROPIC_API_KEY is set only around the session,
+  so Scoop never runs with it (spec 005 audit). Prints one line:
+  "cell: <shell> <path> git-bash=<yes|no> seconds=<n> ok".
   Works in Windows PowerShell 5.1 and PowerShell 7.
 
 .EXAMPLE
@@ -21,6 +23,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# The key is held aside and set only around the Claude Code session below.
+$sessionKey = if ($env:HC_SESSION_ANTHROPIC_API_KEY) { $env:HC_SESSION_ANTHROPIC_API_KEY } else { $env:ANTHROPIC_API_KEY }
+Remove-Item Env:ANTHROPIC_API_KEY, Env:HC_SESSION_ANTHROPIC_API_KEY -ErrorAction SilentlyContinue
 $Dist = (Resolve-Path $Dist).Path
 $base = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
 $root = Join-Path $base ("hc-check-" + [guid]::NewGuid())
@@ -70,8 +75,27 @@ if ($exe) {
 }
 
 Set-Location "$root\work"
-claude -p "Never add new dependencies. Reply ok." --model haiku
-if ($LASTEXITCODE -ne 0) { throw 'claude session failed' }
+# A .git folder is all Hardcopy needs to find the repository; git itself may be hidden.
+New-Item -ItemType Directory -Force "$root\work\.git\info" | Out-Null
+# The handoff phase holds quotes, $( and a leading /, which must reach NOW.md unchanged.
+$phase = '/api it''s "done" $(whoami)'
+if ($sessionKey) { $env:ANTHROPIC_API_KEY = $sessionKey }
+try {
+    claude -p "Never add new dependencies. Reply ok." --model haiku
+    if ($LASTEXITCODE -ne 0) { throw 'claude session failed' }
+    if ($Path -eq 'plugin') {
+        # The skills run through Claude Code's Bash tool, or its PowerShell tool without Git Bash.
+        $now = claude -p "/hardcopy:now" --model haiku --allowedTools 'Bash,PowerShell' | Out-String
+        if ($LASTEXITCODE -ne 0 -or $now -notmatch 'NOW') { throw "/hardcopy:now failed: $now" }
+        # Through stdin: Windows PowerShell 5.1 would drop the phase's double quotes as an argument.
+        "/hardcopy:handoff $phase" | claude -p --model haiku --allowedTools 'Bash,PowerShell' | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw '/hardcopy:handoff failed' }
+        $nowFile = Get-Content -Raw "$root\work\.hardcopy\NOW.md"
+        if (-not $nowFile.Contains($phase)) { throw "the handoff phase did not reach NOW.md exactly: $nowFile" }
+    }
+} finally {
+    Remove-Item Env:ANTHROPIC_API_KEY -ErrorAction SilentlyContinue
+}
 $trail = Get-ChildItem "$root\.hardcopy\trail" -Filter *.jsonl -ErrorAction SilentlyContinue
 if (-not $trail -or -not (Select-String -Path $trail.FullName -Pattern '"event":"prompt"' -Quiet)) {
     throw "no prompt recorded under $root\.hardcopy\trail"

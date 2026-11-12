@@ -281,11 +281,15 @@ fn leak_values(raw: Option<String>) -> Result<Vec<String>, String> {
 /// JSON-escaped form (backslashes doubled). A file that cannot be read is a failure too.
 fn leak_check(root: &Path, values: &[String]) -> Result<(), Vec<String>> {
     let mut hits = Vec::new();
+    // A file root (README.md) is scanned as the only file.
+    if root.is_file() {
+        scan_for_leaks(root, values, &mut hits);
+        return if hits.is_empty() { Ok(()) } else { Err(hits) };
+    }
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
         let entries = match std::fs::read_dir(&dir) {
             Ok(e) => e,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound && dir == root => continue,
             Err(e) => {
                 hits.push(format!("{}: cannot read: {e}", dir.display()));
                 continue;
@@ -303,23 +307,28 @@ fn leak_check(root: &Path, values: &[String]) -> Result<(), Vec<String>> {
                 stack.push(path);
                 continue;
             }
-            let text = match std::fs::read(&path) {
-                Ok(b) => String::from_utf8_lossy(&b).to_lowercase(),
-                Err(e) => {
-                    hits.push(format!("{}: cannot read: {e}", path.display()));
-                    continue;
-                }
-            };
-            for value in values {
-                let plain = value.to_lowercase();
-                let escaped = plain.replace('\\', "\\\\");
-                if text.contains(&plain) || text.contains(&escaped) {
-                    hits.push(format!("{}: contains a listed value", path.display()));
-                }
-            }
+            scan_for_leaks(&path, values, &mut hits);
         }
     }
     if hits.is_empty() { Ok(()) } else { Err(hits) }
+}
+
+/// Adds a hit when `path` holds any of `values`, plain or JSON-escaped, ignoring case.
+fn scan_for_leaks(path: &Path, values: &[String], hits: &mut Vec<String>) {
+    let text = match std::fs::read(path) {
+        Ok(b) => String::from_utf8_lossy(&b).to_lowercase(),
+        Err(e) => {
+            hits.push(format!("{}: cannot read: {e}", path.display()));
+            return;
+        }
+    };
+    for value in values {
+        let plain = value.to_lowercase();
+        let escaped = plain.replace('\\', "\\\\");
+        if text.contains(&plain) || text.contains(&escaped) {
+            hits.push(format!("{}: contains a listed value", path.display()));
+        }
+    }
 }
 
 /// Sentences drawn from local transcripts for the detector fixture (feature 003 research.md R6).
@@ -926,6 +935,29 @@ mod tests {
         assert!(!out.contains("private-folder"), "{out}");
         let v: serde_json::Value = serde_json::from_str(&out).expect("json");
         assert_eq!(v["cwd"], r"C:\fixture\project");
+    }
+
+    #[test]
+    fn leak_check_scans_a_single_file_root() {
+        let dir = temp_dir();
+        let file = dir.join("README.md");
+        std::fs::write(&file, "see C:\\Users\\someone").expect("write");
+        let hits = leak_check(&file, &["someone".to_string()]).expect_err("leak must be found");
+        assert_eq!(
+            hits,
+            [format!("{}: contains a listed value", file.display())]
+        );
+        std::fs::write(&file, "clean").expect("write");
+        assert!(leak_check(&file, &["someone".to_string()]).is_ok());
+    }
+
+    /// A missing root would make a release step check nothing (spec 005 audit).
+    #[test]
+    fn leak_check_fails_on_a_missing_root() {
+        let dir = temp_dir();
+        let hits = leak_check(&dir.join("README.md"), &["someone".to_string()])
+            .expect_err("a missing root must fail");
+        assert_eq!(hits.len(), 1, "{hits:?}");
     }
 
     #[test]

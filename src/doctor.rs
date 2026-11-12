@@ -28,6 +28,8 @@ pub struct Inputs {
     pub policies: Vec<(String, Result<Option<String>, String>)>,
     /// This binary's path, as install writes it.
     pub exe: String,
+    /// Claude Code's record of installed plugins, `plugins\installed_plugins.json`.
+    pub installed_plugins: PathBuf,
     pub shells: Shells,
 }
 
@@ -91,7 +93,8 @@ pub fn check(inputs: &Inputs) -> Report {
             let text = text.unwrap_or_default();
             if let Some(v) = parse(&mut r, &user_shown, &text) {
                 layer_value(&mut r, &user_shown, &v, false);
-                hooks_block(&mut r, &user_shown, &text, &v, &inputs.exe);
+                let plugin = plugin_present(&mut r, &v, &inputs.installed_plugins);
+                hooks_block(&mut r, &user_shown, &text, plugin, &inputs.exe);
             }
         }
     }
@@ -178,12 +181,25 @@ fn layer(r: &mut Report, path: &Path, managed: bool) {
     }
 }
 
-/// Reports on Hardcopy's hooks in the user settings. With the hardcopy plugin enabled, the hooks
-/// come from the plugin, so a missing settings block is expected and a present one would run
-/// every hook twice (feature 005 research R4).
-fn hooks_block(r: &mut Report, shown: &str, text: &str, v: &Value, exe: &str) {
+/// Reports on Hardcopy's hooks in the user settings. With the hardcopy plugin present (enabled
+/// and installed), the hooks come from the plugin, so a missing settings block is expected and a
+/// present one would run every hook twice (feature 005 research R4). With the plugin's state
+/// unknown, the block is not judged.
+fn hooks_block(r: &mut Report, shown: &str, text: &str, plugin: Plugin, exe: &str) {
     let block = matches!(settings::uninstall_text(text), Ok(Some(_)));
-    if plugin_enabled(v) {
+    if plugin == Plugin::Unknown {
+        // Offering install here could register the hooks twice (spec 005 audit).
+        r.add(
+            Level::Problem,
+            format!(
+                "Hardcopy's hooks block in {shown} was not checked: the hardcopy plugin is \
+                 enabled but Claude Code's plugin record could not be read. Check the record \
+                 first"
+            ),
+        );
+        return;
+    }
+    if plugin == Plugin::Present {
         if block {
             r.add(
                 Level::Problem,
@@ -222,12 +238,63 @@ fn hooks_block(r: &mut Report, shown: &str, text: &str, v: &Value, exe: &str) {
     }
 }
 
-/// Whether `enabledPlugins` turns on a plugin named `hardcopy` from any marketplace.
-fn plugin_enabled(settings: &Value) -> bool {
-    settings["enabledPlugins"].as_object().is_some_and(|m| {
-        m.iter()
-            .any(|(k, on)| k.starts_with("hardcopy@") && *on == true)
-    })
+/// Whether the hardcopy plugin supplies the hooks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Plugin {
+    /// Enabled and recorded as installed.
+    Present,
+    /// Not enabled, or enabled but not recorded as installed (a leftover entry).
+    Absent,
+    /// Enabled, but Claude Code's plugin record cannot be read.
+    Unknown,
+}
+
+/// Whether a plugin named `hardcopy`, from any marketplace, is both turned on in
+/// `enabledPlugins` and recorded in Claude Code's installed plugins: a leftover entry for an
+/// uninstalled plugin does not count (spec 005 audit). An unreadable record is a problem.
+fn plugin_present(r: &mut Report, settings: &Value, installed: &Path) -> Plugin {
+    let enabled: Vec<&String> = settings["enabledPlugins"]
+        .as_object()
+        .map(|m| {
+            m.iter()
+                .filter(|(k, on)| k.starts_with("hardcopy@") && **on == true)
+                .map(|(k, _)| k)
+                .collect()
+        })
+        .unwrap_or_default();
+    if enabled.is_empty() {
+        return Plugin::Absent;
+    }
+    let record = match read(installed) {
+        Ok(Some(t)) => match serde_json::from_str::<Value>(&t) {
+            Ok(v) => v,
+            Err(e) => {
+                r.add(
+                    Level::Problem,
+                    format!("{} is not valid JSON ({e})", installed.display()),
+                );
+                return Plugin::Unknown;
+            }
+        },
+        Ok(None) => Value::Null,
+        Err(e) => {
+            r.add(
+                Level::Problem,
+                format!("cannot read {} ({e})", installed.display()),
+            );
+            return Plugin::Unknown;
+        }
+    };
+    let present = enabled.iter().any(|k| {
+        record["plugins"][k.as_str()]
+            .as_array()
+            .is_some_and(|a| !a.is_empty())
+    });
+    if present {
+        Plugin::Present
+    } else {
+        Plugin::Absent
+    }
 }
 
 /// The file's text, `None` when it does not exist.
@@ -369,7 +436,17 @@ pub fn machine_inputs(user: PathBuf, exe: String) -> std::io::Result<Inputs> {
         .iter()
         .map(|(name, key)| ((*name).to_string(), reg_settings(key)))
         .collect();
+    // Claude Code keeps plugins beside the user settings, unless CLAUDE_CODE_PLUGIN_CACHE_DIR
+    // moves them.
+    let plugins_dir = std::env::var_os("CLAUDE_CODE_PLUGIN_CACHE_DIR").map_or_else(
+        || {
+            user.parent()
+                .map_or_else(|| PathBuf::from("plugins"), |d| d.join("plugins"))
+        },
+        PathBuf::from,
+    );
     Ok(Inputs {
+        installed_plugins: plugins_dir.join("installed_plugins.json"),
         user,
         project: project_dir(&std::env::current_dir()?),
         managed_dir: PathBuf::from(MANAGED_DIR),
@@ -406,25 +483,41 @@ pub fn project_dir(start: &Path) -> PathBuf {
 
 /// The `Settings` value under a policy key: `Ok(None)` when absent, `Err` when it cannot be
 /// read.
+#[cfg(windows)]
 fn reg_settings(key: &str) -> Result<Option<String>, String> {
     reg_string(key, "Settings")
 }
 
+/// Outside Windows there is no registry, so no policy value exists (the unsupported targets
+/// must still link; spec 005 audit).
+#[cfg(not(windows))]
+#[allow(clippy::unnecessary_wraps)]
+const fn reg_settings(_key: &str) -> Result<Option<String>, String> {
+    Ok(None)
+}
+
+#[cfg(windows)]
 windows_link::link!("advapi32.dll" "system" fn RegGetValueW(hkey: isize, subkey: *const u16, value: *const u16, flags: u32, kind: *mut u32, data: *mut core::ffi::c_void, size: *mut u32) -> i32);
 
 // The predefined handles are these 32-bit values sign-extended, as winreg.h defines them.
+#[cfg(windows)]
 const HKEY_CURRENT_USER: isize = 0x8000_0001_u32.cast_signed() as isize;
+#[cfg(windows)]
 const HKEY_LOCAL_MACHINE: isize = 0x8000_0002_u32.cast_signed() as isize;
 /// `RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ`.
+#[cfg(windows)]
 const STRING_TYPES: u32 = 0x0000_0002 | 0x0000_0004;
+#[cfg(windows)]
 const ERROR_FILE_NOT_FOUND: i32 = 2;
 
+#[cfg(windows)]
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
 /// A string value through the Windows registry API (spec FR-013): `Ok(None)` when the key or
 /// value is absent, detected by error code so it works in any Windows language.
+#[cfg(windows)]
 fn reg_string(key: &str, value: &str) -> Result<Option<String>, String> {
     let (root, subkey) = if let Some(rest) = key.strip_prefix(r"HKLM\") {
         (HKEY_LOCAL_MACHINE, rest)
@@ -521,6 +614,7 @@ mod tests {
         assert_eq!(project_dir(&sub), top);
     }
 
+    #[cfg(windows)]
     #[test]
     fn reads_a_string_value_through_the_registry_api() {
         let name = reg_string(
@@ -531,6 +625,7 @@ mod tests {
         assert!(name.is_some_and(|n| n.starts_with("Windows")));
     }
 
+    #[cfg(windows)]
     #[test]
     fn an_absent_key_or_value_is_none_in_any_language() {
         assert_eq!(

@@ -20,12 +20,12 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: "1.97"
           components: rustfmt, clippy
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2
         with:
           tool: cargo-deny
       - name: Version
@@ -39,7 +39,7 @@ jobs:
           "version=$v" >> $env:GITHUB_OUTPUT
       - run: cargo fmt --all -- --check
       - run: cargo clippy --all-targets --all-features -- -W clippy::all -W clippy::pedantic -W clippy::nursery -D warnings
-      - run: cargo test
+      - run: cargo test --locked
       - run: cargo deny check
       # One step each: a pwsh step's exit code is its last command's only.
       - name: Fixture leak check
@@ -48,6 +48,19 @@ jobs:
           HARDCOPY_LEAK_VALUES: ${{ secrets.HARDCOPY_LEAK_VALUES }}
       - name: Docs leak check
         run: cargo run -p fixtures -- leak-check docs
+        env:
+          HARDCOPY_LEAK_VALUES: ${{ secrets.HARDCOPY_LEAK_VALUES }}
+      # README, specs and packaging ship in the release and the plugin (spec 005 audit).
+      - name: README leak check
+        run: cargo run -p fixtures -- leak-check README.md
+        env:
+          HARDCOPY_LEAK_VALUES: ${{ secrets.HARDCOPY_LEAK_VALUES }}
+      - name: Specs leak check
+        run: cargo run -p fixtures -- leak-check specs
+        env:
+          HARDCOPY_LEAK_VALUES: ${{ secrets.HARDCOPY_LEAK_VALUES }}
+      - name: Packaging leak check
+        run: cargo run -p fixtures -- leak-check packaging
         env:
           HARDCOPY_LEAK_VALUES: ${{ secrets.HARDCOPY_LEAK_VALUES }}
 
@@ -63,8 +76,8 @@ jobs:
           - { target: x86_64-apple-darwin, os: macos-latest }
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: "1.97"
           targets: ${{ matrix.target }}
@@ -76,12 +89,12 @@ jobs:
           mkdir "$name"
           cp "target/${{ matrix.target }}/release/hardcopy" README.md LICENSE THIRD_PARTY_NOTICES.md "$name/"
           tar -czf "$name.tar.gz" -C "$name" .
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: runner.os != 'Windows'
         with:
           name: archive-${{ matrix.target }}
           path: hardcopy-*.tar.gz
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: runner.os == 'Windows'
         with:
           name: windows-exe
@@ -91,8 +104,8 @@ jobs:
     needs: [gate, build]
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: artifacts
       - name: Package Windows zip, marketplace and Scoop manifest
@@ -103,7 +116,7 @@ jobs:
           $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$v/$zip"
           ./scripts/package.ps1 -Exe artifacts/windows-exe/hardcopy.exe -Version $v -ZipUrl $url -Out dist
           Get-ChildItem artifacts -Recurse -Filter 'hardcopy-*.tar.gz' | Copy-Item -Destination dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: dist
           path: dist
@@ -116,7 +129,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: dist
           path: dist
@@ -146,19 +159,21 @@ jobs:
   install-matrix:
     needs: [gate, build]
     runs-on: windows-latest
-    env:
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    # The API key is set only on the steps that run Claude Code sessions, so the unpinned Scoop
+    # installer never sees it (spec 005 audit).
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: "1.97"
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: windows-exe
           path: exe
       - name: Require the API key
         shell: pwsh
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: if (-not $env:ANTHROPIC_API_KEY) { throw 'ANTHROPIC_API_KEY secret is not set' }
       - name: Package with a localhost zip URL and serve it
         shell: pwsh
@@ -171,12 +186,17 @@ jobs:
       - name: Install Claude Code and Scoop
         shell: pwsh
         run: |
-          npm install -g @anthropic-ai/claude-code
+          npm install -g @anthropic-ai/claude-code@2.1.322
+          # Unpinned, so it runs only here: read-only repository access and no API key.
           Invoke-RestMethod https://get.scoop.sh -OutFile scoop-install.ps1
           ./scoop-install.ps1 -RunAsAdmin
           "$env:USERPROFILE\scoop\shims" >> $env:GITHUB_PATH
       - name: Scoop cells with Git Bash present
         shell: pwsh
+        # Under another name: install-check.ps1 sets ANTHROPIC_API_KEY only around the session,
+        # so scoop never runs with it (spec 005 audit).
+        env:
+          HC_SESSION_ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-check.ps1 -Path scoop -Dist dist
           if ($LASTEXITCODE -ne 0) { throw 'PowerShell 5.1 scoop failed' }
@@ -192,9 +212,12 @@ jobs:
           $global:LASTEXITCODE = 0
       - name: Hook tests without Git Bash
         shell: pwsh
-        run: "cargo test -- --skip ledger_commands::"
+        # The ledger tests need git, which is hidden here; they run in the gate job (FR-010).
+        run: "cargo test --locked -- --skip ledger_commands::"
       - name: All cells without Git Bash
         shell: pwsh
+        env:
+          HC_SESSION_ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           foreach ($p in 'plugin', 'scoop', 'archive') {
             powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-check.ps1 -Path $p -Dist dist

@@ -57,6 +57,18 @@ fn plugin_metadata_names_and_disclaims() {
         "{manifest}"
     );
     let market = json(&root().join("packaging/marketplace/.claude-plugin/marketplace.json"));
+    // US4 scenario 3: both plugin descriptions use the wording "Hardcopy for Claude Code".
+    for description in [
+        &manifest["description"],
+        &market["plugins"][0]["description"],
+    ] {
+        assert!(
+            description
+                .as_str()
+                .is_some_and(|d| d.starts_with("Hardcopy for Claude Code:")),
+            "{description}"
+        );
+    }
     assert_eq!(market["plugins"][0]["name"], "hardcopy");
     assert_eq!(market["plugins"][0]["source"], "./plugins/hardcopy");
     assert!(
@@ -74,6 +86,21 @@ fn plugin_metadata_names_and_disclaims() {
             "{skill}: {text}"
         );
     }
+}
+
+/// The codes of `claude plugin validate`'s warnings: each warning line starts with "❯" and
+/// names its code in parentheses, as in "(`ICON_MISSING`)".
+fn warning_codes(text: &str) -> Vec<String> {
+    text.lines()
+        .filter(|l| l.trim_start().starts_with('❯'))
+        .filter_map(|l| {
+            l.split('(').skip(1).find_map(|rest| {
+                let code = rest.split(')').next()?;
+                (!code.is_empty() && code.chars().all(|c| c.is_ascii_uppercase() || c == '_'))
+                    .then(|| code.to_string())
+            })
+        })
+        .collect()
 }
 
 fn temp() -> PathBuf {
@@ -176,8 +203,76 @@ fn package_script_renders_the_zip_marketplace_and_scoop_manifest() {
                 text.contains("✔ Validation passed") && !text.contains("passed with warnings"),
                 "{text}"
             );
+            // Only the icon warning is allowed: FR-011 rules out images (SC-003, spec audit).
+            let others: Vec<String> = warning_codes(&text)
+                .into_iter()
+                .filter(|c| c != "ICON_MISSING")
+                .collect();
+            assert!(others.is_empty(), "unexpected warnings {others:?}: {text}");
         }
         Err(e) => eprintln!("claude not on PATH ({e}); plugin validation skipped"),
     }
     let _ = std::fs::remove_dir_all(&out);
+}
+
+#[test]
+fn warning_codes_lists_every_validator_warning_code() {
+    let text = "  ❯ .claude-plugin/plugin.json icon: No icon (ICON_MISSING). No icon found.\n  \
+                ❯ README.md: too short (README_SHORT).\n  ❯ The repository root was taken to be X.\n";
+    assert_eq!(warning_codes(text), ["ICON_MISSING", "README_SHORT"]);
+}
+
+/// Spec 005 audit: each skill's command works in bash and PowerShell (the call operator `&`
+/// before the quoted path), and the handoff phase travels in `HARDCOPY_PHASE`, never as an
+/// argument.
+#[test]
+fn the_skills_give_bash_and_powershell_forms_and_pass_the_phase_in_the_environment() {
+    for skill in ["now", "handoff"] {
+        let text =
+            std::fs::read_to_string(root().join(PLUGIN).join(format!("skills/{skill}/SKILL.md")))
+                .expect("skill");
+        let path = "\"${CLAUDE_PLUGIN_ROOT}/scripts/hardcopy.exe\"";
+        assert!(text.contains("Bash"), "{skill}: {text}");
+        assert!(text.contains("PowerShell"), "{skill}: {text}");
+        assert!(
+            text.contains(&format!("& {path} {skill}")),
+            "{skill}: {text}"
+        );
+    }
+    // The phase travels in HARDCOPY_PHASE, set in single quotes: Windows PowerShell 5.1 drops
+    // double quotes inside native arguments.
+    let handoff = std::fs::read_to_string(root().join(PLUGIN).join("skills/handoff/SKILL.md"))
+        .expect("skill");
+    assert!(!handoff.contains("\"$ARGUMENTS\""), "{handoff}");
+    // Git Bash would rewrite a phase starting with `/` as a Windows path.
+    assert!(
+        handoff.contains("MSYS2_ENV_CONV_EXCL=HARDCOPY_PHASE HARDCOPY_PHASE="),
+        "{handoff}"
+    );
+    assert!(handoff.contains("HARDCOPY_PHASE='<phase>' \"${CLAUDE_PLUGIN_ROOT}/scripts/hardcopy.exe\" handoff --phase-from-env"), "{handoff}");
+    assert!(
+        handoff.contains("$env:HARDCOPY_PHASE = '<phase>'"),
+        "{handoff}"
+    );
+    assert!(
+        handoff
+            .contains("& \"${CLAUDE_PLUGIN_ROOT}/scripts/hardcopy.exe\" handoff --phase-from-env"),
+        "{handoff}"
+    );
+    assert!(
+        handoff.contains("'\\''") && handoff.contains("`''`"),
+        "{handoff}"
+    );
+    assert!(
+        handoff.contains('\u{2019}'),
+        "curly quotes named: {handoff}"
+    );
+}
+
+#[test]
+fn the_scoop_note_says_install_only_without_the_plugin() {
+    let manifest = json(&root().join("packaging/scoop/hardcopy.json"));
+    let notes = manifest["notes"].as_str().expect("notes");
+    assert!(notes.contains("hardcopy install"), "{notes}");
+    assert!(notes.contains("plugin"), "{notes}");
 }
