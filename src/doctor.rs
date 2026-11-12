@@ -240,6 +240,8 @@ fn read(path: &Path) -> std::io::Result<Option<String>> {
 }
 
 fn parse(r: &mut Report, shown: &str, text: &str) -> Option<Value> {
+    // A leading byte-order mark is valid, as install accepts it (spec FR-001).
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let text = if text.trim().is_empty() { "{}" } else { text };
     match serde_json::from_str(text) {
         Ok(v) => Some(v),

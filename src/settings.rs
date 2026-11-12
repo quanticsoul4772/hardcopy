@@ -304,10 +304,14 @@ fn edit_file_with(
     for _attempt in 0..2 {
         let original = read_or_empty(path)?;
         let text = std::str::from_utf8(&original).map_err(|_| InstallError::NotUtf8)?;
+        // A leading byte-order mark is accepted and written back (spec FR-001).
+        let (mark, text) = text
+            .strip_prefix('\u{feff}')
+            .map_or(("", text), |rest| ("\u{feff}", rest));
         let Some(new_text) = edit(text)? else {
             return Ok(false);
         };
-        std::fs::write(&tmp, new_text).map_err(|source| Error::Io {
+        std::fs::write(&tmp, format!("{mark}{new_text}")).map_err(|source| Error::Io {
             path: tmp.clone(),
             source,
         })?;

@@ -73,6 +73,21 @@ fn round_trip_empty_object() {
     assert_round_trip("empty-object", &fixture("empty-object.json"));
 }
 
+#[test]
+fn a_settings_file_with_a_byte_order_mark_installs_and_keeps_the_mark() {
+    let dir = std::env::temp_dir().join(format!("hardcopy-bom-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("dir");
+    let path = dir.join("settings.json");
+    let original = format!("\u{feff}{}", fixture("no-hooks-4space.json"));
+    std::fs::write(&path, &original).expect("write");
+    hardcopy::settings::install_file(&path, HARDCOPY).expect("install accepts the mark");
+    let installed = std::fs::read(&path).expect("read");
+    assert!(installed.starts_with(&[0xEF, 0xBB, 0xBF]), "mark kept");
+    hardcopy::settings::uninstall_file(&path).expect("uninstall");
+    assert_eq!(std::fs::read_to_string(&path).expect("read"), original);
+}
+
 // T031: install (contracts/settings-block.md, contracts/cli.md).
 
 mod install {
