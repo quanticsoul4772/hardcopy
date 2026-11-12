@@ -164,19 +164,37 @@ fn size(lines: &[&str]) -> u64 {
     lines.iter().map(|l| l.len() as u64 + 1).sum()
 }
 
-/// Takes an exclusive lock, retrying every 10 ms for at most 2 seconds.
+std::thread_local! {
+    /// The end of this hook run's lock budget, shared by every lock wait in it (spec FR-007a).
+    static DEADLINE: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+}
+
+/// Starts one shared lock budget for the rest of this hook run.
+pub fn start_deadline(budget: Duration) {
+    DEADLINE.with(|d| d.set(Some(Instant::now() + budget)));
+}
+
+/// Ends the shared budget; later waits get their own 2 seconds again.
+pub fn clear_deadline() {
+    DEADLINE.with(|d| d.set(None));
+}
+
+/// Takes an exclusive lock, retrying every 10 ms until the run's shared deadline, or for at most
+/// 2 seconds when none is set.
 pub(crate) fn lock(file: &File) -> io::Result<()> {
-    let start = Instant::now();
+    let until = DEADLINE
+        .with(std::cell::Cell::get)
+        .unwrap_or_else(|| Instant::now() + LOCK_WAIT);
     loop {
         match file.try_lock() {
             Ok(()) => return Ok(()),
-            Err(std::fs::TryLockError::WouldBlock) if start.elapsed() < LOCK_WAIT => {
+            Err(std::fs::TryLockError::WouldBlock) if Instant::now() < until => {
                 std::thread::sleep(LOCK_RETRY);
             }
             Err(std::fs::TryLockError::WouldBlock) => {
                 return Err(io::Error::new(
                     io::ErrorKind::TimedOut,
-                    "lock not free after 2 seconds",
+                    "lock not free within the 2-second budget",
                 ));
             }
             Err(std::fs::TryLockError::Error(e)) => return Err(e),
@@ -212,6 +230,27 @@ mod tests {
             detail: "detail text".to_string(),
             lost: true,
         }
+    }
+
+    #[test]
+    fn lock_waits_share_one_deadline() {
+        let path = temp_file("shared.lock");
+        let held = File::create(&path).expect("create");
+        held.lock().expect("hold");
+        let other = OpenOptions::new().write(true).open(&path).expect("open");
+        start_deadline(Duration::from_millis(150));
+        let t = Instant::now();
+        assert_eq!(
+            lock(&other).expect_err("busy").kind(),
+            io::ErrorKind::TimedOut
+        );
+        // A second wait in the same run does not get a fresh 2 seconds.
+        assert_eq!(
+            lock(&other).expect_err("busy").kind(),
+            io::ErrorKind::TimedOut
+        );
+        assert!(t.elapsed() < Duration::from_secs(1), "{:?}", t.elapsed());
+        clear_deadline();
     }
 
     #[test]

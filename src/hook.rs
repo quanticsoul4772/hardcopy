@@ -271,6 +271,8 @@ fn invoke(
         context: None,
         instructions: None,
     };
+    // Every lock wait in this run shares one 2-second budget, well inside the hook timeout.
+    crate::errlog::start_deadline(Duration::from_secs(2));
     let result = std::panic::catch_unwind(AssertUnwindSafe(|| handler(event, &mut ctx)));
     if let Some(marker) = ctx.marker.take() {
         let _ = std::fs::remove_file(marker);
@@ -283,6 +285,7 @@ fn invoke(
     if let Some(f) = fault {
         ctx.fault(event.trail_name(), &f);
     }
+    crate::errlog::clear_deadline();
     // PreCompact stdout is the compactor's instruction channel, JSON included (research.md R2):
     // plain text only, the instruction block then any fault lines.
     if event == Event::PreCompact {
