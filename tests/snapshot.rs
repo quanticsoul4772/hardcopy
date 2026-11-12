@@ -192,6 +192,25 @@ fn an_empty_session_writes_an_empty_snapshot_but_never_over_another_sessions() {
 }
 
 #[test]
+fn pre_compact_sets_a_corrupt_snapshot_aside_with_a_fault_before_writing() {
+    let home = sandbox();
+    worked(&home, "s1");
+    std::fs::create_dir_all(snapshot_path(&home).parent().expect("dir")).expect("dir");
+    std::fs::write(snapshot_path(&home), "{ not json").expect("corrupt");
+    let text = stdout(&pre_compact(&home, "s1"));
+    assert!(text.contains("snapshot unreadable"), "{text}");
+    let corrupt = PathBuf::from(format!("{}.corrupt", snapshot_path(&home).display()));
+    assert_eq!(
+        std::fs::read_to_string(&corrupt).expect("set aside"),
+        "{ not json"
+    );
+    let snap: Value =
+        serde_json::from_str(&std::fs::read_to_string(snapshot_path(&home)).expect("new"))
+            .expect("json");
+    assert_eq!(snap["session"], "s1");
+}
+
+#[test]
 fn a_list_marker_is_not_part_of_a_captured_sentence() {
     let home = sandbox();
     reply(
