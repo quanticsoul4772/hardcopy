@@ -1,7 +1,7 @@
 //! The per-folder snapshot (data-model.md "Snapshot"): written atomically through a temporary
 //! file, read back for injection and the dropped-item check.
 
-use crate::budget::{self, Variant};
+use crate::budget;
 use crate::state::Item;
 use serde::{Deserialize, Serialize};
 use std::io;
@@ -21,7 +21,8 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    /// A snapshot holding the items that fit the budget (the same selection the block renders).
+    /// A snapshot holding the items within the 800-token cap; each block applies its own budget
+    /// when rendered (analyze decision).
     #[must_use]
     pub fn new(session: &str, cwd: &str, written: &str, items: &[Item]) -> Self {
         Self {
@@ -29,7 +30,7 @@ impl Snapshot {
             written: written.to_string(),
             session: session.to_string(),
             cwd: cwd.to_string(),
-            items: budget::select(items, Variant::Full),
+            items: budget::stored(items),
         }
     }
 }

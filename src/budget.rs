@@ -61,9 +61,22 @@ pub fn render_in(
 ///
 /// Every non-empty section keeps at least its newest item, past the target if need be but within
 /// the 800-token cap; then the rest of the room up to the target goes to newer items across
-/// sections, the oldest in each section dropped first (spec FR-011, analyze decision). Items come out in brief order. The snapshot stores exactly this selection.
+/// sections, the oldest in each section dropped first (spec FR-011, analyze decision). Items come out in brief order.
 #[must_use]
 pub fn select(items: &[Item], variant: Variant) -> Vec<Item> {
+    pick(items, variant, TARGET_CHARS)
+}
+
+/// What the snapshot stores: every kind, chosen the same way up to the 800-token cap (FR-014).
+///
+/// Each variant applies its own budget when rendered, so the compact block can show constraints
+/// the full block left out (analyze decision, SC-001).
+#[must_use]
+pub fn stored(items: &[Item]) -> Vec<Item> {
+    pick(items, Variant::Full, CAP_CHARS)
+}
+
+fn pick(items: &[Item], variant: Variant, target: usize) -> Vec<Item> {
     let tz = TimeZone::UTC;
     let allowed = |k: Kind| {
         variant == Variant::Full
@@ -116,7 +129,7 @@ pub fn select(items: &[Item], variant: Variant) -> Vec<Item> {
     order.sort_by_key(|&(r, i, _)| (r, i));
     for (rank, index, item) in order {
         // A section's newest item may pass the target, up to the hard cap (spec FR-011).
-        let limit = if rank == 0 { CAP_CHARS } else { TARGET_CHARS };
+        let limit = if rank == 0 { CAP_CHARS } else { target };
         take(index, item, limit, &mut used);
     }
     let mut kept: Vec<Item> = items
@@ -478,7 +491,7 @@ mod tests {
     }
 
     #[test]
-    fn select_is_what_the_snapshot_keeps() {
+    fn select_is_what_the_block_renders() {
         let tz = jiff::tz::TimeZone::UTC;
         let kept = select(&sample(), Variant::Full);
         assert_eq!(kept.len(), sample().len());
