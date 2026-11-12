@@ -533,13 +533,17 @@ fn decide(text: &str, why: Option<&str>, scope: Option<&str>) -> ExitCode {
         scope,
         change: false,
     };
-    let decision = entry.text.clone();
+    // Compared as `record` stores it, and the entry in force named (003 analyze decision).
+    let decision = entry.text.replace(['\r', '\n'], " ");
     match led.record(&[entry]) {
         Ok(ids) if ids.is_empty() => {
             let id = led
                 .entries()
                 .ok()
-                .and_then(|all| all.into_iter().find(|e| e.decision == decision))
+                .and_then(|all| {
+                    all.into_iter()
+                        .find(|e| e.decision == decision && e.status != ledger::Status::Superseded)
+                })
                 .map_or_else(String::new, |e| format!(" as D-{:03}", e.id));
             println!("This decision is already recorded{id}.");
         }
