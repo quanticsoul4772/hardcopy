@@ -1742,6 +1742,50 @@ mod ledger_commands {
     }
 
     #[test]
+    fn a_scope_secret_holding_a_comma_is_redacted() {
+        let (home, repo) = repo();
+        // Built at run time so no committed file holds a credential-shaped string.
+        let dsn = ["postgres:", "//admin:", "hunter,two", "@db.local/app"].concat();
+        hc(
+            &home,
+            &repo,
+            &["decide", "Use `sqlx` here.", "--scope", &dsn],
+        );
+        let ledger =
+            std::fs::read_to_string(repo.join(".hardcopy").join("DECISIONS.md")).expect("ledger");
+        assert!(!ledger.contains("hunter"), "{ledger}");
+    }
+
+    #[test]
+    fn ledger_commands_refuse_when_a_trail_file_cannot_be_read() {
+        let (home, repo) = repo();
+        wrote(&home, "s1", &repo, "a.rs");
+        let before = std::fs::read_to_string(repo.join(".hardcopy").join("NOW.md")).expect("NOW");
+        let rotated = home.join(".hardcopy").join("trail").join("s1.1.jsonl");
+        std::fs::write(&rotated, "{\"event\":\"prompt\"}\n").expect("rotated");
+        let user = std::env::var("USERNAME").expect("USERNAME");
+        let deny = |args: &[&str]| {
+            let ok = Command::new("icacls")
+                .arg(&rotated)
+                .args(args)
+                .status()
+                .expect("icacls");
+            assert!(ok.success());
+        };
+        deny(&["/deny", &format!("{user}:(R)")]);
+        let o = hc(&home, &repo, &["now"]);
+        deny(&["/remove:d", &user]);
+        assert_eq!(o.status.code(), Some(1));
+        assert!(
+            String::from_utf8_lossy(&o.stderr).contains("cannot read the trail"),
+            "{}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        let after = std::fs::read_to_string(repo.join(".hardcopy").join("NOW.md")).expect("NOW");
+        assert_eq!(after, before, "NOW.md left as it is");
+    }
+
+    #[test]
     fn decide_without_text_or_with_a_bad_flag_is_a_usage_error() {
         let (home, repo) = repo();
         assert_eq!(hc(&home, &repo, &["decide"]).status.code(), Some(2));

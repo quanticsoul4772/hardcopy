@@ -926,6 +926,22 @@ mod tests {
     }
 
     #[test]
+    fn since_earlier_or_last_starts_a_reason() {
+        for (text, why) in [
+            (
+                "We'll use `tokio` since earlier builds leaked memory.",
+                "earlier builds leaked memory",
+            ),
+            (
+                "We'll use `tokio` since last quarter's benchmarks were slow.",
+                "last quarter's benchmarks were slow",
+            ),
+        ] {
+            assert_eq!(detect(text)[0].why.as_deref(), Some(why), "{text}");
+        }
+    }
+
+    #[test]
     fn each_sentence_is_judged_on_its_own() {
         let all = detect("Let's use `ruff` for linting. Never commit secrets. Lunch was fine.");
         assert_eq!(all.len(), 2, "{all:?}");
