@@ -598,7 +598,8 @@ fn an_unreadable_snapshot_at_post_compact_is_shown_logged_and_recorded_without_d
 }
 
 /// Constitution VIII (spec audit): the dropped check on a real compactor summary. The fixture was
-/// recorded from a session of invented test content only, so its summary text is kept whole.
+/// recorded from a session of invented test content only, so its summary text is kept as a named
+/// exception (spec, after /speckit-analyze 2026-11-12); its paths and session id were scrubbed.
 #[test]
 fn a_real_compaction_summary_keeps_what_it_restates_and_drops_the_rest() {
     let home = sandbox();

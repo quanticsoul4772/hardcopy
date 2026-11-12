@@ -169,7 +169,7 @@ change started with a failing test or changed a test that encoded the replaced r
 Decisions are in spec.md Clarifications, "After /speckit-analyze 2026-11-12". Each failing test is
 committed on its own before its fix.
 
-- [ ] B001 Scrub the real-summary fixture's paths and session id; record its named exception
+- [x] B001 Scrub the real-summary fixture's paths and session id; record its named exception
 - [ ] B002 Budget keeps each section's newest item past the target, up to the 800-token cap
 - [ ] B003 Rejected only when "not" or "rather than" negates the option
 - [ ] B004 Only an unparsable snapshot is renamed `.corrupt`; other read errors are faults
