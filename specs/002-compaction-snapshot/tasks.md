@@ -196,6 +196,6 @@ committed on its own before its fix.
 - [x] B026 "rejected" and "ruled out" only outside the reason; spec reworded for "not"
 - [x] B027 A `Proposed: ` entry is matched by the next-task repeat check
 - [x] B028 A checkbox's `[ ]` is not captured, and the checkbox task is matched by the repeat check
-- [ ] B029 A sentence over 300 characters is matched with the detector's capped text
+- [x] B029 A sentence over 300 characters is matched with the detector's capped text
 - [ ] B030 Wording: 001 contract fault detail, snapshot cap, instruction block source, plan fixture source, superseded budget clause, B019 wording
 - [x] B013 Full gate, independent review, `/speckit-analyze`, live check in `D:\Projects\kurodyne\hc-live`

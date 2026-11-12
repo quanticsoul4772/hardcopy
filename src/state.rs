@@ -433,7 +433,9 @@ fn keyword_items(text: &str, source: Source, ts: &str) -> Vec<Item> {
     let mut out = Vec::new();
     for sentence in sentences(text) {
         let lower = sentence.to_lowercase();
-        let (kind, shown) = if let Some(d) = detected.iter().find(|d| d.text == sentence) {
+        // The detector keeps the sentence capped, as captured items are (analyze decision).
+        let capped = cap(&sentence);
+        let (kind, shown) = if let Some(d) = detected.iter().find(|d| d.text == capped) {
             let kind = match d.kind {
                 crate::detect::Kind::Decision => Kind::Chosen,
                 crate::detect::Kind::Constraint => Kind::Constraint,
