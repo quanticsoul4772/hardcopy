@@ -4,7 +4,7 @@
 //! an atomic write through `settings.json.hardcopy-tmp` with a SHA-256 change check.
 
 use jsonc_parser::ParseOptions;
-use jsonc_parser::cst::{CstInputValue, CstRootNode};
+use jsonc_parser::cst::{CstInputValue, CstNode, CstRootNode};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::fmt;
@@ -46,7 +46,8 @@ pub enum InstallError {
     MixedGroup { event: String, index: usize },
     /// Uninstall found Hardcopy in a mixed group it will not edit; `index` is 0-based.
     MixedGroupLeft { event: String, index: usize },
-    /// A key on the edit path appears twice, so the edit could hit the copy Claude Code ignores.
+    /// A key appears twice in one object, so an edit or a reader could use the copy Claude Code
+    /// ignores.
     DuplicateKey(String),
 }
 
@@ -129,12 +130,7 @@ pub fn install_text(text: &str, exe: &str) -> Result<Option<String>, InstallErro
             message: e.to_string(),
         }
     })?;
-    if let Some(obj) = cst.object_value() {
-        unique_keys(&obj.properties(), "")?;
-        if let Some(hooks) = obj.object_value("hooks") {
-            unique_keys(&hooks.properties(), "hooks.")?;
-        }
-    }
+    unique_keys(&cst)?;
     let root = value
         .as_object()
         .ok_or(InstallError::NotAnObject("a top level"))?;
@@ -217,7 +213,7 @@ pub fn install_file_with(path: &Path, exe: &str, between: impl FnMut()) -> Resul
 /// Returns `None` when there is nothing to remove. Mixed groups are never edited.
 ///
 /// # Errors
-/// Fails when the text is not strict JSON or has a duplicate key on the edit path.
+/// Fails when the text is not strict JSON, has a duplicate key, or holds a mixed group.
 pub fn uninstall_text(text: &str) -> Result<Option<String>, InstallError> {
     if text.trim().is_empty() {
         return Ok(None);
@@ -234,14 +230,13 @@ pub fn uninstall_text(text: &str) -> Result<Option<String>, InstallError> {
             message: e.to_string(),
         }
     })?;
+    unique_keys(&cst)?;
     let Some(obj) = cst.object_value() else {
         return Ok(None);
     };
-    unique_keys(&obj.properties(), "")?;
     let Some(hooks) = obj.object_value("hooks") else {
         return Ok(None);
     };
-    unique_keys(&hooks.properties(), "hooks.")?;
     let Some(hooks_value) = value.get("hooks").and_then(Value::as_object) else {
         return Ok(None);
     };
@@ -354,20 +349,36 @@ fn edit_file_with(
     Err(Error::Changed)
 }
 
-fn unique_keys(
-    props: &[jsonc_parser::cst::CstObjectProp],
-    prefix: &str,
-) -> Result<(), InstallError> {
-    let mut seen = std::collections::HashSet::new();
-    for name in props
-        .iter()
-        .filter_map(|p| p.name().and_then(|n| n.decoded_value().ok()))
-    {
-        if !seen.insert(name.clone()) {
-            return Err(InstallError::DuplicateKey(format!("{prefix}{name}")));
+/// Refuses a repeated key in any object of the document, naming it by its path, such as
+/// `hooks.Stop[0].matcher`: serde keeps the last copy and the CST edits the first.
+fn unique_keys(cst: &CstRootNode) -> Result<(), InstallError> {
+    fn walk(node: &CstNode, at: &str) -> Result<(), InstallError> {
+        if let Some(obj) = node.as_object() {
+            let mut seen = std::collections::HashSet::new();
+            for prop in obj.properties() {
+                let Some(name) = prop.name().and_then(|n| n.decoded_value().ok()) else {
+                    continue;
+                };
+                let here = if at.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{at}.{name}")
+                };
+                if !seen.insert(name) {
+                    return Err(InstallError::DuplicateKey(here));
+                }
+                if let Some(value) = prop.value() {
+                    walk(&value, &here)?;
+                }
+            }
+        } else if let Some(arr) = node.as_array() {
+            for (i, element) in arr.elements().iter().enumerate() {
+                walk(element, &format!("{at}[{i}]"))?;
+            }
         }
+        Ok(())
     }
-    Ok(())
+    cst.value().map_or(Ok(()), |v| walk(&v, ""))
 }
 
 fn read_or_empty(path: &Path) -> Result<Vec<u8>, Error> {
@@ -383,7 +394,7 @@ fn read_or_empty(path: &Path) -> Result<Vec<u8>, Error> {
 
 /// Checks the shape Claude Code expects in a settings file.
 ///
-/// No duplicate key at the top level or in `hooks`, an object root and `hooks` value, and an
+/// No duplicate key at any depth, an object root and `hooks` value, and an
 /// array for each event. Invalid JSON passes here; the caller reports it with its parse position.
 ///
 /// # Errors
@@ -396,13 +407,8 @@ pub fn shape(text: &str) -> Result<(), InstallError> {
     let Ok(value) = serde_json::from_str::<Value>(text) else {
         return Ok(());
     };
-    if let Ok(cst) = CstRootNode::parse(text, &ParseOptions::default())
-        && let Some(obj) = cst.object_value()
-    {
-        unique_keys(&obj.properties(), "")?;
-        if let Some(hooks) = obj.object_value("hooks") {
-            unique_keys(&hooks.properties(), "hooks.")?;
-        }
+    if let Ok(cst) = CstRootNode::parse(text, &ParseOptions::default()) {
+        unique_keys(&cst)?;
     }
     let root = value
         .as_object()
