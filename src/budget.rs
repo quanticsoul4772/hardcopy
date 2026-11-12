@@ -410,6 +410,55 @@ mod tests {
     }
 
     #[test]
+    fn long_newest_items_keep_every_section_past_the_target_within_the_cap() {
+        let long = |c: char| format!("{} must hold.", c.to_string().repeat(280));
+        let mut items = Vec::new();
+        for kind in [
+            Kind::Constraint,
+            Kind::Chosen,
+            Kind::Rejected,
+            Kind::Reverted,
+            Kind::File,
+        ] {
+            for c in ['a', 'b'] {
+                items.push(item(
+                    kind,
+                    &long(c),
+                    Source::Prompt,
+                    "2026-11-11T10:00:00.000Z",
+                ));
+            }
+        }
+        items.push(item(
+            Kind::Next,
+            &"n".repeat(160),
+            Source::Prompt,
+            "2026-11-11T10:00:00.000Z",
+        ));
+        let kept = select(&items, Variant::Full);
+        for kind in [
+            Kind::Constraint,
+            Kind::Chosen,
+            Kind::Rejected,
+            Kind::Reverted,
+            Kind::File,
+        ] {
+            assert!(
+                kept.iter().any(|i| i.kind == kind),
+                "{kind:?} section emptied"
+            );
+        }
+        let tz = jiff::tz::TimeZone::UTC;
+        let out = render_in(&items, "s1", "2026-11-11T14:02:00.000Z", Variant::Full, &tz);
+        assert!(
+            out.chars().count() > TARGET_CHARS,
+            "test needs items past the target"
+        );
+        assert!(out.chars().count() <= CAP_CHARS, "{}", out.chars().count());
+        assert!(!out.contains(&long('b')), "only the newest of each section");
+    }
+
+    #[test]
     fn options_are_labeled_chosen_or_rejected() {
         let tz = jiff::tz::TimeZone::UTC;
         let items = vec![
