@@ -36,6 +36,12 @@ argument and the event payload as JSON on stdin.
 
 ## Output
 
+Later features change two subcommands' output on main: `session-start` prints its working-state
+block as `hookSpecificOutput.additionalContext` and `pre-compact` prints plain text (its stdout is
+the compactor's instruction channel), with any fault lines as plain text after it; see
+`specs/002-compaction-snapshot/contracts/`. `guard` follows `specs/004-reversion-warning/`. The
+rules below are 001's and hold for every other subcommand.
+
 - **Normal case**: no stdout, exit code 0.
 - **Fault case**: exit code 0, and stdout is exactly one JSON object:
 

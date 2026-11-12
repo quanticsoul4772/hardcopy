@@ -140,7 +140,8 @@ scored the options:
 - `guard` exits 0 at once without reading stdin in this feature and is exempt from payload
   validation until feature 004 (I2; 86 vs 42).
 - Any fault or `cut_off` log line triggers a gap entry; the invocation that finds a stale marker
-  writes the gap entry with its own successful append (A1; 90 vs 40).
+  writes the gap entry with its own successful append (A1; 90 vs 40). (Narrowed by the spec
+  audit: only faults that lost an entry, and cut-offs, count.)
 - Doctor exits 3 only for conditions that stop or degrade Hardcopy's hooks; a missing Git Bash or
   PowerShell 7 is reported as information (A2; 90 vs 35).
 - Automatic compaction (`trigger: auto`) is verified in feature 002, not here; the plan names the
@@ -429,7 +430,9 @@ run uninstall and compare the settings file to its pre-install state.
   pipe, a file or empty), and is a usage error only when stdin is a console. A payload without `session_id` is a fault. The same 16 KiB
   stored-text rule applies to final assistant messages and compaction summaries. PreToolUse
   (`guard`) records nothing in this feature: it exits 0 at once without reading its payload, so
-  the payload faults above do not apply to it until feature 004.
+  the payload faults above do not apply to it until feature 004. (On main, feature 004 replaces
+  this: `guard` reads its payload and may give the reversion warning; see
+  `specs/004-reversion-warning/`.)
 - **FR-004**: Hardcopy MUST NOT record tool output (results of reads, commands or web fetches).
 - **FR-005**: Before anything is written to the trail or the error log, Hardcopy MUST redact
   known secret patterns and high-entropy strings; the README MUST state that redaction is
@@ -586,5 +589,5 @@ run uninstall and compare the settings file to its pre-install state.
 - The T008 spike (research.md, spike 6) showed that an async hook's fault message does not reach
   the session, so every hook, including PostToolUse and PostCompact, runs synchronously. It also
   showed that a hook exiting without reading a 202 KB payload causes no hook error, so `guard`
-  keeps exiting without reading stdin.
+  keeps exiting without reading stdin in this feature (feature 004 later makes it read stdin).
 

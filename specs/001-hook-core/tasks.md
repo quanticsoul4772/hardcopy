@@ -227,3 +227,30 @@ T010 paths  T011 session  T012 time  T013 fingerprint  T015 redaction  T016 payl
 
 Run `/speckit-implement` one phase at a time and verify each checkpoint before the next, as the
 Spec Kit reference recommends for larger features.
+
+## Spec audit repair (2026-11-12)
+
+Each item records an owner decision from the audit (spec Clarifications, "Spec audit
+2026-11-12"); each code change started with a failing test.
+
+- [x] A001 Record the audit decisions in spec.md, plan.md, data-model.md, contracts and the
+  constitution (III amended for the error log's trim)
+- [x] A002 Paths redacted per component after separators are normalized; forward-slash paths stay
+  readable (`src/hook.rs`, `src/paths.rs`)
+- [x] A003 Secret patterns: `password`, `passwd`, `secret`, `token`, `api_key`/`api-key` in `=`,
+  JSON and line-start `:` forms; code-looking values kept; AWS `ASIA` (`src/redact.rs`, secret
+  samples and look-alikes)
+- [x] A004 `purge --all` deletes `errors.log` and says ledgers stay; unknown session id exits 1
+- [x] A005 `show --json` reports skipped lines on stderr (FR-010a)
+- [x] A006 Gap entries count only faults that lost an entry, plus cut-offs (`lost` field)
+- [x] A007 Error-log trim drops the oldest lines to at most half the cap
+- [x] A008 Settings files with a byte-order mark accepted and kept (install, uninstall, doctor)
+- [x] A009 Install names the keys it drops from Hardcopy's own groups
+- [x] A010 Empty `cwd` is a visible fault and the entry is still recorded (FR-007a)
+- [x] A011 One shared 2-second deadline for all lock waits in a hook run (FR-007a)
+- [x] A012 Doctor: registry API through `windows-link`; project `.claude` found upward to the
+  git root; the plugin line names the settings file
+- [x] A013 Unit test for the unknown-subcommand console branch (T019's claim)
+- [x] A014 Stale documents: hook-io contract points to 002 and 004; FR-003, Assumptions,
+  quickstart (docs leak check, run outside the repo) and data-model updated
+- [ ] A015 Full gate and the live quickstart on main's build, then the PR

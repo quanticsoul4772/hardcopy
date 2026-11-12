@@ -40,7 +40,7 @@ One JSON object per line, UTF-8, written in a single write call under the lock.
 |---|---|---|---|
 | `v` | integer | always | Entry schema version, starting at 1 |
 | `ts` | string | always | UTC time, RFC 3339 with milliseconds |
-| `event` | string | always | `session_start`, `prompt`, `tool`, `stop`, `pre_compact`, `post_compact`, `gap` (PreToolUse records nothing in 001) |
+| `event` | string | always | `session_start`, `prompt`, `tool`, `stop`, `pre_compact`, `post_compact`, `gap` (PreToolUse records nothing in 001; on main, feature 004 adds `guard` entries with a `warning` field, and feature 002 adds `dropped` to `post_compact` entries; see those features' data models) |
 | `session` | string | always | Claude Code `session_id` |
 | `cwd` | string | always | Normalized working directory |
 | `cwd_key` | string | always | First 16 bytes of SHA-256 of `cwd`, hex |
