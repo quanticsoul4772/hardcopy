@@ -910,6 +910,16 @@ mod tests {
     }
 
     #[test]
+    fn a_proposed_entry_is_never_repeated_as_the_next_task() {
+        let items = from_entries(&[prompt("t1", "Maybe we'll use `redis` here.")]);
+        assert!(
+            items.iter().any(|i| i.text.starts_with("Proposed: ")),
+            "{items:?}"
+        );
+        assert!(of(&items, Kind::Next).is_empty(), "{items:?}");
+    }
+
+    #[test]
     fn a_next_task_from_a_reply_checkbox_is_capped_at_160_characters() {
         let long = "w".repeat(250);
         let items = from_entries(&[prompt("t1", "Go"), reply("t2", &format!("- [ ] {long}"))]);
