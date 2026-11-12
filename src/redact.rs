@@ -35,7 +35,14 @@ const PREFIXES: &[(&str, &str, usize)] = &[
     ("sk-", "openai", 20),
 ];
 
-const ASSIGNMENT_KEYS: &[(&str, &str)] = &[("password", "password"), ("api_key", "api_key")];
+const ASSIGNMENT_KEYS: &[(&str, &str)] = &[
+    ("password", "password"),
+    ("passwd", "password"),
+    ("secret", "secret"),
+    ("token", "token"),
+    ("api_key", "api_key"),
+    ("api-key", "api_key"),
+];
 
 /// Redacts every secret found in `input`.
 #[must_use]
@@ -153,7 +160,7 @@ fn pem_blocks(input: &str, spans: &mut Vec<Span>) {
 
 fn aws_keys(input: &str, spans: &mut Vec<Span>) {
     let bytes = input.as_bytes();
-    for start in find_all(input, "AKIA") {
+    for start in find_all(input, "AKIA").chain(find_all(input, "ASIA")) {
         let end = run_end(bytes, start + 4, |b| {
             b.is_ascii_uppercase() || b.is_ascii_digit()
         });
@@ -248,7 +255,8 @@ fn connection_strings(input: &str, spans: &mut Vec<Span>) {
     }
 }
 
-/// Assignments to a `password` or `api_key` key, any case: only the value is replaced.
+/// Values of `password`, `passwd`, `secret`, `token` and `api_key` keys, any case (spec audit):
+/// `key = value`, a JSON `"key": "value"`, or a `key: value` line. Only the value is replaced.
 fn assignments(input: &str, spans: &mut Vec<Span>) {
     let lower = input.to_ascii_lowercase();
     let bytes = input.as_bytes();
@@ -258,9 +266,17 @@ fn assignments(input: &str, spans: &mut Vec<Span>) {
             if start > 0 && bytes[start - 1].is_ascii_alphanumeric() {
                 continue;
             }
-            let mut i = run_end(bytes, start + key.len(), |b| b == b' ' || b == b'\t');
-            if bytes.get(i) != Some(&b'=') {
-                continue;
+            let mut i = start + key.len();
+            let quoted_key = bytes.get(i) == Some(&b'"');
+            if quoted_key {
+                i += 1;
+            }
+            i = run_end(bytes, i, |b| b == b' ' || b == b'\t');
+            let colon_allowed = quoted_key || starts_its_line(bytes, start);
+            match bytes.get(i) {
+                Some(b'=') => {}
+                Some(b':') if colon_allowed => {}
+                _ => continue,
             }
             i = run_end(bytes, i + 1, |b| b == b' ' || b == b'\t');
             let quote = bytes.get(i).copied().filter(|b| matches!(b, b'"' | b'\''));
@@ -277,7 +293,14 @@ fn assignments(input: &str, spans: &mut Vec<Span>) {
                 },
                 |n| i + n,
             );
-            if end > i {
+            // An unquoted value that reads as code (`concat!(a, b)`, `parse(x)`, `cfg.secret`)
+            // is not a secret (owner decision, spec audit).
+            let code = quote.is_none()
+                && (bytes[i..end]
+                    .iter()
+                    .any(|b| matches!(b, b'(' | b')' | b'[' | b']' | b'{' | b'}' | b'.' | b'!'))
+                    || bytes.get(end) == Some(&b'('));
+            if end > i && !code {
                 spans.push(Span {
                     start: i,
                     end,
@@ -286,6 +309,22 @@ fn assignments(input: &str, spans: &mut Vec<Span>) {
             }
         }
     }
+}
+
+/// Whether the name holding the key at `start` begins its line: only whitespace before the
+/// name, as in a YAML or `.env` line. Keeps prose such as "the secret: we ship on Friday" out
+/// of the `key: value` form.
+fn starts_its_line(bytes: &[u8], start: usize) -> bool {
+    let line = bytes[..start]
+        .iter()
+        .rposition(|&b| b == b'\n')
+        .map_or(0, |n| n + 1);
+    let before = &bytes[line..start];
+    let name = before
+        .iter()
+        .rposition(|b| !(b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')))
+        .map_or(0, |n| n + 1);
+    before[..name].iter().all(|b| matches!(b, b' ' | b'\t'))
 }
 
 /// A digit plus upper and lower case letters (owner decision, Parallax 86 vs 58): keeps plain

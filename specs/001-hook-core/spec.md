@@ -185,7 +185,11 @@ Parallax and decided by the owner.
 - The known patterns also cover `password`, `passwd`, `secret`, `token` and `api_key` (any case,
   with `_` or `-` variants) followed by `=`, `:` or in JSON `"key": "value"` form, and AWS `ASIA`
   temporary keys; each new pattern is tested against secrets and non-secret look-alikes
-  (88 vs 66).
+  (88 vs 66). The `key: value` form counts only when the key is quoted (JSON) or its name starts
+  the line (YAML, `.env`).
+- A value of those keys is redacted when it is quoted, or unquoted with none of `(`, `)`, `[`,
+  `]`, `{`, `}`, `.`, `!` and not followed by `(`; values that read as code (`concat!(a, b)`,
+  `parse(x)`, `cfg.secret`) are kept (85 vs 58).
 - `purge --all` deletes everything Hardcopy wrote under `~/.hardcopy`, including `errors.log`,
   and says that repository ledgers in project `.hardcopy` folders are not touched (88 vs 46).
 - Install accepts a settings file that starts with a UTF-8 byte-order mark and writes it back with
