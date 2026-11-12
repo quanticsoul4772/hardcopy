@@ -306,10 +306,12 @@ fn a_compact_start_with_only_files_injects_nothing() {
 fn pre_compact_saves_and_instructs_even_when_its_entry_cannot_be_recorded() {
     let home = sandbox();
     worked(&home, "s1");
-    let text = {
-        let _deny = DenyWrite::new(&home.join(".hardcopy").join("trail"));
-        stdout(&pre_compact(&home, "s1"))
-    };
+    // No new files in the trail folder, so the entry cannot be recorded; the trail stays readable
+    // (an inherited write deny also blocks reads on Windows).
+    let trail = home.join(".hardcopy").join("trail");
+    icacls(&trail, &["/deny", "USER:(WD,AD)"]);
+    let text = stdout(&pre_compact(&home, "s1"));
+    icacls(&trail, &["/remove:d", "USER"]);
     assert!(
         text.lines()
             .any(|l| l.starts_with("Hardcopy could not record pre_compact")),

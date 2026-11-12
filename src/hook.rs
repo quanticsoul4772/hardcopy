@@ -347,13 +347,23 @@ fn record(event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     let data = ctx.data.clone().ok_or(Fault::NoDataDir)?;
     let trail_dir = data.join("trail");
     ctx.cut_offs(&trail_dir, session);
-    ctx.marker = Some(create_marker(&trail_dir, session).map_err(Fault::Write)?);
+    // PreCompact still saves the snapshot when the trail cannot be written (analyze decision).
+    let mut entry_fault = None;
+    match create_marker(&trail_dir, session).map_err(Fault::Write) {
+        Ok(marker) => ctx.marker = Some(marker),
+        Err(f) if event == Event::PreCompact => entry_fault = Some(f),
+        Err(f) => return Err(f),
+    }
     if event == Event::Stop && p.stop_hook_active {
         return Ok(()); // a Stop hook's continuation, not a new turn end
     }
     let Some(mut entry) = build(event, &p, session)? else {
         return Ok(());
     };
+    if let Some(f) = entry_fault {
+        save_snapshot(ctx, &data, &trail_dir, session, &entry);
+        return Err(f);
+    }
     if event == Event::SessionStart {
         // Before this invocation's own entry exists, so a current snapshot is not seen as stale.
         // The same lowercased documented value the trail stores (spec FR-005).
@@ -364,15 +374,18 @@ fn record(event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
         let summary = p.compact_summary.as_deref().unwrap_or_default();
         entry.dropped = dropped_items(ctx, &data, session, &entry.cwd_key, summary);
     }
-    Trail::new(trail_dir.clone())
+    let appended = Trail::new(trail_dir.clone())
         .append_after_gap(&entry, &ErrLog::new(data.join("errors.log")))
-        .map_err(Fault::Write)?;
+        .map_err(Fault::Write);
+    // The snapshot comes from earlier entries, so it is saved and the compactor instructed even
+    // when this entry could not be recorded (analyze decision, FR-001, FR-007).
+    if event == Event::PreCompact {
+        save_snapshot(ctx, &data, &trail_dir, session, &entry);
+    }
+    appended?;
     let empty_cwd = p.cwd.as_deref().is_some_and(|c| c.trim().is_empty());
     if empty_cwd {
         ctx.fault(event.trail_name(), &Fault::EmptyCwd);
-    }
-    if event == Event::PreCompact {
-        save_snapshot(ctx, &data, &trail_dir, session, &entry);
     }
     // No folder means no repository to find; an empty path would resolve to the current folder.
     if !empty_cwd && matches!(event, Event::Prompt | Event::Tool | Event::Stop) {
@@ -640,8 +653,7 @@ fn save_snapshot(ctx: &mut Ctx, data: &Path, trail_dir: &Path, session: &str, en
     // An empty working state is written only over this session's own snapshot or none: a
     // compaction can still fail after PreCompact, and another session's state must survive it
     // (spec edge case, audit decisions).
-    let items = state::from_entries(&state::session_entries(trail_dir, session));
-    // A corrupt snapshot is set aside with a fault before it is replaced; one that cannot be read
+    let items = state::from_entries(&state::session_entries(trail_dir, session)); // A corrupt snapshot is set aside with a fault before it is replaced; one that cannot be read
     // at all is left alone and not written over that time (analyze decisions).
     let (existing, keep) = match snapshot::read(&data.join("snapshot"), &entry.cwd_key) {
         Ok(s) => (s, false),
