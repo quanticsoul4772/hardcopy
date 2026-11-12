@@ -666,3 +666,36 @@ fn an_edit_or_write_missing_its_text_field_is_a_fault_and_records_no_edit() {
         );
     }
 }
+
+/// Spec 001 FR-005 (analyze 2026-11-12): `source` and `trigger` are redacted and kept only when
+/// they are a documented value; anything else is stored as `other`, so payload text in these
+/// fields never reaches the trail.
+#[test]
+fn an_unknown_source_or_trigger_is_stored_as_other_and_never_as_text() {
+    // Built at run time so the source file holds no secret-shaped string.
+    let key = format!("AKIA{}", "IOSFODNN7EXAMPLE");
+    for (sub, name, field) in [
+        ("session-start", "session-start-startup", "source"),
+        ("pre-compact", "pre-compact-manual", "trigger"),
+    ] {
+        let home = sandbox();
+        let mut payload = fixture_json(name);
+        payload[field] = Value::String(key.clone());
+        run(&home, sub, payload.to_string().as_bytes());
+        let session = session_of(&payload);
+        let all = entries(&home, &session);
+        let entry = all.last().expect("entry");
+        assert_eq!(entry[field], "other", "{sub}: {entry}");
+        let text = std::fs::read_to_string(trail_dir(&home).join(format!("{session}.jsonl")))
+            .expect("trail");
+        assert!(!text.contains(&key), "{sub}: {text}");
+    }
+    // A documented value is kept as is.
+    let home = sandbox();
+    let payload = fixture_json("session-start-resume");
+    run(&home, "session-start", payload.to_string().as_bytes());
+    assert_eq!(
+        entries(&home, &session_of(&payload)).last().expect("entry")["source"],
+        "resume"
+    );
+}
