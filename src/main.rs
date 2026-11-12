@@ -97,12 +97,16 @@ fn main() -> ExitCode {
 /// An unknown or missing subcommand: silent exit 0 when Claude Code pipes stdin, a usage error
 /// only at a console.
 fn unknown() -> ExitCode {
-    if std::io::stdin().is_terminal() {
+    let at_console = std::io::stdin().is_terminal();
+    if at_console {
         eprintln!("{USAGE}");
-        ExitCode::from(2)
-    } else {
-        ExitCode::SUCCESS
     }
+    ExitCode::from(unknown_code(at_console))
+}
+
+/// The exit code for an unknown subcommand: 2 at a console, 0 when stdin is piped.
+const fn unknown_code(at_console: bool) -> u8 {
+    if at_console { 2 } else { 0 }
 }
 
 fn parse(name: &str, rest: &[String]) -> Result<Command, String> {
@@ -622,4 +626,15 @@ fn share(on: bool) -> ExitCode {
         );
     }
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::unknown_code;
+
+    #[test]
+    fn an_unknown_subcommand_is_a_usage_error_only_at_a_console() {
+        assert_eq!(unknown_code(true), 2);
+        assert_eq!(unknown_code(false), 0);
+    }
 }
