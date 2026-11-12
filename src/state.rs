@@ -753,6 +753,28 @@ mod tests {
     }
 
     #[test]
+    fn not_in_the_reason_does_not_reject_the_option() {
+        let items = from_entries(&[prompt(
+            "t1",
+            "We chose serde because miniserde does not support enums. \
+             We chose tokio, not async-std. We chose axum rather than warp.",
+        )]);
+        assert_eq!(
+            texts(&items, Kind::Chosen),
+            ["We chose serde because miniserde does not support enums."],
+            "{items:?}"
+        );
+        assert_eq!(
+            texts(&items, Kind::Rejected),
+            [
+                "We chose tokio, not async-std.",
+                "We chose axum rather than warp."
+            ],
+            "{items:?}"
+        );
+    }
+
+    #[test]
     fn rejected_options_and_reasons() {
         let items = from_entries(&[prompt(
             "t1",
