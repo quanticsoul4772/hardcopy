@@ -38,14 +38,19 @@ entry for Redis; `git status` shows nothing from `.hardcopy/`.
 
 ## NOW.md and the commands (User Stories 2 and 3)
 
+The next task is the first sentence of the latest prompt, left out when it is the same text as a
+captured decision or constraint (feature 002 spec audit), so it comes from a separate prompt:
+
 ```powershell
+claude -p "Write the retry test for the queue next. Reply ok." --model haiku --continue
 & $hc now
 & $hc decide "Use ``tokio`` for async" --why "already in the tree"
 & $hc promote D-003
 & $hc handoff "Building the queue"
 ```
 
-Expected: NOW.md shows the constraint, the next task and the phase; DECISIONS.md gains a developer
+Expected: NOW.md shows the constraint, the next task "Write the retry test for the queue next."
+and the phase; DECISIONS.md gains a developer
 entry and D-003 becomes ratified.
 
 ## Sharing (User Story 4)

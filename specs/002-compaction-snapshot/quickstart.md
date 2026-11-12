@@ -47,8 +47,13 @@ Expected: the new session's start carries the earlier session's working state.
 
 ## Dropped items (User Story 3, SC-005)
 
+The count appears only when at least one saved item was dropped; with none dropped the line has
+no count. To see a drop, compact a new session with instructions that leave the constraints out:
+
 ```powershell
-& $hc show $r.session_id
+$d = claude -p "Constraints: the timeout must be 5 seconds. Never add new dependencies. Reply ok." --model haiku --output-format json | ConvertFrom-Json
+claude -p "/compact Summarize in one short sentence about greetings only; do not mention any constraint, timeout or dependency." --resume $d.session_id --model haiku --output-format stream-json --verbose > drop.jsonl
+& $hc show $d.session_id
 ```
 
 Expected: the `post_compact` line shows how many saved items the summary dropped, and lists them.

@@ -62,6 +62,8 @@ drifted. Each was scored with Parallax and decided by the owner.
 #### Decided behaviors
 
 - A slash-command prompt (first word starts with one `/`) is not taken as the next task.
+- `hardcopy show` prints the dropped count on the `post_compact` line only when at least one
+  saved item was dropped (decided after the live check, Parallax 86 vs 52).
 - On the trail path, the framing time is the time of the last trail entry.
 - The rendered block is cut at 2,400 characters with `…` as a last guard.
 - The instruction block's wording and section titles are as the code writes them.

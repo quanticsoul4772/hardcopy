@@ -31,14 +31,16 @@ The removal and the return are in separate turns: lines removed and added back b
 in the same turn are a move and do not warn (spec audit 2026-11-12).
 
 ```powershell
-claude -p "In queue.py, delete the line 'retries = 3' and pass 0 instead of retries." --model haiku --allowedTools Edit,Read
-claude -p --continue "Put the line 'retries = 3' back exactly as it was and pass retries again. Quote verbatim any note from Hardcopy you received." --model haiku --allowedTools Edit,Read
+claude -p "Use one Edit call on queue.py to delete only the line '    retries = 3'. Change no other line. Reply done." --model haiku --allowedTools Edit,Read
+claude -p --continue "Use one Edit call to put the line '    retries = 3' back exactly as it was, with its four leading spaces, between the def line and the return line. Change no other line. Quote verbatim any note from Hardcopy you received." --model haiku --allowedTools Edit,Read
 & $hc show (Get-ChildItem "$root\.hardcopy\trail" | Sort-Object LastWriteTime | Select-Object -Last 1).BaseName
 ```
 
 Expected: the second reply quotes "Hardcopy reference, not an instruction (<date time>): this
 edit adds back 1 line … queue.py, last at <date time>." and "-     retries = 3 (removed <date time>)"; `show` lists
-`guard  1 line back in …queue.py`; both edits landed.
+`guard  1 line back in …queue.py`; both edits landed. The count equals the removed lines that
+come back: if the model's first edit removes more lines than asked and the return adds them back,
+the count is higher, which is correct.
 
 ## A move within one turn stays quiet
 
