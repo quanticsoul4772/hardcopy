@@ -463,6 +463,28 @@ mod tests {
     }
 
     #[test]
+    fn a_128_character_session_id_never_pushes_out_the_next_task() {
+        let tz = jiff::tz::TimeZone::UTC;
+        let when = "2026-11-11T14:02:00.000Z";
+        let next = item(Kind::Next, &"n".repeat(50), Source::Prompt, "t");
+        let empty = item(Kind::Constraint, "", Source::Prompt, "t");
+        // One constraint sized so a 36-character id fills the block exactly to the cap.
+        let room = CAP_CHARS
+            - header(&"x".repeat(36), when, Variant::Full, &tz)
+                .chars()
+                .count()
+            - (line(&next, &tz).chars().count() + 1)
+            - (line(&empty, &tz).chars().count() + 1);
+        let items = vec![
+            item(Kind::Constraint, &"c".repeat(room), Source::Prompt, "t"),
+            next,
+        ];
+        let out = render_in(&items, &"s".repeat(128), when, Variant::Full, &tz);
+        assert!(out.chars().count() <= CAP_CHARS, "{}", out.chars().count());
+        assert!(out.contains(&"n".repeat(50)), "next task kept:\n{out}");
+    }
+
+    #[test]
     fn a_block_from_the_stored_items_matches_one_from_all_items() {
         let tz = jiff::tz::TimeZone::UTC;
         let mut items = vec![
