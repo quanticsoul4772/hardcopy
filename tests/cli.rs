@@ -315,6 +315,85 @@ mod show_and_purge {
         (home, work)
     }
 
+    /// Spec 001 decided behaviors (analyze 2026-11-12): the empty-folder line, control characters
+    /// shown as spaces, and sessions sorted by start time.
+    #[test]
+    fn show_prints_the_no_sessions_line_spaces_for_control_characters_and_start_order() {
+        let home = sandbox();
+        let work = home.join("work");
+        std::fs::create_dir_all(&work).expect("work");
+        let out = hc(&home, &work, &["show"]);
+        assert_eq!(out.status.code(), Some(0));
+        assert!(
+            stdout(&out).starts_with("No recorded sessions started in "),
+            "{}",
+            stdout(&out)
+        );
+
+        let w = norm(&work);
+        let t = trail(&home);
+        std::fs::create_dir_all(&t).expect("trail");
+        // Named so that name order and start order differ.
+        write(
+            &t.join("zz.jsonl"),
+            &[entry(
+                "zz",
+                &w,
+                "2026-11-11T09:00:00.000Z",
+                "session_start",
+                &json!({"source": "startup"}),
+            )],
+        );
+        write(
+            &t.join("aa.jsonl"),
+            &[entry(
+                "aa",
+                &w,
+                "2026-11-11T10:00:00.000Z",
+                "prompt",
+                &json!({"prompt": {"text": "one\u{7}two\tthree", "truncated": false, "bytes": 13}}),
+            )],
+        );
+        let listed = stdout(&hc(&home, &work, &["show"]));
+        let ids: Vec<&str> = listed
+            .lines()
+            .filter_map(|l| l.split_whitespace().next())
+            .collect();
+        assert_eq!(ids, ["zz", "aa"], "sorted by start time: {listed}");
+        let shown = stdout(&hc(&home, &work, &["show", "aa"]));
+        assert!(shown.contains("one two three"), "{shown}");
+    }
+
+    /// Spec 001 decided behavior: a hook fault with `USERPROFILE` unset shows the message without
+    /// "Details in" and logs nothing.
+    #[test]
+    fn a_hook_fault_without_userprofile_has_no_details_line() {
+        let home = sandbox();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_hardcopy"))
+            .arg("prompt")
+            .env_remove("USERPROFILE")
+            .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("spawn");
+        std::io::Write::write_all(
+            &mut child.stdin.take().expect("stdin"),
+            br#"{"session_id":"s","cwd":"C:\\work","prompt":"hi"}"#,
+        )
+        .expect("write");
+        let out = child.wait_with_output().expect("wait");
+        assert_eq!(out.status.code(), Some(0));
+        let v: Value = serde_json::from_slice(&out.stdout).expect("json");
+        let message = v["systemMessage"].as_str().expect("message");
+        assert!(
+            message.starts_with("Hardcopy could not record prompt:"),
+            "{message}"
+        );
+        assert!(!message.contains("Details in"), "{message}");
+        assert!(!home.join(".hardcopy").exists(), "nothing logged");
+    }
+
     /// Spec 001 (analyze 2026-11-12): when the current folder cannot be read, `show` reports it
     /// and exits 1 instead of listing against an empty folder name.
     #[test]
