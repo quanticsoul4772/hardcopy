@@ -838,6 +838,17 @@ mod tests {
     }
 
     #[test]
+    fn rejected_or_ruled_out_in_the_reason_does_not_reject_the_option() {
+        let items = from_entries(&[prompt(
+            "t1",
+            "We chose axum because warp was rejected. \
+             Since redis was ruled out, we chose memcached.",
+        )]);
+        assert!(texts(&items, Kind::Rejected).is_empty(), "{items:?}");
+        assert_eq!(texts(&items, Kind::Chosen).len(), 2, "{items:?}");
+    }
+
+    #[test]
     fn rejected_options_and_reasons() {
         let items = from_entries(&[prompt(
             "t1",
