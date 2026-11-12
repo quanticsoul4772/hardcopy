@@ -257,7 +257,8 @@ fn pre_compact_leaves_an_unreadable_snapshot_alone_with_one_fault() {
     );
     let faults: Vec<&str> = text
         .lines()
-        .filter(|l| l.starts_with("Hardcopy "))
+        // Fault lines end with the log path; the instruction block's lead line also starts "Hardcopy".
+        .filter(|l| l.contains("Details in"))
         .collect();
     assert_eq!(faults.len(), 1, "{text}");
     assert!(
