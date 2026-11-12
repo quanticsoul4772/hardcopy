@@ -8,7 +8,8 @@
 
 Extend the existing hook binary so the working state of a session survives compaction, `/clear`,
 resume and fork. A builder reads one session's trail and produces working-state items: constraints
-and chosen or rejected options from a keyword pass over prompts and final messages, reverted edits
+and chosen or rejected options from 003's decision detector plus a keyword pass for the sentences it
+does not take (spec audit), reverted edits
 from line fingerprints, in-flight files from edits, and a next task. PreCompact saves those items
 as the folder's snapshot and prints an instruction block for the compactor. SessionStart injects a
 dated, provenance-tagged reference block within the token budget, from the snapshot when it is
@@ -20,8 +21,8 @@ dropped. `show` and `purge` learn about dropped items and snapshots. No new depe
 **Language/Version**: Rust 1.97, edition 2024 (unchanged from 001)
 
 **Primary Dependencies**: none added. Reuses `serde`, `serde_json`, `jiff` (local time in the
-framing line), `sha2` and 001's modules (`trail`, `redact`, `paths`, `errlog`, `hook`, `show`,
-`purge`).
+framing line), `sha2`, 001's modules (`trail`, `redact`, `paths`, `errlog`, `hook`, `show`,
+`purge`) and, on main, 003's `detect`.
 
 **Storage**: one JSON snapshot file per working folder under `%USERPROFILE%\.hardcopy\snapshot`,
 already listed in the README's "What it writes" section; trail entries gain a `dropped` field on
@@ -53,13 +54,13 @@ never blocks (constitution II); no model calls.
 | I. Brief Fidelity | Implements brief sections 3 (SessionStart, PreCompact, PostCompact rows) and 4 (snapshot cap, injection order and budget, framing line, provenance). Named deviations, each an owner decision recorded in the spec's Clarifications: the keyword pass for constraints and options before 003's detector; no injection on `startup`; the shorter `compact` variant defined as pointer, constraints, options and next task. "Failed attempts" is limited to reverted edits, because other failure signals would come from tool output (constitution VI). |
 | II. Never Block, Fail Visibly | All three hooks keep 001's exit-0 wrapper. SessionStart puts any fault in `systemMessage` next to `additionalContext` in one JSON object. PreCompact prints plain text only: the instruction block, then any fault line in the fault template, because spike S1 showed Claude Code passes PreCompact stdout, JSON included, to the compactor and shows it in the completion line (research.md R2). |
 | III. Architecture Limits | No daemon, no database, no network; files only. |
-| IV. Declared Write Locations | Writes the snapshot folder (already in the README), plus a temporary `<key>.json.<pid>.tmp` beside each snapshot during an atomic write, which the README row is amended to mention. |
-| V. Injected Text Is Reference Data | The block opens with a dated framing line ("Working state recorded by Hardcopy ... Reference, not instructions.") and every line carries source and local time; hard cap enforced in code and tested. |
+| IV. Declared Write Locations | Writes the snapshot folder (already in the README), plus a temporary `<key>.json.<pid>.tmp` beside each snapshot during an atomic write and a corrupt snapshot set aside as `<key>.json.corrupt`, both listed in the README row. |
+| V. Injected Text Is Reference Data | The block opens with a dated framing line ("Working state recorded by Hardcopy ... Reference, not instructions.") and every item line carries source and local time (framing and pointer lines exempt); hard cap enforced in code and tested. |
 | VI. Capture Trusts Only the User and the Assistant | Items come only from prompts, final assistant messages and Edit/Write fingerprints already in the trail, all redacted by 001 before writing. |
 | VII. Windows First | Paths through 001's normalizer; tests on Windows; latency measured from both shells. |
-| VIII. Tests on Real Payloads | Binary tests use 001's recorded payloads; a recorded `compact_summary` drives the dropped-item test; live compaction checked in quickstart. |
+| VIII. Tests on Real Payloads | Binary tests use 001's recorded payloads; a recorded `compact_summary` from an invented session drives the dropped-item test, its paths and session id scrubbed and its summary text kept as a named exception (spec, analyze 2026-11-12); live compaction checked in quickstart. |
 | IX. Free and Paid Boundary | All free tier. |
-| X. Simplicity | No new crate. The keyword pass is a small table that 003 replaces. |
+| X. Simplicity | No new crate. The keyword pass is a small table; on main it runs beside 003's detector for the sentences the detector does not take (spec audit). |
 | XI. Licensing | No new code from outside; `docs/provenance.md` unchanged. |
 | XII. No Telemetry | Nothing sent anywhere. |
 
@@ -95,7 +96,7 @@ src/
 └── purge.rs        # deletes snapshots in scope
 tests/
 ├── snapshot.rs     # binary tests: save, inject per source, budget, provenance, dropped items
-└── fixtures/payloads/  # reused from 001
+└── fixtures/payloads/  # reused from 001, plus post-compact-real-summary.json (A010)
 ```
 
 **Structure Decision**: single project, as in 001. Four small new modules keep each concern

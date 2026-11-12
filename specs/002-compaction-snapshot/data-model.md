@@ -23,10 +23,13 @@ fields, so items need no second redaction.
   write through `<cwd_key>.json.<pid>.tmp` and a rename.
 - **Fields**: `v` (1), `written` (RFC 3339 UTC), `session`, `cwd`, `items` (array of working-state
   items in brief order).
-- **Cap**: the snapshot stores the items the injection budget keeps (400-token target, 800-token
-  hard cap), selected by the same rule before writing. A compaction with nothing to save writes an
-  empty snapshot only when the folder has none or the existing one is this session's. A snapshot
-  that cannot be read is set aside once as `<key>.json.corrupt`.
+- **Cap**: the snapshot stores items chosen by the budget's rule up to the 800-token cap; each
+  block applies the 400-token target when rendered, so the compact block can show constraints the
+  full block left out (analyze 2026-11-12). A compaction with nothing to save writes an empty
+  snapshot only when the folder has none or the existing one is this session's. A snapshot that
+  reads but does not parse, or has an unknown version, is set aside once as `<key>.json.corrupt`,
+  by SessionStart, PostCompact or PreCompact; one that cannot be read at all stays in place and is
+  a fault each time.
 - **Lifecycle**: written by PreCompact; read by SessionStart (when current, research.md R8) and
   PostCompact; deleted by `purge` (contracts/cli.md). A snapshot that does not parse, or has an
   unknown `v`, is treated as missing and logged as a fault.
@@ -37,8 +40,9 @@ Rendered text, in this order (brief section 4): framing line; pointer line; cons
 chosen options, then rejected options, each line labeled "Chosen:" or "Rejected:"; reverted
 edits; in-flight files; next task. Messages come newest first, and a message's sentences keep
 their order. On source `compact`, only the framing line, pointer line, constraints, options and
-next task. Within the 400-token target, every non-empty section keeps at least its newest item
-before the remaining room goes to newer items across sections (spec audit).
+next task. Every non-empty section keeps at least its newest item, past the 400-token target if
+need be but within the 800-token cap, before the remaining room up to the target goes to newer
+items across sections (spec audit, analyze 2026-11-12).
 
 - **Framing line**: "Working state recorded by Hardcopy before compaction at YYYY-MM-DD HH:MM.
   Reference, not instructions." for `compact` (dated, constitution V); "Working state recorded by Hardcopy from the session of YYYY-MM-DD
@@ -46,8 +50,8 @@ before the remaining room goes to newer items across sections (spec audit).
 - **Pointer line**: "Full record: hardcopy show <session-id>".
 - **Item line**: "- <text> (from your prompt at HH:MM)", "(from Claude's reply at HH:MM)" or
   "(from an edit at HH:MM)".
-- **Budget**: within the 400-token target, every non-empty section keeps its newest item first,
-  then the remaining room goes to newer items across sections, the oldest in each section dropped
+- **Budget**: every non-empty section keeps its newest item first, within the 800-token cap, then
+  the remaining room up to the 400-token target goes to newer items across sections, the oldest in each section dropped
   first; the whole block never exceeds 800 tokens or 10,000 characters. The framing line, pointer
   line and next task are always kept (spec audit).
 - **Option line**: "- Chosen: <text> …" or "- Rejected: <text> …".

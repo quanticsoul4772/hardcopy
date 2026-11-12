@@ -5,8 +5,8 @@ Everything in `specs/001-hook-core/contracts/cli.md` still holds. Exit codes are
 | Command | Change |
 |---|---|
 | `hardcopy show <session-id>` | A `post_compact` line ends with "dropped N" when its entry has a non-empty `dropped` list, followed by one indented line per dropped item (up to 80 characters each). `--json` prints the raw entries, which already carry `dropped`. |
-| `hardcopy purge --session <id>` | Also deletes the snapshot whose `session` is that id. |
-| `hardcopy purge --dir <path>` | Also deletes that folder's snapshot. |
+| `hardcopy purge --session <id>` | Also deletes the snapshot whose `session` is that id, with its `.corrupt` and `.tmp` copies. |
+| `hardcopy purge --dir <path>` | Also deletes that folder's snapshot, with its `.corrupt` and `.tmp` copies. |
 | `hardcopy purge --all` | Also deletes every snapshot. |
 
 A snapshot that cannot be deleted is named with its OS error, the rest are deleted, exit 1, as for

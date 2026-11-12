@@ -33,5 +33,6 @@ the `systemMessage` template, guard unchanged. This file lists what 002 adds.
 ## post-compact
 
 - Reads the folder's snapshot when it belongs to this session, compares `compact_summary` with its
-  constraints and options (research.md R6), and records the `post_compact` entry with `dropped`.
+  constraints, options and in-flight files (research.md R6, FR-013), and records the
+  `post_compact` entry with `dropped`.
 - No output on success.
