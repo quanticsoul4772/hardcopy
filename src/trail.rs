@@ -25,6 +25,8 @@ pub struct Text {
 pub struct Edit {
     pub tool: String,
     pub path: String,
+    /// Key of the unredacted normalized path: two files whose paths redact alike stay apart.
+    pub path_key: String,
     pub removed: Vec<String>,
     pub added: Vec<String>,
 }
@@ -40,6 +42,7 @@ pub struct Dropped {
 #[derive(Debug, Clone, Serialize)]
 pub struct Warning {
     pub path: String,
+    pub path_key: String,
     pub lines: usize,
     pub removed_at: String,
     /// Fingerprints of the warned lines (no line text), so a retry is not warned again.

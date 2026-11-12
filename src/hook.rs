@@ -421,10 +421,11 @@ fn guard(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     let mut redactions = 0;
     // Stored exactly as `tool` stores `edit.path`, so the two compare equal.
     let path = redacted_path(raw_path, &mut redactions);
-    let mut standing = revert::standing_removals(&entries, &path);
+    let path_key = paths::cwd_key(&paths::normalize(raw_path));
+    let mut standing = revert::standing_removals(&entries, &path, &path_key);
     // A move within the turn, and a line the file already holds (restored outside the session),
     // are not reversions (spec audit). The file is hashed line by line and never stored.
-    for f in revert::moved(&entries, &path) {
+    for f in revert::moved(&entries, &path, &path_key) {
         standing.remove(&f);
     }
     let mut returning = revert::returning(added, &standing);
@@ -458,6 +459,7 @@ fn guard(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
         cwd: redacted_path(raw_cwd, &mut redactions),
         warning: Some(Warning {
             path,
+            path_key,
             lines: w.lines,
             removed_at: w.removed_at,
             warned: w.warned,
@@ -685,10 +687,8 @@ fn build(event: Event, p: &Payload, session: &str) -> Result<Option<Entry>, Faul
 fn edit(p: &Payload, redactions: &mut usize) -> Result<Option<Edit>, Fault> {
     let tool = required(p.tool_name.as_ref(), "tool_name")?;
     let input = p.tool_input.as_ref().ok_or(Fault::Missing("tool_input"))?;
-    let path = redacted_path(
-        required(input.file_path.as_ref(), "tool_input.file_path")?,
-        redactions,
-    );
+    let raw_path = required(input.file_path.as_ref(), "tool_input.file_path")?;
+    let path = redacted_path(raw_path, redactions);
     // A missing text field is a malformed payload, never an empty edit (constitution II).
     let lines = |s: Option<&String>, name| required(s, name).map(|t| fingerprint::lines(t));
     let (removed, added) = match tool.as_str() {
@@ -705,6 +705,7 @@ fn edit(p: &Payload, redactions: &mut usize) -> Result<Option<Edit>, Fault> {
     Ok(Some(Edit {
         tool: tool.clone(),
         path,
+        path_key: paths::cwd_key(&paths::normalize(raw_path)),
         removed,
         added,
     }))

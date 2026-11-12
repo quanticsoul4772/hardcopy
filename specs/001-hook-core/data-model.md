@@ -47,7 +47,7 @@ One JSON object per line, UTF-8, written in a single write call under the lock.
 | `cwd_key` | string | always | First 16 bytes of SHA-256 of the unredacted normalized working directory, hex; `show` and `purge --dir` match on it, so a `cwd` stored redacted still matches |
 | `source` | string | `session_start` | `startup`, `resume`, `clear`, `compact` or `fork`; any other value is stored as `other` |
 | `prompt` | object | `prompt` | `text` (redacted), `truncated` (bool), `bytes` (original size) |
-| `edit` | object | `tool` | `tool` (`Edit` or `Write`), `path` (normalized), `removed` and `added` (arrays of line fingerprints) |
+| `edit` | object | `tool` | `tool` (`Edit` or `Write`), `path` (normalized, then redacted), `path_key` (hex16 of the unredacted normalized path, so two files whose paths redact alike stay apart), `removed` and `added` (arrays of line fingerprints) |
 | `message` | object | `stop` | `text` (redacted final assistant message), `truncated` (bool), `bytes` |
 | `trigger` | string | `pre_compact`, `post_compact` | `manual` or `auto`; any other value is stored as `other` |
 | `summary` | object | `post_compact` | `text` (redacted compaction summary), `truncated`, `bytes` |

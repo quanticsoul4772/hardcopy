@@ -7,7 +7,7 @@ rotation and redaction apply).
 
 ```json
 {"v":1,"ts":"2026-11-11T14:05:12.004Z","event":"guard","session":"…","cwd":"…","cwd_key":"…",
- "warning":{"path":"d:\\work\\src\\queue.rs","lines":2,"removed_at":"2026-11-11T14:02:07.123Z",
+ "warning":{"path":"d:\\work\\src\\queue.rs","path_key":"…","lines":2,"removed_at":"2026-11-11T14:02:07.123Z",
  "warned":["…","…"]},
  "redactions":0}
 ```
@@ -15,6 +15,7 @@ rotation and redaction apply).
 | Field | Rule |
 |---|---|
 | `warning.path` | the payload's `file_path`, redacted then normalized exactly as `tool` stores `edit.path` |
+| `warning.path_key` | the same key `tool` stores as `edit.path_key` |
 | `warning.lines` | number of distinct added qualifying lines whose removal still stands, at least 1; a removal is tracked per distinct line, so a line added twice counts once |
 | `warning.removed_at` | RFC 3339 UTC time of the latest of those removals |
 | `warning.warned` | fingerprints of the warned lines, so a retried edit is not warned again (spec audit 2026-11-12) |
@@ -25,7 +26,8 @@ NOW.md ignore it.
 
 ## Removal (derived, never stored)
 
-For one path in one session, replayed oldest first from `tool` entries:
+For one file in one session, replayed oldest first from `tool` entries. Entries are matched to the
+file by `path_key`; entries written before `path_key` existed are matched by `path`:
 
 | Event | Effect |
 |---|---|
