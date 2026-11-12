@@ -186,7 +186,7 @@ committed on its own before its fix.
 - [x] B016 Rejection cues only in the choice clause; a leading Because/Since clause is the reason
 - [x] B017 PreCompact skips the write when the existing snapshot is unreadable but not corrupt
 - [x] B018 Purge skips a `.tmp` snapshot file younger than 30 seconds
-- [ ] B019 Constitution amendment PR #20 (fixture exception), to merge before this branch
+- [x] B019 Constitution amendment PR #20 (fixture exception), merged before this branch (constitution 1.2.0 on main)
 - [x] B020 List marker removed before the rejection and reason checks
 - [x] B021 Snapshot read fault shows only the parse position
 - [x] B022 Compact block left out when its own selection is empty
