@@ -121,7 +121,8 @@ scored the options:
 - Disk full takes the same path as any write failure and has no separate test (F21; 78 vs 52).
 - Real payloads are recorded with a `record` subcommand of the fixtures helper (F24; 88 vs 34).
 - Doctor reads settings files directly and the HKLM and HKCU policy values through `reg.exe`;
-  server-managed settings are reported as not readable locally (F25; 90 vs 42).
+  server-managed settings are reported as not readable locally (F25; 90 vs 42). (Superseded by
+  the spec audit: the registry API replaces `reg.exe`.)
 - The subcommand decides the handler; an unknown subcommand called with a hook payload records
   nothing and exits 0, and one typed at a terminal is a usage error (F26; 88 vs 47).
 - Several messages in one invocation are joined into one `systemMessage`, one per line
