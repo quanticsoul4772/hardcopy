@@ -699,3 +699,36 @@ fn an_unknown_source_or_trigger_is_stored_as_other_and_never_as_text() {
         "resume"
     );
 }
+
+/// Spec 001 FR-005 (analyze 2026-11-12): canonicalizing a path can bring in text never scanned,
+/// such as a junction's target, so the canonical path is redacted as well.
+#[test]
+fn a_junction_to_a_secret_named_folder_stores_the_target_redacted() {
+    let home = sandbox();
+    // Built from parts so the source holds no secret-shaped string.
+    let secret = format!("{}{}", "Build7xQ2mZ9", "pL4rT8vW1nK3jH6");
+    let target = home.join(&secret);
+    std::fs::create_dir_all(&target).expect("target");
+    let link = home.join("plain");
+    let mk = Command::new("cmd")
+        .args(["/c", "mklink", "/J"])
+        .arg(&link)
+        .arg(&target)
+        .output()
+        .expect("mklink");
+    assert!(mk.status.success(), "{mk:?}");
+    let payload = serde_json::json!({"session_id": "junction", "cwd": link.display().to_string(),
+                                     "hook_event_name": "UserPromptSubmit", "prompt": "hello"});
+    run(&home, "prompt", payload.to_string().as_bytes());
+    let text = std::fs::read_to_string(trail_dir(&home).join("junction.jsonl")).expect("trail");
+    // Remove the junction itself, never what it points to.
+    let _ = Command::new("cmd")
+        .args(["/c", "rmdir"])
+        .arg(&link)
+        .output();
+    assert!(
+        !text.to_lowercase().contains(&secret.to_lowercase()),
+        "{text}"
+    );
+    assert!(text.contains("[REDACTED:"), "{text}");
+}
