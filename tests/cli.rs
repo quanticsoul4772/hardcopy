@@ -512,6 +512,50 @@ mod show_and_purge {
         );
     }
 
+    /// Spec 001 FR-011/FR-012 (analyze 2026-11-12): a folder whose name looks like a secret is
+    /// stored redacted, so `show` and `purge --dir` match on `cwd_key`, the hash of the real path.
+    #[test]
+    fn show_and_purge_dir_find_a_folder_stored_redacted() {
+        let home = sandbox();
+        // Built from parts so the source holds no secret-shaped string.
+        let work = home.join(format!("{}{}", "Build7xQ2mZ9", "pL4rT8vW1nK3jH6"));
+        std::fs::create_dir_all(&work).expect("work");
+        let payload = json!({"session_id": "red", "cwd": work.display().to_string(),
+                             "hook_event_name": "UserPromptSubmit", "prompt": "hello"});
+        let mut child = Command::new(env!("CARGO_BIN_EXE_hardcopy"))
+            .arg("prompt")
+            .env("USERPROFILE", &home)
+            .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .expect("spawn");
+        std::io::Write::write_all(
+            &mut child.stdin.take().expect("stdin"),
+            payload.to_string().as_bytes(),
+        )
+        .expect("write");
+        assert!(child.wait().expect("wait").success());
+        let stored = std::fs::read_to_string(trail(&home).join("red.jsonl")).expect("trail");
+        assert!(
+            stored.contains("[REDACTED:"),
+            "the folder is stored redacted: {stored}"
+        );
+
+        let listed = stdout(&hc(&home, &work, &["show"]));
+        assert!(listed.starts_with("red "), "{listed}");
+        let out = hc(
+            &home,
+            &home,
+            &["purge", "--dir", &work.display().to_string()],
+        );
+        assert_eq!(out.status.code(), Some(0));
+        assert!(
+            !files(&home).contains(&"red.jsonl".to_string()),
+            "{:?}",
+            files(&home)
+        );
+    }
+
     #[test]
     fn purge_all_deletes_every_session() {
         let (home, work) = recorded();
