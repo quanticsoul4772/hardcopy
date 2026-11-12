@@ -1290,6 +1290,34 @@ mod doctor_and_uninstall {
         assert!(!after.to_lowercase().contains("hardcopy"), "{after}");
     }
 
+    /// Spec 001 FR-002 (analyze 2026-11-12): when Hardcopy's hook sits in a group that also holds
+    /// the user's own hook, uninstall does not edit it: it names the event, changes nothing and
+    /// exits 1, since the hook would still run.
+    #[test]
+    fn uninstall_refuses_a_mixed_group_and_changes_nothing() {
+        let env = Env::new();
+        env.installed();
+        let mut v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(env.settings()).expect("read"))
+                .expect("json");
+        v["hooks"]["Stop"][0]["hooks"]
+            .as_array_mut()
+            .expect("hooks")
+            .push(serde_json::json!({"type": "command", "command": "echo mine"}));
+        std::fs::write(env.settings(), v.to_string()).expect("write");
+        let before = std::fs::read(env.settings()).expect("read");
+        let out = env.hc(&["uninstall"]);
+        let t = text(&out);
+        assert_eq!(out.status.code(), Some(1), "{t}");
+        assert!(t.contains("Stop"), "names the event: {t}");
+        assert!(!t.contains("not installed"), "{t}");
+        assert_eq!(
+            std::fs::read(env.settings()).expect("read"),
+            before,
+            "unchanged"
+        );
+    }
+
     #[test]
     fn uninstall_when_not_installed_changes_nothing() {
         let env = Env::new();
