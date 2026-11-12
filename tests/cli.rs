@@ -298,6 +298,18 @@ mod show_and_purge {
     }
 
     #[test]
+    fn show_json_keeps_stdout_to_entries_and_reports_skipped_lines_on_stderr() {
+        let (home, work) = recorded();
+        let out = hc(&home, &work, &["show", "a", "--json"]);
+        assert_eq!(out.status.code(), Some(0));
+        for line in stdout(&out).lines() {
+            serde_json::from_str::<serde_json::Value>(line).expect("each stdout line is JSON");
+        }
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.contains("1 invalid line skipped"), "{err}");
+    }
+
+    #[test]
     fn show_counts_a_line_with_invalid_utf8_as_skipped_and_keeps_the_rest() {
         let home = sandbox();
         let work = home.join("work");

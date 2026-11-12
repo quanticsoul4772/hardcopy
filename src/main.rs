@@ -196,8 +196,14 @@ fn show_command(session: Option<&str>, json: bool) -> ExitCode {
         return ExitCode::FAILURE;
     };
     if json {
-        for (raw, _) in s.read().0 {
+        let (entries, skipped) = s.read();
+        for (raw, _) in entries {
             println!("{raw}");
+        }
+        // stdout stays raw entries; the count goes to stderr (spec FR-010a).
+        if skipped > 0 {
+            let s = if skipped == 1 { "" } else { "s" };
+            eprintln!("{skipped} invalid line{s} skipped");
         }
     } else {
         for line in show::print(&s) {
