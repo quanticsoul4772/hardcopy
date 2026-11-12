@@ -912,6 +912,20 @@ mod tests {
     }
 
     #[test]
+    fn a_checkbox_constraint_is_captured_without_its_box_and_not_repeated() {
+        let items = from_entries(&[
+            prompt("t1", "Go"),
+            reply("t2", "Plan:\n- [ ] Never add new dependencies"),
+        ]);
+        assert_eq!(
+            texts(&items, Kind::Constraint),
+            ["Never add new dependencies"],
+            "{items:?}"
+        );
+        assert!(of(&items, Kind::Next).is_empty(), "{items:?}");
+    }
+
+    #[test]
     fn a_proposed_entry_is_never_repeated_as_the_next_task() {
         let items = from_entries(&[prompt("t1", "Maybe we'll use `redis` here.")]);
         assert!(
