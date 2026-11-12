@@ -190,6 +190,6 @@ committed on its own before its fix.
 - [x] B020 List marker removed before the rejection and reason checks
 - [x] B021 Snapshot read fault shows only the parse position
 - [x] B022 Compact block left out when its own selection is empty
-- [ ] B023 Next task compared before the cap and without its list marker
+- [x] B023 Next task compared before the cap and without its list marker
 - [ ] B024 Wording: FR-001, edge cases, pre-compact contract, data model, research R4 and R6, T006/B005 notes, code comments
 - [ ] B013 Full gate, independent review, `/speckit-analyze`, live check in `D:\Projects\kurodyne\hc-live`

@@ -230,8 +230,8 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
     }
     out.extend(reverted.into_iter().rev());
     out.extend(files.into_iter().rev().map(|(_, item)| item));
-    if let Some(next) = next_task(latest_reply.as_ref(), latest_prompt.as_ref())
-        && !sentences.iter().any(|i| i.text == next.text)
+    if let Some((next, captured_as)) = next_task(latest_reply.as_ref(), latest_prompt.as_ref())
+        && !sentences.iter().any(|i| i.text == captured_as)
     {
         out.push(next);
     }
@@ -313,23 +313,24 @@ fn open_checkbox(line: &str) -> Option<&str> {
 }
 
 /// The last unchecked checkbox in the latest reply, otherwise the first sentence of the first
-/// line of the latest prompt, at most [`MAX_NEXT`] characters.
-fn next_task(reply: Option<&(String, String)>, prompt: Option<&(String, String)>) -> Option<Item> {
+/// line of the latest prompt, at most [`MAX_NEXT`] characters; with the text the same sentence
+/// has as a captured constraint or option, for the repeat check (analyze decision).
+fn next_task(
+    reply: Option<&(String, String)>,
+    prompt: Option<&(String, String)>,
+) -> Option<(Item, String)> {
     if let Some((text, ts)) = reply {
         let open = text.lines().rev().find_map(open_checkbox);
         if let Some(task) = open.filter(|t| !t.is_empty()) {
-            return Some(Item::new(Kind::Next, cap_next(task), Source::Reply, ts));
+            let item = Item::new(Kind::Next, cap_next(task), Source::Reply, ts);
+            return Some((item, cap(task)));
         }
     }
     let (text, ts) = prompt?;
     let first = text.lines().map(str::trim).find(|l| !l.is_empty())?;
     let sentence = sentences(first).into_iter().next()?;
-    Some(Item::new(
-        Kind::Next,
-        cap_next(&sentence),
-        Source::Prompt,
-        ts,
-    ))
+    let item = Item::new(Kind::Next, cap_next(&sentence), Source::Prompt, ts);
+    Some((item, without_list_marker(&cap(&sentence))))
 }
 
 /// At most [`MAX_NEXT`] characters, cut on a character boundary with a marker; every next task,
