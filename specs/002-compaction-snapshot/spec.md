@@ -128,6 +128,23 @@ From the second `/speckit-analyze` on these fixes:
   captured constraints and options before the 160-character cap and without its list marker.
 - The remaining wording drift is fixed in this PR (86 vs 52).
 
+From the third `/speckit-analyze` on these fixes:
+
+- PreCompact saves the snapshot and prints the instruction block even when its own trail entry
+  cannot be recorded; that fault is still shown and logged (FR-001, FR-007; 86 vs 28).
+- "rejected" and "ruled out" count only outside an option's reason, like "not", "instead of" and
+  "rather than"; "not" counts anywhere outside the reason, so "We chose serde, which is not slow."
+  is rejected, a known limit of the keyword pass (74 vs 62).
+- Fixed test first: a `Proposed: ` entry and a checkbox line are matched by the next-task repeat
+  check, and a checkbox's `[ ]` is not part of the captured text; a sentence over 300 characters
+  is matched with the detector's capped text (84 vs 72).
+- Recorded as decided: `1) [ ]` also counts as an unchecked checkbox, while `1) ` is not removed
+  as a list marker from captured text; a corrupt snapshot shares the fault kind "snapshot
+  unreadable" with one that cannot be read; the snapshot runs the decision detector's general
+  pass on replies, while the ledger (003) uses its reply pass, which skips ledger-id echoes and
+  quoted phrases (84 vs 72).
+- The remaining wording drift is fixed in this PR (85 vs 55).
+
 #### Decided behaviors
 
 - A slash-command prompt (first word starts with one `/`) is not taken as the next task.
