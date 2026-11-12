@@ -480,6 +480,44 @@ fn a_path_in_another_case_or_slash_style_still_matches() {
 }
 
 #[test]
+fn files_whose_paths_redact_alike_are_still_different_files() {
+    let home = temp();
+    let first = format!(r"C:\work\AKIA{}\queue.py", "IOSFODNN7EXAMPLE");
+    let second = format!(r"C:\work\AKIA{}\queue.py", "IOSFODNN7EXAMPLF");
+    run(
+        &home,
+        "tool",
+        &edit(
+            "tool-edit",
+            SESSION,
+            &first,
+            "def send(msg):\n    retries = 3\n    return push(msg, retries)",
+            "def send(msg):\n    return push(msg, 0)",
+        ),
+    );
+    end_turn(&home);
+    let stored = trail(&home, SESSION)[0]["edit"]["path"].to_string();
+    assert!(stored.contains("[REDACTED:"), "{stored}");
+
+    let out = run(
+        &home,
+        "guard",
+        &edit("guard-edit", SESSION, &second, "x", "    retries = 3"),
+    );
+    assert!(
+        out.stdout.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let out = run(
+        &home,
+        "guard",
+        &edit("guard-edit", SESSION, &first, "x", "    retries = 3"),
+    );
+    assert!(context(&out).contains("retries = 3"));
+}
+
+#[test]
 fn nothing_to_warn_prints_and_writes_nothing() {
     let home = temp();
     remove_retries(&home);
