@@ -360,6 +360,23 @@ fn a_snapshot_that_cannot_be_written_still_instructs_and_shows_the_fault() {
 
 // User Story 2: resume, clear, fork and startup.
 
+/// Claude Code can abandon a compaction after `PreCompact` fired (seen live: `too_few_groups`),
+/// so no `PostCompact` follows. The snapshot written at that `PreCompact` stands (spec Decided
+/// behaviors).
+#[test]
+fn a_snapshot_from_an_abandoned_compaction_stands() {
+    let home = sandbox();
+    worked(&home, "s1");
+    pre_compact(&home, "s1");
+    prompt(&home, "s1", "Never use unsafe code.");
+    // The second compaction is abandoned: PreCompact runs, PostCompact never does.
+    pre_compact(&home, "s1");
+    let saved = std::fs::read_to_string(snapshot_path(&home)).expect("snapshot");
+    assert!(saved.contains("unsafe code"), "{saved}");
+    let block = context(&session_start(&home, "s2", "clear")).expect("a block");
+    assert!(block.contains("unsafe code"), "{block}");
+}
+
 #[test]
 fn resume_injects_the_current_sessions_full_block() {
     let home = sandbox();

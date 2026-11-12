@@ -95,6 +95,15 @@ in the same file (5) or short generic lines such as `return False`, `exclude,` a
 (4). The replay takes every call as completed, because tool results are never read, so a failed
 edit can produce a warning the live guard would not.
 
+**Re-measured** (2026-11-12, spec audit; labels by the coding agent, not independently reviewed):
+the replay now applies the move rule, with a user message that is not a tool result starting a new
+turn. 52 of 10,427 Edit and Write calls would have been warned (0.5%). Of 20 sampled warnings, 10
+were real restorations (an exact inverse of an earlier edit, a removed entry or function put back,
+a constant and its comment set back) and 10 were noise: short generic lines reused in unrelated
+code (5) and lines reused during a refactor, an in-place rewrite or shared test setup (5). Moves
+within one turn no longer appear. The replay does not read files, so the on-disk check is not
+applied, and it does not model the once-per-retry rule.
+
 ## T019: Quickstart, live
 
 **Result**: pass from Windows PowerShell 5.1.26100 and PowerShell 7.7.0, each in an isolated

@@ -236,6 +236,9 @@ Parallax and decided by the owner.
 - Fingerprints trim all Unicode trailing whitespace and split lines on `\n` and `\r\n`.
 - `tool` records nothing for tools other than Edit and Write.
 - Release builds unwind on panic (C3).
+- From the feature 004 review: a `tool` payload missing `old_string` or `new_string` (Edit) or
+  `content` (Write) is a malformed payload, a visible logged fault, and records no edit
+  (Parallax 88 vs 55).
 - The Input line names the description as written by Claude for /speckit-specify (decided in the
   feature 004 audit, Parallax 85 vs 55).
 

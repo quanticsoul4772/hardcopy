@@ -137,19 +137,22 @@ Limits:
 Before Claude Code runs an Edit or Write, Hardcopy checks whether it adds back lines that an earlier Edit in the same session removed from the same file. If it does, the agent sees a short note before the edit lands:
 
 ```text
-Hardcopy reference, not an instruction: this edit adds back 1 line that an earlier edit in this
-session removed from C:\work\src\queue.py (last removed at 14:02).
-- retries = 3
+Hardcopy reference, not an instruction (2026-11-11 14:05): this edit adds back 1 line that earlier edits in this session removed from C:\work\src\queue.py, last at 2026-11-11 14:02.
+-     retries = 3 (removed 2026-11-11 14:02)
 ```
 
 - It never blocks or asks: the edit always goes ahead.
-- Lines are compared by fingerprint; Hardcopy never reads tool output or the file on disk, and stores no line text.
+- Lines are compared by fingerprint; Hardcopy never reads tool output and stores no line text.
+- Before warning, it reads the file being edited (hashed, never stored) and stays quiet about lines the file already holds, so a git checkout or a manual edit does not cause a warning. UTF-8 and BOM-marked UTF-16 files are read correctly; other encodings can still warn about a line the file holds. A file that exists but cannot be read is shown as a fault, with no warning.
 - Only lines with at least 8 non-space characters, including a letter or digit, count, and lines an Edit keeps unchanged as context never count.
-- Each removal warns once: after the line is back, it warns again only if a later edit removes it again.
+- Each removal warns once: after the line is back, it warns again only if a later edit removes it again. A failed edit that is retried is not warned twice.
+- Lines removed and added back by the next edit to the same file in the same turn are a move and do not warn.
 - Same file and same session only: code moved to another file, or a removal before `/clear`, does not warn. The session kept through compaction does.
+- Removals older than the five rotated trail files a session keeps no longer warn.
+- The guard reads the session's whole trail on every Edit and Write, so its time grows with the session: about 0.5 s with 60 MiB of trail, well under the 5-second hook timeout.
 - Each warning is recorded in the trail, and `hardcopy show` lists it.
 
-Replayed over the owner's local Claude Code transcripts, 67 of 9,768 Edit and Write calls would have been warned (0.7%). Of 20 sampled warnings, the coding agent judged 11 real restorations of removed code and 9 noise, mostly code moved within the same file or short generic lines; nobody reviewed the judgments independently.
+Replayed over the owner's local Claude Code transcripts with the move rule (2026-11-12), 52 of 10,427 Edit and Write calls would have been warned (0.5%). Of 20 sampled warnings, the coding agent judged 10 real restorations of removed code and 10 noise, mostly short generic lines reused in unrelated code, or a line rewritten in place during a refactor; nobody reviewed the judgments independently. The replay cannot apply the on-disk check, so the live rate can be lower.
 
 ## Redaction
 
@@ -166,22 +169,22 @@ Redaction is best-effort: a secret in a form not listed here is stored as writte
 
 ## Hook overhead
 
-Wall-clock time per hook event on Windows 11, measured with `scripts/measure-latency.ps1` (200 spawns per case, release build, recorded payloads on stdin, against one seeded session that grows as the runs add entries, with the payloads' folder inside a scratch git repository so the ledger is written). Measured 2026-11-12 while the machine was busier than for earlier runs (CPU about 22% in use); the build before the 002 audit repair measured the same as this one in the same conditions, so the difference from earlier figures is load, not code:
+Wall-clock time per hook event on Windows 11, measured with `scripts/measure-latency.ps1` (200 spawns per case, release build, recorded payloads on stdin, against one seeded session that grows as the runs add entries, with the payloads' folder inside a scratch git repository so the ledger is written; the `guard` warning case records a new removal and a turn end, untimed, before each run). Measured 2026-11-12 in one run per shell on the build that merges the 004 repair:
 
 | Subcommand (payload) | PowerShell 5.1 median | p95 | PowerShell 7 median | p95 |
 |---|---|---|---|---|
-| `session-start` (fresh start, nothing injected) | 18.7 ms | 23.4 ms | 21.7 ms | 27.2 ms |
-| `session-start` (resume, block injected) | 21.0 ms | 27.5 ms | 22.8 ms | 28.0 ms |
-| `session-start` (after compaction, block injected) | 21.3 ms | 28.7 ms | 23.4 ms | 38.2 ms |
-| `session-start` (after `/clear`, block injected) | 22.3 ms | 32.0 ms | 23.2 ms | 29.7 ms |
-| `session-start` (fork, block injected) | 19.2 ms | 23.3 ms | 22.9 ms | 28.2 ms |
-| `prompt` (NOW.md rewritten) | 23.7 ms | 29.7 ms | 25.8 ms | 31.5 ms |
-| `guard` (no qualifying line added) | 11.4 ms | 14.8 ms | 14.5 ms | 18.1 ms |
-| `guard` (session replayed, warning given and recorded) | 21.2 ms | 26.3 ms | 24.6 ms | 33.2 ms |
-| `tool` (NOW.md rewritten) | 26.3 ms | 33.1 ms | 28.8 ms | 36.3 ms |
-| `stop` (NOW.md rewritten) | 27.8 ms | 33.7 ms | 30.5 ms | 39.9 ms |
-| `pre-compact` (snapshot written) | 27.8 ms | 35.6 ms | 31.5 ms | 43.9 ms |
-| `post-compact` | 17.9 ms | 22.1 ms | 20.8 ms | 25.3 ms |
+| `session-start` (fresh start, nothing injected) | 16.7 ms | 28.5 ms | 19.6 ms | 27.1 ms |
+| `session-start` (resume, block injected) | 19.2 ms | 30.7 ms | 22.4 ms | 32.8 ms |
+| `session-start` (after compaction, block injected) | 19.3 ms | 31.4 ms | 22.3 ms | 33.9 ms |
+| `session-start` (after `/clear`, block injected) | 19.5 ms | 30.6 ms | 22.9 ms | 38.3 ms |
+| `session-start` (fork, block injected) | 18.6 ms | 28.0 ms | 20.9 ms | 30.3 ms |
+| `prompt` (NOW.md rewritten) | 21.0 ms | 29.5 ms | 24.3 ms | 35.6 ms |
+| `guard` (no qualifying line added) | 10.0 ms | 21.9 ms | 12.2 ms | 20.9 ms |
+| `guard` (session replayed, edited file checked, warning given and recorded) | 12.9 ms | 22.0 ms | 15.2 ms | 29.9 ms |
+| `tool` (NOW.md rewritten) | 25.1 ms | 40.1 ms | 26.4 ms | 38.4 ms |
+| `stop` (NOW.md rewritten) | 26.4 ms | 40.8 ms | 29.6 ms | 46.2 ms |
+| `pre-compact` (snapshot written) | 27.3 ms | 40.9 ms | 30.4 ms | 49.3 ms |
+| `post-compact` | 15.8 ms | 28.0 ms | 18.2 ms | 31.4 ms |
 
 Outside a git repository `prompt`, `tool` and `stop` skip the ledger and take less time; feature 002 measured about 8 ms on a quiet machine. The recorded `stop` payload names no real transcript, so these numbers leave out reading the assistant's text between tool calls, which reads at most the transcript's last 2 MiB.
 

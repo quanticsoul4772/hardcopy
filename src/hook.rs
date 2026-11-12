@@ -86,6 +86,7 @@ pub enum Fault {
     TrailRead(io::Error),
     /// The payload's `cwd` is empty; the entry is still recorded (spec FR-007a).
     EmptyCwd,
+    EditedFileRead(io::Error),
 }
 
 impl Fault {
@@ -98,6 +99,7 @@ impl Fault {
                 | Self::SnapshotWrite(_)
                 | Self::Ledger(_)
                 | Self::TrailRead(_)
+                | Self::EditedFileRead(_)
                 | Self::EmptyCwd
         )
     }
@@ -121,6 +123,7 @@ impl Fault {
             Self::Ledger(_) => "ledger not writable".into(),
             Self::TrailRead(_) => "trail not readable".into(),
             Self::EmptyCwd => "payload has an empty cwd".into(),
+            Self::EditedFileRead(_) => "edited file not readable".into(),
         }
     }
 
@@ -132,7 +135,8 @@ impl Fault {
             | Self::Write(e)
             | Self::SnapshotWrite(e)
             | Self::Ledger(e)
-            | Self::TrailRead(e) => e.to_string(),
+            | Self::TrailRead(e)
+            | Self::EditedFileRead(e) => e.to_string(),
             Self::SnapshotRead(message) => message.clone(),
             Self::Malformed(e) => format!("line {}, column {}", e.line(), e.column()),
             Self::Clock(e) => e.to_string(),
@@ -366,7 +370,8 @@ fn record(event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
 fn guard(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     let bytes = payload::read_stdin().map_err(Fault::ReadStdin)?;
     let p = payload::parse(&bytes).map_err(Fault::Malformed)?;
-    let tool = p.tool_name.as_deref().unwrap_or_default();
+    // A missing tool name is a malformed payload (spec FR-007, audit decision).
+    let tool = required(p.tool_name.as_ref(), "tool_name")?.as_str();
     if tool != "Edit" && tool != "Write" {
         return Ok(()); // the matcher sends only Edit and Write
     }
@@ -380,13 +385,17 @@ fn guard(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     ctx.session = session.to_string();
     let input = p.tool_input.as_ref().ok_or(Fault::Missing("tool_input"))?;
     let raw_path = required(input.file_path.as_ref(), "tool_input.file_path")?;
+    // No warning from an incomplete payload: a missing text field is a fault (spec FR-007).
     let added = if tool == "Edit" {
         revert::added_lines(
-            input.old_string.as_deref(),
-            input.new_string.as_deref().unwrap_or_default(),
+            Some(required(input.old_string.as_ref(), "tool_input.old_string")?.as_str()),
+            required(input.new_string.as_ref(), "tool_input.new_string")?,
         )
     } else {
-        revert::added_lines(None, input.content.as_deref().unwrap_or_default())
+        revert::added_lines(
+            None,
+            required(input.content.as_ref(), "tool_input.content")?,
+        )
     };
     if !added.iter().any(|(_, text)| revert::qualifies(text)) {
         return Ok(());
@@ -411,8 +420,29 @@ fn guard(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     let mut redactions = 0;
     // Stored exactly as `tool` stores `edit.path`, so the two compare equal.
     let path = redacted_path(raw_path, &mut redactions);
-    let standing = revert::standing_removals(&entries, &path);
-    let returning = revert::returning(added, &standing);
+    let mut standing = revert::standing_removals(&entries, &path);
+    // A move within the turn, and a line the file already holds (restored outside the session),
+    // are not reversions (spec audit). The file is hashed line by line and never stored.
+    for f in revert::moved(&entries, &path) {
+        standing.remove(&f);
+    }
+    let mut returning = revert::returning(added, &standing);
+    if returning.is_empty() {
+        return Ok(());
+    }
+    // Read only when a line returns. A file not created yet holds no lines; any other read
+    // error is a fault with no warning.
+    match std::fs::read(raw_path) {
+        Ok(on_disk) => {
+            let held: std::collections::HashSet<String> =
+                crate::fingerprint::lines(&revert::file_text(&on_disk))
+                    .into_iter()
+                    .collect();
+            returning.retain(|r| !held.contains(&r.fingerprint));
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(Fault::EditedFileRead(e)),
+    }
     let shown = redact::redact(raw_path).text;
     let Some(w) = revert::warning(&shown, &returning, &jiff::tz::TimeZone::system()) else {
         return Ok(());
@@ -429,6 +459,7 @@ fn guard(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
             path,
             lines: w.lines,
             removed_at: w.removed_at,
+            warned: w.warned,
         }),
         redactions,
         ..Entry::default()
@@ -654,13 +685,17 @@ fn edit(p: &Payload, redactions: &mut usize) -> Result<Option<Edit>, Fault> {
         required(input.file_path.as_ref(), "tool_input.file_path")?,
         redactions,
     );
-    let lines = |s: Option<&String>| s.map(|t| fingerprint::lines(t)).unwrap_or_default();
+    // A missing text field is a malformed payload, never an empty edit (constitution II).
+    let lines = |s: Option<&String>, name| required(s, name).map(|t| fingerprint::lines(t));
     let (removed, added) = match tool.as_str() {
         "Edit" => (
-            lines(input.old_string.as_ref()),
-            lines(input.new_string.as_ref()),
+            lines(input.old_string.as_ref(), "tool_input.old_string")?,
+            lines(input.new_string.as_ref(), "tool_input.new_string")?,
         ),
-        "Write" => (Vec::new(), lines(input.content.as_ref())),
+        "Write" => (
+            Vec::new(),
+            lines(input.content.as_ref(), "tool_input.content")?,
+        ),
         _ => return Ok(None), // the matcher sends only Edit and Write
     };
     Ok(Some(Edit {

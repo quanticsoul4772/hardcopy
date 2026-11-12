@@ -73,6 +73,16 @@ pub fn qualifies(line: &str) -> bool {
 pub fn standing_removals(entries: &[Value], path: &str) -> HashMap<String, String> {
     let mut standing = HashMap::new();
     for e in entries {
+        // A warning given for a line uses up that removal, so a failed edit's retry is not
+        // warned again (spec audit).
+        if e["event"] == "guard" && e["warning"]["path"] == path {
+            for f in e["warning"]["warned"].as_array().into_iter().flatten() {
+                if let Some(f) = f.as_str() {
+                    standing.remove(f);
+                }
+            }
+            continue;
+        }
         if e["event"] != "tool" || e["edit"]["path"] != path {
             continue;
         }
@@ -98,20 +108,85 @@ pub fn standing_removals(entries: &[Value], path: &str) -> HashMap<String, Strin
     standing
 }
 
+/// Fingerprints the last Edit or Write on `path` removed, when no turn has ended since: lines
+/// added back by the next call in the same turn are a move, not a reversion (spec audit).
+#[must_use]
+pub fn moved(entries: &[Value], path: &str) -> std::collections::HashSet<String> {
+    let Some(last) = entries
+        .iter()
+        .rposition(|e| e["event"] == "tool" && e["edit"]["path"] == path)
+    else {
+        return std::collections::HashSet::new();
+    };
+    if entries[last + 1..]
+        .iter()
+        // A gap marks missed events, possibly the prompt or stop that ended the turn.
+        .any(|e| e["event"] == "prompt" || e["event"] == "stop" || e["event"] == "gap")
+    {
+        return std::collections::HashSet::new();
+    }
+    let fingerprints = |k: &str| -> Vec<String> {
+        entries[last]["edit"][k]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    net(&fingerprints("removed"), &fingerprints("added"))
+        .0
+        .into_iter()
+        .collect()
+}
+
+/// The text of an edited file read from disk: a UTF-8 BOM is stripped and UTF-16 LE or BE is
+/// decoded when its BOM says so; anything else is read as UTF-8, lossily (spec audit).
+#[must_use]
+pub fn file_text(bytes: &[u8]) -> String {
+    let utf16 = |rest: &[u8], unit: fn([u8; 2]) -> u16| {
+        let units: Vec<u16> = rest.chunks_exact(2).map(|c| unit([c[0], c[1]])).collect();
+        String::from_utf16_lossy(&units)
+    };
+    match bytes {
+        [0xEF, 0xBB, 0xBF, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
+        [0xFF, 0xFE, rest @ ..] => utf16(rest, u16::from_le_bytes),
+        [0xFE, 0xFF, rest @ ..] => utf16(rest, u16::from_be_bytes),
+        _ => String::from_utf8_lossy(bytes).into_owned(),
+    }
+}
+
+/// One qualifying added line whose removal still stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Returning<'a> {
+    pub fingerprint: String,
+    pub text: &'a str,
+    /// When the line was removed, as stored (RFC 3339 UTC).
+    pub removed_at: &'a str,
+}
+
 /// The qualifying added lines whose removal still stands, each distinct line once, with its
 /// removal time. A removal is tracked per distinct line, so a line added twice counts once.
 #[must_use]
 pub fn returning<'a, S: std::hash::BuildHasher>(
     added: Vec<(String, &'a str)>,
     standing: &'a HashMap<String, String, S>,
-) -> Vec<(&'a str, &'a str)> {
+) -> Vec<Returning<'a>> {
     let mut seen = std::collections::HashSet::new();
     added
         .into_iter()
         .filter(|(_, text)| qualifies(text))
         .filter_map(|(f, text)| {
             let ts = standing.get(&f)?;
-            seen.insert(f).then_some((text, ts.as_str()))
+            if !seen.insert(f.clone()) {
+                return None;
+            }
+            Some(Returning {
+                fingerprint: f,
+                text,
+                removed_at: ts.as_str(),
+            })
         })
         .collect()
 }
@@ -123,29 +198,39 @@ pub struct Warning {
     pub lines: usize,
     /// The latest of the returning lines' removal times, as stored (RFC 3339 UTC).
     pub removed_at: String,
+    /// Fingerprints of the returning lines, so a retry is not warned again (no line text).
+    pub warned: Vec<String>,
 }
 
-/// The warning for `returning` lines (text, removal time) coming back to `path`, or `None` when
-/// there are none. Quotes at most five lines, each redacted and then cut.
+/// The warning for `returning` lines coming back to `path`, or `None` when there are none.
+///
+/// It opens with a dated framing line and quotes at most five lines, each with its own removal
+/// date and time and its indentation kept, redacted and then cut (constitution V, spec audit).
 #[must_use]
-pub fn warning(path: &str, returning: &[(&str, &str)], tz: &TimeZone) -> Option<Warning> {
-    let removed_at = returning.iter().map(|(_, ts)| *ts).max()?.to_string();
+pub fn warning(path: &str, returning: &[Returning<'_>], tz: &TimeZone) -> Option<Warning> {
+    let removed_at = returning.iter().map(|r| r.removed_at).max()?.to_string();
     let lines = returning.len();
     // A long path must not push the warning past its 2,000-character limit.
     let path: String = path.chars().take(300).collect();
-    let when = crate::time::display_in(&removed_at, tz)
-        .and_then(|t| t.get(11..16).map(str::to_string))
-        .unwrap_or_else(|| removed_at.clone());
+    let at = |ts: &str| {
+        crate::time::display_in(ts, tz)
+            .and_then(|t| t.get(..16).map(str::to_string))
+            .unwrap_or_else(|| ts.to_string())
+    };
+    let now = jiff::Timestamp::now().to_string();
     let noun = if lines == 1 { "line" } else { "lines" };
     let mut text = format!(
-        "Hardcopy reference, not an instruction: this edit adds back {lines} {noun} that an earlier edit in this session removed from {path} (last removed at {when})."
+        "Hardcopy reference, not an instruction ({}): this edit adds back {lines} {noun} that earlier edits in this session removed from {path}, last at {}.",
+        at(&now),
+        at(&removed_at)
     );
-    for (line, _) in returning.iter().take(QUOTED) {
+    for r in returning.iter().take(QUOTED) {
         // Redact the whole line first: a cut can split a secret below the redactor's minimum
-        // length, and redaction can lengthen a line past the cut.
-        let redacted = crate::redact::redact(line.trim()).text;
+        // length, and redaction can lengthen a line past the cut. Indentation stays.
+        let redacted = crate::redact::redact(r.text.trim_end()).text;
         text.push_str("\n- ");
         text.extend(redacted.chars().take(QUOTE_CHARS));
+        let _ = write!(text, " (removed {})", at(r.removed_at));
     }
     if lines > QUOTED {
         let _ = write!(text, "\n(and {} more)", lines - QUOTED);
@@ -154,6 +239,7 @@ pub fn warning(path: &str, returning: &[(&str, &str)], tz: &TimeZone) -> Option<
         text,
         lines,
         removed_at,
+        warned: returning.iter().map(|r| r.fingerprint.clone()).collect(),
     })
 }
 
@@ -293,31 +379,42 @@ mod tests {
         assert!(standing_removals(&entries, p).is_empty());
     }
 
+    fn r<'a>(text: &'a str, ts: &'a str) -> Returning<'a> {
+        Returning {
+            fingerprint: line(text),
+            text,
+            removed_at: ts,
+        }
+    }
+
     #[test]
-    fn the_warning_names_the_file_latest_time_and_lines() {
+    fn the_warning_names_the_file_each_lines_time_and_count() {
         let tz = TimeZone::UTC;
         let w = warning(
             "src\\queue.rs",
             &[
-                ("retries = 3", "2026-11-11T14:02:00Z"),
-                ("loop { send(&msg)?; }", "2026-11-11T14:05:00Z"),
+                r("retries = 3", "2026-11-11T14:02:00Z"),
+                r("loop { send(&msg)?; }", "2026-11-11T14:05:00Z"),
             ],
             &tz,
         )
         .expect("warning");
         assert!(
             w.text
-                .starts_with("Hardcopy reference, not an instruction:"),
+                .starts_with("Hardcopy reference, not an instruction ("),
             "{}",
             w.text
         );
         assert!(w.text.contains("adds back 2 lines"), "{}", w.text);
+        assert!(w.text.contains("src\\queue.rs"), "{}", w.text);
         assert!(
-            w.text.contains("src\\queue.rs") && w.text.contains("14:05"),
+            w.text.contains("- retries = 3 (removed 2026-11-11 14:02)")
+                && w.text
+                    .contains("- loop { send(&msg)?; } (removed 2026-11-11 14:05)"),
             "{}",
             w.text
         );
-        assert!(w.text.contains("- retries = 3") && w.text.contains("- loop { send(&msg)?; }"));
+        assert_eq!(w.warned.len(), 2);
         assert_eq!(
             (w.lines, w.removed_at.as_str()),
             (2, "2026-11-11T14:05:00Z")
@@ -332,9 +429,9 @@ mod tests {
         // Split by "~~" so no committed file holds a whole secret-shaped string (no_secrets.rs).
         let key = "tok~~en = sk-~~ant-api03-AbCdE~~fGhIjKlMn~~OpQrStUv~~WxYz0123~~456789AbCdEf"
             .replace("~~", "");
-        let mut lines: Vec<(&str, &str)> = vec![(key.as_str(), "2026-11-11T14:00:00Z")];
+        let mut lines: Vec<Returning> = vec![r(key.as_str(), "2026-11-11T14:00:00Z")];
         for _ in 0..9 {
-            lines.push((long.as_str(), "2026-11-11T14:00:00Z"));
+            lines.push(r(long.as_str(), "2026-11-11T14:00:00Z"));
         }
         let w = warning("a.rs", &lines, &tz).expect("warning");
         assert_eq!(w.lines, 10);
@@ -349,7 +446,7 @@ mod tests {
     fn redaction_that_lengthens_lines_stays_under_the_cap() {
         let tz = TimeZone::UTC;
         let line = "pass~~word=a; ".replace("~~", "").repeat(17);
-        let lines: Vec<(&str, &str)> = vec![(line.as_str(), "2026-11-11T14:00:00Z"); 5];
+        let lines: Vec<Returning> = vec![r(line.as_str(), "2026-11-11T14:00:00Z"); 5];
         let w = warning(&"p".repeat(400), &lines, &tz).expect("warning");
         assert!(w.text.chars().count() < 2000, "{}", w.text.chars().count());
     }
@@ -360,7 +457,7 @@ mod tests {
         // Split by "~~" so no committed file holds a whole secret-shaped string (no_secrets.rs).
         let line = "a".repeat(178)
             + &" let k = \"sk-~~Q7mZ2xK9pL~~4vB8nR3tY6~~wE1uI5oA0sD\";".replace("~~", "");
-        let w = warning("a.rs", &[(line.as_str(), "2026-11-11T14:00:00Z")], &tz).expect("warning");
+        let w = warning("a.rs", &[r(line.as_str(), "2026-11-11T14:00:00Z")], &tz).expect("warning");
         assert!(!w.text.contains("Q7mZ2xK9p"), "{}", w.text);
     }
 
@@ -377,6 +474,45 @@ mod tests {
         let standing = standing_removals(&entries, p);
         let added = added_lines(Some("x"), "retries = 3\nretries = 3\nshort");
         let back = returning(added, &standing);
-        assert_eq!(back, vec![("retries = 3", "2026-11-11T14:02:00Z")]);
+        assert_eq!(back, vec![r("retries = 3", "2026-11-11T14:02:00Z")]);
+    }
+
+    #[test]
+    fn the_framing_line_names_the_latest_removal_even_when_it_is_not_quoted() {
+        let lines: Vec<String> = (0..6).map(|i| format!("let value_{i} = {i};")).collect();
+        let mut back: Vec<Returning> = lines.iter().map(|l| r(l, "2026-11-11T14:02:00Z")).collect();
+        back[5].removed_at = "2026-11-11T14:09:00Z";
+        let w = warning("q.rs", &back, &TimeZone::UTC).expect("warning");
+        let first = w.text.lines().next().expect("framing line");
+        assert!(
+            first.ends_with("removed from q.rs, last at 2026-11-11 14:09."),
+            "{first}"
+        );
+        assert!(w.text.contains("(and 1 more)"), "{}", w.text);
+    }
+
+    #[test]
+    fn a_gap_after_the_removal_ends_the_turn() {
+        let p = "d:\\w\\q.rs";
+        let removal = tool("2026-11-11T14:02:00Z", p, "Edit", &["retries = 3"], &[]);
+        assert_eq!(moved(std::slice::from_ref(&removal), p).len(), 1);
+        let gap = json!({"event": "gap", "ts": "2026-11-11T14:03:00Z"});
+        assert!(moved(&[removal, gap], p).is_empty());
+    }
+
+    #[test]
+    fn file_text_strips_a_utf8_bom_and_decodes_utf16_by_its_bom() {
+        assert_eq!(file_text(b"\xEF\xBB\xBFretries = 3\n"), "retries = 3\n");
+        let le: Vec<u8> = [0xFF, 0xFE]
+            .into_iter()
+            .chain("retries = 3\r\n".encode_utf16().flat_map(u16::to_le_bytes))
+            .collect();
+        assert_eq!(file_text(&le), "retries = 3\r\n");
+        let be: Vec<u8> = [0xFE, 0xFF]
+            .into_iter()
+            .chain("retries = 3".encode_utf16().flat_map(u16::to_be_bytes))
+            .collect();
+        assert_eq!(file_text(&be), "retries = 3");
+        assert_eq!(file_text(b"plain"), "plain");
     }
 }

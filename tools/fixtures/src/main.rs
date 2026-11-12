@@ -618,7 +618,9 @@ struct Replay {
 }
 
 /// Replays every transcript's Edit and Write `tool_use` inputs, in order per file, through the
-/// guard's rules. Every call is taken as completed, because tool results are never read.
+/// guard's removal, qualifying and move rules; a user message that is not a tool result starts a
+/// new turn. Every call is taken as completed, because tool results are never read. Not
+/// modeled: the on-disk check (files are not read) and the once-per-retry rule.
 fn replay(projects: &Path, max_samples: usize) -> Replay {
     let mut out = Replay::default();
     let mut warnings = Vec::new();
@@ -652,6 +654,17 @@ fn replay_file(path: &Path, out: &mut Replay, warnings: &mut Vec<String>) {
         let Ok(v) = serde_json::from_str::<Value>(line) else {
             continue;
         };
+        if v["type"] == "user" {
+            let content = &v["message"]["content"];
+            let prompt = content.is_string()
+                || content
+                    .as_array()
+                    .is_some_and(|a| !a.iter().any(|b| b["type"] == "tool_result"));
+            if prompt {
+                records.push(serde_json::json!({"event": "prompt"}));
+            }
+            continue;
+        }
         if v["type"] != "assistant" {
             continue;
         }
@@ -673,7 +686,10 @@ fn replay_file(path: &Path, out: &mut Replay, warnings: &mut Vec<String>) {
             };
             out.calls += 1;
             let key = hardcopy::paths::normalize(file);
-            let standing = hardcopy::revert::standing_removals(&records, &key);
+            let mut standing = hardcopy::revert::standing_removals(&records, &key);
+            for f in hardcopy::revert::moved(&records, &key) {
+                standing.remove(&f);
+            }
             let returning =
                 hardcopy::revert::returning(hardcopy::revert::added_lines(old, new), &standing);
             if let Some(w) = hardcopy::revert::warning(file, &returning, &jiff::tz::TimeZone::UTC) {
@@ -972,6 +988,8 @@ mod tests {
                 "Write",
                 serde_json::json!({"file_path": r"C:\w\other.py", "content": "    retries = 3"}),
             ),
+            // A new prompt starts a new turn, so the return below is not a move.
+            serde_json::json!({"type": "user", "message": {"content": "put it back"}}),
             call(
                 "Edit",
                 serde_json::json!({"file_path": f, "old_string": "keep = 1", "new_string": "keep = 1\n    retries = 3"}),
@@ -988,5 +1006,31 @@ mod tests {
         assert_eq!(r.warned, 1, "once per removal, same file only: {r:?}");
         assert_eq!(r.samples.len(), 1);
         assert!(r.samples[0].contains("retries = 3"), "{:?}", r.samples);
+    }
+
+    #[test]
+    fn replay_treats_a_return_in_the_same_turn_as_a_move() {
+        let projects = temp_dir();
+        let p = projects.join("proj");
+        std::fs::create_dir_all(&p).expect("dir");
+        let call = |input: serde_json::Value| {
+            serde_json::json!({"type": "assistant",
+                "message": {"content": [{"type": "tool_use", "name": "Edit", "input": input}]}})
+        };
+        let f = r"C:\w\q.py";
+        let lines = [
+            serde_json::json!({"type": "user", "message": {"content": [{"type": "text", "text": "move it"}]}}),
+            call(
+                serde_json::json!({"file_path": f, "old_string": "    retries = 3\nkeep = 1", "new_string": "keep = 1"}),
+            ),
+            serde_json::json!({"type": "user", "message": {"content": [{"type": "tool_result", "content": "ok"}]}}),
+            call(
+                serde_json::json!({"file_path": f, "old_string": "keep = 1", "new_string": "keep = 1\n    retries = 3"}),
+            ),
+        ];
+        let text: String = lines.iter().map(|l| l.to_string() + "\n").collect();
+        std::fs::write(p.join("a.jsonl"), text).expect("write");
+        let r = replay(&projects, 20);
+        assert_eq!((r.calls, r.warned), (2, 0), "{r:?}");
     }
 }
