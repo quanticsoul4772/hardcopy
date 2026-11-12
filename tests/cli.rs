@@ -1663,6 +1663,26 @@ mod ledger_commands {
     }
 
     #[test]
+    fn decide_without_scope_keeps_paths_and_identifiers_only() {
+        let (home, repo) = repo();
+        hc(
+            &home,
+            &repo,
+            &[
+                "decide",
+                "Use `tokio` in src/q.rs with a 5 s timeout and \"fast\" mode.",
+            ],
+        );
+        let scope = &entries(&repo)[0].scope;
+        assert!(scope.iter().any(|s| s.contains("tokio")), "{scope:?}");
+        assert!(scope.iter().any(|s| s.contains("src/q.rs")), "{scope:?}");
+        assert!(
+            !scope.iter().any(|s| s.contains('5') || s.contains("fast")),
+            "{scope:?}"
+        );
+    }
+
+    #[test]
     fn decide_scope_values_are_redacted() {
         let (home, repo) = repo();
         let key = format!("AKIA{}", "IOSFODNN7EXAMPLE");
