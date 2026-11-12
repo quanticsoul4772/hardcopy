@@ -12,7 +12,7 @@ Only `guard` changes; every other subcommand keeps feature 001 to 003's contract
   `tool_input.file_path`, and `old_string` and `new_string` (Edit) or `content` (Write).
 - `tool_response` does not exist on PreToolUse. Read from disk: the session's trail files and
   the file at `tool_input.file_path`, whose lines are hashed and never stored (spec audit
-  2026-11-12); a file that does not exist or cannot be read holds no lines.
+  2026-11-12).
 - A missing `tool_name`, or a missing `old_string`, `new_string` (Edit) or `content` (Write), is
   a malformed payload: a fault, never a warning.
 - A `tool_name` other than Edit or Write: no output, nothing written, exit 0.
