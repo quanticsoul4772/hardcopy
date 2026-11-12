@@ -1683,6 +1683,34 @@ mod ledger_commands {
     }
 
     #[test]
+    fn already_recorded_names_the_entry_in_force() {
+        let (home, repo) = repo();
+        let led = Ledger::new(&ledger::find_repo(&repo).expect("repo"));
+        let entry = |text: &str, change: bool| NewEntry {
+            kind: Kind::Decision,
+            status: Found::Ratified,
+            at: "2026-11-11T10:00:00.000Z".to_string(),
+            by: "user".to_string(),
+            text: text.to_string(),
+            why: None,
+            scope: vec!["redis".to_string()],
+            change,
+        };
+        let redis = "Use `redis` for the cache.";
+        led.record(&[entry(redis, false)]).expect("D-001");
+        led.record(&[entry("Switch from `redis` to `memcached`.", true)])
+            .expect("D-002 supersedes D-001");
+        led.record(&[entry(redis, false)])
+            .expect("D-003 switches back");
+        let o = hc(&home, &repo, &["decide", redis]);
+        assert!(out(&o).contains("D-003"), "{}", out(&o));
+        let o = hc(&home, &repo, &["decide", "Use `tokio`\nfor the runtime."]);
+        assert!(out(&o).contains("D-004"), "{}", out(&o));
+        let o = hc(&home, &repo, &["decide", "Use `tokio`\nfor the runtime."]);
+        assert!(out(&o).contains("already recorded as D-004"), "{}", out(&o));
+    }
+
+    #[test]
     fn decide_scope_values_are_redacted() {
         let (home, repo) = repo();
         let key = format!("AKIA{}", "IOSFODNN7EXAMPLE");
