@@ -116,6 +116,17 @@ From the independent review of these fixes:
   `--session` removes the folder's `.corrupt` file even when an earlier session's snapshot was set
   aside there (82 vs 48).
 
+From the second `/speckit-analyze` on these fixes:
+
+- The fixture exception moves into the constitution, since a spec cannot grant an exception to a
+  MUST: amendment PR #20 (constitution 1.2.0), merged before this branch (64 vs 38; adding it to
+  #18 was chosen first, 82, but #18 had already merged).
+- Fixed test first (88 vs 58): an option's list marker is removed before the rejection and reason
+  checks; a snapshot read fault shows only the parse position, never the parser's quoted text; the
+  compact block is left out when its own selection is empty; the next task is compared with
+  captured constraints and options before the 160-character cap and without its list marker.
+- The remaining wording drift is fixed in this PR (86 vs 52).
+
 #### Decided behaviors
 
 - A slash-command prompt (first word starts with one `/`) is not taken as the next task.
