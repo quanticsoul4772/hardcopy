@@ -1166,6 +1166,56 @@ mod doctor_and_uninstall {
         assert!(r.text().contains("run hardcopy install"), "{}", r.text());
     }
 
+    /// Spec 001 FR-013 (analyze 2026-11-12): a duplicate key, a non-object root or `hooks`, a
+    /// non-array event or a non-UTF-8 file is a problem in every layer, whatever the plugin state.
+    #[test]
+    fn malformed_settings_are_problems_in_every_layer() {
+        // PLUG keeps the hardcopy plugin enabled in the user file where the shape allows it, so
+        // the plugin is present and the user file's hooks block is not judged.
+        let cases: [(&str, &[u8]); 5] = [
+            ("duplicate", br#"{PLUG "model": "a", "model": "b"}"#),
+            ("root", b"[]"),
+            ("hooks", br#"{PLUG "hooks": []}"#),
+            ("event", br#"{PLUG "hooks": {"Stop": {}}}"#),
+            ("utf8", b"{PLUG \"model\": \"\xff\"}"),
+        ];
+        let plug = br#""enabledPlugins": {"hardcopy@hardcopy": true},"#;
+        for (name, bytes) in cases {
+            for layer in ["user", "project", "managed"] {
+                let dir = sandbox();
+                let i = inputs(&dir);
+                with_plugins(&i, false, serde_json::json!({"hardcopy@hardcopy": true}));
+                let (path, fill): (PathBuf, &[u8]) = match layer {
+                    "user" => (i.user.clone(), plug),
+                    "project" => (i.project.join(".claude").join("settings.json"), b""),
+                    _ => (i.managed_dir.join("managed-settings.json"), b""),
+                };
+                let mut content = Vec::new();
+                for (k, part) in bytes.split(|&b| b == b'P').enumerate() {
+                    if k > 0 {
+                        // Every "P" in these samples starts "PLUG".
+                        content.extend_from_slice(fill);
+                        content.extend_from_slice(&part[3..]);
+                    } else {
+                        content.extend_from_slice(part);
+                    }
+                }
+                std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+                std::fs::write(&path, content).expect("write");
+                let r = doctor::check(&i);
+                let shown = path.display().to_string();
+                assert!(
+                    r.has_problems()
+                        && r.text()
+                            .lines()
+                            .any(|l| l.starts_with("problem:") && l.contains(&shown)),
+                    "{name} in {layer}: {}",
+                    r.text()
+                );
+            }
+        }
+    }
+
     /// Spec 001 (analyze 2026-11-12): Hardcopy's command inside a mixed group still runs, so with
     /// the plugin present doctor reports the hooks registered twice.
     #[test]
