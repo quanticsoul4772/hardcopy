@@ -45,11 +45,11 @@ One JSON object per line, UTF-8, written in a single write call under the lock.
 | `session` | string | always | Claude Code `session_id` |
 | `cwd` | string | always | Normalized working directory |
 | `cwd_key` | string | always | First 16 bytes of SHA-256 of the unredacted normalized working directory, hex; `show` and `purge --dir` match on it, so a `cwd` stored redacted still matches |
-| `source` | string | `session_start` | `startup`, `resume`, `clear`, `compact` or `fork`; any other value is stored as `other` |
+| `source` | string | `session_start` | `startup`, `resume`, `clear`, `compact` or `fork` in any case, stored lowercase; any other value is stored as `other` and adds no redaction count |
 | `prompt` | object | `prompt` | `text` (redacted), `truncated` (bool), `bytes` (original size) |
 | `edit` | object | `tool` | `tool` (`Edit` or `Write`), `path` (normalized, then redacted), `path_key` (hex16 of the unredacted normalized path, so two files whose paths redact alike stay apart), `removed` and `added` (arrays of line fingerprints) |
 | `message` | object | `stop` | `text` (redacted final assistant message), `truncated` (bool), `bytes` |
-| `trigger` | string | `pre_compact`, `post_compact` | `manual` or `auto`; any other value is stored as `other` |
+| `trigger` | string | `pre_compact`, `post_compact` | `manual` or `auto` in any case, stored lowercase; any other value is stored as `other` and adds no redaction count |
 | `summary` | object | `post_compact` | `text` (redacted compaction summary), `truncated`, `bytes` |
 | `gap` | object | `gap` | `since` and `until` (RFC 3339 times bounding the missed span), `faults` (count from the error log), `cut_off` (count of stale in-progress markers) |
 | `redactions` | integer | always | Count of redactions applied to this entry |
@@ -98,7 +98,9 @@ when set, otherwise in `~/.claude`) under `hooks`. Writes go through a temporary
 `settings.json.hardcopy-tmp` in the same folder, renamed over the original. Each entry Hardcopy adds is a
 matcher group whose hooks all have `command` naming a Hardcopy binary (file name `hardcopy` or
 `hardcopy.exe`, including an old install path), with `args[0]` naming the subcommand. Uninstall removes exactly those groups, then removes any event
-array or `hooks` object left empty. See `contracts/settings-block.md`.
+array or `hooks` object left empty. When a group mixes Hardcopy with other commands, uninstall
+changes nothing, names the group, prints the data location and exits 1. A duplicate key at any
+depth is refused by install, uninstall and doctor. See `contracts/settings-block.md`.
 
 ## State transitions
 
@@ -111,4 +113,5 @@ array or `hooks` object left empty. See `contracts/settings-block.md`.
 - **Faulted → recording again**: the first successful write after faults appends a `gap` entry,
   then the event's own entry.
 - **Installed → uninstalled**: uninstall removes the hooks block; trail data stays and its
-  location is printed (spec Clarifications).
+  location is printed (spec Clarifications). A mixed group blocks this: nothing changes and
+  uninstall exits 1.

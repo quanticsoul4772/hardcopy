@@ -281,4 +281,9 @@ committed on its own before its fix.
 - [x] B013 `/clear` and fork find the earlier session by `cwd_key` (test `clear_never_injects_another_folders_state_when_both_are_stored_redacted`)
 - [x] B014 Documented values match in any case; `other` adds no redaction count; uninstall refusal prints the data lines (tests `source_matches_in_any_case_and_other_adds_no_redaction_count`, `uninstall_refuses_a_mixed_group_and_changes_nothing`)
 - [x] B015 Contracts cli.md and settings-block.md, data model, FR-003 citations; post-compact added to the source/trigger test; the control-character check shown failing on its own
+- [x] B016 Injection uses the stored `source`; doctor's mixed-group advice points to the hand fix; doctor strips a byte-order mark before judging the hooks block
+- [x] B017 `edit.path_key` and `warning.path_key`; the guard matches files by key (test `files_whose_paths_redact_alike_are_still_different_files`)
+- [x] B018 Duplicate keys refused at any depth and named by path (test `duplicate_keys_at_any_depth_are_refused_and_named`)
+- [x] B019 truncate and `Scope::Dir` doc comments; the layer test covers the local file and drop-ins; data model states the uninstall refusal and source/trigger case rule
+- [ ] B020 Branch rewritten so every commit passes fmt and clippy, failing-test commits excepted only for the missing code they name
 - [ ] B008 Full gate and the live quickstart's affected steps in `D:\Projects\kurodyne\hc-live` (billed; approved)

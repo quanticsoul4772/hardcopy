@@ -285,6 +285,25 @@ From the independent review and the second `/speckit-analyze`:
 - The constitution's per-commit gate exempts failing-test commits except fmt and clippy; the
   merge gate is unchanged (83 vs 58; amended in its own PR).
 
+From the second review and the third `/speckit-analyze`:
+
+- Injection names the session start by the stored lowercase `source`, not the payload's value
+  (92 vs 25).
+- When Hardcopy sits in a mixed group, doctor's "registered twice" advice points to the hand fix,
+  since uninstall refuses that group (90 vs 10).
+- Doctor judges the hooks block of a user file that starts with a byte-order mark, fixed in this
+  PR (88 vs 32).
+- `edit` and `warning` entries carry `path_key`, the hash of the real normalized file path, and the
+  reversion warning matches files by it, so two files whose paths redact alike stay apart; older
+  entries match by `path` (72 vs 48).
+- Duplicate keys are refused at any depth of a settings file, named by their path such as
+  `hooks.Stop[0].matcher` (FR-013; 78 vs 61).
+- The constitution amendment's wording: failing-test commits must pass fmt and may fail to compile
+  or fail clippy only because of the missing code they name (88 vs 55, vs 24 for "must compile").
+- This branch is rewritten before its first push so every commit meets that rule, keeping the
+  failing-test-then-fix order (88 vs 34).
+- All remaining round-3 findings are fixed, tests first (92 vs 52 for docs only).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Install and record every session (Priority: P1)
