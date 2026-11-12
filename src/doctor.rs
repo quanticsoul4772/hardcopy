@@ -236,7 +236,8 @@ fn hooks_block(r: &mut Report, shown: &str, text: &str, v: &Value, plugin: Plugi
         }
         return;
     }
-    match settings::install_text(text, exe) {
+    // A leading byte-order mark is valid, as install accepts it (spec FR-001).
+    match settings::install_text(text.strip_prefix('\u{feff}').unwrap_or(text), exe) {
         Ok(None) => r.add(
             Level::Ok,
             format!("Hardcopy's hooks block is current in {shown}"),
