@@ -474,6 +474,25 @@ mod tests {
     }
 
     #[test]
+    fn a_block_from_the_stored_items_matches_one_from_all_items() {
+        let tz = jiff::tz::TimeZone::UTC;
+        let mut items = vec![
+            item(Kind::Constraint, &"a".repeat(800), Source::Prompt, "t"),
+            item(Kind::Constraint, &"b".repeat(1300), Source::Prompt, "t"),
+            item(Kind::Constraint, &"c".repeat(100), Source::Prompt, "t"),
+        ];
+        items.push(item(Kind::File, r"c:\w\a.rs", Source::Edit, "t"));
+        let kept = stored(&items);
+        for variant in [Variant::Full, Variant::Compact] {
+            assert_eq!(
+                render_in(&kept, "s1", "2026-11-11T14:02:00.000Z", variant, &tz),
+                render_in(&items, "s1", "2026-11-11T14:02:00.000Z", variant, &tz),
+                "{variant:?}"
+            );
+        }
+    }
+
+    #[test]
     fn options_are_labeled_chosen_or_rejected() {
         let tz = jiff::tz::TimeZone::UTC;
         let items = vec![
