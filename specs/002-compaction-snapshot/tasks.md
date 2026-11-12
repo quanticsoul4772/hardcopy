@@ -161,4 +161,5 @@ change started with a failing test or changed a test that encoded the replaced r
 - [x] A009 Dropped check covers in-flight files (FR-013)
 - [x] A010 Dropped-item test on a real compaction summary (new fixture, invented content only)
 - [x] A011 Latency: clear and fork cases (T024); README table remeasured with conditions
-- [ ] A012 Full gate and the live quickstart on this branch's build, then the PR
+- [x] A012 Full gate and the live quickstart on this branch's build (real headless Haiku sessions, Claude Code 2.1.322): install, manual compaction with the plain serde option kept, `/clear` and resume, dropped items, and every repair check pass; the live check found two more issues (failed compaction losing another session's snapshot, list markers in captured text), fixed test first
+- [ ] A013 Fault message for faults that did not stop the entry ("hit a problem during"), after the 001 repair (PR #12) merges
