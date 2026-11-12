@@ -285,5 +285,5 @@ committed on its own before its fix.
 - [x] B017 `edit.path_key` and `warning.path_key`; the guard matches files by key (test `files_whose_paths_redact_alike_are_still_different_files`)
 - [x] B018 Duplicate keys refused at any depth and named by path (test `duplicate_keys_at_any_depth_are_refused_and_named`)
 - [x] B019 truncate and `Scope::Dir` doc comments; the layer test covers the local file and drop-ins; data model states the uninstall refusal and source/trigger case rule
-- [ ] B020 Branch rewritten so every commit passes fmt and clippy, failing-test commits excepted only for the missing code they name
+- [x] B020 Branch rewritten so every commit passes fmt and clippy, failing-test commits excepted only for the missing code they name
 - [ ] B008 Full gate and the live quickstart's affected steps in `D:\Projects\kurodyne\hc-live` (billed; approved)
