@@ -84,6 +84,8 @@ pub enum Fault {
     SnapshotRead(String),
     Ledger(io::Error),
     TrailRead(io::Error),
+    /// The payload's `cwd` is empty; the entry is still recorded (spec FR-007a).
+    EmptyCwd,
 }
 
 impl Fault {
@@ -92,7 +94,11 @@ impl Fault {
     const fn loses_event(&self) -> bool {
         !matches!(
             self,
-            Self::SnapshotRead(_) | Self::SnapshotWrite(_) | Self::Ledger(_) | Self::TrailRead(_)
+            Self::SnapshotRead(_)
+                | Self::SnapshotWrite(_)
+                | Self::Ledger(_)
+                | Self::TrailRead(_)
+                | Self::EmptyCwd
         )
     }
 
@@ -114,6 +120,7 @@ impl Fault {
             Self::SnapshotRead(_) => "snapshot unreadable".into(),
             Self::Ledger(_) => "ledger not writable".into(),
             Self::TrailRead(_) => "trail not readable".into(),
+            Self::EmptyCwd => "payload has an empty cwd".into(),
         }
     }
 
@@ -334,10 +341,15 @@ fn record(event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     Trail::new(trail_dir.clone())
         .append_after_gap(&entry, &ErrLog::new(data.join("errors.log")))
         .map_err(Fault::Write)?;
+    let empty_cwd = p.cwd.as_deref().is_some_and(|c| c.trim().is_empty());
+    if empty_cwd {
+        ctx.fault(event.trail_name(), &Fault::EmptyCwd);
+    }
     if event == Event::PreCompact {
         save_snapshot(ctx, &data, &trail_dir, session, &entry);
     }
-    if matches!(event, Event::Prompt | Event::Tool | Event::Stop) {
+    // No folder means no repository to find; an empty path would resolve to the current folder.
+    if !empty_cwd && matches!(event, Event::Prompt | Event::Tool | Event::Stop) {
         let cwd = paths::normalize(p.cwd.as_deref().unwrap_or_default());
         if let Some(repo) = ledger::find_repo(Path::new(&cwd)) {
             update_ledger(ctx, event, &p, &entry, &trail_dir, &Ledger::new(&repo));
