@@ -422,6 +422,10 @@ impl Ledger {
             .strip_prefix("D-")
             .and_then(|d| d.parse().ok())
             .ok_or_else(|| LedgerError::Malformed(id.to_string()))?;
+        // No ledger yet means no such id; refusing creates nothing (003 analyze decision).
+        if !self.dir.exists() {
+            return Err(LedgerError::Unknown(id.to_string()));
+        }
         let mut outcome = Ok(());
         self.locked(|| {
             let path = self.file("DECISIONS.md");

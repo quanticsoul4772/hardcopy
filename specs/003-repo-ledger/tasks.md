@@ -125,7 +125,7 @@ committed on its own before its fix. This branch stacks on the 002 repair (PR #2
 - [x] B004 The handoff block uses NOW.md's kept next task
 - [x] B005 `decide` without `--scope` uses the detector's scope rule (paths and identifiers)
 - [x] B006 "Already recorded" names the entry in force, comparing normalized text
-- [ ] B007 `promote` with an unknown id creates nothing
+- [x] B007 `promote` with an unknown id creates nothing
 - [ ] B008 A commitment phrase followed by your, that, this or the is suppressed only before a generic noun
 - [ ] B009 "since" before a weekday, month or date word is not a reason
 - [ ] B010 An unreadable trail file is a fault for NOW.md writes; an unreadable transcript is a fault, a missing one is not
