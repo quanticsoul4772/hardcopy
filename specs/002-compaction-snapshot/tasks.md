@@ -174,7 +174,7 @@ committed on its own before its fix.
 - [x] B003 Rejected only when "not" or "rather than" negates the option
 - [x] B004 Only an unparsable snapshot is renamed `.corrupt`; other read errors are faults
 - [x] B005 Snapshot stores every item within its cap; budget at render time
-- [ ] B006 `purge --dir` and `purge --session` remove `.corrupt` and `.tmp` snapshot files
+- [x] B006 `purge --dir` and `purge --session` remove `.corrupt` and `.tmp` snapshot files
 - [ ] B007 PreCompact sets a corrupt snapshot aside with a fault before writing
 - [ ] B008 Every next task capped at 160 characters
 - [ ] B009 A file is kept only on a boundary-checked match
