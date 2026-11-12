@@ -132,4 +132,7 @@ committed on its own before its fix. This branch stacks on the 002 repair (PR #2
 - [x] B011 Tests: stop and tool ledger work on recorded payloads; decision-and-constraint sentence; handoff block cut to 60 lines; hook write locations for tool and stop
 - [x] B012 Detector precision and recall rerun with the current rules and republished: 0.70 and 0.10, unchanged (commit 333375c)
 - [x] B013 Docs: FR-012, plan, R5 and T010 cite 002's kept keyword pass; the Assumptions' supersede example matches the Clarifications
+- [ ] B015 Ledger commands refuse with exit 1 when a trail file is unreadable
+- [ ] B016 "since earlier" and "since last" start a reason
+- [ ] B017 `--scope` redacted whole before splitting
 - [ ] B014 Full gate, independent review, `/speckit-analyze`, live check in `D:\Projects\kurodyne\hc-live`

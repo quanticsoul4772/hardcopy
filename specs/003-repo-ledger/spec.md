@@ -80,6 +80,16 @@ Parallax and decided by the owner. Code changes start with a failing test commit
   Assumptions' supersede example matches the Clarifications. The smaller wording items are left
   (82 vs 55).
 
+From the independent review of these fixes (90 vs 68):
+
+- The ledger commands (`now`, `decide`, `promote`, `handoff`) print `hardcopy: cannot read the
+  trail (<error>)`, leave NOW.md as it is and exit 1 when a trail file of the session they would
+  use exists but cannot be read.
+- "since earlier" and "since last" start a reason; only weekdays, months and the other listed
+  time words mark a time.
+- `decide --scope` is redacted as one string before it is split on commas, so a secret holding a
+  comma is still found.
+
 #### Decided behaviors
 
 - "We'll use ... instead of" counts as two different commitment phrases, so it needs no signal.
