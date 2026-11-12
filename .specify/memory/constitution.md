@@ -1,3 +1,14 @@
+<!--
+Sync Impact Report
+- Version: 1.0.1 → 1.1.0 (MINOR: the per-commit gate gains an exception for failing-test commits)
+- Modified sections: Quality Gates (failing-test commit exception; merge gate unchanged)
+- Added sections: none
+- Removed sections: none
+- Templates: .specify/templates/plan-template.md, spec-template.md, tasks-template.md checked;
+  none restates the per-commit gate, no change needed
+- Follow-up: none. Decided by the owner in specs/001-hook-core/spec.md Clarifications
+  ("After /speckit-analyze 2026-11-12": 83 vs 58; wording 88 vs 55 vs 24)
+-->
 # Hardcopy Constitution
 
 Hardcopy is a Rust single binary that Claude Code runs as hooks. It records working state from
@@ -142,6 +153,12 @@ cargo deny check
 
 CI is added by the first feature, and the gate MUST pass before any merge.
 
+One exception applies to the per-commit run. Principle VIII's failing test is committed on its
+own before its fix, the message naming the test and its failure. That commit MUST pass
+`cargo fmt`, and MAY fail to compile, fail clippy, or fail `cargo test` only because of the
+missing code its test names. The commit that follows MUST pass the whole gate. The merge gate has
+no exception.
+
 ## Development Workflow
 
 - **The owner decides.** Any choice the brief, a spec or this constitution does not settle MUST
@@ -168,4 +185,4 @@ updates the Sync Impact Report and bumps the version:
 Compliance is checked in every plan's Constitution Check and by `/speckit-analyze`. Complexity
 that breaks Principle X MUST be justified in the plan's Complexity Tracking table or rejected.
 
-**Version**: 1.0.1 | **Ratified**: 2026-11-10 | **Last Amended**: 2026-11-12
+**Version**: 1.1.0 | **Ratified**: 2026-11-10 | **Last Amended**: 2026-11-12
