@@ -287,6 +287,47 @@ fn icacls(dir: &Path, args: &[&str]) {
 }
 
 #[test]
+fn an_unreadable_trail_file_is_a_fault_when_now_md_is_written() {
+    let (home, repo) = setup();
+    prompt(&home, &repo, "s1", "Write the queue tests.");
+    let rotated = home.join(".hardcopy").join("trail").join("s1.1.jsonl");
+    std::fs::write(&rotated, "{\"event\":\"prompt\"}\n").expect("rotated");
+    icacls(&rotated, &["/deny", "USER:(R)"]);
+    let out = prompt(&home, &repo, "s1", "Then wire it up.");
+    icacls(&rotated, &["/remove:d", "USER"]);
+    let msg = String::from_utf8_lossy(&out.stdout);
+    assert!(msg.contains("trail not readable"), "{msg}");
+}
+
+#[test]
+fn an_unreadable_transcript_is_a_fault_and_a_missing_one_is_not() {
+    let (home, repo) = setup();
+    let t = transcript(&home, "I chose `tracing` here.", "Done.");
+    icacls(&t, &["/deny", "USER:(R)"]);
+    let out = run(
+        &home,
+        "stop",
+        &json!({"session_id": "s1", "cwd": cwd(&repo), "last_assistant_message": "Done.",
+                "transcript_path": t.display().to_string()}),
+    );
+    icacls(&t, &["/remove:d", "USER"]);
+    let msg = String::from_utf8_lossy(&out.stdout);
+    assert!(msg.contains("transcript not readable"), "{msg}");
+    let missing = home.join("missing.jsonl");
+    let out = run(
+        &home,
+        "stop",
+        &json!({"session_id": "s2", "cwd": cwd(&repo), "last_assistant_message": "Done.",
+                "transcript_path": missing.display().to_string()}),
+    );
+    assert!(
+        out.stdout.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+}
+
+#[test]
 fn a_ledger_that_cannot_be_written_is_a_visible_logged_fault_and_the_trail_still_records() {
     let (home, repo) = setup();
     let _deny = DenyWrite::new(&repo.join(".hardcopy"));
