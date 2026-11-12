@@ -120,7 +120,7 @@ Decisions are in spec.md Clarifications, "After /speckit-analyze 2026-11-12". Ea
 committed on its own before its fix. This branch stacks on the 002 repair (PR #21).
 
 - [x] B001 Brief amended: the labeled fixture is about 300 sentences from prompts and replies
-- [ ] B002 `decide --scope` values redacted
+- [x] B002 `decide --scope` values redacted
 - [ ] B003 Ledger commands find the session by `cwd_key` of the repository root, prefix rule for subfolders; tests for session selection; one shared NowInput builder reading first lines only
 - [ ] B004 The handoff block uses NOW.md's kept next task
 - [ ] B005 `decide` without `--scope` uses the detector's scope rule (paths and identifiers)

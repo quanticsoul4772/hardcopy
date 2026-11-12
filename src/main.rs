@@ -527,10 +527,11 @@ fn decide(text: &str, why: Option<&str>, scope: Option<&str>) -> ExitCode {
     let scope = scope.map_or_else(
         || kept::exact_values(&text),
         |s| {
+            // Everything written passes redaction (constitution VI, analyze decision).
             s.split(',')
                 .map(str::trim)
                 .filter(|v| !v.is_empty())
-                .map(str::to_string)
+                .map(|v| redact::redact(v).text)
                 .collect()
         },
     );
