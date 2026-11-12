@@ -78,8 +78,6 @@ try {
     foreach ($seed in @(@('prompt', 'prompt'), @('tool', 'tool-edit'), @('stop', 'stop'))) {
         Invoke-Seed $seed[0] (Read-Payload $seed[1])
     }
-    # An Edit that removes a line, for the warning case of guard.
-    Invoke-Seed 'tool' (Read-Payload 'tool-edit' '    retries = 3' '')
 
     function Get-Percentile([double[]]$Sorted, [double]$P) {
         $index = [math]::Ceiling($P * $Sorted.Count) - 1
@@ -103,6 +101,12 @@ try {
         }
         $times = New-Object 'System.Collections.Generic.List[double]'
         for ($i = 0; $i -lt $Runs; $i++) {
+            if ($case.Count -gt 2) {
+                # Untimed: an Edit removes the line and the turn ends, so the next guard call is a
+                # reversion, not a move; a removal warns once, so every run needs a new one.
+                Invoke-Seed 'tool' (Read-Payload 'tool-edit' '    retries = 3' '')
+                Invoke-Seed 'stop' (Read-Payload 'stop')
+            }
             $psi = New-Object System.Diagnostics.ProcessStartInfo
             $psi.FileName = $Exe
             $psi.Arguments = $sub

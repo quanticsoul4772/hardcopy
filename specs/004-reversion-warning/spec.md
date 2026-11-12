@@ -4,9 +4,9 @@
 
 **Created**: 2026-11-11
 
-**Status**: Draft
+**Status**: Implemented (merged); amended by the spec audit 2026-11-12
 
-**Input**: User description: "In-session reversion warning for Hardcopy, per docs/v1-brief.md sections 2, 3 and 5 (free tier). When Claude Code is about to run an Edit or Write whose added lines match lines that an earlier Edit or Write in the same session removed, Hardcopy's PreToolUse guard tells the agent before the edit lands, naming the file and when the line was removed, through additionalContext. It never blocks or asks for permission. Tool output is never read; only hashes of removed and added lines from the hook payloads are compared."
+**Input**: Feature description written by Claude for /speckit-specify: "In-session reversion warning for Hardcopy, per docs/v1-brief.md sections 2, 3 and 5 (free tier). When Claude Code is about to run an Edit or Write whose added lines match lines that an earlier Edit or Write in the same session removed, Hardcopy's PreToolUse guard tells the agent before the edit lands, naming the file and when the line was removed, through additionalContext. It never blocks or asks for permission. Tool output is never read; only hashes of removed and added lines from the hook payloads are compared."
 
 ## Clarifications
 
@@ -19,6 +19,58 @@ Each answer was scored with Parallax first; the owner chose.
 - Q: What is the shortest line that can trigger a warning? → A: at least 8 non-space characters including a letter or digit. Parallax 88 vs 52 (three tokens) vs 47 (12 characters) vs 20 (any line with a letter).
 - Q: How much of the session's record does the guard read? → A: the whole session, the current trail file and every rotated file. Parallax 78 vs 70 (current file only) vs 55 (whole session with a budget).
 - Q: Is a warning recorded? → A: yes, as one entry in the session's trail naming the file, the number of returning lines and the removal time; no new write location. Parallax 78 vs 46 (write nothing).
+
+### Spec audit 2026-11-12
+
+An audit of main against this spec found behaviors the documents did not settle. Each was scored
+with Parallax and decided by the owner.
+
+- Before warning, the guard reads the file the call edits and warns only for returning lines the
+  file does not already hold, so changes made outside the session (a git checkout, a manual edit)
+  do not cause a false warning; the file's text is hashed and never stored. This amends the
+  input description's "only hashes ... from the hook payloads" and FR-005 (Parallax 78 vs 70;
+  the owner confirmed the amendment).
+- A file that does not exist yet holds no lines; any other error reading the edited file is a
+  visible logged fault, and that call gives no warning (88 vs 62 vs 8).
+- The quickstart checks User Story 1 across two turns (the removal, then the return with
+  `--continue`) and adds a one-prompt run that expects no warning (85 vs 55).
+- The unreadable-trail and unreadable-file tests deny read access to Everyone (SID `S-1-1-0`)
+  with icacls, then remove the deny (88 vs 55).
+- The Input line names the description as written by Claude for /speckit-specify; specs 001 to
+  006 are corrected the same way in their own repairs (85 vs 55).
+- From the independent review: the framing line also names the latest removal time ("last at
+  <time>"), so FR-004 holds when more than five lines return (92 vs 38). The edited file is read
+  only when at least one returning line exists, and overhead is re-measured (86 vs 62). A UTF-8
+  BOM is stripped and UTF-16 LE or BE is decoded when a BOM marks it; other encodings stay lossy
+  (86 vs 52). A gap entry after a removal ends the turn, so it is not a move (86 vs 34). The
+  revert-replay tool applies the move rule, the warning rate is re-measured and 20 samples are
+  re-judged (92 vs 30). The feature 001 tool recorder's missing text fields are fixed in the 001
+  repair (88 vs 55).
+- The `edited file not readable` fault does not count as a lost event, like `trail not readable`:
+  whether a warning would have been written cannot be known (78 vs 34). The README overhead
+  table is re-measured in one full run on the build that merges 004, in PowerShell 5.1 and 7
+  (88 vs 42).
+- A removed line warns at most once per session even when the edit that brought it back failed
+  and is retried (78 vs 70).
+- Lines removed and added back by the next Edit or Write on the same file within the same turn
+  are a move and do not warn; they warn when they come back in a later turn (82 vs 28).
+- The warning opens with a dated line and gives each quoted line its own removal date and time,
+  within the 2,000-character cap (constitution V; 92 vs 38).
+- A missing `tool_name`, or a missing `old_string`, `new_string` or `content` for its tool, is a
+  visible logged fault; no warning is computed from an incomplete payload (93 vs 52).
+- The remaining behaviors are decided as they are (listed below), with changes: the README states
+  the five-rotated-file window and that the guard's cost grows with the session; `show` says
+  "1 line"; quoted lines keep their indentation; an unreadable trail has an automated test; the
+  failed-edit edge case is checked against a recorded payload or stated as an assumption
+  (88 vs 42).
+
+#### Decided behaviors
+
+- The guard reads the whole session record on every guarded call, so its time grows with the
+  session (about 0.5 s with 60 MiB of trail, well under the 5-second timeout).
+- Removals older than the five rotated trail files a session keeps no longer warn.
+- A gap entry can be written in the same invocation as a warning.
+- The revert-replay development tool's sample text is not user output.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -86,10 +138,10 @@ If Hardcopy cannot read the session's record or the payload is malformed, the ed
 - **FR-001**: Before an Edit or Write runs, the guard MUST compare the lines it adds against the lines that completed Edit calls removed from the same file earlier in the same session, and when any match MUST give the agent a warning as reference text. It MUST NOT block the call, ask for permission, or return any permission decision (brief section 3; constitution II).
 - **FR-002**: A line counts as removed by an Edit only when it occurs more times in the Edit's old text than in its new text; a line counts as added only when it occurs more times in the new text than in the old text. A Write's lines all count as added and it removes none. Across calls, a removal is tracked per distinct line: a line added back twice counts once.
 - **FR-003**: Only an added line with at least 8 non-space characters, including at least one letter or digit, MAY trigger a warning (Clarifications).
-- **FR-004**: The warning MUST name the file, the time of the most recent matching removal, the number of returning lines, and quote up to five of them, redacted, from the current call's own text; it MUST open with a factual framing line marking it as Hardcopy's reference, not an instruction (constitution V), and stay under 2,000 characters.
-- **FR-005**: Lines are compared by fingerprint only; Hardcopy MUST NOT read tool output or the file on disk (constitution VI), and MUST NOT store the text of removed lines.
+- **FR-004**: The warning MUST name the file, the time of the most recent matching removal, the number of returning lines, and quote up to five of them, redacted, from the current call's own text; it MUST open with a dated factual framing line marking it as Hardcopy's reference, not an instruction (constitution V), give each quoted line its own removal date and time, keep the quoted lines' indentation, and stay under 2,000 characters (Clarifications, spec audit). Lines removed and added back by the next Edit or Write on the same file within the same turn are a move and do not warn; a removed line warns at most once per session.
+- **FR-005**: Lines are compared by fingerprint only; Hardcopy MUST NOT read tool output (constitution VI) and MUST NOT store the text of removed lines. Before warning it reads the file the call edits, hashed and never stored, and warns only for returning lines the file does not already hold (Clarifications, spec audit; amends the original "file on disk" exclusion).
 - **FR-006**: The guard MUST read the session's whole record, the current trail file and every rotated file. Only the current session's record counts: removals from other sessions, including the session before a `/clear`, do not trigger a warning; the session kept through a compaction does.
-- **FR-007**: Every fault in the guard (malformed payload, unreadable record) MUST leave the call allowed, exit 0, and be shown and logged as in feature 001 (constitution II).
+- **FR-007**: Every fault in the guard (malformed payload, unreadable record, an edited file that exists but cannot be read) MUST leave the call allowed, exit 0, and be shown and logged as in feature 001 (constitution II). A missing `tool_name`, or a missing `old_string`, `new_string` or `content` for its tool, is a malformed payload; no warning is computed from it (Clarifications, spec audit).
 - **FR-008**: Each warning MUST be recorded as one entry in the session's trail naming the file, the number of returning lines and the removal time, with no line text; the guard adds no write location (constitution IV). A call with no warning writes nothing.
 - **FR-009**: The guard's overhead per call MUST be measured on Windows 11 and published in the README's hook overhead table.
 - **FR-010**: A removal stops counting once a later completed Edit or Write in the session adds that line back to the same file, and counts again when a later Edit removes it again (Clarifications).
@@ -112,5 +164,6 @@ If Hardcopy cannot read the session's record or the payload is malformed, the ed
 
 - The session's record of completed Edit calls from feature 001 (per-line fingerprints of old and new text, the normalized path and time) is the only source of removals; no new data is captured.
 - Feature 001's fingerprint ignores trailing whitespace and line endings; indentation changes make a different line.
+- Claude Code fires PostToolUse only for an Edit or Write that succeeded, so a failed edit records no removal. This is not checked against a recorded payload of a failed call; it is stated as an assumption (spec audit 2026-11-12).
 - The cross-session guard that matches ratified DECISIONS.md scopes is the paid tier and out of scope (brief section 5).
 - The warning reaches the agent through the PreToolUse hook's reference context output. No earlier feature has confirmed that the model sees PreToolUse context on Windows; planning confirms it with a live spike before building.
