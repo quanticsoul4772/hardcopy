@@ -75,6 +75,13 @@ pub fn backslashed(raw: &str) -> String {
     s.replace('/', "\\")
 }
 
+/// Key for an edited file: [`cwd_key`] of the path as given, backslashed and lowercased but never
+/// resolved on disk, so a file keeps its key whether or not it exists at the time.
+#[must_use]
+pub fn file_key(raw: &str) -> String {
+    cwd_key(&backslashed(raw).to_lowercase())
+}
+
 /// Stable key for a normalized directory: first 16 bytes of its SHA-256, hex.
 #[must_use]
 pub fn cwd_key(normalized: &str) -> String {

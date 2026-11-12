@@ -421,7 +421,7 @@ fn guard(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     let mut redactions = 0;
     // Stored exactly as `tool` stores `edit.path`, so the two compare equal.
     let path = redacted_path(raw_path, &mut redactions);
-    let path_key = paths::cwd_key(&paths::normalize(raw_path));
+    let path_key = paths::file_key(raw_path);
     let mut standing = revert::standing_removals(&entries, &path, &path_key);
     // A move within the turn, and a line the file already holds (restored outside the session),
     // are not reversions (spec audit). The file is hashed line by line and never stored.
@@ -705,7 +705,7 @@ fn edit(p: &Payload, redactions: &mut usize) -> Result<Option<Edit>, Fault> {
     Ok(Some(Edit {
         tool: tool.clone(),
         path,
-        path_key: paths::cwd_key(&paths::normalize(raw_path)),
+        path_key: paths::file_key(raw_path),
         removed,
         added,
     }))

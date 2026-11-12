@@ -293,9 +293,11 @@ From the second review and the third `/speckit-analyze`:
   since uninstall refuses that group (90 vs 10).
 - Doctor judges the hooks block of a user file that starts with a byte-order mark, fixed in this
   PR (88 vs 32).
-- `edit` and `warning` entries carry `path_key`, the hash of the real normalized file path, and the
+- `edit` and `warning` entries carry `path_key`, the hash of the unredacted file path, and the
   reversion warning matches files by it, so two files whose paths redact alike stay apart; older
   entries match by `path` (72 vs 48).
+- The key hashes the path as given, backslashed and lowercased, never resolved on disk, so a file
+  deleted and recreated keeps its key (independent review; 88 vs 47).
 - Duplicate keys are refused at any depth of a settings file, named by their path such as
   `hooks.Stop[0].matcher` (FR-013; 78 vs 61).
 - The constitution amendment's wording: failing-test commits must pass fmt and may fail to compile

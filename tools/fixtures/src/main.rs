@@ -695,7 +695,7 @@ fn replay_file(path: &Path, out: &mut Replay, warnings: &mut Vec<String>) {
             };
             out.calls += 1;
             let key = hardcopy::paths::normalize(file);
-            let path_key = hardcopy::paths::cwd_key(&key);
+            let path_key = hardcopy::paths::file_key(file);
             let mut standing = hardcopy::revert::standing_removals(&records, &key, &path_key);
             for f in hardcopy::revert::moved(&records, &key, &path_key) {
                 standing.remove(&f);
