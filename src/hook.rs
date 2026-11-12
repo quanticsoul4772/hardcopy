@@ -674,6 +674,18 @@ fn save_snapshot(
     // An empty working state is written only over this session's own snapshot or none: a
     // compaction can still fail after PreCompact, and another session's state must survive it
     // (spec edge case, audit decisions).
+    // A trail file that exists but cannot be read would leave the items partial: report it and
+    // keep the snapshot as it is (analyze decision). A file just rotated away is not a fault.
+    if let Some(s) = crate::show::session(trail_dir, session) {
+        for file in &s.files {
+            if let Err(e) = std::fs::File::open(file)
+                && e.kind() != io::ErrorKind::NotFound
+            {
+                ctx.fault(Event::PreCompact.trail_name(), &Fault::TrailRead(e));
+                return;
+            }
+        }
+    }
     let items = state::from_entries(&state::session_entries(trail_dir, session));
     // After an entry fault, no items may mean an unreadable trail: keep the snapshot as it is
     // (analyze decision).

@@ -26,7 +26,10 @@ the `systemMessage` template, guard unchanged. This file lists what 002 adds.
   block as plain text (no JSON) when there is at least one item.
 - Before writing: an empty working state is not written over another session's snapshot; a
   corrupt snapshot is set aside as `<key>.json.corrupt` with a fault; a snapshot that cannot be
-  read and is not corrupt is left in place with a fault and no snapshot is written that time.
+  read and is not corrupt is left in place with a fault and no snapshot is written that time. A
+  trail file of the session that exists but cannot be read is a `trail not readable` fault, and
+  the snapshot is left as it is; so is it when the entry could not be recorded and no items were
+  built.
 - Output is plain text only: the instruction block when there are items, then each fault as one
   line in 001's fault template. This replaces 001's fault JSON for this hook, because Claude Code
   passes PreCompact stdout, JSON included, to the compactor (research.md R2, spike S1). Faults are
