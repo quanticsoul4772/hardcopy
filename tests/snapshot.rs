@@ -246,6 +246,28 @@ fn pre_compact_sets_a_corrupt_snapshot_aside_with_a_fault_before_writing() {
 }
 
 #[test]
+fn pre_compact_leaves_an_unreadable_snapshot_alone_with_one_fault() {
+    let home = sandbox();
+    worked(&home, "s1");
+    std::fs::create_dir_all(snapshot_path(&home)).expect("block");
+    let text = stdout(&pre_compact(&home, "s1"));
+    assert!(
+        text.contains("5 seconds"),
+        "instruction block printed: {text}"
+    );
+    let faults: Vec<&str> = text
+        .lines()
+        .filter(|l| l.starts_with("Hardcopy "))
+        .collect();
+    assert_eq!(faults.len(), 1, "{text}");
+    assert!(
+        faults[0].starts_with("Hardcopy could not read the snapshot during pre_compact"),
+        "{text}"
+    );
+    assert!(snapshot_path(&home).is_dir(), "left alone");
+}
+
+#[test]
 fn a_list_marker_is_not_part_of_a_captured_sentence() {
     let home = sandbox();
     reply(
