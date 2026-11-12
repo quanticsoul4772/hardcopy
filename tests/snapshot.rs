@@ -171,11 +171,20 @@ fn pre_compact_saves_the_snapshot_and_instructs_the_compactor() {
 }
 
 #[test]
-fn an_empty_session_writes_no_snapshot_and_prints_nothing() {
+fn an_empty_session_replaces_the_snapshot_with_an_empty_one_and_prints_nothing() {
     let home = sandbox();
+    worked(&home, "s1");
+    pre_compact(&home, "s1");
     let out = pre_compact(&home, "empty");
     assert!(stdout(&out).trim().is_empty(), "{}", stdout(&out));
-    assert!(!snapshot_path(&home).exists());
+    let snap: Value =
+        serde_json::from_str(&std::fs::read_to_string(snapshot_path(&home)).expect("snapshot"))
+            .expect("json");
+    assert_eq!(
+        snap["session"], "empty",
+        "the other session's snapshot is replaced"
+    );
+    assert_eq!(snap["items"].as_array().map(Vec::len), Some(0));
 }
 
 #[test]
@@ -420,6 +429,13 @@ fn a_corrupt_snapshot_is_shown_logged_and_the_trail_used() {
     assert!(msg.contains("snapshot unreadable"), "{msg}");
     let log = std::fs::read_to_string(home.join(".hardcopy/errors.log")).expect("log");
     assert!(log.contains("snapshot unreadable"), "{log}");
+    // Reported once: the file is set aside as .corrupt and the next start has no fault.
+    let mut corrupt = snapshot_path(&home).into_os_string();
+    corrupt.push(".corrupt");
+    assert!(PathBuf::from(corrupt).exists(), "kept for inspection");
+    let again: Value =
+        serde_json::from_str(stdout(&session_start(&home, "s1", "resume")).trim()).expect("json");
+    assert!(again.get("systemMessage").is_none(), "{again}");
 }
 
 #[test]

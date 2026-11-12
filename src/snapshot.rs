@@ -53,6 +53,18 @@ pub fn write(dir: &Path, cwd_key: &str, snapshot: &Snapshot) -> io::Result<()> {
     })
 }
 
+/// Sets a snapshot that could not be read aside as `<cwd_key>.json.corrupt`, replacing an older
+/// one, so the fault is reported once and the file stays for inspection (spec audit).
+///
+/// # Errors
+/// Fails when the file cannot be renamed.
+pub fn quarantine(dir: &Path, cwd_key: &str) -> io::Result<()> {
+    std::fs::rename(
+        path(dir, cwd_key),
+        dir.join(format!("{cwd_key}.json.corrupt")),
+    )
+}
+
 /// The folder's snapshot, `None` when there is none.
 ///
 /// # Errors

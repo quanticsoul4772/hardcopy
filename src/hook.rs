@@ -494,6 +494,7 @@ fn inject(
         .to_string();
     let snap = snapshot::read(&data.join("snapshot"), &entry.cwd_key).unwrap_or_else(|e| {
         ctx.fault(Event::SessionStart.trail_name(), &Fault::SnapshotRead(e));
+        let _ = snapshot::quarantine(&data.join("snapshot"), &entry.cwd_key);
         None
     });
     let (items, when) = match snap {
@@ -515,6 +516,7 @@ fn dropped_items(
     match snapshot::read(&data.join("snapshot"), cwd_key) {
         Err(e) => {
             ctx.fault(Event::PostCompact.trail_name(), &Fault::SnapshotRead(e));
+            let _ = snapshot::quarantine(&data.join("snapshot"), cwd_key);
             None
         }
         Ok(Some(s)) if s.session == session => Some(
@@ -533,10 +535,9 @@ fn dropped_items(
 /// Builds the session's items, saves the folder's snapshot and prepares the instruction block.
 /// A failed save is shown and logged; the instruction block is still printed.
 fn save_snapshot(ctx: &mut Ctx, data: &Path, trail_dir: &Path, session: &str, entry: &Entry) {
+    // An empty working state still replaces the folder's snapshot, so no other session's state
+    // is injected later (spec edge case, audit decision).
     let items = state::from_entries(&state::session_entries(trail_dir, session));
-    if items.is_empty() {
-        return;
-    }
     let written = time::now().unwrap_or_default();
     let snap = Snapshot::new(session, &entry.cwd, &written, &items);
     if let Err(e) = snapshot::write(&data.join("snapshot"), &entry.cwd_key, &snap) {
