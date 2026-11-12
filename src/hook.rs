@@ -366,7 +366,8 @@ fn record(event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
 fn guard(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     let bytes = payload::read_stdin().map_err(Fault::ReadStdin)?;
     let p = payload::parse(&bytes).map_err(Fault::Malformed)?;
-    let tool = p.tool_name.as_deref().unwrap_or_default();
+    // A missing tool name is a malformed payload (spec FR-007, audit decision).
+    let tool = required(p.tool_name.as_ref(), "tool_name")?.as_str();
     if tool != "Edit" && tool != "Write" {
         return Ok(()); // the matcher sends only Edit and Write
     }
@@ -380,13 +381,17 @@ fn guard(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     ctx.session = session.to_string();
     let input = p.tool_input.as_ref().ok_or(Fault::Missing("tool_input"))?;
     let raw_path = required(input.file_path.as_ref(), "tool_input.file_path")?;
+    // No warning from an incomplete payload: a missing text field is a fault (spec FR-007).
     let added = if tool == "Edit" {
         revert::added_lines(
-            input.old_string.as_deref(),
-            input.new_string.as_deref().unwrap_or_default(),
+            Some(required(input.old_string.as_ref(), "tool_input.old_string")?.as_str()),
+            required(input.new_string.as_ref(), "tool_input.new_string")?,
         )
     } else {
-        revert::added_lines(None, input.content.as_deref().unwrap_or_default())
+        revert::added_lines(
+            None,
+            required(input.content.as_ref(), "tool_input.content")?,
+        )
     };
     if !added.iter().any(|(_, text)| revert::qualifies(text)) {
         return Ok(());
@@ -411,7 +416,17 @@ fn guard(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     let mut redactions = 0;
     // Stored exactly as `tool` stores `edit.path`, so the two compare equal.
     let path = redacted_path(raw_path, &mut redactions);
-    let standing = revert::standing_removals(&entries, &path);
+    let mut standing = revert::standing_removals(&entries, &path);
+    // A move within the turn, and a line the file already holds (restored outside the session),
+    // are not reversions (spec audit). The file is hashed line by line and never stored.
+    for f in revert::moved(&entries, &path) {
+        standing.remove(&f);
+    }
+    if let Ok(on_disk) = std::fs::read(raw_path) {
+        for f in crate::fingerprint::lines(&String::from_utf8_lossy(&on_disk)) {
+            standing.remove(&f);
+        }
+    }
     let returning = revert::returning(added, &standing);
     let shown = redact::redact(raw_path).text;
     let Some(w) = revert::warning(&shown, &returning, &jiff::tz::TimeZone::system()) else {
@@ -429,6 +444,7 @@ fn guard(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
             path,
             lines: w.lines,
             removed_at: w.removed_at,
+            warned: w.warned,
         }),
         redactions,
         ..Entry::default()

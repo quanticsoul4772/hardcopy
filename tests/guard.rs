@@ -86,8 +86,14 @@ fn guards(home: &Path, session: &str) -> Vec<Value> {
         .collect()
 }
 
-/// Records an Edit that removes `retries = 3` from `FILE`.
+/// Records an Edit that removes `retries = 3` from `FILE`, then the end of that turn, so a later
+/// re-add is not a move within the turn (spec audit).
 fn remove_retries(home: &Path) {
+    remove_retries_same_turn(home);
+    end_turn(home);
+}
+
+fn remove_retries_same_turn(home: &Path) {
     run(
         home,
         "tool",
@@ -98,6 +104,126 @@ fn remove_retries(home: &Path) {
             "def send(msg):\n    retries = 3\n    return push(msg, retries)",
             "def send(msg):\n    return push(msg, 0)",
         ),
+    );
+}
+
+/// A recorded Stop payload for the session: the turn ends.
+fn end_turn(home: &Path) {
+    let mut p = fixture("stop");
+    p["session_id"] = json!(SESSION);
+    p["cwd"] = json!(r"C:\work");
+    run(home, "stop", &p);
+}
+
+#[test]
+fn a_move_within_the_same_turn_does_not_warn() {
+    let home = temp();
+    remove_retries_same_turn(&home);
+    let out = run(
+        &home,
+        "guard",
+        &edit("guard-edit", SESSION, FILE, "x", "    retries = 3"),
+    );
+    assert!(
+        out.stdout.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+}
+
+#[test]
+fn a_failed_edit_retried_warns_only_once() {
+    let home = temp();
+    remove_retries(&home);
+    let again = edit("guard-edit", SESSION, FILE, "x", "    retries = 3");
+    assert!(context(&run(&home, "guard", &again)).contains("retries = 3"));
+    // The edit failed: no PostToolUse entry; the retry is not warned again.
+    assert!(run(&home, "guard", &again).stdout.is_empty());
+}
+
+#[test]
+fn a_line_already_on_disk_does_not_warn() {
+    let home = temp();
+    let file = home.join("queue.py");
+    let file_str = file.display().to_string();
+    run(
+        &home,
+        "tool",
+        &edit("tool-edit", SESSION, &file_str, "    retries = 3\n", "x\n"),
+    );
+    end_turn(&home);
+    // Restored outside the session, for example by git checkout.
+    std::fs::write(&file, "def send(msg):\n    retries = 3\n").expect("file");
+    let out = run(
+        &home,
+        "guard",
+        &edit("guard-edit", SESSION, &file_str, "x", "    retries = 3"),
+    );
+    assert!(
+        out.stdout.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+}
+
+#[test]
+fn the_warning_is_dated_and_each_line_carries_its_removal_time_and_indentation() {
+    let home = temp();
+    remove_retries(&home);
+    let text = context(&run(
+        &home,
+        "guard",
+        &edit("guard-edit", SESSION, FILE, "x", "    retries = 3"),
+    ));
+    let first = text.lines().next().expect("framing line");
+    assert!(
+        first.starts_with("Hardcopy reference, not an instruction ("),
+        "{first}"
+    );
+    assert!(
+        first.chars().filter(char::is_ascii_digit).count() >= 12,
+        "dated: {first}"
+    );
+    let quoted = text
+        .lines()
+        .find(|l| l.contains("retries = 3"))
+        .expect("quoted");
+    assert!(
+        quoted.starts_with("-     retries = 3"),
+        "indentation kept: {quoted}"
+    );
+    assert!(
+        quoted.contains("(removed 20"),
+        "per-line removal date: {quoted}"
+    );
+}
+
+#[test]
+fn a_payload_missing_its_text_field_is_a_fault_and_never_a_warning() {
+    let home = temp();
+    remove_retries(&home);
+    let mut p = edit("guard-edit", SESSION, FILE, "x", "    retries = 3");
+    p["tool_input"]
+        .as_object_mut()
+        .expect("object")
+        .remove("old_string");
+    let out = run(&home, "guard", &p);
+    let v: Value = serde_json::from_slice(&out.stdout).expect("json");
+    assert!(
+        v["systemMessage"]
+            .as_str()
+            .is_some_and(|m| m.contains("old_string")),
+        "{v}"
+    );
+    assert!(v.get("hookSpecificOutput").is_none(), "{v}");
+    let mut p = edit("guard-edit", SESSION, FILE, "x", "    retries = 3");
+    p.as_object_mut().expect("object").remove("tool_name");
+    let v: Value = serde_json::from_slice(&run(&home, "guard", &p).stdout).expect("json");
+    assert!(
+        v["systemMessage"]
+            .as_str()
+            .is_some_and(|m| m.contains("tool_name")),
+        "{v}"
     );
 }
 
@@ -136,14 +262,14 @@ fn an_edit_adding_back_a_removed_line_is_warned_and_recorded() {
     );
     let text = context(&out);
     assert!(
-        text.starts_with("Hardcopy reference, not an instruction:"),
+        text.starts_with("Hardcopy reference, not an instruction ("),
         "{text}"
     );
     assert!(
         text.contains("adds back 2 lines") && text.contains("queue.py"),
         "{text}"
     );
-    assert!(text.contains("- retries = 3"), "{text}");
+    assert!(text.contains("-     retries = 3 (removed "), "{text}");
 
     let g = guards(&home, SESSION);
     assert_eq!(g.len(), 1, "{g:?}");
@@ -188,7 +314,7 @@ fn a_write_adding_back_a_removed_line_is_warned() {
             "def send(msg):\n    retries = 3\n    return 1\n",
         ),
     );
-    assert!(context(&out).contains("- retries = 3"));
+    assert!(context(&out).contains("-     retries = 3"));
 }
 
 #[test]

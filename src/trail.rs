@@ -42,6 +42,8 @@ pub struct Warning {
     pub path: String,
     pub lines: usize,
     pub removed_at: String,
+    /// Fingerprints of the warned lines (no line text), so a retry is not warned again.
+    pub warned: Vec<String>,
 }
 
 /// Events missed between the previous entry and this invocation (data-model.md).
