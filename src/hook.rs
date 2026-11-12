@@ -87,6 +87,8 @@ pub enum Fault {
     /// The payload's `cwd` is empty; the entry is still recorded (spec FR-007a).
     EmptyCwd,
     EditedFileRead(io::Error),
+    /// The transcript exists but cannot be read; mid-turn text is skipped (003 analyze decision).
+    TranscriptRead(io::Error),
 }
 
 impl Fault {
@@ -100,6 +102,7 @@ impl Fault {
                 | Self::Ledger(_)
                 | Self::TrailRead(_)
                 | Self::EditedFileRead(_)
+                | Self::TranscriptRead(_)
                 | Self::EmptyCwd
         )
     }
@@ -113,6 +116,7 @@ impl Fault {
             Self::Ledger(_) => format!("could not save the ledger during {event}"),
             Self::TrailRead(_) => format!("could not read the trail during {event}"),
             Self::EditedFileRead(_) => format!("could not read the edited file during {event}"),
+            Self::TranscriptRead(_) => format!("could not read the transcript during {event}"),
             Self::EmptyCwd => format!("recorded {event} without its folder"),
             _ => format!("could not record {event}"),
         }
@@ -138,6 +142,7 @@ impl Fault {
             Self::TrailRead(_) => "trail not readable".into(),
             Self::EmptyCwd => "payload has an empty cwd".into(),
             Self::EditedFileRead(_) => "edited file not readable".into(),
+            Self::TranscriptRead(_) => "transcript not readable".into(),
         }
     }
 
@@ -150,7 +155,8 @@ impl Fault {
             | Self::SnapshotWrite(e)
             | Self::Ledger(e)
             | Self::TrailRead(e)
-            | Self::EditedFileRead(e) => e.to_string(),
+            | Self::EditedFileRead(e)
+            | Self::TranscriptRead(e) => e.to_string(),
             Self::SnapshotRead(message) => message.clone(),
             Self::Malformed(e) => format!("line {}, column {}", e.line(), e.column()),
             Self::Clock(e) => e.to_string(),
@@ -447,21 +453,10 @@ fn guard(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     }
     let data = ctx.data.clone().ok_or(Fault::NoDataDir)?;
     let trail_dir = data.join("trail");
-    let entries: Vec<serde_json::Value> = match crate::show::session(&trail_dir, session) {
-        Some(s) => {
-            for file in &s.files {
-                // A file another hook just rotated away is gone, not unreadable.
-                match std::fs::File::open(file) {
-                    Err(e) if e.kind() != io::ErrorKind::NotFound => {
-                        return Err(Fault::TrailRead(e));
-                    }
-                    _ => {}
-                }
-            }
-            s.read().0.into_iter().map(|(_, v)| v).collect()
-        }
-        None => Vec::new(),
-    };
+    if let Some(e) = unreadable_trail(&trail_dir, session) {
+        return Err(Fault::TrailRead(e));
+    }
+    let entries = state::session_entries(&trail_dir, session);
     let mut redactions = 0;
     // Stored exactly as `tool` stores `edit.path`, so the two compare equal.
     let path = redacted_path(raw_path, &mut redactions);
@@ -516,6 +511,19 @@ fn guard(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
         .map_err(Fault::Write)
 }
 
+/// The error of the first trail file of `session` that exists but cannot be opened. A file
+/// another hook just rotated away is gone, not unreadable.
+fn unreadable_trail(trail_dir: &Path, session: &str) -> Option<io::Error> {
+    crate::show::session(trail_dir, session)?
+        .files
+        .iter()
+        .find_map(|f| {
+            std::fs::File::open(f)
+                .err()
+                .filter(|e| e.kind() != io::ErrorKind::NotFound)
+        })
+}
+
 /// Feature 003: records detected decisions and regenerates NOW.md. A failure is shown and
 /// logged; the trail entry is already written.
 fn update_ledger(
@@ -543,6 +551,13 @@ fn update_ledger(
     if event == Event::Stop {
         // Text between tool calls this turn, redacted like everything else that is stored.
         if let Some(path) = &p.transcript_path {
+            // A missing transcript is normal; one that exists but cannot be read is a fault
+            // (003 analyze decision).
+            if let Err(e) = std::fs::File::open(path)
+                && e.kind() != io::ErrorKind::NotFound
+            {
+                ctx.fault(event.trail_name(), &Fault::TranscriptRead(e));
+            }
             for text in transcript::mid_turn_texts(Path::new(path)) {
                 add(&redact::redact(&text).text, "assistant");
             }
@@ -556,6 +571,11 @@ fn update_ledger(
         && let Err(e) = led.record(&found)
     {
         ctx.fault(name, &Fault::Ledger(e));
+        return;
+    }
+    // NOW.md from part of the trail would be wrong without saying so (003 analyze decision).
+    if let Some(e) = unreadable_trail(trail_dir, &entry.session) {
+        ctx.fault(name, &Fault::TrailRead(e));
         return;
     }
     let input = NowInput::from_trail(trail_dir, &entry.session, entry.ts.clone());
@@ -663,15 +683,9 @@ fn save_snapshot(
     // (spec edge case, audit decisions).
     // A trail file that exists but cannot be read would leave the items partial: report it and
     // keep the snapshot as it is (analyze decision). A file just rotated away is not a fault.
-    if let Some(s) = crate::show::session(trail_dir, session) {
-        for file in &s.files {
-            if let Err(e) = std::fs::File::open(file)
-                && e.kind() != io::ErrorKind::NotFound
-            {
-                ctx.fault(Event::PreCompact.trail_name(), &Fault::TrailRead(e));
-                return;
-            }
-        }
+    if let Some(e) = unreadable_trail(trail_dir, session) {
+        ctx.fault(Event::PreCompact.trail_name(), &Fault::TrailRead(e));
+        return;
     }
     let items = state::from_entries(&state::session_entries(trail_dir, session));
     // After an entry fault, no items may mean an unreadable trail: keep the snapshot as it is
