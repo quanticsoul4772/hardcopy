@@ -185,5 +185,5 @@ committed on its own before its fix.
 - [x] B015 Header room for a 128-character session id
 - [x] B016 Rejection cues only in the choice clause; a leading Because/Since clause is the reason
 - [x] B017 PreCompact skips the write when the existing snapshot is unreadable but not corrupt
-- [ ] B018 Purge skips a `.tmp` snapshot file younger than 30 seconds
+- [x] B018 Purge skips a `.tmp` snapshot file younger than 30 seconds
 - [ ] B013 Full gate, independent review, `/speckit-analyze`, live check in `D:\Projects\kurodyne\hc-live`

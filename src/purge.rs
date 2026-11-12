@@ -63,7 +63,8 @@ pub fn purge(dir: &Path, scope: &Scope) -> Report {
         }
         drop(held);
     }
-    for path in snapshots(dir, scope) {
+    // A temporary snapshot younger than STALE belongs to a write in progress (analyze decision).
+    for path in snapshots(dir, scope).into_iter().filter(|p| !fresh_tmp(p)) {
         remove(&mut report, path);
     }
     // `--all` deletes everything Hardcopy wrote under the data folder, the error log included
@@ -165,6 +166,15 @@ fn all_ids(dir: &Path) -> Vec<String> {
     ids.sort();
     ids.dedup();
     ids
+}
+
+/// A `.tmp` file modified less than [`STALE`] ago.
+fn fresh_tmp(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|x| x.eq_ignore_ascii_case("tmp"))
+        && std::fs::metadata(path)
+            .and_then(|m| m.modified())
+            .is_ok_and(|t| t.elapsed().unwrap_or_default() <= STALE)
 }
 
 fn deletable(dir: &Path, id: &str) -> Vec<PathBuf> {
