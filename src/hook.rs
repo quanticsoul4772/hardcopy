@@ -654,13 +654,17 @@ fn edit(p: &Payload, redactions: &mut usize) -> Result<Option<Edit>, Fault> {
         required(input.file_path.as_ref(), "tool_input.file_path")?,
         redactions,
     );
-    let lines = |s: Option<&String>| s.map(|t| fingerprint::lines(t)).unwrap_or_default();
+    // A missing text field is a malformed payload, never an empty edit (constitution II).
+    let lines = |s: Option<&String>, name| required(s, name).map(|t| fingerprint::lines(t));
     let (removed, added) = match tool.as_str() {
         "Edit" => (
-            lines(input.old_string.as_ref()),
-            lines(input.new_string.as_ref()),
+            lines(input.old_string.as_ref(), "tool_input.old_string")?,
+            lines(input.new_string.as_ref(), "tool_input.new_string")?,
         ),
-        "Write" => (Vec::new(), lines(input.content.as_ref())),
+        "Write" => (
+            Vec::new(),
+            lines(input.content.as_ref(), "tool_input.content")?,
+        ),
         _ => return Ok(None), // the matcher sends only Edit and Write
     };
     Ok(Some(Edit {

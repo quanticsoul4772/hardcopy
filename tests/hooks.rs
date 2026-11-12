@@ -638,3 +638,31 @@ fn fault_messages_and_the_error_log_hold_no_payload_text_or_secrets() {
         );
     }
 }
+
+#[test]
+fn an_edit_or_write_missing_its_text_field_is_a_fault_and_records_no_edit() {
+    for (name, field) in [
+        ("tool-edit", "old_string"),
+        ("tool-edit", "new_string"),
+        ("tool-write", "content"),
+    ] {
+        let home = sandbox();
+        let mut payload = fixture_json(name);
+        payload["tool_input"]
+            .as_object_mut()
+            .expect("tool_input")
+            .remove(field);
+        let out = run(&home, "tool", payload.to_string().as_bytes());
+        let msg = system_message(&out, &home, "tool");
+        assert!(
+            msg.contains(&format!("payload has no tool_input.{field}")),
+            "{name} {field}: {msg}"
+        );
+        let trail = trail_dir(&home).join(format!("{}.jsonl", session_of(&payload)));
+        let recorded = std::fs::read_to_string(trail).unwrap_or_default();
+        assert!(
+            !recorded.contains(r#""event":"tool""#),
+            "{name} {field}: {recorded}"
+        );
+    }
+}
