@@ -23,9 +23,9 @@ A session id given to `show` or `purge --session` must be 1 to 128 characters of
 | `hardcopy show` | Lists the sessions whose first entry's directory is the current directory: id, start time, entry count including rotated files. | 0 |
 | `hardcopy show <session-id>` | Reads rotated files oldest first, then the active file. One line per entry: local time, event, and a summary (text up to 80 characters for prompt and stop; path with removed and added counts for tool; source for session_start; trigger for pre_compact; trigger and up to 80 characters of summary for post_compact; since, until, faults and cut_off for gap). Reports how many invalid lines were skipped. | 0; 1 unknown session |
 | `hardcopy show <session-id> --json` | Prints the raw entries, one JSON object per line. | 0; 1 unknown session |
-| `hardcopy purge --session <id>` | Deletes that session's active and rotated trail files, its lock file if no process holds it, and its in-progress markers older than 30 seconds. | 0; 1 a file could not be deleted |
+| `hardcopy purge --session <id>` | Deletes that session's active and rotated trail files, its lock file if no process holds it, and its in-progress markers older than 30 seconds. | 0; 1 no trail for that id (nothing deleted) or a file could not be deleted |
 | `hardcopy purge --dir <path>` | The same for every session whose normalized working directory equals the normalized `<path>`; subdirectories are not included. | 0; 1 a file could not be deleted |
-| `hardcopy purge --all` | The same for every session. | 0; 1 a file could not be deleted |
+| `hardcopy purge --all` | The same for every session, plus every snapshot and `~/.hardcopy/errors.log`; prints that repository ledgers are not touched. | 0; 1 a file could not be deleted |
 | `hardcopy purge` | Deletes nothing; prints that a scope is required. | 2 |
 
 These codes apply only to user commands. Hook subcommands always exit 0 (constitution II); exit

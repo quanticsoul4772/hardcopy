@@ -441,6 +441,27 @@ mod show_and_purge {
     }
 
     #[test]
+    fn purge_all_also_deletes_the_error_log_and_says_ledgers_stay() {
+        let (home, work) = recorded();
+        let log = home.join(".hardcopy").join("errors.log");
+        std::fs::write(&log, "{\"kind\":\"x\"}\n").expect("log");
+        let out = hc(&home, &work, &["purge", "--all"]);
+        assert_eq!(out.status.code(), Some(0));
+        assert!(!log.exists(), "errors.log is still there");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(stdout.contains("ledger"), "{stdout}");
+    }
+
+    #[test]
+    fn purge_of_an_unknown_session_exits_1_and_deletes_nothing() {
+        let (home, work) = recorded();
+        let before = files(&home);
+        let out = hc(&home, &work, &["purge", "--session", "nosuchsession"]);
+        assert_eq!(out.status.code(), Some(1));
+        assert_eq!(files(&home), before);
+    }
+
+    #[test]
     fn a_file_that_cannot_be_deleted_is_named_and_the_rest_are_deleted() {
         use std::os::windows::fs::OpenOptionsExt;
         let (home, work) = recorded();

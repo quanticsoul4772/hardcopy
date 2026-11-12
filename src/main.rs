@@ -211,6 +211,13 @@ fn purge_command(scope: &Scope) -> ExitCode {
     let Some(dir) = trail_dir() else {
         return ExitCode::FAILURE;
     };
+    if let Scope::Session(id) = scope
+        && show::session(&dir, id).is_none()
+    {
+        eprintln!("hardcopy: no trail for session {id}; nothing was deleted");
+        return ExitCode::FAILURE;
+    }
+    let all = matches!(scope, Scope::All);
     let scope = match scope {
         Scope::Session(id) => purge::Scope::Session(id),
         Scope::Dir(path) => purge::Scope::Dir(path),
@@ -222,6 +229,9 @@ fn purge_command(scope: &Scope) -> ExitCode {
     }
     let s = if report.deleted == 1 { "" } else { "s" };
     println!("Deleted {} file{s}.", report.deleted);
+    if all {
+        println!("Repository ledgers (<repo>/.hardcopy) are not touched.");
+    }
     if report.failed.is_empty() {
         ExitCode::SUCCESS
     } else {
