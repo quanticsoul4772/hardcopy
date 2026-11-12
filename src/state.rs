@@ -821,6 +821,20 @@ mod tests {
     }
 
     #[test]
+    fn a_list_marker_does_not_hide_the_reason_or_the_rejection() {
+        let items = from_entries(&[reply(
+            "t1",
+            "Plan:\n- Because warp is slow, we chose axum, not warp.\n- We chose serde because it is fast.",
+        )]);
+        let rejected = of(&items, Kind::Rejected);
+        assert_eq!(rejected.len(), 1, "{items:?}");
+        assert_eq!(rejected[0].reason.as_deref(), Some("warp is slow"));
+        let chosen = of(&items, Kind::Chosen);
+        assert_eq!(chosen.len(), 1, "{items:?}");
+        assert_eq!(chosen[0].reason.as_deref(), Some("it is fast"));
+    }
+
+    #[test]
     fn rejected_options_and_reasons() {
         let items = from_entries(&[prompt(
             "t1",
