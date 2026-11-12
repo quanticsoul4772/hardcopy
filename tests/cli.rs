@@ -1166,6 +1166,18 @@ mod doctor_and_uninstall {
         assert!(r.text().contains("run hardcopy install"), "{}", r.text());
     }
 
+    /// Spec 001 FR-001 and FR-013 (analyze 2026-11-12): a user file that starts with a
+    /// byte-order mark is judged like any other, so a missing hooks block is a problem.
+    #[test]
+    fn a_byte_order_mark_user_file_without_the_block_is_a_problem() {
+        let dir = sandbox();
+        let i = inputs(&dir);
+        std::fs::write(&i.user, "\u{feff}{\"model\": \"x\"}").expect("write");
+        let r = doctor::check(&i);
+        assert!(r.has_problems(), "{}", r.text());
+        assert!(r.text().contains("missing or not current"), "{}", r.text());
+    }
+
     /// Spec 001 FR-013 (analyze 2026-11-12): a duplicate key, a non-object root or `hooks`, a
     /// non-array event or a non-UTF-8 file is a problem in every layer, whatever the plugin state.
     #[test]
