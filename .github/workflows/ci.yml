@@ -6,6 +6,17 @@ on:
   pull_request:
 
 jobs:
+  # The unsupported targets must still link: a Windows-only call fails here before a release
+  # does (spec 005 audit).
+  linux-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: "1.97"
+      - name: Build
+        run: cargo build --locked
   gate:
     runs-on: windows-latest
     steps:

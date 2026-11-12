@@ -113,6 +113,13 @@ decided by the owner.
   `install-check.ps1` runs `/hardcopy:now` and `/hardcopy:handoff` (phase with quotes, `$(` and a
   leading `/`), and the install-matrix job runs on the branch by manual dispatch before the PR
   merges; the Git Bash-present half runs on the owner's machine (88 vs 22).
+- The live check (2026-11-12) found the release build fails to link on the unsupported targets:
+  doctor's registry read (from the 001 repair) was not limited to Windows. The registry code is
+  now Windows only; elsewhere the policy sources read as absent. A CI job on Ubuntu runs
+  `cargo build --locked` on every pull request so a Windows-only call fails before a release
+  (92 vs 74; the CI check corrected from `cargo check`, which does not link, 92 vs 15).
+- The quickstart's skill lines carry `--allowedTools 'Bash,PowerShell'`, and it states that
+  Claude Code picks its shell tool per command (93 vs 55).
 - Process record: the tests for the `CLAUDE_CODE_PLUGIN_CACHE_DIR` lookup, the non-Unicode phase,
   the skill's `MSYS2_ENV_CONV_EXCL` and the skills' shell forms were written after their code,
   and those behaviors were built before the owner decided them. Each test was then shown to

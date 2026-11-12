@@ -29,8 +29,8 @@ claude plugin install hardcopy@hardcopy
 Set-Location "$root\work"; git init -q
 claude -p "Never add new dependencies. Reply ok." --model haiku
 Get-ChildItem "$root\.hardcopy\trail"; Get-Content .hardcopy\NOW.md
-claude -p "/hardcopy:now" --model haiku
-'/hardcopy:handoff it''s "done" $(whoami) /api' | claude -p --model haiku
+claude -p "/hardcopy:now" --model haiku --allowedTools 'Bash,PowerShell'
+'/hardcopy:handoff it''s "done" $(whoami) /api' | claude -p --model haiku --allowedTools 'Bash,PowerShell'
 Get-Content .hardcopy\NOW.md
 ```
 
@@ -38,11 +38,13 @@ The handoff prompt goes through stdin: Windows PowerShell 5.1 would drop its dou
 argument to `claude`. Expected: `/hardcopy:now` prints NOW.md; after the handoff, NOW.md's phase
 reads exactly `it's "done" $(whoami) /api`, with nothing expanded, run or rewritten.
 
-Without Git Bash, Claude Code runs the skills through its PowerShell tool. That half runs in CI,
-not here (renaming `C:\Program Files\Git` would break a running Claude Code session): the
-plugin cell of `scripts/install-check.ps1` runs both commands and checks the phase, and the
-release workflow's install-matrix job runs it with Git renamed away (manual dispatch on the
-branch before merging; spec audit).
+Headless runs need `--allowedTools` for the skills' commands. Claude Code picks its shell tool
+per command: with Git Bash present it still chose PowerShell for most skill commands in the live
+check (2026-11-12), so both forms are exercised on either machine. Without Git Bash only the
+PowerShell tool exists; that case runs in CI, not here (renaming `C:\Program Files\Git` would
+break a running Claude Code session): the plugin cell of `scripts/install-check.ps1` runs both
+commands and checks the phase, and the release workflow's install-matrix job runs it with Git
+renamed away (manual dispatch on the branch before merging; spec audit).
 
 ## Scoop and archive install (User Story 3)
 

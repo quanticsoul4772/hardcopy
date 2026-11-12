@@ -483,25 +483,41 @@ pub fn project_dir(start: &Path) -> PathBuf {
 
 /// The `Settings` value under a policy key: `Ok(None)` when absent, `Err` when it cannot be
 /// read.
+#[cfg(windows)]
 fn reg_settings(key: &str) -> Result<Option<String>, String> {
     reg_string(key, "Settings")
 }
 
+/// Outside Windows there is no registry, so no policy value exists (the unsupported targets
+/// must still link; spec 005 audit).
+#[cfg(not(windows))]
+#[allow(clippy::unnecessary_wraps)]
+const fn reg_settings(_key: &str) -> Result<Option<String>, String> {
+    Ok(None)
+}
+
+#[cfg(windows)]
 windows_link::link!("advapi32.dll" "system" fn RegGetValueW(hkey: isize, subkey: *const u16, value: *const u16, flags: u32, kind: *mut u32, data: *mut core::ffi::c_void, size: *mut u32) -> i32);
 
 // The predefined handles are these 32-bit values sign-extended, as winreg.h defines them.
+#[cfg(windows)]
 const HKEY_CURRENT_USER: isize = 0x8000_0001_u32.cast_signed() as isize;
+#[cfg(windows)]
 const HKEY_LOCAL_MACHINE: isize = 0x8000_0002_u32.cast_signed() as isize;
 /// `RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ`.
+#[cfg(windows)]
 const STRING_TYPES: u32 = 0x0000_0002 | 0x0000_0004;
+#[cfg(windows)]
 const ERROR_FILE_NOT_FOUND: i32 = 2;
 
+#[cfg(windows)]
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
 /// A string value through the Windows registry API (spec FR-013): `Ok(None)` when the key or
 /// value is absent, detected by error code so it works in any Windows language.
+#[cfg(windows)]
 fn reg_string(key: &str, value: &str) -> Result<Option<String>, String> {
     let (root, subkey) = if let Some(rest) = key.strip_prefix(r"HKLM\") {
         (HKEY_LOCAL_MACHINE, rest)
@@ -598,6 +614,7 @@ mod tests {
         assert_eq!(project_dir(&sub), top);
     }
 
+    #[cfg(windows)]
     #[test]
     fn reads_a_string_value_through_the_registry_api() {
         let name = reg_string(
@@ -608,6 +625,7 @@ mod tests {
         assert!(name.is_some_and(|n| n.starts_with("Windows")));
     }
 
+    #[cfg(windows)]
     #[test]
     fn an_absent_key_or_value_is_none_in_any_language() {
         assert_eq!(
