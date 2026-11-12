@@ -669,16 +669,23 @@ pub fn render_now(input: &NowInput, entries: &[Entry], handoff: Option<&Handoff>
         tail.extend([String::new(), format!("## Handoff ({})", local(&h.at))]);
         tail.extend(h.block.lines().map(str::to_string));
     }
-    // Two section headings with their blank lines take four lines.
-    let room = MAX_NOW_LINES.saturating_sub(fixed.len() + 4 + tail.len().min(MAX_NOW_LINES / 3));
+    // Two section headings with their blank lines take four lines, plus a "- none" line for each
+    // empty section.
+    let nones = usize::from(constraints.is_empty()) + usize::from(files.is_empty());
+    let room =
+        MAX_NOW_LINES.saturating_sub(fixed.len() + 4 + nones + tail.len().min(MAX_NOW_LINES / 3));
     let c = constraints
         .len()
         .min(room / 2)
         .max(room.saturating_sub(files.len()).min(constraints.len()));
     let f = files.len().min(room.saturating_sub(c));
+    // An empty section says so, as the handoff block does (spec audit).
+    let none = |v: &[String]| v.is_empty().then(|| "- none".to_string());
     fixed.extend([String::new(), "## Constraints in force".to_string()]);
+    fixed.extend(none(&constraints));
     fixed.extend(constraints.into_iter().take(c));
     fixed.extend([String::new(), "## In flight".to_string()]);
+    fixed.extend(none(&files));
     fixed.extend(files.into_iter().take(f));
     let left = MAX_NOW_LINES.saturating_sub(fixed.len());
     fixed.extend(tail.into_iter().take(left));
@@ -1022,6 +1029,14 @@ mod tests {
             std::fs::read_to_string(root.join(".hardcopy").join("NOW.md")).expect("file"),
             text
         );
+    }
+
+    #[test]
+    fn empty_now_md_sections_say_none() {
+        let (_, ledger) = repo();
+        let text = ledger.write_now(&NowInput::default()).expect("now");
+        assert!(text.contains("## Constraints in force\n- none\n"), "{text}");
+        assert!(text.contains("## In flight\n- none\n"), "{text}");
     }
 
     #[test]

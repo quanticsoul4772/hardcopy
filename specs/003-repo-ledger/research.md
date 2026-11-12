@@ -40,7 +40,9 @@ names, flag, version, number with a unit or beside "port"; not a bare number or 
 text); hedges are FR-003's five (no "could", "i think"); "replace X with" and "drop X" need their
 object; the reason is the earliest "because", "since" or "so that" clause, and "since" before a
 number is a time; scope holds paths and identifiers only; only a ratified entry supersedes, and a
-superseded decision stated again supersedes its replacement.
+superseded decision stated again supersedes its replacement. After the live check: two commitment
+phrases corroborate only within one sentence (the brief is amended), and in assistant text a
+sentence naming a ledger id is skipped and double-quoted text is set aside before judging.
 
 **Rationale**: the corroboration rule and suppressors come from code-decisions' recorded design
 (its 2026-03-20 fix after "let's go with lunch" false positives); negative constraints and hedges

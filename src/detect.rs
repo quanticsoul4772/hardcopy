@@ -299,30 +299,69 @@ pub fn sentences(text: &str) -> Vec<String> {
     crate::state::sentences(text)
 }
 
-/// Every decision and constraint in `text`, one per sentence, in order.
+/// Every decision and constraint in a user's `text`, one per sentence, in order.
 #[must_use]
 pub fn detect(text: &str) -> Vec<Detected> {
+    detect_in(text, false)
+}
+
+/// Every decision and constraint in the assistant's `text`.
+///
+/// An echo is not a decision: a sentence that mentions a ledger id is skipped, and
+/// double-quoted text is set aside before a sentence is judged, so a quoted commitment phrase
+/// does not count (spec audit).
+#[must_use]
+pub fn detect_reply(text: &str) -> Vec<Detected> {
+    detect_in(text, true)
+}
+
+fn detect_in(text: &str, reply: bool) -> Vec<Detected> {
     // Whole lines, before sentence splitting separates the id from its sentence.
     let text: String = text
         .lines()
         .filter(|l| !is_ledger_line(l))
         .collect::<Vec<_>>()
         .join("\n");
-    let sentences = crate::state::sentences(&text);
-    // Two different commitment phrases anywhere in the message corroborate each other (FR-001).
-    let mut seen: Vec<&str> = Vec::new();
-    for s in &sentences {
-        for p in phrases_in(&fold(s)) {
-            if !seen.contains(&p) {
-                seen.push(p);
+    // Two commitment phrases corroborate each other only within one sentence (spec audit).
+    crate::state::sentences(&text)
+        .iter()
+        .filter(|s| !(reply && mentions_ledger_id(s)))
+        .filter_map(|s| {
+            if reply {
+                let judged = without_double_quotes(s);
+                judge(&judged).map(|mut d| {
+                    d.text = crate::state::cap(s);
+                    d
+                })
+            } else {
+                judge(s)
             }
+        })
+        .collect()
+}
+
+/// Whether `s` names a ledger id such as `D-014`.
+fn mentions_ledger_id(s: &str) -> bool {
+    s.match_indices("D-").any(|(i, _)| {
+        let digits = s[i + 2..].chars().take_while(char::is_ascii_digit).count();
+        let before = s[..i].chars().next_back();
+        digits >= 3 && !before.is_some_and(char::is_alphanumeric)
+    })
+}
+
+/// `s` with double-quoted spans removed.
+fn without_double_quotes(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut inside = false;
+    for c in s.chars() {
+        if matches!(c, '"' | '\u{201c}' | '\u{201d}') {
+            inside = !inside;
+            out.push(' ');
+        } else if !inside {
+            out.push(c);
         }
     }
-    let corroborated = seen.len() >= 2;
-    sentences
-        .iter()
-        .filter_map(|s| judge(s, corroborated))
-        .collect()
+    out
 }
 
 /// The commitment phrases in a lowercased sentence, counting "use ... instead of" as one.
@@ -342,7 +381,7 @@ fn phrases_in(lower: &str) -> Vec<&'static str> {
     found
 }
 
-fn judge(sentence: &str, corroborated: bool) -> Option<Detected> {
+fn judge(sentence: &str) -> Option<Detected> {
     if sentence.trim_end().ends_with('?') {
         return None;
     }
@@ -352,7 +391,7 @@ fn judge(sentence: &str, corroborated: bool) -> Option<Detected> {
     }
     let (has_signal, scope) = signals(sentence);
     let phrases = phrases_in(&lower).len();
-    let kind = if phrases >= 2 || (phrases >= 1 && (corroborated || has_signal)) {
+    let kind = if phrases >= 2 || (phrases >= 1 && has_signal) {
         Kind::Decision
     } else if is_constraint(&lower) {
         Kind::Constraint
@@ -688,13 +727,38 @@ mod tests {
     }
 
     #[test]
-    fn two_phrases_in_one_message_corroborate_each_other_across_sentences() {
-        let all = detect("We decided on the plan. Let's go with the cheaper host for storage.");
-        assert_eq!(all.len(), 2, "both sentences hold a phrase: {all:?}");
-        assert!(all.iter().any(|d| d.text.contains("cheaper host")));
+    fn two_phrases_corroborate_only_within_one_sentence() {
+        // Spec audit: separate sentences no longer corroborate each other.
+        assert!(
+            detect("Let's go with option 2. Let's go with tacos at 12.").is_empty(),
+            "unrelated sentences in one message"
+        );
+        let one = detect("We decided we'll go with the cheaper host for storage.");
+        assert_eq!(one.len(), 1, "two phrases in one sentence: {one:?}");
         assert!(
             detect("Let's go with the cheaper host for storage.").is_empty(),
             "one phrase alone, with no signal, is not enough"
+        );
+    }
+
+    #[test]
+    fn assistant_echoes_of_quotes_and_ledger_entries_are_not_decisions() {
+        for reply in [
+            "That gives a `.hardcopy/NOW.md` that only repeats \"Let's go with option 2.\"",
+            "Recorded as a decision: **D-001, \"We'll use redis for the cache,\"** ratified.",
+            "D-003 says we'll use `tokio`.",
+        ] {
+            assert!(detect_reply(reply).is_empty(), "{reply}");
+        }
+        assert_eq!(
+            detect_reply("I'll use `tokio` for the runtime.").len(),
+            1,
+            "a real assistant commitment"
+        );
+        // The same quote in a user prompt is still judged as written.
+        assert_eq!(
+            detect("Recorded: we'll use \"redis\" with `serde`.").len(),
+            1
         );
     }
 

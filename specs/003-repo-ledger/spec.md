@@ -48,6 +48,12 @@ them. Each was scored with Parallax and decided by the owner.
   created; the reason is the earliest "because", "since" or "so that" clause, and "since" before
   a date or number is not a reason; "already recorded" names the existing entry's id (88 vs 54).
 
+- After the live check: in assistant text, a sentence that mentions a ledger id is skipped and
+  double-quoted text is set aside before judging, so an echo of the user or of the ledger is not
+  a decision (88 vs 42); two commitment phrases corroborate each other only within one sentence,
+  and the brief is amended (82 vs 48); NOW.md's empty sections say "- none", as the handoff block
+  does (asked without a Parallax score).
+
 #### Decided behaviors
 
 - "We'll use ... instead of" counts as two different commitment phrases, so it needs no signal.
@@ -143,7 +149,7 @@ A solo developer's ledger does not show up in `git status`; a team that wants to
 
 ### Functional Requirements
 
-- **FR-001**: Hardcopy MUST detect decisions in user prompts, final assistant messages, and assistant text written between tool calls in the turn just ended, using the corroborated rule from the brief: a commitment phrase together with a technical signal (inline code, file path, snake_case or CamelCase identifier, dotted name, known tool or library name, flag, version or number with a unit; a bare number or plain quoted text alone is not a signal, Clarifications, spec audit), or two different commitment phrases in the same message (brief section 3; docs/research/report-2026-11-10.md).
+- **FR-001**: Hardcopy MUST detect decisions in user prompts, final assistant messages, and assistant text written between tool calls in the turn just ended, using the corroborated rule from the brief: a commitment phrase together with a technical signal (inline code, file path, snake_case or CamelCase identifier, dotted name, known tool or library name, flag, version or number with a unit; a bare number or plain quoted text alone is not a signal, Clarifications, spec audit), or two different commitment phrases in the same sentence (brief section 3, amended; docs/research/report-2026-11-10.md; Clarifications, spec audit). In assistant text, a sentence that mentions a ledger id is skipped and double-quoted text is set aside before judging, so an echo is not a decision.
 - **FR-002**: Constraints MUST be recorded even without a technical signal when the sentence, after leading markdown and a bold label, opens with "never", "don't", "do not", "always" or "no new", or contains "must" (brief section 3; Clarifications). Narrative uses such as "it was never pushed" are not constraints.
 - **FR-003**: A detected decision or constraint containing a hedge ("maybe", "might", "not sure", "perhaps", "probably") MUST be recorded with status proposed; others are ratified. These five are the only hedges (Clarifications, spec audit).
 - **FR-004**: Decisions MUST be captured only from the user's prompts and the assistant's own text, never from tool output (constitution VI), and only after redaction.
