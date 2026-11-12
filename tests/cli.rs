@@ -1732,20 +1732,27 @@ mod ledger_commands {
 
     /// Records a Write by session `session` in folder `cwd` through the `tool` hook.
     fn wrote(home: &Path, session: &str, cwd: &Path, file: &str) {
+        hook(
+            home,
+            "tool",
+            &serde_json::json!({
+                "session_id": session, "cwd": cwd.display().to_string(),
+                "hook_event_name": "PostToolUse", "tool_name": "Write",
+                "tool_input": {"file_path": cwd.join(file).display().to_string(), "content": "x"}
+            }),
+        );
+    }
+
+    fn hook(home: &Path, sub: &str, payload: &serde_json::Value) {
         use std::io::Write;
-        let payload = serde_json::json!({
-            "session_id": session, "cwd": cwd.display().to_string(),
-            "hook_event_name": "PostToolUse", "tool_name": "Write",
-            "tool_input": {"file_path": cwd.join(file).display().to_string(), "content": "x"}
-        });
         let mut child = Command::new(env!("CARGO_BIN_EXE_hardcopy"))
-            .arg("tool")
+            .arg(sub)
             .env("USERPROFILE", home)
             .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::null())
             .spawn()
-            .expect("tool hook");
+            .expect("hook");
         child
             .stdin
             .take()
@@ -1782,6 +1789,24 @@ mod ledger_commands {
         assert!(
             now.contains("hardcopy show s-sub"),
             "newest, in a subfolder: {now}"
+        );
+    }
+
+    #[test]
+    fn the_handoff_block_names_the_next_task_now_md_keeps() {
+        let (home, repo) = repo();
+        hook(
+            &home,
+            "prompt",
+            &serde_json::json!({"session_id": "s1", "cwd": repo.display().to_string(),
+                "hook_event_name": "UserPromptSubmit", "prompt": "Write the queue tests."}),
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        wrote(&home, "s2", &repo, "a.rs");
+        let block = out(&hc(&home, &repo, &["handoff"]));
+        assert!(
+            block.contains("Next task: Write the queue tests."),
+            "{block}"
         );
     }
 
