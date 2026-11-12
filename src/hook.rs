@@ -581,7 +581,9 @@ fn inject(
         None
     });
     let (items, when) = match snap {
-        Some(s) if s.session == feed && s.written >= last => (s.items, s.written),
+        Some(s) if s.session == feed && s.written >= last => {
+            (s.for_variant(variant).to_vec(), s.written)
+        }
         _ => (state::from_entries(&entries), last),
     };
     (!items.is_empty()).then(|| budget::render(&items, &feed, &when, variant))
@@ -618,7 +620,7 @@ fn dropped_items(
             None
         }
         Ok(Some(s)) if s.session == session => Some(
-            kept::dropped(&s.items, summary)
+            kept::dropped(&s.saved(), summary)
                 .into_iter()
                 .map(|i| Dropped {
                     kind: i.kind.name().to_string(),
@@ -650,7 +652,7 @@ fn save_snapshot(ctx: &mut Ctx, data: &Path, trail_dir: &Path, session: &str, en
     if let Err(e) = snapshot::write(&data.join("snapshot"), &entry.cwd_key, &snap) {
         ctx.fault(Event::PreCompact.trail_name(), &Fault::SnapshotWrite(e));
     }
-    let text = budget::instructions(&snap.items);
+    let text = budget::instructions(&snap.saved());
     if !text.is_empty() {
         ctx.instructions = Some(text);
     }

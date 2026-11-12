@@ -1,7 +1,7 @@
 //! The per-folder snapshot (data-model.md "Snapshot"): written atomically through a temporary
 //! file, read back for injection and the dropped-item check.
 
-use crate::budget;
+use crate::budget::{self, Variant};
 use crate::state::Item;
 use serde::{Deserialize, Serialize};
 use std::io;
@@ -17,12 +17,16 @@ pub struct Snapshot {
     pub written: String,
     pub session: String,
     pub cwd: String,
+    /// The full block's selection.
     pub items: Vec<Item>,
+    /// The compact block's selection; absent in snapshots written before it existed.
+    #[serde(default)]
+    pub compact: Vec<Item>,
 }
 
 impl Snapshot {
-    /// A snapshot holding the items within the 800-token cap; each block applies its own budget
-    /// when rendered (analyze decision).
+    /// A snapshot holding each block's own selection, so a block built from it matches one built
+    /// from the trail (analyze decision).
     #[must_use]
     pub fn new(session: &str, cwd: &str, written: &str, items: &[Item]) -> Self {
         Self {
@@ -30,8 +34,35 @@ impl Snapshot {
             written: written.to_string(),
             session: session.to_string(),
             cwd: cwd.to_string(),
-            items: budget::stored(items),
+            items: budget::select(items, Variant::Full),
+            compact: budget::select(items, Variant::Compact),
         }
+    }
+
+    /// The items `variant` renders from; an older snapshot has only the full selection.
+    #[must_use]
+    pub fn for_variant(&self, variant: Variant) -> &[Item] {
+        if variant == Variant::Compact && !self.compact.is_empty() {
+            &self.compact
+        } else {
+            &self.items
+        }
+    }
+
+    /// Every saved item, both selections without repeats: what the instruction block asks the
+    /// compactor to keep and the dropped check compares.
+    #[must_use]
+    pub fn saved(&self) -> Vec<Item> {
+        let mut out = self.items.clone();
+        for item in &self.compact {
+            if !out
+                .iter()
+                .any(|i| i.kind == item.kind && i.text == item.text)
+            {
+                out.push(item.clone());
+            }
+        }
+        out
     }
 }
 
@@ -224,6 +255,9 @@ mod tests {
             )
         };
         let snap = Snapshot::new("s1", r"c:\w", "2026-11-11T10:00:00.000Z", &all);
-        assert_eq!(render(&snap.items), render(&all));
+        assert_eq!(
+            render(snap.for_variant(crate::budget::Variant::Compact)),
+            render(&all)
+        );
     }
 }

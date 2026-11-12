@@ -21,11 +21,12 @@ fields, so items need no second redaction.
 
 - **File**: `<data>/snapshot/<cwd_key>.json`, one per normalized working folder, replaced on each
   write through `<cwd_key>.json.<pid>.tmp` and a rename.
-- **Fields**: `v` (1), `written` (RFC 3339 UTC), `session`, `cwd`, `items` (array of working-state
-  items in brief order).
-- **Cap**: the snapshot stores items chosen by the budget's rule up to the 800-token cap; each
-  block applies the 400-token target when rendered, so the compact block can show constraints the
-  full block left out (analyze 2026-11-12). A compaction with nothing to save writes an empty
+- **Fields**: `v` (1), `written` (RFC 3339 UTC), `session`, `cwd`, `items` (the full block's
+  selection, in brief order), `compact` (the compact block's selection; absent in older snapshots,
+  which then use `items`).
+- **Cap**: each list is that block's own selection under the budget below, so a block built from
+  the snapshot matches one built from the trail; the instruction block and the dropped check use
+  both lists, de-duplicated (analyze 2026-11-12). A compaction with nothing to save writes an empty
   snapshot only when the folder has none or the existing one is this session's. A snapshot that
   reads but does not parse, or has an unknown version, is set aside once as `<key>.json.corrupt`,
   by SessionStart, PostCompact or PreCompact; one that cannot be read at all stays in place and is

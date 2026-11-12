@@ -61,22 +61,11 @@ pub fn render_in(
 ///
 /// Every non-empty section keeps at least its newest item, past the target if need be but within
 /// the 800-token cap; then the rest of the room up to the target goes to newer items across
-/// sections, the oldest in each section dropped first (spec FR-011, analyze decision). Items come out in brief order.
+/// sections, the oldest in each section dropped first (spec FR-011, analyze decision). Items come
+/// out in brief order. Selecting a selection again returns it unchanged, so the snapshot stores
+/// each variant's selection and a block built from it matches one built from the trail.
 #[must_use]
 pub fn select(items: &[Item], variant: Variant) -> Vec<Item> {
-    pick(items, variant, TARGET_CHARS)
-}
-
-/// What the snapshot stores: every kind, chosen the same way up to the 800-token cap (FR-014).
-///
-/// Each variant applies its own budget when rendered, so the compact block can show constraints
-/// the full block left out (analyze decision, SC-001).
-#[must_use]
-pub fn stored(items: &[Item]) -> Vec<Item> {
-    pick(items, Variant::Full, CAP_CHARS)
-}
-
-fn pick(items: &[Item], variant: Variant, target: usize) -> Vec<Item> {
     let tz = TimeZone::UTC;
     let allowed = |k: Kind| {
         variant == Variant::Full
@@ -129,7 +118,7 @@ fn pick(items: &[Item], variant: Variant, target: usize) -> Vec<Item> {
     order.sort_by_key(|&(r, i, _)| (r, i));
     for (rank, index, item) in order {
         // A section's newest item may pass the target, up to the hard cap (spec FR-011).
-        let limit = if rank == 0 { CAP_CHARS } else { target };
+        let limit = if rank == 0 { CAP_CHARS } else { TARGET_CHARS };
         take(index, item, limit, &mut used);
     }
     let mut kept: Vec<Item> = items
@@ -482,8 +471,9 @@ mod tests {
             item(Kind::Constraint, &"c".repeat(100), Source::Prompt, "t"),
         ];
         items.push(item(Kind::File, r"c:\w\a.rs", Source::Edit, "t"));
-        let kept = stored(&items);
+        // The snapshot stores each variant's own selection (analyze decision).
         for variant in [Variant::Full, Variant::Compact] {
+            let kept = select(&items, variant);
             assert_eq!(
                 render_in(&kept, "s1", "2026-11-11T14:02:00.000Z", variant, &tz),
                 render_in(&items, "s1", "2026-11-11T14:02:00.000Z", variant, &tz),

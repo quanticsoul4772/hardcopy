@@ -81,6 +81,7 @@ test committed on its own.
   (90 vs 15; trail use confirmed 88 vs 22).
 - The snapshot stores every item within its file cap; the budget applies when each variant is
   rendered, so the compact block can show constraints the full block left out (SC-001; 88 vs 55).
+  Refined after the independent review: each block's selection is stored (below).
 - `purge --dir` removes the folder's snapshot with its `.corrupt` and `.tmp` files; `purge
   --session` removes them when that session wrote the folder's snapshot (FR-016; 82 vs 58).
 - PreCompact sets a corrupt snapshot aside as `.corrupt` with a visible fault before writing; every
@@ -100,9 +101,11 @@ test committed on its own.
 
 From the independent review of these fixes:
 
-- The snapshot stores the union of the full and compact blocks' selections, so a block built from
-  the snapshot always matches the one built from the trail; it passes 800 tokens only when the two
-  selections together do (FR-014; 88 vs 47).
+- The snapshot stores each block's own selection, `items` for the full block and `compact` for the
+  compact block, so a block built from the snapshot always matches the one built from the trail;
+  the instruction block and the dropped check use both lists, de-duplicated; an older snapshot
+  without `compact` falls back to `items` (FR-014; 92 vs 45, replacing an earlier union choice that
+  was presented as always matching but does not).
 - The budget reserves header room for the longest valid session id, 128 characters, so the next
   task is always kept; every rejection cue ("not", "rather than", "instead of") counts only in the
   choice clause, and a leading "Because …," or "Since …," clause is the reason (92 vs 45).
@@ -210,7 +213,7 @@ After compaction, Hardcopy compares the compactor's summary with the snapshot an
 - **FR-011**: The injected block MUST target 400 tokens and MUST NOT exceed 800 tokens; when content exceeds the target, every non-empty section keeps at least its newest item, past the target if need be but within the 800-token cap, the oldest items in each section are dropped first, and the pointer line and next task are kept (brief section 4; Clarifications, spec audit). The block MUST also stay under Claude Code's 10,000-character limit for injected text.
 - **FR-012**: On source `compact` the block MUST be the shorter variant the brief names: the pointer line, constraints with exact values, chosen versus rejected options, and the next task only. In-flight files and failed attempts are left out, on the unverified expectation that the compactor's summary keeps them (Clarifications).
 - **FR-013**: After compaction, Hardcopy MUST compare the compactor's summary with the snapshot and record in the trail, with the post-compaction entry, each saved constraint, decision and in-flight file the summary did not keep, the same items FR-007 asks it to keep. An item is kept when every exact value in it appears in the summary: numbers with units, quoted text, file paths, identifiers and flags. An item with no exact values is kept when most of its significant words appear. A file is kept when its whole path appears in the summary in either separator form, ignoring case; a longer path that contains it, such as `a.rs.bak`, does not count (Clarifications, spec audit, analyze 2026-11-12).
-- **FR-014**: The snapshot MUST be capped at 800 tokens, holding the items chosen as FR-011 chooses them up to that cap; each block applies its own budget when rendered (analyze 2026-11-12). It MUST be written only to the snapshot location listed in the README's "What it writes" section (constitution IV).
+- **FR-014**: The snapshot MUST hold the full block's and the compact block's selections (FR-011, FR-012), each within 800 tokens, so each block renders from its own (analyze 2026-11-12). It MUST be written only to the snapshot location listed in the README's "What it writes" section (constitution IV).
 - **FR-015**: Every hook in this feature MUST exit 0, never block a compaction, a prompt or a session start, and show and log its own faults as in feature 001 (constitution II).
 - **FR-016**: `hardcopy show` MUST display dropped items recorded after a compaction, and `hardcopy purge` MUST delete a folder's snapshot along with the sessions it removes for that folder, with the snapshot's `.corrupt` and `.tmp` copies: `--dir` for that folder, `--session` for each folder whose snapshot that session wrote (analyze 2026-11-12).
 
