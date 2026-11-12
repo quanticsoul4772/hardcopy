@@ -782,3 +782,20 @@ fn source_matches_in_any_case_and_other_adds_no_redaction_count() {
         "{entry}"
     );
 }
+
+/// Spec 001 (analyze 2026-11-12): injection uses the same lowercased source as the trail, so a
+/// documented value in another case still brings back the working state.
+#[test]
+fn a_capitalized_resume_still_injects_the_working_state() {
+    let home = sandbox();
+    let cwd = home.join("work");
+    std::fs::create_dir_all(&cwd).expect("work");
+    let prompt = serde_json::json!({"session_id": "cap", "cwd": cwd.display().to_string(),
+        "hook_event_name": "UserPromptSubmit", "prompt": "Never use unsafe code."});
+    run(&home, "prompt", prompt.to_string().as_bytes());
+    let resume = serde_json::json!({"session_id": "cap", "cwd": cwd.display().to_string(),
+        "hook_event_name": "SessionStart", "source": "Resume"});
+    let out = run(&home, "session-start", resume.to_string().as_bytes());
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("unsafe"), "{text}");
+}
