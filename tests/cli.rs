@@ -1193,14 +1193,21 @@ mod doctor_and_uninstall {
         ];
         let plug = br#""enabledPlugins": {"hardcopy@hardcopy": true},"#;
         for (name, bytes) in cases {
-            for layer in ["user", "project", "managed"] {
+            for layer in ["user", "project", "local", "managed", "drop-in"] {
                 let dir = sandbox();
                 let i = inputs(&dir);
                 with_plugins(&i, false, serde_json::json!({"hardcopy@hardcopy": true}));
                 let (path, fill): (PathBuf, &[u8]) = match layer {
                     "user" => (i.user.clone(), plug),
                     "project" => (i.project.join(".claude").join("settings.json"), b""),
-                    _ => (i.managed_dir.join("managed-settings.json"), b""),
+                    "local" => (i.project.join(".claude").join("settings.local.json"), b""),
+                    "managed" => (i.managed_dir.join("managed-settings.json"), b""),
+                    _ => (
+                        i.managed_dir
+                            .join("managed-settings.d")
+                            .join("10-team.json"),
+                        b"",
+                    ),
                 };
                 let mut content = Vec::new();
                 for (k, part) in bytes.split(|&b| b == b'P').enumerate() {
