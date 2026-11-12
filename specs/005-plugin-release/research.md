@@ -100,9 +100,11 @@ constraint again ("- Never add new dependencies. (D-001)" became D-002, then D-0
 command prompt became the next task. Lines ending in a ledger id are now skipped by the detector,
 and prompts starting with `/` are not taken as the next task; the rerun recorded one constraint.
 
-Windows PowerShell 5.1 started from PowerShell 7 inherits PowerShell 7's module path, so
-`Get-FileHash` and `Expand-Archive` fail to load there; the scripts use .NET for hashing and
-unzipping. A user who starts Windows PowerShell 5.1 directly is not affected.
+Windows PowerShell 5.1 started with an inherited PowerShell 7 module path (seen when started
+from PowerShell 7 on one machine and from Git Bash on another) cannot load `Get-FileHash`.
+`package.ps1` zips with `Compress-Archive`, which worked in PowerShell 5.1, 7 and 5.1 started from
+7 (spec audit 2026-11-12); the README and quickstart check hashes with `certutil -hashfile`,
+which works in every shell. A user who starts Windows PowerShell 5.1 directly is not affected.
 
 ## T013: Release workflow on a test tag
 

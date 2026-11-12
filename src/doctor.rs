@@ -407,7 +407,10 @@ pub fn machine_inputs(user: PathBuf, exe: String) -> std::io::Result<Inputs> {
     // Claude Code keeps plugins beside the user settings, unless CLAUDE_CODE_PLUGIN_CACHE_DIR
     // moves them.
     let plugins_dir = std::env::var_os("CLAUDE_CODE_PLUGIN_CACHE_DIR").map_or_else(
-        || user.parent().unwrap_or(Path::new("")).join("plugins"),
+        || {
+            user.parent()
+                .map_or_else(|| PathBuf::from("plugins"), |d| d.join("plugins"))
+        },
         PathBuf::from,
     );
     Ok(Inputs {

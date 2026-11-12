@@ -944,7 +944,10 @@ mod tests {
         let file = dir.join("README.md");
         std::fs::write(&file, "see C:\\Users\\someone").expect("write");
         let hits = leak_check(&file, &["someone".to_string()]).expect_err("leak must be found");
-        assert_eq!(hits, [format!("{}: contains a listed value", file.display())]);
+        assert_eq!(
+            hits,
+            [format!("{}: contains a listed value", file.display())]
+        );
         std::fs::write(&file, "clean").expect("write");
         assert!(leak_check(&file, &["someone".to_string()]).is_ok());
     }

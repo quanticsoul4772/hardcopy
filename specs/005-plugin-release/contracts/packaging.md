@@ -6,8 +6,10 @@
 |---|---|---|
 | `hardcopy --version` | `hardcopy X.Y.Z` | 0 |
 
-`doctor` adds one problem: "Hardcopy's hooks are registered twice: by the settings block and by the
-hardcopy plugin. Keep one: run `hardcopy uninstall`, or disable the plugin."
+`doctor` adds one problem: "Hardcopy's hooks are registered twice: by the settings block in
+<settings file> and by the hardcopy plugin. Keep one: run hardcopy uninstall, or disable the
+plugin". The plugin counts only when it is enabled in `enabledPlugins` and recorded in Claude
+Code's `plugins\installed_plugins.json` (spec audit).
 
 ## Release (tag `vX.Y.Z`)
 
@@ -21,8 +23,8 @@ hardcopy plugin. Keep one: run `hardcopy uninstall`, or disable the plugin."
 
 - The release is a draft. Its notes hold one line per archive: `<sha256>  <file name>`, and a line
   saying the non-Windows archives are built but untested and unsupported.
-- Workflow artifacts: `marketplace/` (the rendered marketplace repository contents) and
-  `bucket/hardcopy.json`.
+- Workflow artifact: one `dist` artifact holding the Windows zip, `marketplace/` (the rendered
+  marketplace repository contents) and `bucket/hardcopy.json`.
 - The workflow fails, and creates no release, when the gate, any build, the tag-version check or
   the leak check fails.
 

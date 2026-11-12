@@ -10,7 +10,7 @@ Status: features 001 (hook core), 002 (compaction snapshot), 003 (repository led
 
 ## Install
 
-Windows 11 is the supported platform. The Linux and macOS builds in each release are built but untested and unsupported. The binary is not code-signed; check its SHA-256 against the release notes.
+Windows 11 is the supported platform. The Linux and macOS builds in each release are built but untested and unsupported. The binary is not code-signed; check its SHA-256 against the release notes. Because it is unsigned, SmartScreen or Smart App Control may block it the first time it runs; after checking the hash, `Unblock-File <path to hardcopy.exe>` removes the downloaded-file mark.
 
 Pick one way. Using two (for example the plugin and `hardcopy install`) runs every hook twice; `hardcopy doctor` reports it when the plugin is enabled in your user settings (it does not see a plugin enabled only in project or managed settings).
 
@@ -21,7 +21,9 @@ claude plugin marketplace add quanticsoul4772/hardcopy-marketplace
 claude plugin install hardcopy@hardcopy
 ```
 
-**Scoop:**
+Claude Code adds a GitHub marketplace by cloning it, which uses git.
+
+**Scoop** (Scoop needs git to add a bucket):
 
 ```powershell
 scoop bucket add hardcopy https://github.com/quanticsoul4772/scoop-hardcopy
@@ -29,13 +31,18 @@ scoop install hardcopy
 hardcopy install
 ```
 
+Run through Scoop, `hardcopy install` registers Scoop's `current` path, so the hooks keep working after `scoop update` and `scoop cleanup`.
+
 **Release archive:** download `hardcopy-<version>-x86_64-pc-windows-msvc.zip` from the GitHub release, then:
 
 ```powershell
-(Get-FileHash .\hardcopy-<version>-x86_64-pc-windows-msvc.zip -Algorithm SHA256).Hash   # compare with the release notes
+certutil -hashfile .\hardcopy-<version>-x86_64-pc-windows-msvc.zip SHA256   # compare with the release notes
 Expand-Archive .\hardcopy-<version>-x86_64-pc-windows-msvc.zip $env:LOCALAPPDATA\Programs\hardcopy
 & $env:LOCALAPPDATA\Programs\hardcopy\hardcopy.exe install
+[Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path', 'User') + ";$env:LOCALAPPDATA\Programs\hardcopy", 'User')
 ```
+
+The last line adds the folder to your user PATH; open a new terminal before running `hardcopy` by name.
 
 `hardcopy --version` prints the installed version. To remove the hooks, run `hardcopy uninstall` or uninstall the plugin; recorded data stays in `~/.hardcopy/` until `hardcopy purge --all`.
 
@@ -197,6 +204,10 @@ A paid tier, $29 one-time, will be built if enough people want it. It would add:
 - A status line showing the next task and the decision count.
 - Support through Kurodyne Relay.
 
-To join the waitlist, open a [Join the paid waitlist](../../issues/new?template=paid-waitlist.yml) issue and tick the features you would pay for. Your GitHub handle is the only contact detail collected.
+To join the waitlist, open a [Join the paid waitlist](https://github.com/quanticsoul4772/hardcopy/issues/new?template=paid-waitlist.yml) issue and tick the features you would pay for. Your GitHub handle is the only contact detail collected.
+
+## License and notices
+
+Hardcopy is under the [MIT license](https://github.com/quanticsoul4772/hardcopy/blob/main/LICENSE). Third-party licenses are in [THIRD_PARTY_NOTICES.md](https://github.com/quanticsoul4772/hardcopy/blob/main/THIRD_PARTY_NOTICES.md), and where the code comes from is in [docs/provenance.md](https://github.com/quanticsoul4772/hardcopy/blob/main/docs/provenance.md).
 
 Hardcopy is an independent project and is not affiliated with or endorsed by Anthropic.

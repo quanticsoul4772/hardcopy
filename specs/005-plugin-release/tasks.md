@@ -88,6 +88,22 @@ publishes a release (spec Clarifications).
 
 ---
 
+## Phase 8: Spec Audit 2026-11-12
+
+Decisions are recorded in spec.md Clarifications, "Spec audit 2026-11-12". Code changes are test first.
+
+- [x] T022 [US3] `install` keeps the path run through Scoop's `current` junction in `src/main.rs`; test `install_through_a_scoop_current_junction_registers_the_current_path` in `tests/cli.rs`
+- [x] T023 [US1] doctor counts the plugin only when enabled and recorded in `installed_plugins.json` in `src/doctor.rs`; test `an_enabled_but_uninstalled_plugin_does_not_count`
+- [x] T024 [US1] Packaging test allows only the `ICON_MISSING` validator warning (SC-003 amended); test `warning_codes_lists_every_validator_warning_code`
+- [x] T025 [US3] Scoop note: run `hardcopy install` only without the plugin; test `the_scoop_note_says_install_only_without_the_plugin`
+- [x] T026 [US1] Skills give bash and PowerShell forms; the handoff phase goes in single quotes
+- [x] T027 [US2] Actions pinned to commit SHAs, Claude Code npm pinned, `cargo test --locked`, leak check also on README.md, specs and packaging; `leak-check` accepts a file root (test `leak_check_scans_a_single_file_root`)
+- [x] T028 [US4] README: git notes, Scoop `current` path, `certutil`, user PATH step, SmartScreen line, license and notices links, absolute waitlist link; quickstart, contract, research and brief aligned
+- [ ] T029 Live check: `/hardcopy:now` and `/hardcopy:handoff` (phase with quotes and `$(`) with and without Git Bash (billed; ask the owner)
+- [ ] T030 After merge: pre-release test tag through the whole workflow to a draft release, then delete the draft and tag (billed; ask the owner)
+
+---
+
 ## Dependencies
 
 - T004 before T009 (the package reports the version); T007 and T009 before T010, T011 and T012.

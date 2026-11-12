@@ -912,13 +912,13 @@ mod doctor_and_uninstall {
     /// Feature 005 T006: the user settings with `enabledPlugins` merged in; each listed plugin
     /// is also recorded as installed, as Claude Code does.
     fn with_plugins(inputs: &Inputs, block: bool, plugins: serde_json::Value) {
-        with_enabled(inputs, block, plugins.clone());
         let installed: serde_json::Map<String, serde_json::Value> = plugins
             .as_object()
             .expect("object")
             .keys()
             .map(|k| (k.clone(), serde_json::json!([{"scope": "user"}])))
             .collect();
+        with_enabled(inputs, block, plugins);
         std::fs::write(
             &inputs.installed_plugins,
             serde_json::json!({"version": 2, "plugins": installed}).to_string(),

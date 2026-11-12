@@ -12,10 +12,11 @@ cargo test
 cargo deny check
 cargo build --release
 .\target\release\hardcopy.exe --version
-$sha = (Get-FileHash .\target\release\hardcopy.exe -Algorithm SHA256).Hash.ToLower()
-.\scripts\package.ps1 -Exe .\target\release\hardcopy.exe -Version 0.1.0 -ZipSha256 $sha -Out $env:TEMP\hc-pkg
+.\scripts\package.ps1 -Exe .\target\release\hardcopy.exe -Version 0.1.0 -ZipUrl http://localhost:8765/hardcopy-0.1.0-x86_64-pc-windows-msvc.zip -Out $env:TEMP\hc-pkg
 claude plugin validate $env:TEMP\hc-pkg\marketplace\plugins\hardcopy
 ```
+
+Expected: validation passes with no warning other than `ICON_MISSING` (SC-003, spec audit).
 
 ## Plugin install (User Story 1)
 
@@ -29,7 +30,16 @@ Set-Location "$root\work"; git init -q
 claude -p "Never add new dependencies. Reply ok." --model haiku
 Get-ChildItem "$root\.hardcopy\trail"; Get-Content .hardcopy\NOW.md
 claude -p "/hardcopy:now" --model haiku
+claude -p "/hardcopy:handoff it's `"done`" `$(whoami)" --model haiku
+Get-Content .hardcopy\NOW.md
 ```
+
+Expected: `/hardcopy:now` prints NOW.md; after the handoff, NOW.md's phase reads exactly
+`it's "done" $(whoami)`, with nothing expanded or run.
+
+Run the same two commands again with Git for Windows hidden (rename `C:\Program Files\Git` away
+for the run, then back), so Claude Code uses PowerShell; the results must be the same (spec
+audit).
 
 ## Scoop and archive install (User Story 3)
 
@@ -38,10 +48,19 @@ runs `scoop install` on the rendered manifest from PowerShell 5.1 and 7. The arc
 locally:
 
 ```powershell
+certutil -hashfile $env:TEMP\hc-pkg\hardcopy-0.1.0-x86_64-pc-windows-msvc.zip SHA256
 Expand-Archive $env:TEMP\hc-pkg\hardcopy-0.1.0-x86_64-pc-windows-msvc.zip $root\bin
-(Get-FileHash $env:TEMP\hc-pkg\hardcopy-0.1.0-x86_64-pc-windows-msvc.zip -Algorithm SHA256).Hash
 & $root\bin\hardcopy.exe install
+[Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path', 'User') + ";$root\bin", 'User')
 ```
+
+Expected: in a new terminal, `hardcopy --version` prints the version. Remove `$root\bin` from the
+user PATH afterwards.
+
+The README's real commands (`claude plugin marketplace add quanticsoul4772/hardcopy-marketplace`,
+`scoop bucket add hardcopy https://github.com/quanticsoul4772/scoop-hardcopy`) need the
+marketplace and bucket repositories, which are created at the owner's publish step; until then
+the cells install from local paths.
 
 ## Release (User Story 2)
 

@@ -77,7 +77,7 @@ fn plugin_metadata_names_and_disclaims() {
 }
 
 /// The codes of `claude plugin validate`'s warnings: each warning line starts with "❯" and
-/// names its code in parentheses, as in "(ICON_MISSING)".
+/// names its code in parentheses, as in "(`ICON_MISSING`)".
 fn warning_codes(text: &str) -> Vec<String> {
     text.lines()
         .filter(|l| l.trim_start().starts_with('❯'))
