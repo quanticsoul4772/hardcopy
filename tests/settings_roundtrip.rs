@@ -270,6 +270,18 @@ mod install {
     }
 
     #[test]
+    fn a_non_object_root_is_reported_before_a_nested_duplicate() {
+        let text = r#"[{"a":1,"a":2}]"#;
+        for err in [
+            settings::install_text(text, HARDCOPY).expect_err(text),
+            settings::shape(text).expect_err(text),
+        ] {
+            assert!(matches!(err, InstallError::NotAnObject(_)), "{err:?}");
+        }
+        assert!(matches!(settings::uninstall_text(text), Ok(None)));
+    }
+
+    #[test]
     fn install_file_creates_a_missing_file_through_the_temporary_file() {
         let dir = temp_dir();
         let path = dir.join("settings.json");
