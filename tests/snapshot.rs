@@ -325,6 +325,25 @@ fn pre_compact_saves_and_instructs_even_when_its_entry_cannot_be_recorded() {
 }
 
 #[test]
+fn a_marker_fault_is_shown_even_when_the_payload_also_fails() {
+    let home = sandbox();
+    worked(&home, "s1");
+    let trail = home.join(".hardcopy").join("trail");
+    icacls(&trail, &["/deny", "USER:(WD,AD)"]);
+    let text = stdout(&run(
+        &home,
+        "pre-compact",
+        &json!({"session_id": "s1", "cwd": CWD}),
+    ));
+    icacls(&trail, &["/remove:d", "USER"]);
+    assert!(text.contains("trail not writable"), "marker fault: {text}");
+    assert!(
+        text.contains("payload has no trigger"),
+        "payload fault: {text}"
+    );
+}
+
+#[test]
 fn an_unreadable_trail_never_empties_the_sessions_snapshot() {
     let home = sandbox();
     worked(&home, "s1");
