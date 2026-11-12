@@ -59,9 +59,9 @@ pub fn render_in(
 
 /// The items that fit within the 400-token target; the next task is always kept.
 ///
-/// Every non-empty section keeps at least its newest item, then the rest of the room goes to
-/// newer items across sections, the oldest in each section dropped first (spec FR-011, audit
-/// decision). Items come out in brief order. The snapshot stores exactly this selection.
+/// Every non-empty section keeps at least its newest item, past the target if need be but within
+/// the 800-token cap; then the rest of the room up to the target goes to newer items across
+/// sections, the oldest in each section dropped first (spec FR-011, analyze decision). Items come out in brief order. The snapshot stores exactly this selection.
 #[must_use]
 pub fn select(items: &[Item], variant: Variant) -> Vec<Item> {
     let tz = TimeZone::UTC;
@@ -94,9 +94,9 @@ pub fn select(items: &[Item], variant: Variant) -> Vec<Item> {
         .filter(|(_, i)| i.kind != Kind::Next && allowed(i.kind))
         .collect();
     let mut keep = vec![false; items.len()];
-    let mut take = |index: usize, item: &Item, used: &mut usize| {
+    let mut take = |index: usize, item: &Item, limit: usize, used: &mut usize| {
         let cost = line(item, &tz).chars().count() + 1;
-        if !keep[index] && *used + cost <= TARGET_CHARS {
+        if !keep[index] && *used + cost <= limit {
             *used += cost;
             keep[index] = true;
         }
@@ -114,8 +114,10 @@ pub fn select(items: &[Item], variant: Variant) -> Vec<Item> {
         .map(|&(i, item)| (rank(i, item), i, item))
         .collect();
     order.sort_by_key(|&(r, i, _)| (r, i));
-    for (_, index, item) in order {
-        take(index, item, &mut used);
+    for (rank, index, item) in order {
+        // A section's newest item may pass the target, up to the hard cap (spec FR-011).
+        let limit = if rank == 0 { CAP_CHARS } else { TARGET_CHARS };
+        take(index, item, limit, &mut used);
     }
     let mut kept: Vec<Item> = items
         .iter()
