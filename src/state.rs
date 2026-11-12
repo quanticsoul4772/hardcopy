@@ -444,10 +444,12 @@ fn keyword_items(text: &str, source: Source, ts: &str) -> Vec<Item> {
         };
         let mut item = Item::new(kind, without_list_marker(&shown), source, ts);
         if kind == Kind::Chosen {
-            if is_rejected(&lower) {
+            // Without its list marker, so a leading "Because …," clause is seen (analyze decision).
+            let plain = without_list_marker(&sentence);
+            if is_rejected(&plain.to_lowercase()) {
                 item.kind = Kind::Rejected;
             }
-            item.reason = reason(&sentence);
+            item.reason = reason(&plain);
         }
         out.push(item);
     }
