@@ -122,10 +122,10 @@ From the independent review of these fixes:
 From the second `/speckit-analyze` on these fixes:
 
 - The fixture exception moves into the constitution, since a spec cannot grant an exception to a
-  MUST: amendment PR #20 (constitution 1.2.0), merged before this branch (64 vs 38; adding it to
+  MUST: amendment PR #20 (constitution 1.2.0), to merge before this branch (64 vs 38; adding it to
   #18 was chosen first, 82, but #18 had already merged).
 - Fixed test first (88 vs 58): an option's list marker is removed before the rejection and reason
-  checks; a snapshot read fault shows only the parse position, never the parser's quoted text; the
+  checks; a snapshot read fault shows only the file and the parse position, never the parser's quoted text; the
   compact block is left out when its own selection is empty; the next task is compared with
   captured constraints and options before the 160-character cap and without its list marker.
 - The remaining wording drift is fixed in this PR (86 vs 52).
@@ -250,7 +250,7 @@ After compaction, Hardcopy compares the compactor's summary with the snapshot an
 
 ### Key Entities
 
-- **Snapshot**: one per normalized working folder. Holds the working state items with their provenance, the time it was written, and the session it came from. Capped at 800 tokens.
+- **Snapshot**: one per normalized working folder. Holds the working state items with their provenance, the time it was written, and the session it came from. Holds the full and compact blocks' selections, each within 800 tokens (FR-014).
 - **Working state item**: a constraint, a chosen or rejected option, a failed attempt or reverted edit, an in-flight file, or the next task. Carries its text (exact values preserved), its source (prompt, assistant message or edit) and the time of that event.
 - **Instruction block**: the text given to the compactor before compaction, listing the items to keep verbatim.
 - **Injected block**: the reference text shown to the agent at session start, built from the snapshot or the trail.

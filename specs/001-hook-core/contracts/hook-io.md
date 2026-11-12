@@ -46,7 +46,7 @@ rules below are 001's and hold for every other subcommand.
 - **Fault case**: exit code 0, and stdout is exactly one JSON object:
 
 ```json
-{ "systemMessage": "Hardcopy could not record <event>: <fault kind> (<OS error message>). Details in <data>\\errors.log." }
+{ "systemMessage": "Hardcopy could not record <event>: <fault kind> (<detail>). Details in <data>\\errors.log." }
 ```
 
   "could not record <event>" is used when the fault kept the entry from being written. A fault
@@ -55,7 +55,9 @@ rules below are 001's and hold for every other subcommand.
   "could not read the trail during <event>", "could not read the edited file during <event>", or
   "recorded <event> without its folder" for an empty `cwd` (feature 002, after
   /speckit-analyze 2026-11-12).
-  The message holds only the event, the fault kind, the OS error message after redaction, and the
+  The detail is the OS error message, a payload's parse position, or a snapshot file's path with
+  its parse position, unknown version or OS error, always after redaction (feature 002).
+  The message holds only the event, the fault kind, that detail, and the
   error log path; never prompt, message or summary text. The same fault is appended to the error
   log with the session id. This happens every time the fault occurs (spec Clarifications).
 - **Cut-off case**: when an invocation finds another invocation's in-progress marker older than

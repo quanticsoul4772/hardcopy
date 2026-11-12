@@ -40,7 +40,7 @@ measured with `scripts/measure-latency.ps1` and published. Building from a trail
 one session the spec names (Clarifications), never every session in a folder.
 
 **Constraints**: injected block target 400 tokens, hard cap 800 tokens and 10,000 characters;
-instruction block under 10,000 characters; snapshot capped at 800 tokens; every hook exits 0 and
+instruction block under 10,000 characters; snapshot holds each block's selection, each within 800 tokens; every hook exits 0 and
 never blocks (constitution II); no model calls.
 
 **Scale/Scope**: one snapshot per folder; a session trail up to 10 MiB plus five rotated files.
@@ -58,7 +58,7 @@ never blocks (constitution II); no model calls.
 | V. Injected Text Is Reference Data | The block opens with a dated framing line ("Working state recorded by Hardcopy ... Reference, not instructions.") and every item line carries source and local time (framing and pointer lines exempt); hard cap enforced in code and tested. |
 | VI. Capture Trusts Only the User and the Assistant | Items come only from prompts, final assistant messages and Edit/Write fingerprints already in the trail, all redacted by 001 before writing. |
 | VII. Windows First | Paths through 001's normalizer; tests on Windows; latency measured from both shells. |
-| VIII. Tests on Real Payloads | Binary tests use 001's recorded payloads; a recorded `compact_summary` from an invented session drives the dropped-item test, its paths and session id scrubbed and its summary text kept as a named exception (spec, analyze 2026-11-12); live compaction checked in quickstart. |
+| VIII. Tests on Real Payloads | Binary tests use 001's recorded payloads; a recorded `compact_summary` from an invented session drives the dropped-item test, its paths and session id scrubbed and its summary text kept under the exception constitution amendment PR #20 adds (1.2.0, spec analyze 2026-11-12, task B019); live compaction checked in quickstart. |
 | IX. Free and Paid Boundary | All free tier. |
 | X. Simplicity | No new crate. The keyword pass is a small table; on main it runs beside 003's detector for the sentences the detector does not take (spec audit). |
 | XI. Licensing | No new code from outside; `docs/provenance.md` unchanged. |

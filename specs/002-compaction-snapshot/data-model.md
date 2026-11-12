@@ -61,7 +61,7 @@ items across sections (spec audit, analyze 2026-11-12).
 
 Plain text for the compactor, at most 10,000 characters: a lead line asking the compactor to keep
 the listed items verbatim, then the snapshot's constraints, chosen and rejected options, and
-in-flight files, each item on its own line. It lists exactly the snapshot's items, so what the
+in-flight files, each item on its own line. It lists exactly the snapshot's saved items (both stored selections, de-duplicated), so what the
 compactor is asked to keep is what the dropped check later measures (owner decision, Parallax 82
 vs 45). Not printed when there are no items.
 

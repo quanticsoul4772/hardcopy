@@ -186,7 +186,7 @@ committed on its own before its fix.
 - [x] B016 Rejection cues only in the choice clause; a leading Because/Since clause is the reason
 - [x] B017 PreCompact skips the write when the existing snapshot is unreadable but not corrupt
 - [x] B018 Purge skips a `.tmp` snapshot file younger than 30 seconds
-- [ ] B019 Constitution amendment PR #20 (fixture exception) merged before this branch
+- [ ] B019 Constitution amendment PR #20 (fixture exception), to merge before this branch
 - [x] B020 List marker removed before the rejection and reason checks
 - [x] B021 Snapshot read fault shows only the parse position
 - [x] B022 Compact block left out when its own selection is empty
@@ -197,5 +197,5 @@ committed on its own before its fix.
 - [x] B027 A `Proposed: ` entry is matched by the next-task repeat check
 - [x] B028 A checkbox's `[ ]` is not captured, and the checkbox task is matched by the repeat check
 - [x] B029 A sentence over 300 characters is matched with the detector's capped text
-- [ ] B030 Wording: 001 contract fault detail, snapshot cap, instruction block source, plan fixture source, superseded budget clause, B019 wording
+- [x] B030 Wording: 001 contract fault detail, snapshot cap, instruction block source, plan fixture source, superseded budget clause, B019 wording
 - [x] B013 Full gate, independent review, `/speckit-analyze`, live check in `D:\Projects\kurodyne\hc-live`
