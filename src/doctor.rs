@@ -215,12 +215,17 @@ fn hooks_block(r: &mut Report, shown: &str, text: &str, v: &Value, plugin: Plugi
     }
     if plugin == Plugin::Present {
         if block {
+            // Uninstall refuses a mixed group, so then the fix is by hand (analyze 2026-11-12).
+            let fix = if settings::mixed_groups(v).is_empty() {
+                "run hardcopy uninstall, or disable the plugin"
+            } else {
+                "remove Hardcopy from the mixed group by hand, or disable the plugin"
+            };
             r.add(
                 Level::Problem,
                 format!(
                     "Hardcopy's hooks are registered twice: by the settings block in {shown} and \
-                     by the hardcopy plugin. Keep one: run hardcopy uninstall, or disable the \
-                     plugin"
+                     by the hardcopy plugin. Keep one: {fix}"
                 ),
             );
         } else {
