@@ -182,7 +182,7 @@ committed on its own before its fix.
 - [x] B011 SC-001 test: five constraints with exact values survive compaction
 - [x] B012 Docs: FR-001, FR-002, FR-010/SC-003 framing lines, edge case wording, superseded audit item, `Proposed: `, reason, T003, T013, T018, contract, data model, plan
 - [x] B014 Snapshot stores each block's selection (`items`, `compact`); replaces B005's cap-wide store
-- [ ] B015 Header room for a 128-character session id
+- [x] B015 Header room for a 128-character session id
 - [ ] B016 Rejection cues only in the choice clause; a leading Because/Since clause is the reason
 - [ ] B017 PreCompact skips the write when the existing snapshot is unreadable but not corrupt
 - [ ] B018 Purge skips a `.tmp` snapshot file younger than 30 seconds

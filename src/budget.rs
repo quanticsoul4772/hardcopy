@@ -76,7 +76,8 @@ pub fn select(items: &[Item], variant: Variant) -> Vec<Item> {
     };
     // Room for the framing and pointer lines, which use the session id and date.
     let mut used = header(
-        "x".repeat(36).as_str(),
+        // The longest valid id, so a real one never needs more room (analyze decision).
+        "x".repeat(crate::session::MAX_LEN).as_str(),
         "2026-01-01T00:00:00.000Z",
         variant,
         &tz,

@@ -1,9 +1,12 @@
 //! Session id rule (spec FR-018): 1 to 128 characters of letters, digits, `_` and `-`.
 
+/// The longest valid session id.
+pub const MAX_LEN: usize = 128;
+
 /// Whether `id` may be used in a file name.
 #[must_use]
 pub fn is_valid(id: &str) -> bool {
-    (1..=128).contains(&id.len())
+    (1..=MAX_LEN).contains(&id.len())
         && id
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
