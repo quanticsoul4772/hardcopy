@@ -113,7 +113,8 @@ fn worked(home: &Path, session: &str) {
         session,
         "The timeout must be 5 seconds. Never add new dependencies.",
     );
-    prompt(home, session, "We chose `serde` over `miniserde`.");
+    // 002's own sentence, plain words: the snapshot's keyword pass keeps it (spec audit).
+    prompt(home, session, "We chose serde over miniserde.");
     edit(
         home,
         session,

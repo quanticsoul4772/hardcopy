@@ -57,13 +57,20 @@ pub fn render_in(
     out
 }
 
-/// The items that fit: sections in brief order, each newest first, filled up to the 400-token
-/// target; the next task is always kept. The snapshot stores exactly this selection.
+/// The items that fit within the 400-token target; the next task is always kept.
+///
+/// Every non-empty section keeps at least its newest item, then the rest of the room goes to
+/// newer items across sections, the oldest in each section dropped first (spec FR-011, audit
+/// decision). Items come out in brief order. The snapshot stores exactly this selection.
 #[must_use]
 pub fn select(items: &[Item], variant: Variant) -> Vec<Item> {
     let tz = TimeZone::UTC;
     let allowed = |k: Kind| {
-        variant == Variant::Full || matches!(k, Kind::Constraint | Kind::Option | Kind::Next)
+        variant == Variant::Full
+            || matches!(
+                k,
+                Kind::Constraint | Kind::Chosen | Kind::Rejected | Kind::Next
+            )
     };
     // Room for the framing and pointer lines, which use the session id and date.
     let mut used = header(
@@ -80,17 +87,42 @@ pub fn select(items: &[Item], variant: Variant) -> Vec<Item> {
     if let Some(n) = next {
         used += line(n, &tz).chars().count() + 1;
     }
-    let mut kept = Vec::new();
-    for item in items
+    // Items arrive in brief order, newest first within each section.
+    let candidates: Vec<(usize, &Item)> = items
         .iter()
-        .filter(|i| i.kind != Kind::Next && allowed(i.kind))
-    {
+        .enumerate()
+        .filter(|(_, i)| i.kind != Kind::Next && allowed(i.kind))
+        .collect();
+    let mut keep = vec![false; items.len()];
+    let mut take = |index: usize, item: &Item, used: &mut usize| {
         let cost = line(item, &tz).chars().count() + 1;
-        if used + cost <= TARGET_CHARS {
-            used += cost;
-            kept.push(item.clone());
+        if !keep[index] && *used + cost <= TARGET_CHARS {
+            *used += cost;
+            keep[index] = true;
         }
+    };
+    // First pass: the newest item of each section; then the rest in rank order (round robin by
+    // position within the section, so no section crowds out the others).
+    let rank = |index: usize, item: &Item| {
+        items[..index]
+            .iter()
+            .filter(|i| i.kind == item.kind)
+            .count()
+    };
+    let mut order: Vec<(usize, usize, &Item)> = candidates
+        .iter()
+        .map(|&(i, item)| (rank(i, item), i, item))
+        .collect();
+    order.sort_by_key(|&(r, i, _)| (r, i));
+    for (_, index, item) in order {
+        take(index, item, &mut used);
     }
+    let mut kept: Vec<Item> = items
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| keep[*i])
+        .map(|(_, item)| item.clone())
+        .collect();
     kept.extend(next.cloned());
     kept
 }
@@ -101,7 +133,8 @@ pub fn select(items: &[Item], variant: Variant) -> Vec<Item> {
 pub fn instructions(items: &[Item]) -> String {
     let sections = [
         (Kind::Constraint, "Constraints:"),
-        (Kind::Option, "Chosen and rejected options:"),
+        (Kind::Chosen, "Chosen options:"),
+        (Kind::Rejected, "Rejected options:"),
         (Kind::File, "Files in progress:"),
     ];
     if !items
@@ -168,7 +201,12 @@ fn line(item: &Item, tz: &TimeZone) -> String {
         Source::Reply => "Claude's reply",
         Source::Edit => "an edit",
     };
-    format!("- {} (from {from} at {at})", item.text)
+    let label = match item.kind {
+        Kind::Chosen => "Chosen: ",
+        Kind::Rejected => "Rejected: ",
+        _ => "",
+    };
+    format!("- {label}{} (from {from} at {at})", item.text)
 }
 
 #[cfg(test)]
@@ -182,6 +220,7 @@ mod tests {
             text: text.to_string(),
             source,
             ts: ts.to_string(),
+            reason: None,
         }
     }
 
@@ -194,7 +233,7 @@ mod tests {
                 "2026-11-11T13:41:00.000Z",
             ),
             item(
-                Kind::Option,
+                Kind::Chosen,
                 "We chose serde over miniserde.",
                 Source::Reply,
                 "2026-11-11T13:45:00.000Z",
@@ -335,6 +374,56 @@ mod tests {
         assert!(out.chars().count() <= MAX_TEXT);
         let only_next = vec![item(Kind::Next, "x", Source::Prompt, "t")];
         assert_eq!(instructions(&only_next), "");
+    }
+
+    #[test]
+    fn every_section_keeps_its_newest_item_when_constraints_fill_the_budget() {
+        let mut items: Vec<Item> = (0..200)
+            .map(|n| {
+                item(
+                    Kind::Constraint,
+                    &format!("Rule {n:03} must hold for the parser module and its tests."),
+                    Source::Prompt,
+                    "2026-11-11T10:00:00.000Z",
+                )
+            })
+            .collect();
+        items.push(item(Kind::Chosen, "We chose serde.", Source::Prompt, "t"));
+        items.push(item(
+            Kind::Rejected,
+            "We rejected redis.",
+            Source::Prompt,
+            "t",
+        ));
+        items.push(item(Kind::File, r"c:\w\a.rs", Source::Edit, "t"));
+        let kept = select(&items, Variant::Full);
+        for kind in [Kind::Constraint, Kind::Chosen, Kind::Rejected, Kind::File] {
+            assert!(
+                kept.iter().any(|i| i.kind == kind),
+                "{kind:?} section emptied"
+            );
+        }
+        let tz = jiff::tz::TimeZone::UTC;
+        let out = render_in(&items, "s1", "2026-11-11T14:02:00.000Z", Variant::Full, &tz);
+        assert!(tokens(&out) <= 400, "{}", tokens(&out));
+        assert!(out.contains("Rule 000"), "newest constraint kept");
+    }
+
+    #[test]
+    fn options_are_labeled_chosen_or_rejected() {
+        let tz = jiff::tz::TimeZone::UTC;
+        let items = vec![
+            item(Kind::Chosen, "We chose serde.", Source::Prompt, "t"),
+            item(Kind::Rejected, "We rejected redis.", Source::Prompt, "t"),
+        ];
+        let out = render_in(&items, "s1", "2026-11-11T14:02:00.000Z", Variant::Full, &tz);
+        assert!(out.contains("- Chosen: We chose serde."), "{out}");
+        assert!(out.contains("- Rejected: We rejected redis."), "{out}");
+        let ins = instructions(&items);
+        assert!(
+            ins.contains("Chosen options:") && ins.contains("Rejected options:"),
+            "{ins}"
+        );
     }
 
     #[test]

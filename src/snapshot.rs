@@ -98,6 +98,7 @@ mod tests {
                 text: format!("Rule {i:03} must hold for every module in the workspace."),
                 source: Source::Prompt,
                 ts: "2026-11-11T10:00:00.000Z".to_string(),
+                reason: None,
             })
             .collect()
     }

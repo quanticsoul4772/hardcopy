@@ -1,7 +1,7 @@
 //! Whether a compaction summary kept a saved item (research.md R6): every exact value must
 //! survive; an item without exact values needs most of its significant words.
 
-use crate::state::{Item, Kind};
+use crate::state::Item;
 
 const UNITS: &[&str] = &[
     "s",
@@ -40,7 +40,7 @@ const STOPWORDS: &[&str] = &[
 pub fn dropped(items: &[Item], summary: &str) -> Vec<Item> {
     items
         .iter()
-        .filter(|i| matches!(i.kind, Kind::Constraint | Kind::Option))
+        .filter(|i| i.is_decision())
         .filter(|i| !is_kept(&i.text, summary))
         .cloned()
         .collect()
@@ -236,10 +236,11 @@ mod tests {
             text: text.to_string(),
             source: Source::Prompt,
             ts: "t".to_string(),
+            reason: None,
         };
         let items = vec![
             mk(Kind::Constraint, "The timeout must be 5 seconds."),
-            mk(Kind::Option, "We chose serde over miniserde."),
+            mk(Kind::Chosen, "We chose serde over miniserde."),
             mk(Kind::File, r"c:\w\gone.rs"),
             mk(Kind::Next, "write the tests"),
         ];
