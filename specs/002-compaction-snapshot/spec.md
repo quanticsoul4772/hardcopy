@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-11
 
-**Status**: Draft
+**Status**: Implemented (merged); amended by the spec audit 2026-11-12
 
 **Input**: User description: "Compaction snapshot for Hardcopy, per docs/v1-brief.md sections 3 and 4. Before Claude Code compacts, Hardcopy saves the session's constraints, chosen and rejected options, failed attempts, in-flight files and next task, and tells the compactor what to keep verbatim. When the session returns after compaction, /clear or resume, the developer's agent sees that state again within the token budget. Dropped decisions are recorded."
 

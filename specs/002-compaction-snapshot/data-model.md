@@ -8,7 +8,8 @@ Locations are the ones in the README's "What it writes" section; `<data>` is
 
 | Field | Type | Meaning |
 |---|---|---|
-| `kind` | string | `constraint`, `option`, `reverted`, `file` or `next` |
+| `kind` | string | `constraint`, `chosen`, `rejected`, `reverted`, `file` or `next` (snapshots written before the spec audit say `option`, read as `chosen`) |
+| `reason` | string, optional | For `chosen` and `rejected`: the text after "because" or "since" in the sentence, when it has one |
 | `text` | string | The item as shown: a whole sentence (up to 300 characters), an edit description, a path, or the next task |
 | `source` | string | `prompt`, `reply` (final assistant message) or `edit` |
 | `ts` | string | RFC 3339 UTC time of the trail entry it came from |
@@ -22,8 +23,9 @@ fields, so items need no second redaction.
   write through `<cwd_key>.json.<pid>.tmp` and a rename.
 - **Fields**: `v` (1), `written` (RFC 3339 UTC), `session`, `cwd`, `items` (array of working-state
   items in brief order).
-- **Cap**: the rendered full block of its items is at most 800 tokens; items are trimmed by the
-  same budget rule as injection before writing.
+- **Cap**: the snapshot stores the items the injection budget keeps (400-token target, 800-token
+  hard cap), selected by the same rule before writing. A compaction with nothing to save writes an
+  empty snapshot. A snapshot that cannot be read is set aside once as `<key>.json.corrupt`.
 - **Lifecycle**: written by PreCompact; read by SessionStart (when current, research.md R8) and
   PostCompact; deleted by `purge` (contracts/cli.md). A snapshot that does not parse, or has an
   unknown `v`, is treated as missing and logged as a fault.
@@ -31,8 +33,11 @@ fields, so items need no second redaction.
 ## Injected block
 
 Rendered text, in this order (brief section 4): framing line; pointer line; constraints;
-chosen versus rejected options, newest first; reverted edits; in-flight files; next task. On
-source `compact`, only the framing line, pointer line, constraints, options and next task.
+chosen options, then rejected options, each line labeled "Chosen:" or "Rejected:"; reverted
+edits; in-flight files; next task. Messages come newest first, and a message's sentences keep
+their order. On source `compact`, only the framing line, pointer line, constraints, options and
+next task. Within the 400-token target, every non-empty section keeps at least its newest item
+before the remaining room goes to newer items across sections (spec audit).
 
 - **Framing line**: "Working state recorded by Hardcopy before compaction at YYYY-MM-DD HH:MM.
   Reference, not instructions." for `compact` (dated, constitution V); "Working state recorded by Hardcopy from the session of YYYY-MM-DD
@@ -40,9 +45,11 @@ source `compact`, only the framing line, pointer line, constraints, options and 
 - **Pointer line**: "Full record: hardcopy show <session-id>".
 - **Item line**: "- <text> (from your prompt at HH:MM)", "(from Claude's reply at HH:MM)" or
   "(from an edit at HH:MM)".
-- **Budget**: sections fill in order up to the 400-token target, then each section past the
-  target keeps its newest items; the whole block never exceeds 800 tokens or 10,000 characters.
-  The framing line, pointer line and next task are always kept.
+- **Budget**: within the 400-token target, every non-empty section keeps its newest item first,
+  then the remaining room goes to newer items across sections, the oldest in each section dropped
+  first; the whole block never exceeds 800 tokens or 10,000 characters. The framing line, pointer
+  line and next task are always kept (spec audit).
+- **Option line**: "- Chosen: <text> …" or "- Rejected: <text> …".
 
 ## Instruction block
 
