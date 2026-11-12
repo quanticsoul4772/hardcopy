@@ -947,6 +947,28 @@ mod tests {
     }
 
     #[test]
+    fn the_next_task_is_never_a_repeat_whatever_its_form() {
+        let hedged = format!("Maybe we'll use `redis` here {}.", "and more ".repeat(40));
+        let prompts = [
+            "Proposed: we must keep the timeout at 5 seconds.".to_string(),
+            hedged,
+        ];
+        for text in &prompts {
+            let items = from_entries(&[prompt("t1", text)]);
+            assert!(of(&items, Kind::Next).is_empty(), "{text}: {items:?}");
+        }
+        for line in [
+            "- [ ]  Never add new dependencies",
+            "- [ ] Never add new dependencies. Then run tests.",
+            "1) [ ] Never add new dependencies",
+        ] {
+            let items = from_entries(&[prompt("t1", "Go"), reply("t2", &format!("Plan:\n{line}"))]);
+            assert_eq!(of(&items, Kind::Constraint).len(), 1, "{line}: {items:?}");
+            assert!(of(&items, Kind::Next).is_empty(), "{line}: {items:?}");
+        }
+    }
+
+    #[test]
     fn a_proposed_entry_is_never_repeated_as_the_next_task() {
         let items = from_entries(&[prompt("t1", "Maybe we'll use `redis` here.")]);
         assert!(
