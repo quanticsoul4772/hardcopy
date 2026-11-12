@@ -92,6 +92,7 @@ pub fn check(inputs: &Inputs) -> Report {
         Ok(text) => {
             let text = text.unwrap_or_default();
             if let Some(v) = parse(&mut r, &user_shown, &text) {
+                shape(&mut r, &user_shown, &text);
                 layer_value(&mut r, &user_shown, &v, false);
                 let plugin = plugin_present(&mut r, &v, &inputs.installed_plugins);
                 hooks_block(&mut r, &user_shown, &text, &v, plugin, &inputs.exe);
@@ -146,7 +147,9 @@ pub fn check(inputs: &Inputs) -> Report {
                 format!("cannot read the {name} Settings value ({e})"),
             ),
             Ok(Some(text)) => {
-                if let Some(v) = parse(&mut r, &format!("the {name} Settings value"), text) {
+                let shown = format!("the {name} Settings value");
+                if let Some(v) = parse(&mut r, &shown, text) {
+                    shape(&mut r, &shown, text);
                     layer_value(&mut r, name, &v, true);
                 }
             }
@@ -175,9 +178,18 @@ fn layer(r: &mut Report, path: &Path, managed: bool) {
         Ok(None) => {}
         Ok(Some(text)) => {
             if let Some(v) = parse(r, &shown, &text) {
+                shape(r, &shown, &text);
                 layer_value(r, &shown, &v, managed);
             }
         }
+    }
+}
+
+/// A settings file Claude Code may misread: a duplicate key, a non-object root or `hooks`, or a
+/// non-array event, in any layer (spec FR-013, analyze 2026-11-12).
+fn shape(r: &mut Report, shown: &str, text: &str) {
+    if let Err(e) = settings::shape(text) {
+        r.add(Level::Problem, format!("{shown} {e}"));
     }
 }
 
@@ -234,8 +246,14 @@ fn hooks_block(r: &mut Report, shown: &str, text: &str, v: &Value, plugin: Plugi
                 ),
             );
         }
-        // Reported by the parse above or the mixed-group scan.
-        Err(InstallError::InvalidJson { .. } | InstallError::MixedGroup { .. }) => {}
+        // Reported by the parse, the shape check or the mixed-group scan.
+        Err(
+            InstallError::InvalidJson { .. }
+            | InstallError::MixedGroup { .. }
+            | InstallError::NotAnObject(_)
+            | InstallError::NotAnArray(_)
+            | InstallError::DuplicateKey(_),
+        ) => {}
         Err(e) => r.add(Level::Problem, format!("{shown} {e}")),
     }
 }

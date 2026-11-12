@@ -381,6 +381,44 @@ fn read_or_empty(path: &Path) -> Result<Vec<u8>, Error> {
     }
 }
 
+/// Checks the shape Claude Code expects in a settings file.
+///
+/// No duplicate key at the top level or in `hooks`, an object root and `hooks` value, and an
+/// array for each event. Invalid JSON passes here; the caller reports it with its parse position.
+///
+/// # Errors
+/// The first shape problem found.
+pub fn shape(text: &str) -> Result<(), InstallError> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    if text.trim().is_empty() {
+        return Ok(());
+    }
+    let Ok(value) = serde_json::from_str::<Value>(text) else {
+        return Ok(());
+    };
+    if let Ok(cst) = CstRootNode::parse(text, &ParseOptions::default())
+        && let Some(obj) = cst.object_value()
+    {
+        unique_keys(&obj.properties(), "")?;
+        if let Some(hooks) = obj.object_value("hooks") {
+            unique_keys(&hooks.properties(), "hooks.")?;
+        }
+    }
+    let root = value
+        .as_object()
+        .ok_or(InstallError::NotAnObject("a top level"))?;
+    match root.get("hooks") {
+        None => Ok(()),
+        Some(Value::Object(hooks)) => hooks
+            .iter()
+            .find(|(_, groups)| !groups.is_array())
+            .map_or(Ok(()), |(event, _)| {
+                Err(InstallError::NotAnArray(event.clone()))
+            }),
+        Some(_) => Err(InstallError::NotAnObject("a hooks value")),
+    }
+}
+
 /// Whether any group, pure or mixed, on any event runs a Hardcopy command.
 #[must_use]
 pub fn has_hardcopy_hook(settings: &Value) -> bool {
