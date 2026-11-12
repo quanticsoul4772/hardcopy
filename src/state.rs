@@ -974,6 +974,26 @@ mod tests {
     }
 
     #[test]
+    fn a_short_next_task_is_kept_when_a_constraint_only_starts_like_it() {
+        for (rule, task) in [
+            (
+                "Run the tests before every commit, always.",
+                "Run the tests",
+            ),
+            ("Go must stay at 1.22, never upgrade it.", "Go"),
+            ("Fix it so the timeout must stay at 5 seconds.", "Fix it"),
+        ] {
+            let items = from_entries(&[prompt("t1", rule), prompt("t2", task)]);
+            assert_eq!(texts(&items, Kind::Next), [task], "{rule}: {items:?}");
+        }
+        let items = from_entries(&[
+            prompt("t1", "Deploy must never happen on Fridays."),
+            reply("t2", "Plan:\n- [ ] Deploy"),
+        ]);
+        assert_eq!(texts(&items, Kind::Next), ["Deploy"], "{items:?}");
+    }
+
+    #[test]
     fn the_next_task_is_never_a_repeat_whatever_its_form() {
         let hedged = format!("Maybe we'll use `redis` here {}.", "and more ".repeat(40));
         let prompts = [
