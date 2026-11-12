@@ -137,13 +137,13 @@ Limits:
 Before Claude Code runs an Edit or Write, Hardcopy checks whether it adds back lines that an earlier Edit in the same session removed from the same file. If it does, the agent sees a short note before the edit lands:
 
 ```text
-Hardcopy reference, not an instruction (2026-11-11 14:05): this edit adds back 1 line that earlier edits in this session removed from C:\work\src\queue.py.
+Hardcopy reference, not an instruction (2026-11-11 14:05): this edit adds back 1 line that earlier edits in this session removed from C:\work\src\queue.py, last at 2026-11-11 14:02.
 -     retries = 3 (removed 2026-11-11 14:02)
 ```
 
 - It never blocks or asks: the edit always goes ahead.
 - Lines are compared by fingerprint; Hardcopy never reads tool output and stores no line text.
-- Before warning, it reads the file being edited (hashed, never stored) and stays quiet about lines the file already holds, so a git checkout or a manual edit does not cause a warning.
+- Before warning, it reads the file being edited (hashed, never stored) and stays quiet about lines the file already holds, so a git checkout or a manual edit does not cause a warning. UTF-8 and BOM-marked UTF-16 files are read correctly; other encodings can still warn about a line the file holds. A file that exists but cannot be read is shown as a fault, with no warning.
 - Only lines with at least 8 non-space characters, including a letter or digit, count, and lines an Edit keeps unchanged as context never count.
 - Each removal warns once: after the line is back, it warns again only if a later edit removes it again. A failed edit that is retried is not warned twice.
 - Lines removed and added back by the next edit to the same file in the same turn are a move and do not warn.

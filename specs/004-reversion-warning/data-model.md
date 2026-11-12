@@ -34,8 +34,9 @@ For one path in one session, replayed oldest first from `tool` entries:
 | `guard` entry on the path whose `warning.warned` holds f | f no longer removed |
 
 At the call, f also does not count when the last `tool` entry on the path removed it and no
-`prompt` or `stop` entry follows (a move within the turn), or when the file on disk already
-holds it.
+`prompt`, `stop` or `gap` entry follows (a move within the turn), or when the file on disk already
+holds it. The file is read only when at least one line returns; a UTF-8 BOM is stripped and
+UTF-16 LE or BE is decoded when its BOM says so.
 
 ## Qualifying line
 

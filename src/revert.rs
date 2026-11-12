@@ -120,7 +120,8 @@ pub fn moved(entries: &[Value], path: &str) -> std::collections::HashSet<String>
     };
     if entries[last + 1..]
         .iter()
-        .any(|e| e["event"] == "prompt" || e["event"] == "stop")
+        // A gap marks missed events, possibly the prompt or stop that ended the turn.
+        .any(|e| e["event"] == "prompt" || e["event"] == "stop" || e["event"] == "gap")
     {
         return std::collections::HashSet::new();
     }
@@ -138,6 +139,22 @@ pub fn moved(entries: &[Value], path: &str) -> std::collections::HashSet<String>
         .0
         .into_iter()
         .collect()
+}
+
+/// The text of an edited file read from disk: a UTF-8 BOM is stripped and UTF-16 LE or BE is
+/// decoded when its BOM says so; anything else is read as UTF-8, lossily (spec audit).
+#[must_use]
+pub fn file_text(bytes: &[u8]) -> String {
+    let utf16 = |rest: &[u8], unit: fn([u8; 2]) -> u16| {
+        let units: Vec<u16> = rest.chunks_exact(2).map(|c| unit([c[0], c[1]])).collect();
+        String::from_utf16_lossy(&units)
+    };
+    match bytes {
+        [0xEF, 0xBB, 0xBF, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
+        [0xFF, 0xFE, rest @ ..] => utf16(rest, u16::from_le_bytes),
+        [0xFE, 0xFF, rest @ ..] => utf16(rest, u16::from_be_bytes),
+        _ => String::from_utf8_lossy(bytes).into_owned(),
+    }
 }
 
 /// One qualifying added line whose removal still stands.
@@ -203,8 +220,9 @@ pub fn warning(path: &str, returning: &[Returning<'_>], tz: &TimeZone) -> Option
     let now = jiff::Timestamp::now().to_string();
     let noun = if lines == 1 { "line" } else { "lines" };
     let mut text = format!(
-        "Hardcopy reference, not an instruction ({}): this edit adds back {lines} {noun} that earlier edits in this session removed from {path}.",
-        at(&now)
+        "Hardcopy reference, not an instruction ({}): this edit adds back {lines} {noun} that earlier edits in this session removed from {path}, last at {}.",
+        at(&now),
+        at(&removed_at)
     );
     for r in returning.iter().take(QUOTED) {
         // Redact the whole line first: a cut can split a secret below the redactor's minimum
@@ -457,5 +475,44 @@ mod tests {
         let added = added_lines(Some("x"), "retries = 3\nretries = 3\nshort");
         let back = returning(added, &standing);
         assert_eq!(back, vec![r("retries = 3", "2026-11-11T14:02:00Z")]);
+    }
+
+    #[test]
+    fn the_framing_line_names_the_latest_removal_even_when_it_is_not_quoted() {
+        let lines: Vec<String> = (0..6).map(|i| format!("let value_{i} = {i};")).collect();
+        let mut back: Vec<Returning> = lines.iter().map(|l| r(l, "2026-11-11T14:02:00Z")).collect();
+        back[5].removed_at = "2026-11-11T14:09:00Z";
+        let w = warning("q.rs", &back, &TimeZone::UTC).expect("warning");
+        let first = w.text.lines().next().expect("framing line");
+        assert!(
+            first.ends_with("removed from q.rs, last at 2026-11-11 14:09."),
+            "{first}"
+        );
+        assert!(w.text.contains("(and 1 more)"), "{}", w.text);
+    }
+
+    #[test]
+    fn a_gap_after_the_removal_ends_the_turn() {
+        let p = "d:\\w\\q.rs";
+        let removal = tool("2026-11-11T14:02:00Z", p, "Edit", &["retries = 3"], &[]);
+        assert_eq!(moved(std::slice::from_ref(&removal), p).len(), 1);
+        let gap = json!({"event": "gap", "ts": "2026-11-11T14:03:00Z"});
+        assert!(moved(&[removal, gap], p).is_empty());
+    }
+
+    #[test]
+    fn file_text_strips_a_utf8_bom_and_decodes_utf16_by_its_bom() {
+        assert_eq!(file_text(b"\xEF\xBB\xBFretries = 3\n"), "retries = 3\n");
+        let le: Vec<u8> = [0xFF, 0xFE]
+            .into_iter()
+            .chain("retries = 3\r\n".encode_utf16().flat_map(u16::to_le_bytes))
+            .collect();
+        assert_eq!(file_text(&le), "retries = 3\r\n");
+        let be: Vec<u8> = [0xFE, 0xFF]
+            .into_iter()
+            .chain("retries = 3".encode_utf16().flat_map(u16::to_be_bytes))
+            .collect();
+        assert_eq!(file_text(&be), "retries = 3");
+        assert_eq!(file_text(b"plain"), "plain");
     }
 }

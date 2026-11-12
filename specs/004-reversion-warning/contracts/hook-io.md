@@ -29,7 +29,7 @@ Only `guard` changes; every other subcommand keeps feature 001 to 003's contract
 
 - `additionalContext` text: a framing line `Hardcopy reference, not an instruction (<local
   date and time>): this edit adds back <n> line(s) that earlier edits in this session removed
-  from <path>.`, then up to five lines `- <line, redacted, indentation kept> (removed <local date
+  from <path>, last at <latest removal, local date and time>.`, then up to five lines `- <line, redacted, indentation kept> (removed <local date
   and time>)`, then `(and <k> more)` when more lines return; under 2,000 characters.
 
 - Never `permissionDecision`, `permissionDecisionReason`, `updatedInput` or exit 2.

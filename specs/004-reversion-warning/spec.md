@@ -38,6 +38,14 @@ with Parallax and decided by the owner.
   with icacls, then remove the deny (88 vs 55).
 - The Input line names the description as written by Claude for /speckit-specify; specs 001 to
   006 are corrected the same way in their own repairs (85 vs 55).
+- From the independent review: the framing line also names the latest removal time ("last at
+  <time>"), so FR-004 holds when more than five lines return (92 vs 38). The edited file is read
+  only when at least one returning line exists, and overhead is re-measured (86 vs 62). A UTF-8
+  BOM is stripped and UTF-16 LE or BE is decoded when a BOM marks it; other encodings stay lossy
+  (86 vs 52). A gap entry after a removal ends the turn, so it is not a move (86 vs 34). The
+  revert-replay tool applies the move rule, the warning rate is re-measured and 20 samples are
+  re-judged (92 vs 30). The feature 001 tool recorder's missing text fields are fixed in the 001
+  repair (88 vs 55).
 - A removed line warns at most once per session even when the edit that brought it back failed
   and is retried (78 vs 70).
 - Lines removed and added back by the next Edit or Write on the same file within the same turn

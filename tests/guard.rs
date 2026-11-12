@@ -172,6 +172,64 @@ fn deny_read(file: &Path, deny: bool) {
 }
 
 #[test]
+fn the_edited_file_is_not_read_when_no_line_returns() {
+    let home = temp();
+    let file = home.join("queue.py");
+    std::fs::write(&file, "def send(msg):\n").expect("file");
+    deny_read(&file, true);
+    let out = run(
+        &home,
+        "guard",
+        &edit(
+            "guard-edit",
+            SESSION,
+            &file.display().to_string(),
+            "x",
+            "    retries = 3",
+        ),
+    );
+    deny_read(&file, false);
+    assert!(
+        out.stdout.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+}
+
+#[test]
+fn a_line_already_in_a_utf16_file_does_not_warn() {
+    let home = temp();
+    let file = home.join("queue.py");
+    let file_str = file.display().to_string();
+    run(
+        &home,
+        "tool",
+        &edit("tool-edit", SESSION, &file_str, "    retries = 3\n", "x\n"),
+    );
+    end_turn(&home);
+    // Restored outside the session as UTF-16 LE with a BOM, as Windows PowerShell 5.1 writes.
+    let bytes: Vec<u8> = [0xFF, 0xFE]
+        .into_iter()
+        .chain(
+            "def send(msg):\r\n    retries = 3\r\n"
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes),
+        )
+        .collect();
+    std::fs::write(&file, bytes).expect("file");
+    let out = run(
+        &home,
+        "guard",
+        &edit("guard-edit", SESSION, &file_str, "x", "    retries = 3"),
+    );
+    assert!(
+        out.stdout.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+}
+
+#[test]
 fn an_unreadable_edited_file_is_a_visible_fault_and_gives_no_warning() {
     let home = temp();
     let file = home.join("queue.py");

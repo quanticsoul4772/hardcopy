@@ -426,17 +426,23 @@ fn guard(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     for f in revert::moved(&entries, &path) {
         standing.remove(&f);
     }
-    // A file not created yet holds no lines; any other read error is a fault with no warning.
+    let mut returning = revert::returning(added, &standing);
+    if returning.is_empty() {
+        return Ok(());
+    }
+    // Read only when a line returns. A file not created yet holds no lines; any other read
+    // error is a fault with no warning.
     match std::fs::read(raw_path) {
         Ok(on_disk) => {
-            for f in crate::fingerprint::lines(&String::from_utf8_lossy(&on_disk)) {
-                standing.remove(&f);
-            }
+            let held: std::collections::HashSet<String> =
+                crate::fingerprint::lines(&revert::file_text(&on_disk))
+                    .into_iter()
+                    .collect();
+            returning.retain(|r| !held.contains(&r.fingerprint));
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         Err(e) => return Err(Fault::EditedFileRead(e)),
     }
-    let returning = revert::returning(added, &standing);
     let shown = redact::redact(raw_path).text;
     let Some(w) = revert::warning(&shown, &returning, &jiff::tz::TimeZone::system()) else {
         return Ok(());
