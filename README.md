@@ -134,7 +134,7 @@ How the detector decides:
 - **Proposed**: an entry with a hedge ("maybe", "might", "not sure", "perhaps", "probably") is recorded as proposed until you run `hardcopy promote`.
 - **Supersede**: a ratified entry supersedes an earlier one only when it uses a change phrase ("instead of", "switch from", "no longer", "replace X with", "drop X", "stop using"); it supersedes the most recent ratified entry that shares a path or identifier with it. A proposed entry supersedes nothing. Stating an earlier, superseded decision again records it again and supersedes the entry that replaced it.
 
-Measured on 300 sentences sampled from the owner's local Claude Code transcripts, judged again with the current rules (2026-11-12): precision 0.70 (about seven of ten recorded entries are real decisions or constraints) and recall 0.10 (it records about one in ten). The coding agent labeled the sentences against the rubric in `specs/003-repo-ledger/research.md` (R6); nobody reviewed the labels independently. Use `hardcopy decide` for what the detector misses.
+Measured on 300 sentences sampled from the owner's local Claude Code transcripts, judged again with the current rules (2026-11-12, last after the 003 analyze repair at commit 333375c): precision 0.70 (about seven of ten recorded entries are real decisions or constraints) and recall 0.10 (it records about one in ten). The coding agent labeled the sentences against the rubric in `specs/003-repo-ledger/research.md` (R6); nobody reviewed the labels independently. Use `hardcopy decide` for what the detector misses.
 
 Limits:
 
