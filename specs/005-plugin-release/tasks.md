@@ -112,7 +112,7 @@ Decisions are recorded in spec.md Clarifications, "Spec audit 2026-11-12". Code 
 - [x] T043 [US2] Registry code limited to Windows in `src/doctor.rs` (the unsupported targets failed to link); `ci.yml` job `linux-build` runs `cargo build --locked` on Ubuntu; quickstart skill lines get `--allowedTools`
 - [x] T029 Live check on the owner's machine with Git Bash present (passed 2026-11-12; Claude Code used PowerShell for most skill commands, Bash for one): `/hardcopy:now` and `/hardcopy:handoff` (phase with quotes, `$(` and a leading `/`) (billed; approved)
 - [x] T041 [US1] `install-check.ps1`'s plugin cell runs `/hardcopy:now` and `/hardcopy:handoff` and checks the phase reaches NOW.md exactly, so the CI no-Git cells check the skills under PowerShell
-- [ ] T042 Run the release workflow's install-matrix by manual dispatch on this branch before the PR merges, so the no-Git cells check the skills (billed; approved)
+- [x] T042 (Passed 2026-11-12, run 43268237049: all five targets built; eight CI cells passed, the no-Git plugin cells running both skills under PowerShell.) Run the release workflow's install-matrix by manual dispatch on this branch before the PR merges, so the no-Git cells check the skills (billed; approved)
 - [ ] T030 After merge: pre-release test tag through the whole workflow to a draft release, then delete the draft and tag (billed; ask the owner)
 
 ---
