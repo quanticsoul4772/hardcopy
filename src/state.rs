@@ -231,7 +231,9 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
     out.extend(reverted.into_iter().rev());
     out.extend(files.into_iter().rev().map(|(_, item)| item));
     if let Some((next, captured_as)) = next_task(latest_reply.as_ref(), latest_prompt.as_ref())
-        && !sentences.iter().any(|i| i.text == captured_as)
+        && !sentences
+            .iter()
+            .any(|i| i.text.strip_prefix("Proposed: ").unwrap_or(&i.text) == captured_as)
     {
         out.push(next);
     }
