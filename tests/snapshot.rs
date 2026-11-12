@@ -364,8 +364,9 @@ fn a_snapshot_that_cannot_be_written_still_instructs_and_shows_the_fault() {
         "instruction block still printed: {text}"
     );
     assert!(
-        text.lines()
-            .any(|l| l.starts_with("Hardcopy could not record pre_compact: snapshot not writable")),
+        text.lines().any(|l| l.starts_with(
+            "Hardcopy could not save the snapshot during pre_compact: snapshot not writable"
+        )),
         "{text}"
     );
     let trail = std::fs::read_to_string(home.join(".hardcopy/trail/s1.jsonl")).expect("trail");
@@ -483,7 +484,12 @@ fn a_corrupt_snapshot_is_shown_logged_and_the_trail_used() {
         .expect("block");
     assert!(block.contains("5 seconds"), "{block}");
     let msg = v["systemMessage"].as_str().expect("fault shown");
-    assert!(msg.contains("snapshot unreadable"), "{msg}");
+    assert!(
+        msg.starts_with(
+            "Hardcopy could not read the snapshot during session_start: snapshot unreadable"
+        ),
+        "{msg}"
+    );
     let log = std::fs::read_to_string(home.join(".hardcopy/errors.log")).expect("log");
     assert!(log.contains("snapshot unreadable"), "{log}");
     // Reported once: the file is set aside as .corrupt and the next start has no fault.
