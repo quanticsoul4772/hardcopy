@@ -338,8 +338,9 @@ fn record(event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     };
     if event == Event::SessionStart {
         // Before this invocation's own entry exists, so a current snapshot is not seen as stale.
-        let source = p.source.as_deref().unwrap_or_default();
-        ctx.context = inject(ctx, &data, &trail_dir, session, source, &entry);
+        // The same lowercased documented value the trail stores (spec FR-005).
+        let source = entry.source.clone().unwrap_or_default();
+        ctx.context = inject(ctx, &data, &trail_dir, session, &source, &entry);
     }
     if event == Event::PostCompact {
         let summary = p.compact_summary.as_deref().unwrap_or_default();
