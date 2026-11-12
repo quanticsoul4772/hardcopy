@@ -334,8 +334,9 @@ fn next_task(
 }
 
 /// Whether a captured item and the next task say the same thing (analyze decision): both lose a
-/// `Proposed: ` prefix, a list marker (`1) ` included), a checkbox, surrounding spaces and a
-/// trailing cut marker, and then one starts with the other, since each is cut at its own length.
+/// `Proposed: ` prefix, a list marker (`1) ` included), a checkbox and surrounding spaces, and
+/// then they are equal, or the shorter was cut (`…`) and starts the longer, or the longer goes on
+/// past the shorter only after a sentence end.
 fn same_task(captured: &str, task: &str) -> bool {
     fn key(s: &str) -> &str {
         let s = s.trim();
@@ -355,11 +356,24 @@ fn same_task(captured: &str, task: &str) -> bool {
             .iter()
             .find_map(|b| s.strip_prefix(b))
             .unwrap_or(s);
-        s.trim().trim_end_matches('…').trim_end()
+        s.trim()
     }
     let (a, b) = (key(captured), key(task));
     let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };
-    !short.is_empty() && long.starts_with(short)
+    // The cut marker is set aside for comparing; a cut text may match the start of the other.
+    let short_cut = short.ends_with('…');
+    let short = short.trim_end_matches('…').trim_end();
+    let long = long.trim_end_matches('…').trim_end();
+    if short.is_empty() || !long.starts_with(short) {
+        return false;
+    }
+    // Bounded (analyze decision): equal, or the shorter was cut, or the longer goes on only past a
+    // sentence end, so "Run the tests" is not the same as "Run the tests before every commit".
+    let rest = &long[short.len()..];
+    rest.is_empty()
+        || short_cut
+        || rest.starts_with(['.', '!', '?'])
+        || (short.ends_with(['.', '!', '?']) && rest.starts_with(char::is_whitespace))
 }
 
 /// At most [`MAX_NEXT`] characters, cut on a character boundary with a marker; every next task,
