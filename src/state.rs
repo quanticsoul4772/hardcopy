@@ -918,6 +918,19 @@ mod tests {
     }
 
     #[test]
+    fn a_long_sentence_only_the_detector_takes_is_captured() {
+        let long = format!(
+            "Let's go with `sqlx` for the queue because SQLite locks under load {}.",
+            "and more ".repeat(40)
+        );
+        assert!(long.chars().count() > 300);
+        let items = from_entries(&[prompt("t1", &long)]);
+        let chosen = texts(&items, Kind::Chosen);
+        assert_eq!(chosen.len(), 1, "{items:?}");
+        assert!(chosen[0].starts_with("Let's go with `sqlx`"), "{chosen:?}");
+    }
+
+    #[test]
     fn a_checkbox_constraint_is_captured_without_its_box_and_not_repeated() {
         let items = from_entries(&[
             prompt("t1", "Go"),
