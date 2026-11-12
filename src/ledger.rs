@@ -144,6 +144,28 @@ pub struct NowInput {
     pub files: Vec<String>,
 }
 
+impl NowInput {
+    /// The next task and in-flight files of `session`'s trail in `trail_dir`; the one builder the
+    /// hooks and the commands share (003 analyze decision).
+    #[must_use]
+    pub fn from_trail(trail_dir: &Path, session: &str, at: String) -> Self {
+        let items = crate::state::from_entries(&crate::state::session_entries(trail_dir, session));
+        Self {
+            at,
+            session: session.to_string(),
+            next: items
+                .iter()
+                .find(|i| i.kind == crate::state::Kind::Next)
+                .map(crate::budget::describe),
+            files: items
+                .iter()
+                .filter(|i| i.kind == crate::state::Kind::File)
+                .map(|i| i.text.clone())
+                .collect(),
+        }
+    }
+}
+
 /// The latest handoff (`handoff.json`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Handoff {

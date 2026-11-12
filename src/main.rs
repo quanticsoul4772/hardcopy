@@ -465,17 +465,20 @@ fn repo_ledger() -> Result<(ledger::Repo, Ledger), ExitCode> {
 }
 
 /// NOW.md input from the repository's latest session: the trail modified most recently whose
-/// first entry's folder is the repository or inside it.
+/// first entry is in the repository root, matched by `cwd_key` so a path stored redacted is
+/// found, or in a folder under it, matched by the stored path (003 analyze decision).
 fn now_input(repo: &ledger::Repo) -> NowInput {
     let at = time::now().unwrap_or_default();
     let root = paths::normalize(&repo.root.display().to_string());
+    let root_key = paths::cwd_key(&root);
     let latest = paths::data_dir().and_then(|data| {
         let trail = data.join("trail");
         show::sessions(&trail)
             .into_iter()
             .filter(|s| {
-                s.first_cwd()
-                    .is_some_and(|c| c == root || c.starts_with(&format!("{root}\\")))
+                s.first_cwd_key().as_deref() == Some(root_key.as_str())
+                    || s.first_cwd()
+                        .is_some_and(|c| c.starts_with(&format!("{root}\\")))
             })
             .filter_map(|s| {
                 let modified = std::fs::metadata(s.files.last()?).ok()?.modified().ok()?;
@@ -492,20 +495,7 @@ fn now_input(repo: &ledger::Repo) -> NowInput {
             files: Vec::new(),
         };
     };
-    let items = state::from_entries(&state::session_entries(&trail, &session));
-    NowInput {
-        at,
-        session,
-        next: items
-            .iter()
-            .find(|i| i.kind == state::Kind::Next)
-            .map(hardcopy::budget::describe),
-        files: items
-            .iter()
-            .filter(|i| i.kind == state::Kind::File)
-            .map(|i| i.text.clone())
-            .collect(),
-    }
+    NowInput::from_trail(&trail, &session, at)
 }
 
 fn ledger_failed(e: &std::io::Error) -> ExitCode {

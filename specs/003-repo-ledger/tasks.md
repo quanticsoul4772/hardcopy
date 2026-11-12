@@ -121,7 +121,7 @@ committed on its own before its fix. This branch stacks on the 002 repair (PR #2
 
 - [x] B001 Brief amended: the labeled fixture is about 300 sentences from prompts and replies
 - [x] B002 `decide --scope` values redacted
-- [ ] B003 Ledger commands find the session by `cwd_key` of the repository root, prefix rule for subfolders; tests for session selection; one shared NowInput builder reading first lines only
+- [x] B003 Ledger commands find the session by `cwd_key` of the repository root, prefix rule for subfolders; tests for session selection; one shared NowInput builder reading first lines only
 - [ ] B004 The handoff block uses NOW.md's kept next task
 - [ ] B005 `decide` without `--scope` uses the detector's scope rule (paths and identifiers)
 - [ ] B006 "Already recorded" names the entry in force, comparing normalized text

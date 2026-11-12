@@ -558,20 +558,7 @@ fn update_ledger(
         ctx.fault(name, &Fault::Ledger(e));
         return;
     }
-    let items = state::from_entries(&state::session_entries(trail_dir, &entry.session));
-    let input = NowInput {
-        at: entry.ts.clone(),
-        session: entry.session.clone(),
-        next: items
-            .iter()
-            .find(|i| i.kind == state::Kind::Next)
-            .map(budget::describe),
-        files: items
-            .iter()
-            .filter(|i| i.kind == state::Kind::File)
-            .map(|i| i.text.clone())
-            .collect(),
-    };
+    let input = NowInput::from_trail(trail_dir, &entry.session, entry.ts.clone());
     if let Err(e) = led.write_now(&input) {
         ctx.fault(name, &Fault::Ledger(e));
     }

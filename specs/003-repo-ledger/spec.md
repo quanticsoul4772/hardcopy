@@ -63,7 +63,8 @@ Parallax and decided by the owner. Code changes start with a failing test commit
   replies, since the detector reads both (82 vs 78 for naming the deviation here only).
 - `hardcopy now`, `decide`, `promote` and `handoff` find the session for NOW.md by the `cwd_key`
   of the repository root, so a repository path stored redacted is found; the stored-path prefix
-  rule stays for sessions started in a subfolder (85 vs 45).
+  rule stays for sessions started in a subfolder, so a subfolder session in a repository whose
+  path is stored redacted is not found, a recorded limit (85 vs 45).
 - Fixed test first: `decide --scope` values are redacted; the handoff block uses NOW.md's kept
   next task; `decide` without `--scope` uses the detector's scope rule (paths and identifiers);
   "already recorded" names the entry in force; `promote` with an unknown id creates nothing; tests

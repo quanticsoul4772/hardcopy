@@ -1770,7 +1770,10 @@ mod ledger_commands {
         wrote(&home, "s-root", &repo, "a.rs");
         let now = out(&hc(&home, &repo, &["now"]));
         assert!(now.contains("hardcopy show s-root"), "redacted root: {now}");
-        // A session started in a subfolder, newer, wins.
+        // A session started in a subfolder, newer, wins. Matched by the stored path, so this
+        // needs a repository whose path is not redacted (decided limit).
+        let (home, repo) = super::ledger_commands::repo();
+        wrote(&home, "s-root", &repo, "a.rs");
         let sub = repo.join("sub");
         std::fs::create_dir_all(&sub).expect("sub");
         std::thread::sleep(std::time::Duration::from_millis(50));
