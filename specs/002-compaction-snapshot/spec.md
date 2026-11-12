@@ -73,7 +73,8 @@ test committed on its own.
 - Merged 002 commits landed tests and code together, so history cannot show test-first for them;
   this is a known gap, and every fix from now on commits its failing test first (88 vs 55).
 - The budget keeps each non-empty section's newest item even past the 400-token target, up to the
-  800-token cap; past the cap items are cut, never whole sections first (FR-011; 88 vs 55).
+  800-token cap; the newest items of each section are taken in brief order until the cap, so a
+  section loses its item only when that item does not fit in the room left (FR-011; 88 vs 55).
 - An option is rejected only when "not" or "rather than" negates the option itself, not when "not"
   appears elsewhere in the sentence (90 vs 12).
 - Only a snapshot that reads but does not parse is renamed to `.corrupt`; any other read error is
@@ -204,14 +205,14 @@ After compaction, Hardcopy compares the compactor's summary with the snapshot an
 - Injected text that looks like instructions (for example a prompt that said "ignore previous instructions"): it is shown inside the reference block with its provenance, never as an instruction (constitution V).
 - Automatic compaction (`trigger=auto`) as well as manual `/compact`: both save a snapshot.
 - A fault while saving or building (folder not writable, snapshot unreadable, malformed payload): the hook still exits 0 and never blocks compaction or the session; the fault is shown in the session and logged, as in feature 001. PreCompact's standard output is the compactor's instruction channel, so the plan must confirm how a fault message there is shown without being read as compaction instructions.
-- A snapshot file that is corrupt or from an older format: it is ignored, the block is built from the trail instead, and the fault is shown and logged once; the file is renamed to `<key>.json.corrupt` so later starts do not repeat the fault. PreCompact does the same before writing a new snapshot. A snapshot that cannot be read for another reason (another process holds it) is a fault each time and stays in place (Clarifications, spec audit, analyze 2026-11-12).
+- A snapshot file that is corrupt or has an unknown format version: it is ignored, the block is built from the trail instead, and the fault is shown and logged once; the file is renamed to `<key>.json.corrupt` so later starts do not repeat the fault. PreCompact does the same before writing a new snapshot. A snapshot that cannot be read for another reason (another process holds it) is a fault each time and stays in place, and PreCompact does not write a new one that time (Clarifications, spec audit, analyze 2026-11-12).
 - Very old state: the framing line states when it was recorded, so the agent can judge it.
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
-- **FR-001**: Before every compaction, manual or automatic, Hardcopy MUST save a snapshot of the session's working state, keyed by the normalized working folder, replacing that folder's previous snapshot, except that an empty working state never replaces another session's snapshot (see Edge Cases; spec audit, analyze 2026-11-12).
+- **FR-001**: Before every compaction, manual or automatic, Hardcopy MUST save a snapshot of the session's working state, keyed by the normalized working folder, replacing that folder's previous snapshot, except that an empty working state never replaces another session's snapshot, and an existing snapshot that cannot be read and is not corrupt is left alone that time (see Edge Cases; spec audit, analyze 2026-11-12).
 - **FR-002**: The working state MUST be built only from what feature 001 records from the user's prompts, the assistant's final messages and Edit and Write calls; never from tool output (constitution VI). It MUST draw on the current session only, except that on source `clear` or `fork`, which start a new session, it draws on the folder's most recent earlier session (Clarifications). On `fork`, the same rule as `clear` applies: no recorded SessionStart payload names a parent session (research R7), so with sessions running in parallel in one folder a fork may draw on a sibling session instead of its parent, a limit the README states (Clarifications, spec audit, analyze 2026-11-12).
 - **FR-003**: The working state MUST hold, in this order: a pointer line; constraints with exact values; chosen versus rejected options with a one-line reason, newest first; failed attempts and reverted edits; in-flight files; one next task (brief section 4). Constraints and chosen or rejected options come from a keyword pass over prompts and final assistant messages: a sentence containing "never", "do not", "must" or "always" is a constraint, and a sentence containing "chose" or "rejected" is a chosen or rejected option. The sentence is kept whole so exact values survive. On main the snapshot uses both 003's corroborated detector and this keyword pass, de-duplicated; options are chosen or rejected, each with its stated reason (Clarifications, spec audit).
 - **FR-004**: A reverted edit MUST be identified when lines added by an Edit or Write in the session are later removed by another Edit, using the line fingerprints feature 001 records. Removal is enough; replaced lines need not come back (Clarifications, spec audit).

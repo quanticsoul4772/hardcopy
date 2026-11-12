@@ -85,7 +85,7 @@ pub fn write(dir: &Path, cwd_key: &str, snapshot: &Snapshot) -> io::Result<()> {
     })
 }
 
-/// Sets a snapshot that could not be read aside as `<cwd_key>.json.corrupt`, replacing an older
+/// Sets a corrupt snapshot aside as `<cwd_key>.json.corrupt`, replacing an older
 /// one, so the fault is reported once and the file stays for inspection (spec audit).
 ///
 /// # Errors

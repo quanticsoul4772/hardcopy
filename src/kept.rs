@@ -166,9 +166,9 @@ fn present(hay: &str, needle: &str) -> bool {
     })
 }
 
-/// Whether `path` appears in `hay` as a whole path: not preceded by a name character, and not
-/// followed by one or by `.`, `\` or `_` that continues into a longer name such as `a.rs.bak`
-/// (analyze decision).
+/// Whether `path` appears in `hay` as a whole path: not preceded by a name character (a letter,
+/// digit or `_`), and not followed by one or by `.`, `\` or `-` that continues into a name, as in
+/// `a.rs.bak` (analyze decision).
 fn path_present(hay: &str, path: &str) -> bool {
     let name = |c: char| c.is_alphanumeric() || c == '_';
     hay.match_indices(path).any(|(i, _)| {

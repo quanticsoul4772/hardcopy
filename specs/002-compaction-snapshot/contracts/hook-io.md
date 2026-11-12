@@ -24,6 +24,9 @@ the `systemMessage` template, guard unchanged. This file lists what 002 adds.
 - Records the `pre_compact` entry first, as in 001.
 - Builds the current session's items, writes the folder's snapshot, and prints the instruction
   block as plain text (no JSON) when there is at least one item.
+- Before writing: an empty working state is not written over another session's snapshot; a
+  corrupt snapshot is set aside as `<key>.json.corrupt` with a fault; a snapshot that cannot be
+  read and is not corrupt is left in place with a fault and no snapshot is written that time.
 - Output is plain text only: the instruction block when there are items, then each fault as one
   line in 001's fault template. This replaces 001's fault JSON for this hook, because Claude Code
   passes PreCompact stdout, JSON included, to the compactor (research.md R2, spike S1). Faults are

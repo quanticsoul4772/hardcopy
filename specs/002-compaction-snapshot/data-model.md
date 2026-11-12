@@ -9,7 +9,7 @@ Locations are the ones in the README's "What it writes" section; `<data>` is
 | Field | Type | Meaning |
 |---|---|---|
 | `kind` | string | `constraint`, `chosen`, `rejected`, `reverted`, `file` or `next` (snapshots written before the spec audit say `option`, read as `chosen`) |
-| `reason` | string, optional | For `chosen` and `rejected`: the text after "because" or "since" in the sentence, when it has one |
+| `reason` | string, optional | For `chosen` and `rejected`: the text after " because " or " since " in the sentence, or a leading "Because …," / "Since …," clause up to its comma, when it has one; shown only inside the kept sentence |
 | `text` | string | The item as shown: a whole sentence (up to 300 characters), an edit description, a path, or the next task |
 | `source` | string | `prompt`, `reply` (final assistant message) or `edit` |
 | `ts` | string | RFC 3339 UTC time of the trail entry it came from |
@@ -32,8 +32,8 @@ fields, so items need no second redaction.
   by SessionStart, PostCompact or PreCompact; one that cannot be read at all stays in place and is
   a fault each time.
 - **Lifecycle**: written by PreCompact; read by SessionStart (when current, research.md R8) and
-  PostCompact; deleted by `purge` (contracts/cli.md). A snapshot that does not parse, or has an
-  unknown `v`, is treated as missing and logged as a fault.
+  PostCompact; deleted by `purge` (contracts/cli.md). Corrupt and unreadable snapshots are handled
+  as under Cap.
 
 ## Injected block
 
@@ -67,7 +67,7 @@ vs 45). Not printed when there are no items.
 
 ## Trail change
 
-`post_compact` entries gain `dropped`: an array of `{kind, text}` for the saved constraints and
-options the summary did not keep (research.md R6). Present, possibly empty, whenever a snapshot for
+`post_compact` entries gain `dropped`: an array of `{kind, text}` for the saved constraints,
+options and in-flight files the summary did not keep (FR-013) (research.md R6). Present, possibly empty, whenever a snapshot for
 the session existed; absent otherwise. `v` stays 1: the field is optional and older readers ignore
 it.

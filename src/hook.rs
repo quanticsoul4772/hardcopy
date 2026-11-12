@@ -607,7 +607,7 @@ fn snapshot_read_fault(
     }
 }
 
-/// The saved constraints and options the compaction summary did not keep, when this session
+/// The saved constraints, options and in-flight files the compaction summary did not keep, when this session
 /// has a snapshot.
 fn dropped_items(
     ctx: &mut Ctx,
