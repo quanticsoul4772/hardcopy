@@ -196,7 +196,7 @@ fn hooks_block(r: &mut Report, shown: &str, text: &str, v: &Value, exe: &str) {
         } else {
             r.add(
                 Level::Ok,
-                "Hardcopy's hooks come from the hardcopy plugin".to_string(),
+                format!("Hardcopy's hooks come from the hardcopy plugin, enabled in {shown}"),
             );
         }
         return;

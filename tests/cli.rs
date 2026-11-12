@@ -900,6 +900,15 @@ mod doctor_and_uninstall {
         let r = doctor::check(&i);
         assert!(!r.has_problems(), "{}", r.text());
         assert!(!r.text().contains("run hardcopy install"), "{}", r.text());
+        // FR-001: doctor names the settings file it used.
+        let shown = i.user.display().to_string();
+        assert!(
+            r.text()
+                .lines()
+                .any(|l| l.contains("hardcopy plugin") && l.contains(&shown)),
+            "{}",
+            r.text()
+        );
     }
 
     #[test]
