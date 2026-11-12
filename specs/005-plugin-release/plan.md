@@ -66,7 +66,7 @@ release workflow on a test tag in the private repository; the verification matri
 | V. Injected Text Is Reference Data | Unchanged. |
 | VI. Capture Trusts Only the User and the Assistant | Unchanged. |
 | VII. Windows First | Matrix of 3 install paths × PowerShell 5.1 and 7 × Git Bash present (plugin and archive on the owner's machine, Scoop on the CI runner) and absent (CI runner with Git renamed). |
-| VIII. Tests on Real Payloads | The CI live session and the owner-machine matrix use real Claude Code sessions. |
+| VIII. Tests on Real Payloads | The CI live session and the owner-machine matrix use real Claude Code sessions. Every behavior change starts with a failing test: `--version`, `handoff --phase-from-env`, the doctor plugin checks, the Scoop `current` path, the skills' forms, the Scoop note and the leak-check roots (tasks T003, T022 to T025, T031 to T034, T037). |
 | IX. Free and Paid Boundary | The Windows installer (`install.ps1`) stays paid and is not built; `dist`'s generated PowerShell installer is avoided for that reason (research R1). |
 | X. Simplicity | Templates plus one script; no release framework. |
 | XI. Licensing | Archives carry LICENSE and THIRD_PARTY_NOTICES.md; the plugin carries both. |
@@ -95,6 +95,7 @@ packaging/
 ├── marketplace/plugins/hardcopy/skills/handoff/SKILL.md
 └── scoop/hardcopy.json                                         # version, url, hash placeholders
 scripts/package.ps1          # fills templates from a binary, version and zip URL
+scripts/install-check.ps1    # one matrix cell; sets the API key only around the session
 .github/workflows/release.yml
 .github/workflows/ci.yml     # SHA pins, --locked, README/specs/packaging leak checks
 .github/ISSUE_TEMPLATE/paid-waitlist.yml

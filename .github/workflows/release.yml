@@ -193,8 +193,10 @@ jobs:
           "$env:USERPROFILE\scoop\shims" >> $env:GITHUB_PATH
       - name: Scoop cells with Git Bash present
         shell: pwsh
+        # Under another name: install-check.ps1 sets ANTHROPIC_API_KEY only around the session,
+        # so scoop never runs with it (spec 005 audit).
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          HC_SESSION_ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-check.ps1 -Path scoop -Dist dist
           if ($LASTEXITCODE -ne 0) { throw 'PowerShell 5.1 scoop failed' }
@@ -214,7 +216,7 @@ jobs:
       - name: All cells without Git Bash
         shell: pwsh
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          HC_SESSION_ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           foreach ($p in 'plugin', 'scoop', 'archive') {
             powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-check.ps1 -Path $p -Dist dist

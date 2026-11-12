@@ -56,8 +56,8 @@ publishes a release (spec Clarifications).
 
 **Independent Test**: push a test tag in the private repository and inspect the draft release and artifacts.
 
-- [x] T012 [US2] Write `.github/workflows/release.yml` per research R1 and contracts/packaging.md: on `v*` tags and `workflow_dispatch`; job `gate` (Windows: fmt, clippy pedantic, test, deny, leak checks on fixtures and docs with the existing secret, tag equals crate version); job `build` (matrix of five targets, archives); job `release` (needs both: run `package.ps1` for the Windows zip, compute SHA-256 for all five, create a draft release with notes, upload archives, upload `marketplace/` and `bucket/` as artifacts)
-- [x] T013 [US2] Run the workflow on a test tag `v0.1.0-rc.1` with the crate version set to match on a throwaway branch commit; check five archives, notes hashes equal `Get-FileHash` of the downloaded files, and both artifacts; then delete the draft release and the tag. Ask the owner before pushing the tag (it runs billed minutes on hosted runners for macOS)
+- [x] T012 [US2] Write `.github/workflows/release.yml` per research R1 and contracts/packaging.md: on `v*` tags and `workflow_dispatch`; job `gate` (Windows: fmt, clippy pedantic, test, deny, leak checks on fixtures and docs with the existing secret, tag equals crate version); job `build` (matrix of five targets, archives); job `package` (runs `package.ps1` for the Windows zip and uploads one `dist` artifact holding the zip, `marketplace/` and `bucket/`); job `release` (needs gate, build, package and install-matrix: compute SHA-256 for all five archives, create a draft release with notes, upload archives). As built; updated by the spec audit
+- [x] T013 [US2] Run the workflow on a test tag `v0.1.0-rc.1` with the crate version set to match on a throwaway branch commit; check five archives, notes hashes equal the SHA-256 of the downloaded files (`sha256sum` was used, research.md), and the `dist` artifact; then delete the draft release and the tag. Ask the owner before pushing the tag (it runs billed minutes on hosted runners for macOS)
 
 ---
 
@@ -96,7 +96,7 @@ Decisions are recorded in spec.md Clarifications, "Spec audit 2026-11-12". Code 
 - [x] T023 [US1] doctor counts the plugin only when enabled and recorded in `installed_plugins.json` in `src/doctor.rs`; test `an_enabled_but_uninstalled_plugin_does_not_count`
 - [x] T024 [US1] Packaging test allows only the `ICON_MISSING` validator warning (SC-003 amended); test `warning_codes_lists_every_validator_warning_code`
 - [x] T025 [US3] Scoop note: run `hardcopy install` only without the plugin; test `the_scoop_note_says_install_only_without_the_plugin`
-- [x] T026 [US1] Skills give bash and PowerShell forms; the handoff phase goes in single quotes
+- [x] T026 [US1] Skills give bash and PowerShell forms; the handoff phase first went in single quotes, replaced by `HARDCOPY_PHASE` in T032
 - [x] T027 [US2] Actions pinned to commit SHAs, Claude Code npm pinned, `cargo test --locked`, leak check also on README.md, specs and packaging; `leak-check` accepts a file root (test `leak_check_scans_a_single_file_root`)
 - [x] T028 [US4] README: git notes, Scoop `current` path, `certutil`, user PATH step, SmartScreen line, license and notices links, absolute waitlist link; quickstart, contract, research and brief aligned
 - [x] T031 [US1] Test that the skills give both shell forms and keep the phase out of arguments; shown to fail on main's skills (constitution VIII)
@@ -105,6 +105,9 @@ Decisions are recorded in spec.md Clarifications, "Spec audit 2026-11-12". Code 
 - [x] T034 [US2] `ANTHROPIC_API_KEY` only on the steps that run Claude Code; `ci.yml` runs `cargo test --locked` and the README, specs and packaging leak checks; a missing leak-check root fails (test `leak_check_fails_on_a_missing_root`)
 - [x] T035 [US4] README archive steps: Windows `tar.exe`, a PATH command that keeps `%VARS%` and adds once, accurate SmartScreen and Smart App Control note; quickstart sends the handoff prompt through stdin
 - [x] T036 spec FRs, edge cases, SC-001 and plan.md updated from `/speckit-analyze`
+- [x] T037 [US1] Tests for the re-run `/speckit-analyze` findings, each shown to fail with its behavior removed: the plugin record read from `CLAUDE_CODE_PLUGIN_CACHE_DIR`, an unreadable record file, a corrupt record with the plugin off not reported, a non-Unicode `HARDCOPY_PHASE`, a phase starting with `/`, and the skill's `MSYS2_ENV_CONV_EXCL`
+- [x] T038 [US3] `install-check.ps1` sets `ANTHROPIC_API_KEY` only around the Claude Code session; the workflow passes the key as `HC_SESSION_ANTHROPIC_API_KEY`, so `scoop` never runs with it
+- [ ] T039 Rerun the four owner-machine cells (plugin and archive, PowerShell 5.1 and 7, Git Bash present) in isolated profiles under `D:\hc-verify`, running the binary by full path instead of changing the user PATH; together with T029 (billed; approved)
 - [ ] T029 Live check: `/hardcopy:now` and `/hardcopy:handoff` (phase with quotes and `$(`) with and without Git Bash (billed; ask the owner)
 - [ ] T030 After merge: pre-release test tag through the whole workflow to a draft release, then delete the draft and tag (billed; ask the owner)
 
@@ -115,6 +118,7 @@ Decisions are recorded in spec.md Clarifications, "Spec audit 2026-11-12". Code 
 - T004 before T009 (the package reports the version); T007 and T009 before T010, T011 and T012.
 - T012 before T013 and T014; T014 before T015.
 - T020 and T021 last.
+- Phase 8: code tasks (T022 to T027, T031 to T034, T037, T038) before T028, T035 and T036; T029 and T039 after the gate passes; T030 after the PR merges.
 
 ## Implementation Strategy
 

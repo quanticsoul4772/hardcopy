@@ -84,6 +84,21 @@ decided by the owner.
 - A leak-check root that does not exist fails; `ci.yml` runs `cargo test --locked` and the
   README, specs and packaging leak checks on every pull request (92 vs 48).
 
+#### After the second /speckit-analyze
+
+- doctor reads the plugin record from `CLAUDE_CODE_PLUGIN_CACHE_DIR` when set, as Claude Code's
+  docs and binary do; recorded in FR-004 with a test (92 vs 45).
+- A `HARDCOPY_PHASE` that is set but not valid Unicode is its own usage error, exit 2, nothing
+  written; recorded in FR-003 with a test (90 vs 45).
+- FR-004 is narrowed: the plugin record is read and judged only when hardcopy is enabled; a
+  corrupt record with the plugin off is not reported (82 vs 30).
+- `scoop` commands never run with `ANTHROPIC_API_KEY` set: the matrix passes the key under
+  another name and `install-check.ps1` sets it only around the Claude Code session (93 vs 48).
+- The four owner-machine cells (plugin and archive, PowerShell 5.1 and 7, Git Bash present) are
+  rerun after this repair in isolated profiles, running the binary by full path, together with
+  the skills live check (90 vs 45).
+- Only the user settings' `enabledPlugins` counts; recorded in FR-004 (72 vs 68).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Install Hardcopy as a Claude Code plugin (Priority: P1)
@@ -168,8 +183,8 @@ A developer who has never seen Hardcopy reads the README and learns how to insta
 
 - **FR-001**: The marketplace plugin MUST register all seven hooks in exec form, pointing at the plugin's own copy of the binary, with the same matchers, subcommands and timeouts as `hardcopy install` (brief sections 3 and 6). The binary runs in place from the plugin folder; there is no setup step (Clarifications).
 - **FR-002**: Hardcopy's data folder MUST be `%USERPROFILE%\.hardcopy` however it is installed; `CLAUDE_PLUGIN_DATA` is not used, and the README's write locations MUST drop the `${CLAUDE_PLUGIN_DATA}` alternatives (constitution IV; Clarifications).
-- **FR-003**: The plugin MUST provide `/hardcopy:now` and `/hardcopy:handoff [phase]`, which run `hardcopy now` and `hardcopy handoff` and show their output, whether Claude Code's command tool is bash or PowerShell. The phase reaches the binary exactly through the `HARDCOPY_PHASE` environment variable (`hardcopy handoff --phase-from-env`), never as a command-line argument; with the flag and the variable unset, handoff is a usage error, exit 2, writing nothing (spec audit).
-- **FR-004**: `hardcopy doctor` MUST report a problem when Hardcopy's hooks are registered both by the settings block and by the plugin. The plugin counts only when it is enabled in `enabledPlugins` and recorded in Claude Code's `plugins\installed_plugins.json`. When that record exists but cannot be read or is not valid JSON, doctor reports a problem naming the file and, if the plugin is enabled, neither judges the settings block nor offers `install` or `--fix` (spec audit).
+- **FR-003**: The plugin MUST provide `/hardcopy:now` and `/hardcopy:handoff [phase]`, which run `hardcopy now` and `hardcopy handoff` and show their output, whether Claude Code's command tool is bash or PowerShell. The phase reaches the binary exactly through the `HARDCOPY_PHASE` environment variable (`hardcopy handoff --phase-from-env`), never as a command-line argument; with the flag and the variable unset, or set but not valid Unicode, handoff is a usage error, exit 2, writing nothing, with a message naming which (spec audit).
+- **FR-004**: `hardcopy doctor` MUST report a problem when Hardcopy's hooks are registered both by the settings block and by the plugin. The plugin counts only when it is enabled in the user settings' `enabledPlugins` (project and managed settings are not consulted) and recorded in Claude Code's `installed_plugins.json`, which lives in `CLAUDE_CODE_PLUGIN_CACHE_DIR` when that is set and in `<config dir>\plugins` otherwise (Claude Code's plugin docs and its 2.1.322 binary). The record is read only when the plugin is enabled; when it then exists but cannot be read or is not valid JSON, doctor reports a problem naming the file, and neither judges the settings block nor offers `install` or `--fix` (spec audit).
 - **FR-004a**: Run through a folder named `current` (any case) that is a junction or symlink, as Scoop's `apps\<app>\current` is, `hardcopy install` MUST register that path unresolved, so the hooks survive `scoop update` and `scoop cleanup`; every other path is registered resolved (spec audit).
 - **FR-005**: The plugin folder MUST pass `claude plugin validate`, with the name `hardcopy`, a version equal to the release version, a description that carries the non-affiliation statement, and no top-level `bin/` folder.
 - **FR-006**: A version tag MUST trigger a workflow that runs the full gate, builds `x86_64-pc-windows-msvc` and four unsupported targets, packages each with README.md, LICENSE and THIRD_PARTY_NOTICES.md, and creates a draft release with each archive's SHA-256 in the notes. No release is created when any step fails.
@@ -182,8 +197,8 @@ A developer who has never seen Hardcopy reads the README and learns how to insta
 ### Key Entities
 
 - **Release archive**: one per target: binary, README.md, LICENSE, THIRD_PARTY_NOTICES.md; its SHA-256 listed in the release notes.
-- **Marketplace contents**: a marketplace manifest and one plugin folder holding the plugin manifest, the hooks file, the `now` and `handoff` commands, and the Windows binary.
-- **Scoop manifest**: version, archive URL, SHA-256, binary name, and a note to run `hardcopy install`.
+- **Marketplace contents**: a marketplace manifest and one plugin folder holding the plugin manifest, the hooks file, the `now` and `handoff` skills, and the Windows binary.
+- **Scoop manifest**: version, archive URL, SHA-256, binary name, and a note to run `hardcopy install` only when the plugin is not used.
 
 ## Success Criteria *(mandatory)*
 

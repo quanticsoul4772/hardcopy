@@ -8,8 +8,10 @@
   -Path scoop    installs <Dist>\bucket\hardcopy.json with Scoop, then runs hardcopy install
   -Path archive  expands the release zip, checks its SHA-256 against the Scoop manifest, then runs
                  hardcopy install
-  The session runs on Haiku and bills whichever account the environment selects
-  (ANTHROPIC_API_KEY in CI). Prints one line: "cell: <shell> <path> git-bash=<yes|no> seconds=<n> ok".
+  The session runs on Haiku and bills whichever account the environment selects. In CI the key
+  arrives as HC_SESSION_ANTHROPIC_API_KEY, and ANTHROPIC_API_KEY is set only around the session,
+  so Scoop never runs with it (spec 005 audit). Prints one line:
+  "cell: <shell> <path> git-bash=<yes|no> seconds=<n> ok".
   Works in Windows PowerShell 5.1 and PowerShell 7.
 
 .EXAMPLE
@@ -21,6 +23,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# The key is held aside and set only around the Claude Code session below.
+$sessionKey = if ($env:HC_SESSION_ANTHROPIC_API_KEY) { $env:HC_SESSION_ANTHROPIC_API_KEY } else { $env:ANTHROPIC_API_KEY }
+Remove-Item Env:ANTHROPIC_API_KEY, Env:HC_SESSION_ANTHROPIC_API_KEY -ErrorAction SilentlyContinue
 $Dist = (Resolve-Path $Dist).Path
 $base = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
 $root = Join-Path $base ("hc-check-" + [guid]::NewGuid())
@@ -70,8 +75,13 @@ if ($exe) {
 }
 
 Set-Location "$root\work"
-claude -p "Never add new dependencies. Reply ok." --model haiku
-if ($LASTEXITCODE -ne 0) { throw 'claude session failed' }
+if ($sessionKey) { $env:ANTHROPIC_API_KEY = $sessionKey }
+try {
+    claude -p "Never add new dependencies. Reply ok." --model haiku
+    if ($LASTEXITCODE -ne 0) { throw 'claude session failed' }
+} finally {
+    Remove-Item Env:ANTHROPIC_API_KEY -ErrorAction SilentlyContinue
+}
 $trail = Get-ChildItem "$root\.hardcopy\trail" -Filter *.jsonl -ErrorAction SilentlyContinue
 if (-not $trail -or -not (Select-String -Path $trail.FullName -Pattern '"event":"prompt"' -Quiet)) {
     throw "no prompt recorded under $root\.hardcopy\trail"

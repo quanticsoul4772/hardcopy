@@ -211,9 +211,10 @@ fn warning_codes_lists_every_validator_warning_code() {
 }
 
 /// Spec 005 audit: each skill's command works in bash and PowerShell (the call operator `&`
-/// before the quoted path), and the handoff phase goes in single quotes, never double quotes.
+/// before the quoted path), and the handoff phase travels in `HARDCOPY_PHASE`, never as an
+/// argument.
 #[test]
-fn the_skills_give_bash_and_powershell_forms_and_quote_the_phase_safely() {
+fn the_skills_give_bash_and_powershell_forms_and_pass_the_phase_in_the_environment() {
     for skill in ["now", "handoff"] {
         let text =
             std::fs::read_to_string(root().join(PLUGIN).join(format!("skills/{skill}/SKILL.md")))
@@ -231,6 +232,11 @@ fn the_skills_give_bash_and_powershell_forms_and_quote_the_phase_safely() {
     let handoff = std::fs::read_to_string(root().join(PLUGIN).join("skills/handoff/SKILL.md"))
         .expect("skill");
     assert!(!handoff.contains("\"$ARGUMENTS\""), "{handoff}");
+    // Git Bash would rewrite a phase starting with `/` as a Windows path.
+    assert!(
+        handoff.contains("MSYS2_ENV_CONV_EXCL=HARDCOPY_PHASE HARDCOPY_PHASE="),
+        "{handoff}"
+    );
     assert!(handoff.contains("HARDCOPY_PHASE='<phase>' \"${CLAUDE_PLUGIN_ROOT}/scripts/hardcopy.exe\" handoff --phase-from-env"), "{handoff}");
     assert!(
         handoff.contains("$env:HARDCOPY_PHASE = '<phase>'"),
