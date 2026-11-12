@@ -13,7 +13,7 @@ const STALE: Duration = Duration::from_secs(30);
 #[derive(Debug)]
 pub enum Scope<'a> {
     Session(&'a str),
-    /// Sessions whose first entry's normalized folder equals this folder, normalized.
+    /// Sessions whose first entry's `cwd_key` is the key of this folder, normalized.
     Dir(&'a str),
     All,
 }

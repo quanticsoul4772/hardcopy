@@ -789,10 +789,10 @@ fn store(raw: &str, redactions: &mut usize) -> Text {
     }
 }
 
-/// Keeps the beginning and end of text over [`MAX_TEXT`], joined by a marker naming the bytes
-/// removed, so the whole result is at most [`MAX_TEXT`] with both cuts on character boundaries.
-/// Keeps the head and tail of `text` within the cap; `removed(head, tail)` gives the marker's
-/// count for the cut `head..tail`. `original` is the original length, which bounds that count.
+/// Keeps the beginning and end of redacted `text` over [`MAX_TEXT`], joined by a marker, so the
+/// whole result is at most [`MAX_TEXT`] with both cuts on character boundaries. The marker counts
+/// the original bytes not shown: `removed(head, tail)` maps the cut `head..tail` back to the
+/// original text, whose length `original` bounds that count.
 fn truncate(
     text: &str,
     original: usize,
