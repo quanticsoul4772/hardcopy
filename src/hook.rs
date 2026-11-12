@@ -86,6 +86,7 @@ pub enum Fault {
     TrailRead(io::Error),
     /// The payload's `cwd` is empty; the entry is still recorded (spec FR-007a).
     EmptyCwd,
+    EditedFileRead(io::Error),
 }
 
 impl Fault {
@@ -98,6 +99,7 @@ impl Fault {
                 | Self::SnapshotWrite(_)
                 | Self::Ledger(_)
                 | Self::TrailRead(_)
+                | Self::EditedFileRead(_)
                 | Self::EmptyCwd
         )
     }
@@ -121,6 +123,7 @@ impl Fault {
             Self::Ledger(_) => "ledger not writable".into(),
             Self::TrailRead(_) => "trail not readable".into(),
             Self::EmptyCwd => "payload has an empty cwd".into(),
+            Self::EditedFileRead(_) => "edited file not readable".into(),
         }
     }
 
@@ -132,7 +135,8 @@ impl Fault {
             | Self::Write(e)
             | Self::SnapshotWrite(e)
             | Self::Ledger(e)
-            | Self::TrailRead(e) => e.to_string(),
+            | Self::TrailRead(e)
+            | Self::EditedFileRead(e) => e.to_string(),
             Self::SnapshotRead(message) => message.clone(),
             Self::Malformed(e) => format!("line {}, column {}", e.line(), e.column()),
             Self::Clock(e) => e.to_string(),
@@ -422,10 +426,15 @@ fn guard(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     for f in revert::moved(&entries, &path) {
         standing.remove(&f);
     }
-    if let Ok(on_disk) = std::fs::read(raw_path) {
-        for f in crate::fingerprint::lines(&String::from_utf8_lossy(&on_disk)) {
-            standing.remove(&f);
+    // A file not created yet holds no lines; any other read error is a fault with no warning.
+    match std::fs::read(raw_path) {
+        Ok(on_disk) => {
+            for f in crate::fingerprint::lines(&String::from_utf8_lossy(&on_disk)) {
+                standing.remove(&f);
+            }
         }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(Fault::EditedFileRead(e)),
     }
     let returning = revert::returning(added, &standing);
     let shown = redact::redact(raw_path).text;

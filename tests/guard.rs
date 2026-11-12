@@ -140,26 +140,13 @@ fn an_unreadable_trail_is_a_visible_fault_and_never_blocks() {
     let file = home
         .join(".hardcopy/trail")
         .join(format!("{SESSION}.jsonl"));
-    // Everyone's SID, so no account-name lookup is needed.
-    let deny = |action: &str| {
-        let status = Command::new("icacls")
-            .arg(&file)
-            .args(if action == "/deny" {
-                [action, "*S-1-1-0:(R)"]
-            } else {
-                [action, "*S-1-1-0"]
-            })
-            .output()
-            .expect("icacls");
-        assert!(status.status.success(), "{status:?}");
-    };
-    deny("/deny");
+    deny_read(&file, true);
     let out = run(
         &home,
         "guard",
         &edit("guard-edit", SESSION, FILE, "x", "    retries = 3"),
     );
-    deny("/remove:d");
+    deny_read(&file, false);
     let v: Value = serde_json::from_slice(&out.stdout).expect("json");
     assert!(
         v["systemMessage"]
@@ -167,6 +154,51 @@ fn an_unreadable_trail_is_a_visible_fault_and_never_blocks() {
             .is_some_and(|m| m.contains("trail not readable")),
         "{v}"
     );
+}
+
+/// Denies (or restores) read access to `file` for Everyone, by SID so no name lookup is needed.
+fn deny_read(file: &Path, deny: bool) {
+    let args = if deny {
+        ["/deny", "*S-1-1-0:(R)"]
+    } else {
+        ["/remove:d", "*S-1-1-0"]
+    };
+    let status = Command::new("icacls")
+        .arg(file)
+        .args(args)
+        .output()
+        .expect("icacls");
+    assert!(status.status.success(), "{status:?}");
+}
+
+#[test]
+fn an_unreadable_edited_file_is_a_visible_fault_and_gives_no_warning() {
+    let home = temp();
+    let file = home.join("queue.py");
+    let file_str = file.display().to_string();
+    run(
+        &home,
+        "tool",
+        &edit("tool-edit", SESSION, &file_str, "    retries = 3\n", "x\n"),
+    );
+    end_turn(&home);
+    std::fs::write(&file, "def send(msg):\n    x\n").expect("file");
+    deny_read(&file, true);
+    let out = run(
+        &home,
+        "guard",
+        &edit("guard-edit", SESSION, &file_str, "x", "    retries = 3"),
+    );
+    deny_read(&file, false);
+    assert_eq!(out.status.code(), Some(0));
+    let v: Value = serde_json::from_slice(&out.stdout).expect("json");
+    assert!(
+        v["systemMessage"]
+            .as_str()
+            .is_some_and(|m| m.contains("edited file not readable")),
+        "{v}"
+    );
+    assert!(v.get("hookSpecificOutput").is_none(), "{v}");
 }
 
 #[test]

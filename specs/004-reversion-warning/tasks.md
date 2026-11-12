@@ -96,6 +96,9 @@ Decisions are recorded in spec.md Clarifications, "Spec audit 2026-11-12". Each 
 - [x] T027 [US3] Automated test for an unreadable trail: `an_unreadable_trail_is_a_visible_fault_and_never_blocks` (US3 scenario 2)
 - [x] T028 [US1] `hardcopy show` says "1 line" for one line in `src/show.rs`; test `show_says_one_line_in_the_singular`
 - [x] T029 README, data-model.md, contracts/hook-io.md and the spec's Assumptions updated: rotation window, cost growth, the file read, the `warned` field, the warning text, the failed-edit assumption
+- [x] T031 [US3] An edited file that exists but cannot be read is a visible fault with no warning, in `src/hook.rs`; test `an_unreadable_edited_file_is_a_visible_fault_and_gives_no_warning` (FR-007)
+- [x] T032 Quickstart: User Story 1 across two turns, plus a one-prompt move run expecting no warning
+- [x] T033 spec.md Input line names the description as written by Claude for /speckit-specify
 - [ ] T030 Full gate, then `quickstart.md` live in an isolated profile under `D:\hc-verify\r004` (bills the owner's login; approved)
 
 ---
