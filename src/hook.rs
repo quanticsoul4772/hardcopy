@@ -361,7 +361,7 @@ fn record(event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
         return Ok(());
     };
     if let Some(f) = entry_fault {
-        save_snapshot(ctx, &data, &trail_dir, session, &entry);
+        save_snapshot(ctx, &data, &trail_dir, session, &entry, true);
         return Err(f);
     }
     if event == Event::SessionStart {
@@ -380,7 +380,7 @@ fn record(event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     // The snapshot comes from earlier entries, so it is saved and the compactor instructed even
     // when this entry could not be recorded (analyze decision, FR-001, FR-007).
     if event == Event::PreCompact {
-        save_snapshot(ctx, &data, &trail_dir, session, &entry);
+        save_snapshot(ctx, &data, &trail_dir, session, &entry, appended.is_err());
     }
     appended?;
     let empty_cwd = p.cwd.as_deref().is_some_and(|c| c.trim().is_empty());
@@ -648,12 +648,26 @@ fn dropped_items(
 }
 
 /// Builds the session's items, saves the folder's snapshot and prepares the instruction block.
-/// A failed save is shown and logged; the instruction block is still printed.
-fn save_snapshot(ctx: &mut Ctx, data: &Path, trail_dir: &Path, session: &str, entry: &Entry) {
+/// A failed save is shown and logged; the instruction block is still printed. `entry_failed`:
+/// this event's own entry could not be recorded, so the trail may be unreadable too.
+fn save_snapshot(
+    ctx: &mut Ctx,
+    data: &Path,
+    trail_dir: &Path,
+    session: &str,
+    entry: &Entry,
+    entry_failed: bool,
+) {
     // An empty working state is written only over this session's own snapshot or none: a
     // compaction can still fail after PreCompact, and another session's state must survive it
     // (spec edge case, audit decisions).
-    let items = state::from_entries(&state::session_entries(trail_dir, session)); // A corrupt snapshot is set aside with a fault before it is replaced; one that cannot be read
+    let items = state::from_entries(&state::session_entries(trail_dir, session));
+    // After an entry fault, no items may mean an unreadable trail: keep the snapshot as it is
+    // (analyze decision).
+    if entry_failed && items.is_empty() {
+        return;
+    }
+    // A corrupt snapshot is set aside with a fault before it is replaced; one that cannot be read
     // at all is left alone and not written over that time (analyze decisions).
     let (existing, keep) = match snapshot::read(&data.join("snapshot"), &entry.cwd_key) {
         Ok(s) => (s, false),
