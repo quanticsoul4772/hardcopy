@@ -202,6 +202,6 @@ committed on its own before its fix.
 - [x] B032 One rule for the next-task repeat check
 - [x] B033 A marker fault is shown and logged when the payload also fails
 - [x] B034 Bounded prefix rule in the repeat check
-- [ ] B035 The marker fault on the double-fault path is logged as not losing the event
+- [x] B035 The marker fault on the double-fault path is logged as not losing the event
 - [ ] B036 An unreadable trail file of the session stops PreCompact's snapshot write with a fault
 - [x] B013 Full gate, independent review, `/speckit-analyze`, live check in `D:\Projects\kurodyne\hc-live`

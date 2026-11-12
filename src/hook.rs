@@ -207,6 +207,12 @@ impl Ctx {
     }
 
     fn fault(&mut self, event: &str, fault: &Fault) {
+        self.fault_counted(event, fault, fault.loses_event());
+    }
+
+    /// [`Self::fault`] with the error log's `lost` flag given: one missed event is counted once
+    /// even when two faults stopped it (analyze decision, spec 001 FR-010b).
+    fn fault_counted(&mut self, event: &str, fault: &Fault, lost: bool) {
         let kind = fault.kind();
         let detail = fault.detail();
         self.message(&fault.lead(event), &kind, detail.as_deref());
@@ -215,7 +221,7 @@ impl Ctx {
             event,
             &kind,
             detail.unwrap_or_default(),
-            fault.loses_event(),
+            lost,
         );
     }
 
@@ -360,7 +366,8 @@ fn record(event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     // A marker fault is shown even when the payload then fails too (analyze decision).
     let built = build(event, &p, session).inspect_err(|_| {
         if let Some(f) = &entry_fault {
-            ctx.fault(event.trail_name(), f);
+            // The payload fault returned next counts the lost event.
+            ctx.fault_counted(event.trail_name(), f, false);
         }
     });
     let Some(mut entry) = built? else {
