@@ -1166,6 +1166,24 @@ mod doctor_and_uninstall {
         assert!(r.text().contains("run hardcopy install"), "{}", r.text());
     }
 
+    /// Spec 001 (analyze 2026-11-12): Hardcopy's command inside a mixed group still runs, so with
+    /// the plugin present doctor reports the hooks registered twice.
+    #[test]
+    fn a_mixed_group_with_the_plugin_present_is_registered_twice() {
+        let dir = sandbox();
+        let i = inputs(&dir);
+        with_plugins(&i, true, serde_json::json!({"hardcopy@hardcopy": true}));
+        let mut v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&i.user).expect("read")).expect("json");
+        v["hooks"]["Stop"][0]["hooks"]
+            .as_array_mut()
+            .expect("hooks")
+            .push(serde_json::json!({"type": "command", "command": "echo mine"}));
+        std::fs::write(&i.user, v.to_string()).expect("write");
+        let r = doctor::check(&i);
+        assert!(r.text().contains("registered twice"), "{}", r.text());
+    }
+
     #[test]
     fn settings_block_and_enabled_plugin_together_are_a_problem() {
         let dir = sandbox();
