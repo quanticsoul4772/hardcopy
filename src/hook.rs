@@ -757,9 +757,12 @@ fn known(raw: &str, allowed: &[&str], redactions: &mut usize) -> String {
 
 /// Redacts, then truncates, user or assistant text. `bytes` is the original size.
 fn store(raw: &str, redactions: &mut usize) -> Text {
-    let redacted = redact::redact(raw);
+    let (redacted, map) = redact::redact_mapped(raw);
     *redactions += redacted.count;
-    let (text, truncated) = truncate(&redacted.text);
+    // N counts the original bytes not shown (spec FR-010): the cut maps back through redaction.
+    let (text, truncated) = truncate(&redacted.text, raw.len(), |head, tail| {
+        map.to_original(tail, true) - map.to_original(head, false)
+    });
     Text {
         text,
         truncated,
@@ -769,13 +772,19 @@ fn store(raw: &str, redactions: &mut usize) -> Text {
 
 /// Keeps the beginning and end of text over [`MAX_TEXT`], joined by a marker naming the bytes
 /// removed, so the whole result is at most [`MAX_TEXT`] with both cuts on character boundaries.
-fn truncate(text: &str) -> (String, bool) {
+/// Keeps the head and tail of `text` within the cap; `removed(head, tail)` gives the marker's
+/// count for the cut `head..tail`. `original` is the original length, which bounds that count.
+fn truncate(
+    text: &str,
+    original: usize,
+    removed: impl Fn(usize, usize) -> usize,
+) -> (String, bool) {
     if text.len() <= MAX_TEXT {
         return (text.to_string(), false);
     }
     let marker = |n: usize| format!("\n[hardcopy: {n} bytes removed]\n");
-    // The marker for the full length has at least as many digits as the final one.
-    let room = MAX_TEXT - marker(text.len()).len();
+    // A marker for the longer length has at least as many digits as the final one.
+    let room = MAX_TEXT - marker(text.len().max(original)).len();
     let mut head = room / 2;
     while !text.is_char_boundary(head) {
         head -= 1;
@@ -785,7 +794,12 @@ fn truncate(text: &str) -> (String, bool) {
         tail += 1;
     }
     (
-        format!("{}{}{}", &text[..head], marker(tail - head), &text[tail..]),
+        format!(
+            "{}{}{}",
+            &text[..head],
+            marker(removed(head, tail)),
+            &text[tail..]
+        ),
         true,
     )
 }
@@ -888,18 +902,23 @@ mod tests {
         );
     }
 
+    /// Unredacted text: the count is the cut's length.
+    fn plain(text: &str) -> (String, bool) {
+        truncate(text, text.len(), |head, tail| tail - head)
+    }
+
     #[test]
     fn short_text_is_kept_whole() {
-        assert_eq!(truncate("abc"), ("abc".to_string(), false));
+        assert_eq!(plain("abc"), ("abc".to_string(), false));
         let exact = "a".repeat(MAX_TEXT);
-        assert_eq!(truncate(&exact), (exact.clone(), false));
+        assert_eq!(plain(&exact), (exact.clone(), false));
     }
 
     #[test]
     fn long_text_fits_the_limit_on_char_boundaries() {
         for extra in [1, 2, 3, 1000, 100_000] {
             let text = "😀".repeat((MAX_TEXT + extra) / 4 + 1);
-            let (out, truncated) = truncate(&text);
+            let (out, truncated) = plain(&text);
             assert!(truncated);
             assert!(out.len() <= MAX_TEXT, "{} bytes", out.len());
             assert!(out.starts_with('😀') && out.ends_with('😀'));

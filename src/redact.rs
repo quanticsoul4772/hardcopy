@@ -47,6 +47,53 @@ const ASSIGNMENT_KEYS: &[(&str, &str)] = &[
 /// Redacts every secret found in `input`.
 #[must_use]
 pub fn redact(input: &str) -> Redacted {
+    redact_mapped(input).0
+}
+
+/// One replacement: `out_start..out_end` in the output holds the marker for
+/// `in_start..in_end` of the input.
+#[derive(Debug, Clone, Copy)]
+struct Piece {
+    out_start: usize,
+    out_end: usize,
+    in_start: usize,
+    in_end: usize,
+}
+
+/// Maps byte positions in redacted text back to the original, through both passes.
+#[derive(Debug, Default)]
+pub struct Mapping {
+    first: Vec<Piece>,
+    second: Vec<Piece>,
+}
+
+impl Mapping {
+    /// The original position for `pos` in the redacted text. A position inside a marker maps to
+    /// the start of the secret it replaced, or to its end when `up` is true.
+    #[must_use]
+    pub fn to_original(&self, pos: usize, up: bool) -> usize {
+        back(&self.first, back(&self.second, pos, up), up)
+    }
+}
+
+fn back(pieces: &[Piece], pos: usize, up: bool) -> usize {
+    // Positions before a piece shift by the length change of the pieces already passed.
+    let mut shift: isize = 0;
+    for p in pieces {
+        if pos < p.out_start {
+            break;
+        }
+        if pos < p.out_end {
+            return if up { p.in_end } else { p.in_start };
+        }
+        shift = p.in_end.cast_signed() - p.out_end.cast_signed();
+    }
+    pos.cast_signed().saturating_add(shift).cast_unsigned()
+}
+
+/// Like [`redact`], with the [`Mapping`] from redacted positions back to `input`'s.
+#[must_use]
+pub fn redact_mapped(input: &str) -> (Redacted, Mapping) {
     let mut spans = Vec::new();
     pem_blocks(input, &mut spans);
     aws_keys(input, &mut spans);
@@ -55,16 +102,22 @@ pub fn redact(input: &str) -> Redacted {
     jwts(input, &mut spans);
     connection_strings(input, &mut spans);
     assignments(input, &mut spans);
-    let first = apply(input, spans);
+    let (first, first_pieces) = apply(input, spans);
 
     // Second pass on the already-redacted text, so a known secret is not counted twice.
     let mut spans = Vec::new();
     high_entropy(&first.text, &mut spans);
-    let second = apply(&first.text, spans);
-    Redacted {
-        text: second.text,
-        count: first.count + second.count,
-    }
+    let (second, second_pieces) = apply(&first.text, spans);
+    (
+        Redacted {
+            text: second.text,
+            count: first.count + second.count,
+        },
+        Mapping {
+            first: first_pieces,
+            second: second_pieces,
+        },
+    )
 }
 
 /// Shannon entropy of `s` in bits per character.
@@ -90,26 +143,37 @@ pub fn entropy(s: &str) -> f64 {
         .sum()
 }
 
-fn apply(input: &str, mut spans: Vec<Span>) -> Redacted {
+fn apply(input: &str, mut spans: Vec<Span>) -> (Redacted, Vec<Piece>) {
     spans.sort_by_key(|s| s.start);
     let mut text = String::with_capacity(input.len());
+    let mut pieces: Vec<Piece> = Vec::new();
     let mut pos = 0;
     let mut count = 0;
     for span in spans {
         if span.start < pos {
             // Overlaps the span just replaced: widen it so the union is redacted.
             pos = pos.max(span.end);
+            if let Some(last) = pieces.last_mut() {
+                last.in_end = pos;
+            }
             continue;
         }
         text.push_str(&input[pos..span.start]);
+        let out_start = text.len();
         text.push_str("[REDACTED:");
         text.push_str(span.kind);
         text.push(']');
+        pieces.push(Piece {
+            out_start,
+            out_end: text.len(),
+            in_start: span.start,
+            in_end: span.end,
+        });
         pos = span.end;
         count += 1;
     }
     text.push_str(&input[pos..]);
-    Redacted { text, count }
+    (Redacted { text, count }, pieces)
 }
 
 const fn is_token(b: u8) -> bool {
