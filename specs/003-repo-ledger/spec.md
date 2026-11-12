@@ -54,6 +54,31 @@ them. Each was scored with Parallax and decided by the owner.
   and the brief is amended (82 vs 48); NOW.md's empty sections say "- none", as the handoff block
   does (asked without a Parallax score).
 
+### After /speckit-analyze 2026-11-12
+
+Analyzed again on the 002 repair branch, after the 001 and 002 repairs. Each item was scored with
+Parallax and decided by the owner. Code changes start with a failing test committed on its own.
+
+- The brief is amended: the labeled fixture is about 300 sentences from prompts and assistant
+  replies, since the detector reads both (82 vs 78 for naming the deviation here only).
+- `hardcopy now`, `decide`, `promote` and `handoff` find the session for NOW.md by the `cwd_key`
+  of the repository root, so a repository path stored redacted is found; the stored-path prefix
+  rule stays for sessions started in a subfolder (85 vs 45).
+- Fixed test first: `decide --scope` values are redacted; the handoff block uses NOW.md's kept
+  next task; `decide` without `--scope` uses the detector's scope rule (paths and identifiers);
+  "already recorded" names the entry in force; `promote` with an unknown id creates nothing; tests
+  cover session selection, stop and tool ledger work on recorded payloads, a sentence that is both
+  decision and constraint, the handoff block's 60-line cut and hook write locations (88 vs 62).
+- Fixed test first: a commitment phrase followed by "your", "that", "this" or "the" is suppressed
+  only before a generic noun, as research R1 says; "since" before a weekday, month or date word is
+  not a reason; an unreadable trail file is a `trail not readable` fault when NOW.md is written;
+  an unreadable transcript is a fault, a missing one is not (90 vs 62).
+- The detector's precision and recall are measured again with the current rules and republished
+  (92 vs 45).
+- FR-012, the plan, research R5 and T010 cite 002's decision to keep the keyword pass; the
+  Assumptions' supersede example matches the Clarifications. The smaller wording items are left
+  (82 vs 55).
+
 #### Decided behaviors
 
 - "We'll use ... instead of" counts as two different commitment phrases, so it needs no signal.
