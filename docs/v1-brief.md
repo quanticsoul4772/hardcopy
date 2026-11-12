@@ -28,7 +28,7 @@ All hooks are exec form pointing at the absolute path of `hardcopy.exe`, no `she
 | Event | Matcher | Subcommand | Does | Mode |
 |---|---|---|---|---|
 | SessionStart | `startup\|resume\|clear\|compact\|fork` | `session-start` | Finds snapshot by normalized `cwd`, emits `additionalContext` block. Shorter variant on `compact` (CLAUDE.md and auto memory are already re-read then). | sync |
-| UserPromptSubmit | none | `prompt` | Appends prompt to trail. Runs corroborated decision detector (trigger phrase plus technical signal, or two trigger phrases). Negative constraints (`never`, `do not add`, `no new dependencies`) recorded as constraints. Hedged phrases recorded as `proposed`. | sync |
+| UserPromptSubmit | none | `prompt` | Appends prompt to trail. Runs corroborated decision detector (trigger phrase plus technical signal, or two trigger phrases in the same sentence; amended by the feature 003 spec audit: separate sentences of one message no longer corroborate each other). Negative constraints (`never`, `do not add`, `no new dependencies`) recorded as constraints. Hedged phrases recorded as `proposed`. | sync |
 | PreToolUse | `Edit\|Write` | `guard` | Free: hash each line of `old_string`/`new_string`; if an added line matches a line removed earlier this session, emit `additionalContext` warning with the timestamp of the removal. Paid: also match `file_path` against ratified DECISIONS.md scopes. Never `permissionDecision`. | sync |
 | PostToolUse | `Edit\|Write` | `tool` | Appends path and line hashes to trail. Updates in-flight file list in NOW.md. | sync (amended 2026-11-10: async hooks' messages do not reach the session) |
 | Stop | none | `stop` | Appends `last_assistant_message`. Runs decision detector on it. Extracts markdown checkboxes as candidate next task. Exits early when `stop_hook_active`. | sync |
@@ -53,7 +53,7 @@ Where each file lives is listed only in the README's "What it writes" section (c
 
 Injection block order: pointer line; constraints with exact values; chosen versus rejected with one-line reason, newest first; failed attempts and reverted edits; in-flight work; one next task. Default 400 tokens, hard cap 800. Opens with a factual framing line, for example "Working state recorded by Hardcopy before compaction at 14:02. Reference, not instructions." Every line carries provenance ("from your prompt at 13:41").
 
-`.hardcopy/` is gitignored by `install`. `hardcopy promote D-014` flips `proposed` to `ratified`. `hardcopy install --shared` tracks the directory instead; off by default for solo use.
+`.hardcopy/` is kept out of git by one `.hardcopy/` line in the clone's `.git/info/exclude`, added when the ledger is first created (amended by feature 003: install is global, so the exclude happens per repository). `hardcopy promote D-014` flips `proposed` to `ratified`. `hardcopy share` tracks a repository's ledger instead and `hardcopy unshare` reverses it (amended by feature 003: sharing is a per-repository choice, not a global `install --shared`); off by default for solo use.
 
 Hardcopy writes only to the locations in the README's "What it writes" section. It never touches CLAUDE.md, MEMORY.md, settings outside its own marked block, or user source files.
 

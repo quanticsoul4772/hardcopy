@@ -33,18 +33,202 @@ const COMMIT: &[&str] = &[
 /// Imperative openings that make a sentence a constraint; "must" anywhere also does.
 const CONSTRAINT_OPENINGS: &[&str] = &["never", "don't", "do not", "always", "no new"];
 
-const HEDGE: &[&str] = &[
-    "maybe", "might", "not sure", "perhaps", "probably", "could", "i think",
-];
+/// FR-003's five hedges, no more (spec audit).
+const HEDGE: &[&str] = &["maybe", "might", "not sure", "perhaps", "probably"];
 
+/// Change phrases that need no object; "replace X with" and "drop X" are checked apart
+/// (spec Clarifications, audit decision).
 const CHANGE: &[&str] = &[
     "instead of",
     "switch from",
     "switching from",
     "no longer",
-    "replace",
-    "drop",
     "stop using",
+];
+
+/// Well-known languages, frameworks, libraries, databases and developer tools whose plain name
+/// is a technical signal (spec FR-001, audit decision). Names that are also common English words
+/// (go, rust, make, express, react, cargo, requests, ...) are left out; in backticks they count.
+const TOOLS: &[&str] = &[
+    "actix",
+    "airflow",
+    "alembic",
+    "angular",
+    "ansible",
+    "anthropic",
+    "astro",
+    "awk",
+    "axum",
+    "bazel",
+    "bigquery",
+    "blake3",
+    "c++",
+    "cassandra",
+    "celery-beat",
+    "chocolatey",
+    "chrono",
+    "circleci",
+    "clickhouse",
+    "clippy",
+    "clojure",
+    "cloudflare",
+    "cmake",
+    "conda",
+    "csharp",
+    "css",
+    "csv",
+    "dart-sass",
+    "datadog",
+    "dbt",
+    "debian",
+    "deno",
+    "django",
+    "docker",
+    "dotnet",
+    "duckdb",
+    "dunce",
+    "dynamodb",
+    "elasticsearch",
+    "elixir",
+    "emacs",
+    "erlang",
+    "esbuild",
+    "eslint",
+    "fastapi",
+    "fastify",
+    "firebase",
+    "fsharp",
+    "gcp",
+    "git",
+    "github",
+    "gitlab",
+    "golang",
+    "gradle",
+    "grafana",
+    "graphql",
+    "grpc",
+    "hadoop",
+    "haskell",
+    "heroku",
+    "html",
+    "httpx",
+    "huggingface",
+    "jenkins",
+    "jiff",
+    "jinja",
+    "jquery",
+    "json",
+    "jupyter",
+    "kafka",
+    "keras",
+    "kotlin",
+    "kubernetes",
+    "k8s",
+    "langchain",
+    "linux",
+    "lua",
+    "macos",
+    "mariadb",
+    "matlab",
+    "matplotlib",
+    "maven",
+    "memcached",
+    "meson",
+    "miniserde",
+    "mongodb",
+    "msbuild",
+    "mypy",
+    "mysql",
+    "nestjs",
+    "netlify",
+    "neovim",
+    "nginx",
+    "nodejs",
+    "node.js",
+    "npm",
+    "nuget",
+    "numpy",
+    "nuxt",
+    "ocaml",
+    "ollama",
+    "openai",
+    "opensearch",
+    "openssl",
+    "perl",
+    "php",
+    "playwright",
+    "pnpm",
+    "postgres",
+    "postgresql",
+    "powershell",
+    "prisma",
+    "prometheus",
+    "prost",
+    "protobuf",
+    "puppeteer",
+    "pytest",
+    "python",
+    "pytorch",
+    "rabbitmq",
+    "redis",
+    "redux",
+    "regex",
+    "reqwest",
+    "rustc",
+    "rustfmt",
+    "rustls",
+    "ruff",
+    "sass",
+    "scala",
+    "scipy",
+    "scikit-learn",
+    "selenium",
+    "sequelize",
+    "serde",
+    "sha2",
+    "sklearn",
+    "sqlalchemy",
+    "sqlite",
+    "sqlite3",
+    "sqlx",
+    "storybook",
+    "supabase",
+    "svelte",
+    "systemd",
+    "tailwind",
+    "tauri",
+    "tensorflow",
+    "terraform",
+    "thiserror",
+    "toml",
+    "tonic",
+    "travis",
+    "tsc",
+    "typeorm",
+    "typescript",
+    "javascript",
+    "java",
+    "ubuntu",
+    "unittest",
+    "uuid",
+    "vercel",
+    "vim",
+    "vite",
+    "vscode",
+    "vue",
+    "wasm",
+    "wasmtime",
+    "webassembly",
+    "webpack",
+    "winget",
+    "wsl",
+    "xml",
+    "xxhash",
+    "yaml",
+    "zig",
+    "zsh",
+    "tokio",
+    "hyperfine",
 ];
 
 /// Words after a commitment phrase that make it casual ("go with your suggestion").
@@ -115,30 +299,69 @@ pub fn sentences(text: &str) -> Vec<String> {
     crate::state::sentences(text)
 }
 
-/// Every decision and constraint in `text`, one per sentence, in order.
+/// Every decision and constraint in a user's `text`, one per sentence, in order.
 #[must_use]
 pub fn detect(text: &str) -> Vec<Detected> {
+    detect_in(text, false)
+}
+
+/// Every decision and constraint in the assistant's `text`.
+///
+/// An echo is not a decision: a sentence that mentions a ledger id is skipped, and
+/// double-quoted text is set aside before a sentence is judged, so a quoted commitment phrase
+/// does not count (spec audit).
+#[must_use]
+pub fn detect_reply(text: &str) -> Vec<Detected> {
+    detect_in(text, true)
+}
+
+fn detect_in(text: &str, reply: bool) -> Vec<Detected> {
     // Whole lines, before sentence splitting separates the id from its sentence.
     let text: String = text
         .lines()
         .filter(|l| !is_ledger_line(l))
         .collect::<Vec<_>>()
         .join("\n");
-    let sentences = crate::state::sentences(&text);
-    // Two different commitment phrases anywhere in the message corroborate each other (FR-001).
-    let mut seen: Vec<&str> = Vec::new();
-    for s in &sentences {
-        for p in phrases_in(&fold(s)) {
-            if !seen.contains(&p) {
-                seen.push(p);
+    // Two commitment phrases corroborate each other only within one sentence (spec audit).
+    crate::state::sentences(&text)
+        .iter()
+        .filter(|s| !(reply && mentions_ledger_id(s)))
+        .filter_map(|s| {
+            if reply {
+                let judged = without_double_quotes(s);
+                judge(&judged).map(|mut d| {
+                    d.text = crate::state::cap(s);
+                    d
+                })
+            } else {
+                judge(s)
             }
+        })
+        .collect()
+}
+
+/// Whether `s` names a ledger id such as `D-014`.
+fn mentions_ledger_id(s: &str) -> bool {
+    s.match_indices("D-").any(|(i, _)| {
+        let digits = s[i + 2..].chars().take_while(char::is_ascii_digit).count();
+        let before = s[..i].chars().next_back();
+        digits >= 3 && !before.is_some_and(char::is_alphanumeric)
+    })
+}
+
+/// `s` with double-quoted spans removed.
+fn without_double_quotes(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut inside = false;
+    for c in s.chars() {
+        if matches!(c, '"' | '\u{201c}' | '\u{201d}') {
+            inside = !inside;
+            out.push(' ');
+        } else if !inside {
+            out.push(c);
         }
     }
-    let corroborated = seen.len() >= 2;
-    sentences
-        .iter()
-        .filter_map(|s| judge(s, corroborated))
-        .collect()
+    out
 }
 
 /// The commitment phrases in a lowercased sentence, counting "use ... instead of" as one.
@@ -158,7 +381,7 @@ fn phrases_in(lower: &str) -> Vec<&'static str> {
     found
 }
 
-fn judge(sentence: &str, corroborated: bool) -> Option<Detected> {
+fn judge(sentence: &str) -> Option<Detected> {
     if sentence.trim_end().ends_with('?') {
         return None;
     }
@@ -166,9 +389,9 @@ fn judge(sentence: &str, corroborated: bool) -> Option<Detected> {
     if DEBUG_WORDS.iter().filter(|w| has_word(&lower, w)).count() >= 2 {
         return None;
     }
-    let scope = kept::exact_values(sentence);
+    let (has_signal, scope) = signals(sentence);
     let phrases = phrases_in(&lower).len();
-    let kind = if phrases >= 2 || (phrases >= 1 && (corroborated || !scope.is_empty())) {
+    let kind = if phrases >= 2 || (phrases >= 1 && has_signal) {
         Kind::Decision
     } else if is_constraint(&lower) {
         Kind::Constraint
@@ -186,7 +409,91 @@ fn judge(sentence: &str, corroborated: bool) -> Option<Detected> {
         text: crate::state::cap(sentence),
         why: why(sentence),
         scope,
-        change: CHANGE.iter().any(|w| has_word(&lower, w)),
+        change: CHANGE.iter().any(|w| has_word(&lower, w)) || replace_with(&lower) || drops(&lower),
+    })
+}
+
+/// Whether the sentence holds a technical signal (spec FR-001, audit decision), and its scope:
+/// the paths and identifiers it names, for supersede (spec Clarifications).
+///
+/// Signals: inline code, a path, a `snake_case`, `CamelCase` or dotted identifier, a known tool
+/// name, a flag, a version, or a number with a unit (a number beside "port" too). A bare number
+/// or plain quoted text alone is not a signal.
+fn signals(sentence: &str) -> (bool, Vec<String>) {
+    let mut signal = false;
+    let mut scope = Vec::new();
+    let mut rest = String::new();
+    let mut chars = sentence.chars();
+    while let Some(c) = chars.next() {
+        if c == '`' || c == '"' {
+            let quoted: String = chars.by_ref().take_while(|&x| x != c).collect();
+            let quoted = quoted.trim();
+            if c == '`' && !quoted.is_empty() {
+                signal = true;
+                scope.push(quoted.to_string());
+            }
+            rest.push(' ');
+        } else {
+            rest.push(c);
+        }
+    }
+    let tokens: Vec<&str> = rest
+        .split_whitespace()
+        .map(|t| {
+            t.trim_matches(|c: char| ",;:()[]!?'".contains(c))
+                .trim_end_matches('.')
+        })
+        .filter(|t| !t.is_empty())
+        .collect();
+    for (i, t) in tokens.iter().enumerate() {
+        let lower = t.to_lowercase();
+        let digits = t.chars().any(|c| c.is_ascii_digit());
+        let near_port = |j: Option<usize>| {
+            j.and_then(|j| tokens.get(j))
+                .is_some_and(|w| w.eq_ignore_ascii_case("port"))
+        };
+        if t.contains('\\') || t.contains('/') || kept::is_identifier(t) {
+            signal = true;
+            scope.push((*t).to_string());
+        } else if TOOLS.contains(&lower.as_str()) {
+            signal = true;
+            scope.push(lower);
+        } else if kept::is_flag(t) {
+            signal = true;
+        } else if digits {
+            let with_unit = t.chars().any(char::is_alphabetic)
+                || tokens
+                    .get(i + 1)
+                    .is_some_and(|u| kept::is_unit(&u.to_lowercase()));
+            let version = t.split('.').count() >= 2;
+            if with_unit || version || near_port(i.checked_sub(1)) || near_port(Some(i + 1)) {
+                signal = true;
+            }
+        }
+    }
+    (signal, scope)
+}
+
+/// "replace X with": "replace", then an object, then "with" (spec Clarifications).
+fn replace_with(lower: &str) -> bool {
+    word_matches(lower, "replace").any(|end| {
+        let rest = &lower[end..];
+        word_matches(rest, "with")
+            .next()
+            .is_some_and(|w| !rest[..w - 4].trim().is_empty())
+    })
+}
+
+/// "drop X": "drop" as a verb with an object; "a drop in" or "the drop" is a noun.
+fn drops(lower: &str) -> bool {
+    word_matches(lower, "drop").any(|end| {
+        let start = end - 4;
+        let before = lower[..start]
+            .split_whitespace()
+            .next_back()
+            .unwrap_or_default();
+        let next = lower[end..].split_whitespace().next().unwrap_or_default();
+        !matches!(before, "a" | "the") && !next.is_empty() && !matches!(next, "in" | "of")
     })
 }
 
@@ -235,21 +542,35 @@ fn committed(lower: &str, phrase: &str) -> bool {
     })
 }
 
-/// The reason clause, up to the sentence end.
+/// The reason a text states, for `hardcopy decide` without `--why` (spec FR-008, audit).
+#[must_use]
+pub fn reason(text: &str) -> Option<String> {
+    why(text)
+}
+
+/// The reason clause: from the earliest "because", "since" or "so that" to the sentence end;
+/// "since" before a date or number marks a time, not a reason (spec audit).
 fn why(sentence: &str) -> Option<String> {
     // ASCII lowercasing keeps byte offsets, so they are valid in the original sentence.
     let lower = sentence.to_ascii_lowercase();
-    ["because ", "since ", "so that "]
-        .iter()
-        .find_map(|marker| {
-            let at = word_matches(&lower, marker.trim_end()).next()?;
-            let clause = sentence
-                .get(at..)?
-                .trim()
-                .trim_end_matches(['.', '!', '?'])
-                .trim();
-            (!clause.is_empty()).then(|| clause.to_string())
-        })
+    let mut starts = Vec::new();
+    for marker in ["because", "since", "so that"] {
+        for end in word_matches(&lower, marker) {
+            let next = lower[end..].trim_start().chars().next();
+            let time = marker == "since" && next.is_some_and(|c| c.is_ascii_digit());
+            if !time {
+                // The clause begins after the marker word, as before.
+                starts.push(end);
+            }
+        }
+    }
+    let start = starts.into_iter().min()?;
+    let clause = sentence
+        .get(start..)?
+        .trim()
+        .trim_end_matches(['.', '!', '?'])
+        .trim();
+    (!clause.is_empty()).then(|| clause.to_string())
 }
 
 /// Whether a line ends with a ledger id such as `(D-014)`: a line of NOW.md or a handoff block
@@ -359,7 +680,7 @@ mod tests {
     fn hedges_make_entries_proposed() {
         for text in [
             "Maybe we should switch to `redis` later.",
-            "I think we'll use `axum` here.",
+            "Perhaps we'll use `axum` here.",
             "Never add the cache, probably.",
         ] {
             assert_eq!(one(text).status, Status::Proposed, "{text}");
@@ -406,13 +727,38 @@ mod tests {
     }
 
     #[test]
-    fn two_phrases_in_one_message_corroborate_each_other_across_sentences() {
-        let all = detect("We decided on the plan. Let's go with postgres for storage.");
-        assert_eq!(all.len(), 2, "both sentences hold a phrase: {all:?}");
-        assert!(all.iter().any(|d| d.text.contains("postgres")));
+    fn two_phrases_corroborate_only_within_one_sentence() {
+        // Spec audit: separate sentences no longer corroborate each other.
         assert!(
-            detect("Let's go with postgres for storage.").is_empty(),
-            "one phrase alone is not enough"
+            detect("Let's go with option 2. Let's go with tacos at 12.").is_empty(),
+            "unrelated sentences in one message"
+        );
+        let one = detect("We decided we'll go with the cheaper host for storage.");
+        assert_eq!(one.len(), 1, "two phrases in one sentence: {one:?}");
+        assert!(
+            detect("Let's go with the cheaper host for storage.").is_empty(),
+            "one phrase alone, with no signal, is not enough"
+        );
+    }
+
+    #[test]
+    fn assistant_echoes_of_quotes_and_ledger_entries_are_not_decisions() {
+        for reply in [
+            "That gives a `.hardcopy/NOW.md` that only repeats \"Let's go with option 2.\"",
+            "Recorded as a decision: **D-001, \"We'll use redis for the cache,\"** ratified.",
+            "D-003 says we'll use `tokio`.",
+        ] {
+            assert!(detect_reply(reply).is_empty(), "{reply}");
+        }
+        assert_eq!(
+            detect_reply("I'll use `tokio` for the runtime.").len(),
+            1,
+            "a real assistant commitment"
+        );
+        // The same quote in a user prompt is still judged as written.
+        assert_eq!(
+            detect("Recorded: we'll use \"redis\" with `serde`.").len(),
+            1
         );
     }
 
@@ -420,6 +766,79 @@ mod tests {
     fn the_reason_survives_non_ascii_text_before_it() {
         let d = one("Let's use `x` ȺȺ because SQLite locks.");
         assert_eq!(d.why.as_deref(), Some("SQLite locks"));
+    }
+
+    #[test]
+    fn bare_numbers_and_plain_quotes_are_not_signals() {
+        for s in [
+            "Let's go with option 2.",
+            "Let's go with tacos at 12.",
+            "Let's go with \"the blue one\".",
+        ] {
+            assert!(detect(s).is_empty(), "{s}");
+        }
+    }
+
+    #[test]
+    fn tool_names_units_versions_ports_code_paths_and_flags_are_signals() {
+        for s in [
+            "We'll use redis for the cache.",
+            "Go with port 8743.",
+            "Let's use a 5s retry.",
+            "We decided on version 2.4.1.",
+            "Let's use `sqlx` here.",
+            "Go with src/db.rs for it.",
+            "We'll use --release builds.",
+        ] {
+            assert_eq!(
+                detect(s).first().map(|d| d.kind),
+                Some(Kind::Decision),
+                "{s}"
+            );
+        }
+    }
+
+    #[test]
+    fn scope_holds_paths_and_identifiers_not_numbers_or_quotes() {
+        let d = &detect("Go with `sqlx` on port 8743 in src/db.rs, \"fast\" mode.")[0];
+        assert!(d.scope.contains(&"sqlx".to_string()), "{:?}", d.scope);
+        assert!(d.scope.contains(&"src/db.rs".to_string()), "{:?}", d.scope);
+        assert!(
+            !d.scope.iter().any(|v| v.contains("8743") || v == "fast"),
+            "{:?}",
+            d.scope
+        );
+    }
+
+    #[test]
+    fn change_phrases_need_their_object() {
+        assert!(detect("We'll use `tokio` instead of `async-std`.")[0].change);
+        assert!(detect("We decided to replace `sqlx` with `diesel`.")[0].change);
+        assert!(detect("Drop `serde_yaml` for good, go with `toml`.")[0].change);
+        assert!(!detect("We'll use `tokio`; a drop in speed is fine.")[0].change);
+    }
+
+    #[test]
+    fn only_five_words_hedge() {
+        assert_eq!(
+            detect("We'll use `tokio` so it could scale.")[0].status,
+            Status::Ratified
+        );
+        assert_eq!(
+            detect("I think we'll use `tokio`.")[0].status,
+            Status::Ratified
+        );
+        assert_eq!(
+            detect("Maybe we'll use `tokio`.")[0].status,
+            Status::Proposed
+        );
+    }
+
+    #[test]
+    fn the_reason_is_the_earliest_clause_and_since_a_date_is_not_one() {
+        let d = &detect("We'll use `tokio` since it scales, because it is fast.")[0];
+        assert_eq!(d.why.as_deref(), Some("it scales, because it is fast"));
+        assert_eq!(detect("We'll use `tokio` since 2020.")[0].why, None);
     }
 
     #[test]

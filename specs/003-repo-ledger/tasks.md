@@ -88,3 +88,28 @@ samples stay split so `tests/no_secrets.rs` passes.
 
 MVP first: Phase 2, then US1 and US2. Commit and push after each task group; one pull request
 when the feature is done.
+
+## Spec audit repair (2026-11-12)
+
+Each item records an owner decision (spec Clarifications, "Spec audit 2026-11-12"); each code
+change started with a failing test or changed a test that encoded a replaced rule.
+
+- [x] A001 Record the decisions in spec.md, research.md, data-model.md, quickstart.md, README;
+  amend the brief for the exclude file and per-repository sharing (constitution I)
+- [x] A002 Technical signal per FR-001 with a fixed tool-name list; scope holds paths and
+  identifiers only
+- [x] A003 Change phrases need their object; FR-003's five hedges; earliest reason clause, and
+  "since" before a number is not one
+- [x] A004 Only a ratified entry supersedes; a superseded decision stated again supersedes its
+  replacement
+- [x] A005 NOW.md keeps the latest phase (with its time) and the last recorded next task
+- [x] A006 `decide` takes the text's reason, caps at 300 characters, names a duplicate's id
+- [x] A007 The exclude line is added only when the ledger is first created
+- [x] A008 Precision and recall judged again on the labeled sample: 0.70 and 0.10
+  (`fixtures detect-eval <file> --rerun`)
+- [x] A009 Tests: recorded prompt payload, instruction-like text, hooks' ledger write locations
+- [x] A010 Full gate and the live quickstart on this branch's build (real headless Haiku sessions,
+  Claude Code 2.1.322): install, decisions recorded, NOW.md and the commands, sharing, and repair
+  checks a to h pass; the live check found assistant echoes recorded as decisions and unrelated
+  sentences corroborating each other, fixed test first with tests from the live sentences (not
+  run live again)

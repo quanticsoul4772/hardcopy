@@ -474,10 +474,12 @@ fn decide(text: &str, why: Option<&str>, scope: Option<&str>) -> ExitCode {
         Ok(v) => v,
         Err(code) => return code,
     };
-    let text = redact::redact(text.trim()).text;
-    let kind = detect::detect(&text)
-        .first()
-        .map_or(detect::Kind::Decision, |d| d.kind);
+    // Capped like detected entries (data-model "up to 300 characters", audit decision).
+    let text = state::cap(&redact::redact(text.trim()).text);
+    let found = detect::detect(&text);
+    let kind = found.first().map_or(detect::Kind::Decision, |d| d.kind);
+    // Without --why, the text's own reason clause (spec FR-008, audit decision).
+    let own_why = detect::reason(&text);
     let scope = scope.map_or_else(
         || kept::exact_values(&text),
         |s| {
@@ -494,12 +496,20 @@ fn decide(text: &str, why: Option<&str>, scope: Option<&str>) -> ExitCode {
         at: time::now().unwrap_or_default(),
         by: "developer".to_string(),
         text,
-        why: why.map(|w| redact::redact(w).text),
+        why: why.map(|w| redact::redact(w).text).or(own_why),
         scope,
         change: false,
     };
+    let decision = entry.text.clone();
     match led.record(&[entry]) {
-        Ok(ids) if ids.is_empty() => println!("This decision is already recorded."),
+        Ok(ids) if ids.is_empty() => {
+            let id = led
+                .entries()
+                .ok()
+                .and_then(|all| all.into_iter().find(|e| e.decision == decision))
+                .map_or_else(String::new, |e| format!(" as D-{:03}", e.id));
+            println!("This decision is already recorded{id}.");
+        }
         Ok(ids) => println!("Recorded {}", ids.join(", ")),
         Err(e) => return ledger_failed(&e),
     }
@@ -584,12 +594,12 @@ fn handoff(phase: Option<&str>) -> ExitCode {
         list(&|e| e.status == ledger::Status::Proposed),
         list(&|e| e.kind == "constraint" && e.status == ledger::Status::Ratified),
     );
-    let saved = Handoff {
-        v: 1,
-        at: input.at.clone(),
-        phase: phase.map(|p| redact::redact(p).text),
-        block: redact::redact(&block).text,
-    };
+    let saved = Handoff::new_keeping_phase(
+        led.handoff().as_ref(),
+        input.at.clone(),
+        phase.map(|p| redact::redact(p).text),
+        redact::redact(&block).text,
+    );
     if let Err(e) = led
         .save_handoff(&saved)
         .and_then(|()| led.write_now(&input).map(drop))

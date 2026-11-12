@@ -123,14 +123,19 @@ pub fn exact_values(text: &str) -> Vec<String> {
     values
 }
 
-fn is_flag(t: &str) -> bool {
+/// Whether `word` (lowercase) is a unit that can follow a number ("5 seconds", "10 MiB").
+pub(crate) fn is_unit(word: &str) -> bool {
+    UNITS.contains(&word)
+}
+
+pub(crate) fn is_flag(t: &str) -> bool {
     let body = t.trim_start_matches('-');
     t.starts_with('-')
         && t.len() - body.len() <= 2
         && body.chars().next().is_some_and(char::is_alphanumeric)
 }
 
-fn is_identifier(t: &str) -> bool {
+pub(crate) fn is_identifier(t: &str) -> bool {
     let inner_capital =
         t.chars().skip(1).any(char::is_uppercase) && t.chars().any(char::is_lowercase);
     let joined = t.trim_matches(|c: char| c == '_' || c == '.');

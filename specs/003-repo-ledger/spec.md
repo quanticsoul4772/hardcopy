@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-11
 
-**Status**: Draft
+**Status**: Implemented (merged); amended by the spec audit 2026-11-12
 
 **Input**: User description: "Repo ledger for Hardcopy, per docs/v1-brief.md sections 4 and 5. Decisions and constraints the developer states are detected and recorded in .hardcopy/DECISIONS.md with supersedes, hedged statements are recorded as proposed, and .hardcopy/NOW.md always shows the next task and work in flight. The developer can add a decision by hand, promote a proposed one, print NOW.md with /now and write a handoff with /handoff. Files are gitignored unless the developer opts in."
 
@@ -22,7 +22,51 @@ Each answer was scored with Parallax first; the owner chose.
 - Q: How does the developer opt in to sharing a repository's ledger? → A: per repository, with `hardcopy share` (removes the exclude line and records the choice inside `.hardcopy/` so it is not re-added) and `hardcopy unshare` (restores it). Parallax 83 vs 58 vs 34. Named deviation: the brief names a global `hardcopy install --shared`; sharing is a per-repository choice, so it becomes a per-repository command.
 - Q: Where does NOW.md's current phase come from? → A: from the developer, as optional phase text on `hardcopy handoff`; NOW.md shows the latest phase with its time until replaced. Parallax 82 vs 55 vs 34.
 - Q: Who labels the detector's fixture, and is there a precision target? → A: the coding agent samples about 300 sentences from the owner's local transcripts and labels them against a written rubric; the owner does no review. Precision and recall are published with the note that the labels come from the coding agent and were not independently reviewed. No pass or fail target.
-- Q: The first labeled fixture measured precision 0.19: most constraint hits were narrative ("it was never pushed"). Which constraint rule ships? → A: a sentence is a constraint only when, after leading markdown and a bold label, it opens with never, don't, do not, always or no new, or contains "must". Parallax 72 vs 58 vs 24. Measured offline before the change at precision 0.64 and recall 0.08.
+- Q: The first labeled fixture measured precision 0.19: most constraint hits were narrative ("it was never pushed"). Which constraint rule ships? → A: a sentence is a constraint only when, after leading markdown and a bold label, it opens with never, don't, do not, always or no new, or contains "must". Parallax 72 vs 58 vs 24. Measured offline before the change at precision 0.64 and recall 0.08. (The fixture redrawn after the change measured 0.67 and 0.10, research.md R6; the spec audit's rules measure 0.70 and 0.10 on the same labels.)
+
+### Spec audit 2026-11-12
+
+An audit of main against this spec found rules the documents did not settle or that drifted from
+them. Each was scored with Parallax and decided by the owner.
+
+- A technical signal is what FR-001 lists: inline code, a file path, a snake_case, CamelCase or
+  dotted identifier, a known tool or library name, a flag, or a number with a unit (a port number
+  counts with the word "port" beside it); a bare number or plain quoted text alone is not one.
+  Precision and recall are re-measured on the labeled fixture (Parallax 82 vs 58).
+- Only a ratified entry supersedes; shared scope is a shared path or identifier, not a number or
+  quoted text; restating a superseded decision records it again as a new ratified entry that
+  supersedes the one that replaced it (92 vs 58).
+- A handoff without a phase keeps the latest phase; NOW.md keeps the last recorded next task until
+  a session records a new one, so a session that only prints NOW.md does not clear it; with
+  sessions running at once in one repository, the latest writer wins and the README says so
+  (88 vs 42).
+- Change phrases need their object ("replace X with", "drop X"); hedges are FR-003's five words
+  only; `hardcopy decide` takes the text's own "because" or "since" clause as the reason when
+  `--why` is not given (92 vs 61).
+- The remaining behaviors are decided as they are (listed below), with four changes: `decide`
+  caps its text at 300 characters; the exclude line is added only when the ledger is first
+  created; the reason is the earliest "because", "since" or "so that" clause, and "since" before
+  a date or number is not a reason; "already recorded" names the existing entry's id (88 vs 54).
+
+- After the live check: in assistant text, a sentence that mentions a ledger id is skipped and
+  double-quoted text is set aside before judging, so an echo of the user or of the ledger is not
+  a decision (88 vs 42); two commitment phrases corroborate each other only within one sentence,
+  and the brief is amended (82 vs 48); NOW.md's empty sections say "- none", as the handoff block
+  does (asked without a Parallax score).
+
+#### Decided behaviors
+
+- "We'll use ... instead of" counts as two different commitment phrases, so it needs no signal.
+- Lines ending in a ledger id such as `(D-014)` are not detected (they are Hardcopy's own listings).
+- Questions (sentences ending in `?`) are never recorded.
+- The detector's extra filler words (lunch, dinner, flow, tab, dir) and debugging word (crash)
+  stay.
+- When one sentence is both a decision and a constraint, it is recorded as a decision.
+- NOW.md and `.hardcopy/` are created in a repository at its first recorded prompt, edit or turn
+  end, even with no decision yet.
+- The handoff block is cut to fit NOW.md's 60 lines.
+- Detection reads the stored prompt, which feature 001 truncates past 16 KiB.
+- `hardcopy now` matches the repository by its backslash path (Windows only).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -105,14 +149,14 @@ A solo developer's ledger does not show up in `git status`; a team that wants to
 
 ### Functional Requirements
 
-- **FR-001**: Hardcopy MUST detect decisions in user prompts, final assistant messages, and assistant text written between tool calls in the turn just ended, using the corroborated rule from the brief: a commitment phrase together with a technical signal (inline code, file path, snake_case or CamelCase identifier, dotted name, version or number with a unit), or two different commitment phrases in the same message (brief section 3; docs/research/report-2026-11-10.md).
+- **FR-001**: Hardcopy MUST detect decisions in user prompts, final assistant messages, and assistant text written between tool calls in the turn just ended, using the corroborated rule from the brief: a commitment phrase together with a technical signal (inline code, file path, snake_case or CamelCase identifier, dotted name, known tool or library name, flag, version or number with a unit; a bare number or plain quoted text alone is not a signal, Clarifications, spec audit), or two different commitment phrases in the same sentence (brief section 3, amended; docs/research/report-2026-11-10.md; Clarifications, spec audit). In assistant text, a sentence that mentions a ledger id is skipped and double-quoted text is set aside before judging, so an echo is not a decision.
 - **FR-002**: Constraints MUST be recorded even without a technical signal when the sentence, after leading markdown and a bold label, opens with "never", "don't", "do not", "always" or "no new", or contains "must" (brief section 3; Clarifications). Narrative uses such as "it was never pushed" are not constraints.
-- **FR-003**: A detected decision or constraint containing a hedge ("maybe", "might", "not sure", "perhaps", "probably") MUST be recorded with status proposed; others are ratified.
+- **FR-003**: A detected decision or constraint containing a hedge ("maybe", "might", "not sure", "perhaps", "probably") MUST be recorded with status proposed; others are ratified. These five are the only hedges (Clarifications, spec audit).
 - **FR-004**: Decisions MUST be captured only from the user's prompts and the assistant's own text, never from tool output (constitution VI), and only after redaction.
 - **FR-005**: Each DECISIONS.md entry MUST hold: `id` (D-001 upward, never reused), `at` (time), `by` (user, assistant or developer), `decision` (the sentence, exact values kept), `why` (the reason clause when one is given), `scope` (the paths and identifiers it names), `supersedes` (an earlier id or none), and `status` (proposed, ratified or superseded) (brief section 4).
 - **FR-006**: DECISIONS.md MUST be append-only for decision text: Hardcopy MUST NOT rewrite or remove an entry's text, except moving the oldest superseded entries to DECISIONS.archive.md when more than 200 entries are present.
-- **FR-007**: NOW.md MUST hold, within 60 lines: a pointer line, constraints in force with exact values, in-flight files, the current phase (the latest phase given to `hardcopy handoff`, with its time), and one next task (brief section 4), rewritten when a prompt, an edit or a turn end is recorded.
-- **FR-008**: `hardcopy decide` MUST append a ratified entry with `by` developer from the developer's text, with optional reason and scope, and print the new id.
+- **FR-007**: NOW.md MUST hold, within 60 lines: a pointer line, constraints in force with exact values, in-flight files, the current phase (the latest phase given to `hardcopy handoff`, with its time, kept by a handoff without a phase), and one next task (the last one recorded, kept until a session records a new one) (brief section 4), rewritten when a prompt, an edit or a turn end is recorded.
+- **FR-008**: `hardcopy decide` MUST append a ratified entry with `by` developer from the developer's text, with optional reason and scope, and print the new id. Without `--why`, the text's own earliest "because" or "since" clause is the reason; the text is capped at 300 characters; a text already recorded prints that entry's id (Clarifications, spec audit).
 - **FR-009**: `hardcopy promote <id>` MUST change that entry's status from proposed to ratified and change nothing else; an unknown or already ratified id exits 1 with a message.
 - **FR-010**: `hardcopy now` MUST print NOW.md, and `hardcopy handoff` MUST write a handoff block (next task, in-flight files, open proposals, constraints in force, and the optional phase text it was given) to NOW.md and print it. The `/now` and `/handoff` slash commands that run them arrive with the plugin in feature 005 (Clarifications).
 - **FR-011**: When Hardcopy first creates `.hardcopy/` in a repository, the folder MUST be ignored by git unless the developer opted in to sharing, by adding one `.hardcopy/` line to the clone's `.git/info/exclude` when it is not already there (Clarifications). `hardcopy share` opts a repository in and `hardcopy unshare` opts it back out (Clarifications).

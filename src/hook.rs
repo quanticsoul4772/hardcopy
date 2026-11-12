@@ -450,7 +450,12 @@ fn update_ledger(
 ) {
     let mut found: Vec<NewEntry> = Vec::new();
     let mut add = |text: &str, by: &str| {
-        for d in detect::detect(text) {
+        let detected = if by == "assistant" {
+            detect::detect_reply(text)
+        } else {
+            detect::detect(text)
+        };
+        for d in detected {
             found.push(NewEntry::from_detected(d, &entry.ts, by));
         }
     };

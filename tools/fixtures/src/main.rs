@@ -39,10 +39,11 @@ fn main() -> ExitCode {
         ["leak-check", root] => run_leak_check(Path::new(root)),
         ["detect-sample", out] => run_detect_sample(Path::new(out)),
         ["detect-eval", file] => run_detect_eval(Path::new(file)),
+        ["detect-eval", file, "--rerun"] => run_detect_eval_rerun(Path::new(file)),
         ["revert-replay", out] => run_revert_replay(Path::new(out)),
         _ => {
             eprintln!(
-                "usage: fixtures record <event> <dir> | scrub <raw> <out> <cc-version> [FROM=TO ...] | leak-check [root] | detect-sample <out> | detect-eval <file> | revert-replay <out>"
+                "usage: fixtures record <event> <dir> | scrub <raw> <out> <cc-version> [FROM=TO ...] | leak-check [root] | detect-sample <out> | detect-eval <file> [--rerun] | revert-replay <out>"
             );
             return ExitCode::from(2);
         }
@@ -505,6 +506,62 @@ fn evaluate(tsv: &str) -> Result<Eval, String> {
     })
 }
 
+/// Precision and recall of the current detector on a labeled fixture: each sentence is judged
+/// again, and weighted by the sampling stratum it was drawn from (old hit or old miss), so the
+/// estimate holds for the transcripts the fixture was sampled from (003 spec audit).
+fn evaluate_rerun(tsv: &str) -> Result<Eval, String> {
+    let header = tsv
+        .lines()
+        .find(|l| l.starts_with("# hits_total="))
+        .ok_or("missing the # hits_total=... header")?;
+    let field = |name: &str| -> Result<f64, String> {
+        header
+            .split_whitespace()
+            .find_map(|kv| kv.strip_prefix(&format!("{name}=")))
+            .and_then(|v| v.parse::<f64>().ok())
+            .ok_or_else(|| format!("header lacks {name}"))
+    };
+    let hit_weight = field("hits_total")? / field("hits_sampled")?.max(1.0);
+    let miss_weight = field("misses_total")? / field("misses_sampled")?.max(1.0);
+    let (mut tp, mut fp, mut fn_, mut labeled) = (0.0_f64, 0.0_f64, 0.0_f64, 0);
+    for (n, line) in tsv
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| !l.starts_with('#') && !l.trim().is_empty())
+    {
+        let mut cols = line.splitn(3, '\t');
+        let (label, stratum, text) = (
+            cols.next().unwrap_or_default(),
+            cols.next().unwrap_or_default(),
+            cols.next().unwrap_or_default(),
+        );
+        let positive = match label.trim() {
+            "d" | "c" => true,
+            "n" => false,
+            _ => return Err(format!("line {}: label must be d, c or n", n + 1)),
+        };
+        labeled += 1;
+        let w = if stratum == "hit" {
+            hit_weight
+        } else {
+            miss_weight
+        };
+        let predicted = !hardcopy::detect::detect(text).is_empty();
+        match (predicted, positive) {
+            (true, true) => tp += w,
+            (true, false) => fp += w,
+            (false, true) => fn_ += w,
+            (false, false) => {}
+        }
+    }
+    let ratio = |a: f64, b: f64| if b > 0.0 { a / b } else { 0.0 };
+    Ok(Eval {
+        precision: ratio(tp, tp + fp),
+        recall: ratio(tp, tp + fn_),
+        labeled,
+    })
+}
+
 fn run_detect_sample(out: &Path) -> Result<(), String> {
     let home = std::env::var_os("USERPROFILE").ok_or("USERPROFILE is not set")?;
     let projects = Path::new(&home).join(".claude").join("projects");
@@ -525,6 +582,17 @@ fn run_detect_sample(out: &Path) -> Result<(), String> {
         s.misses_sampled,
         s.misses_total,
         out.display()
+    );
+    Ok(())
+}
+
+fn run_detect_eval_rerun(file: &Path) -> Result<(), String> {
+    let text =
+        std::fs::read_to_string(file).map_err(|e| format!("read {}: {e}", file.display()))?;
+    let r = evaluate_rerun(&text)?;
+    println!(
+        "labeled sentences: {}\nprecision (current detector, weighted): {:.2}\nrecall (current detector, weighted): {:.2}",
+        r.labeled, r.precision, r.recall
     );
     Ok(())
 }
@@ -700,6 +768,22 @@ mod tests {
             !out.rows.iter().any(|r| r.contains("tool_output_value")),
             "tool output never read"
         );
+    }
+
+    #[test]
+    fn rerun_eval_judges_the_labeled_sentences_with_the_current_detector() {
+        // Sampled as 2 of 4 old hits and 2 of 20 old misses; the current detector decides now.
+        let tsv = "# hits_total=4 hits_sampled=2 misses_total=20 misses_sampled=2\n\
+                   d\thit\tWe'll use `tokio` here.\n\
+                   n\thit\tLet's go with option 2.\n\
+                   d\tmiss\tWe'll use redis for the cache.\n\
+                   n\tmiss\tThe weather is fine.\n";
+        let r = evaluate_rerun(tsv).expect("eval");
+        // Now hits: tokio (old-hit stratum, weight 2, right) and redis (old-miss stratum,
+        // weight 10, right); "option 2" is no longer a hit. Precision 12/12, recall 12/12.
+        assert!((r.precision - 1.0).abs() < 1e-9, "{r:?}");
+        assert!((r.recall - 1.0).abs() < 1e-9, "{r:?}");
+        assert_eq!(r.labeled, 4);
     }
 
     #[test]

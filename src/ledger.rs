@@ -150,7 +150,38 @@ pub struct Handoff {
     pub v: u32,
     pub at: String,
     pub phase: Option<String>,
+    /// When the phase was set, when it is older than this handoff.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase_at: Option<String>,
     pub block: String,
+}
+
+impl Handoff {
+    /// A new handoff; with no phase given it keeps the previous handoff's phase and the time it
+    /// was set, because the latest phase stays until replaced (spec FR-007, Clarifications).
+    #[must_use]
+    pub fn new_keeping_phase(
+        previous: Option<&Self>,
+        at: String,
+        phase: Option<String>,
+        block: String,
+    ) -> Self {
+        let (phase, phase_at) = match (phase, previous) {
+            (Some(p), _) => (Some(p), None),
+            (None, Some(prev)) if prev.phase.is_some() => (
+                prev.phase.clone(),
+                Some(prev.phase_at.clone().unwrap_or_else(|| prev.at.clone())),
+            ),
+            _ => (None, None),
+        };
+        Self {
+            v: 1,
+            at,
+            phase,
+            phase_at,
+            block,
+        }
+    }
 }
 
 /// One repository's `.hardcopy/` folder.
@@ -178,11 +209,13 @@ impl Ledger {
         self.dir.join(name)
     }
 
-    /// Runs `f` holding `.hardcopy/.lock`, after making sure the folder exists and is excluded
-    /// from git unless shared.
+    /// Runs `f` holding `.hardcopy/.lock`, after making sure the folder exists. A ledger created
+    /// now is excluded from git unless shared; the line is added only then, so removing it by
+    /// hand sticks (spec FR-011, audit decision).
     fn locked<T>(&self, f: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+        let created = !self.dir.exists();
         self.with_lock(|| {
-            if !self.file("shared").exists() {
+            if created && !self.file("shared").exists() {
                 self.exclude(true)?;
             }
             f()
@@ -262,10 +295,26 @@ impl Ledger {
             let mut ids = Vec::new();
             for n in new {
                 let decision = n.text.replace(['\r', '\n'], " ");
-                if entries.iter().any(|e| e.decision == decision) {
+                // A text already in force is a duplicate; a superseded one restated is a switch
+                // back, recorded again over the entry that replaced it (spec audit).
+                let same: Vec<&Entry> = entries.iter().filter(|e| e.decision == decision).collect();
+                if same.iter().any(|e| e.status != Status::Superseded) {
                     continue;
                 }
-                let supersedes = if n.change {
+                let switched_back = same.iter().find_map(|old| {
+                    entries
+                        .iter()
+                        .rev()
+                        .find(|e| e.supersedes == Some(old.id) && e.status == Status::Ratified)
+                        .map(|e| e.id)
+                });
+                let ratified = n.status == detect::Status::Ratified;
+                let supersedes = if !ratified {
+                    // Only a ratified entry retires another (spec audit).
+                    None
+                } else if switched_back.is_some() {
+                    switched_back
+                } else if n.change {
                     entries
                         .iter()
                         .rev()
@@ -377,6 +426,19 @@ impl Ledger {
     pub fn write_now(&self, input: &NowInput) -> io::Result<String> {
         self.locked(|| {
             let entries = parse_entries(&read_or_empty(&self.file("DECISIONS.md"))?);
+            // A session that recorded no next task keeps the last one (spec FR-007, audit).
+            let kept;
+            let input = if input.next.is_none()
+                && let Some(next) = previous_next(&read_or_empty(&self.file("NOW.md"))?)
+            {
+                kept = NowInput {
+                    next: Some(next),
+                    ..input.clone()
+                };
+                &kept
+            } else {
+                input
+            };
             let text = render_now(input, &entries, self.handoff().as_ref());
             std::fs::write(self.file("NOW.md"), &text)?;
             Ok(text)
@@ -552,6 +614,16 @@ fn take_block(text: &mut String, id: u32) -> Option<String> {
     Some(block)
 }
 
+/// The next task an existing NOW.md shows, if it shows one.
+fn previous_next(now: &str) -> Option<String> {
+    let mut lines = now
+        .lines()
+        .skip_while(|l| l.trim() != "## Next task")
+        .skip(1);
+    let task = lines.next()?.strip_prefix("- ")?;
+    (task != "none recorded").then(|| task.to_string())
+}
+
 /// NOW.md: header, next task, constraints in force (newest first), files in flight, phase and
 /// the latest handoff, within [`MAX_NOW_LINES`].
 #[must_use]
@@ -588,22 +660,32 @@ pub fn render_now(input: &NowInput, entries: &[Entry], handoff: Option<&Handoff>
             tail.extend([
                 String::new(),
                 "## Phase".to_string(),
-                format!("{phase} (set {})", local(&h.at)),
+                format!(
+                    "{phase} (set {})",
+                    local(h.phase_at.as_deref().unwrap_or(&h.at))
+                ),
             ]);
         }
         tail.extend([String::new(), format!("## Handoff ({})", local(&h.at))]);
         tail.extend(h.block.lines().map(str::to_string));
     }
-    // Two section headings with their blank lines take four lines.
-    let room = MAX_NOW_LINES.saturating_sub(fixed.len() + 4 + tail.len().min(MAX_NOW_LINES / 3));
+    // Two section headings with their blank lines take four lines, plus a "- none" line for each
+    // empty section.
+    let nones = usize::from(constraints.is_empty()) + usize::from(files.is_empty());
+    let room =
+        MAX_NOW_LINES.saturating_sub(fixed.len() + 4 + nones + tail.len().min(MAX_NOW_LINES / 3));
     let c = constraints
         .len()
         .min(room / 2)
         .max(room.saturating_sub(files.len()).min(constraints.len()));
     let f = files.len().min(room.saturating_sub(c));
+    // An empty section says so, as the handoff block does (spec audit).
+    let none = |v: &[String]| v.is_empty().then(|| "- none".to_string());
     fixed.extend([String::new(), "## Constraints in force".to_string()]);
+    fixed.extend(none(&constraints));
     fixed.extend(constraints.into_iter().take(c));
     fixed.extend([String::new(), "## In flight".to_string()]);
+    fixed.extend(none(&files));
     fixed.extend(files.into_iter().take(f));
     let left = MAX_NOW_LINES.saturating_sub(fixed.len());
     fixed.extend(tail.into_iter().take(left));
@@ -812,6 +894,70 @@ mod tests {
     }
 
     #[test]
+    fn a_proposed_entry_supersedes_nothing() {
+        let (_, ledger) = repo();
+        ledger
+            .record(&[new(
+                Kind::Decision,
+                Found::Ratified,
+                "Use `sqlx` here.",
+                &["sqlx"],
+                false,
+            )])
+            .expect("record");
+        ledger
+            .record(&[new(
+                Kind::Decision,
+                Found::Proposed,
+                "Maybe we'll use `redis` instead of `sqlx`.",
+                &["redis", "sqlx"],
+                true,
+            )])
+            .expect("record");
+        let all = ledger.entries().expect("entries");
+        assert_eq!(all[0].status, Status::Ratified, "{all:?}");
+        assert_eq!(all[1].supersedes, None, "{all:?}");
+    }
+
+    #[test]
+    fn restating_a_superseded_decision_switches_back() {
+        let (_, ledger) = repo();
+        let first = "We'll use `tokio` here.";
+        ledger
+            .record(&[new(
+                Kind::Decision,
+                Found::Ratified,
+                first,
+                &["tokio"],
+                false,
+            )])
+            .expect("record");
+        ledger
+            .record(&[new(
+                Kind::Decision,
+                Found::Ratified,
+                "We'll use `smol` instead of `tokio`.",
+                &["smol", "tokio"],
+                true,
+            )])
+            .expect("record");
+        let ids = ledger
+            .record(&[new(
+                Kind::Decision,
+                Found::Ratified,
+                first,
+                &["tokio"],
+                false,
+            )])
+            .expect("record");
+        assert_eq!(ids, ["D-003"], "recorded again");
+        let all = ledger.entries().expect("entries");
+        assert_eq!(all[1].status, Status::Superseded, "{all:?}");
+        assert_eq!(all[2].supersedes, Some(2), "{all:?}");
+        assert_eq!(all[2].status, Status::Ratified, "{all:?}");
+    }
+
+    #[test]
     fn past_200_entries_the_oldest_superseded_move_to_the_archive() {
         let (root, ledger) = repo();
         // 195 decisions, the first 10 later replaced: 205 entries, 10 of them superseded.
@@ -886,6 +1032,54 @@ mod tests {
     }
 
     #[test]
+    fn empty_now_md_sections_say_none() {
+        let (_, ledger) = repo();
+        let text = ledger.write_now(&NowInput::default()).expect("now");
+        assert!(text.contains("## Constraints in force\n- none\n"), "{text}");
+        assert!(text.contains("## In flight\n- none\n"), "{text}");
+    }
+
+    #[test]
+    fn a_session_with_no_next_task_keeps_the_last_one_recorded() {
+        let (_, ledger) = repo();
+        let mut input = NowInput {
+            at: "2026-11-11T14:05:00.000Z".to_string(),
+            session: "s1".to_string(),
+            next: Some("write the tests (from your prompt at 14:04)".to_string()),
+            files: Vec::new(),
+        };
+        ledger.write_now(&input).expect("now");
+        input.session = "s2".to_string();
+        input.next = None;
+        let text = ledger.write_now(&input).expect("now");
+        assert!(
+            text.contains("- write the tests (from your prompt at 14:04)"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_handoff_without_a_phase_keeps_the_latest_phase_and_its_time() {
+        let (_, ledger) = repo();
+        let first = Handoff {
+            v: 1,
+            at: "2026-11-11T14:00:00.000Z".to_string(),
+            phase: Some("Building the queue".to_string()),
+            phase_at: None,
+            block: "b1".to_string(),
+        };
+        ledger.save_handoff(&first).expect("save");
+        let next = Handoff::new_keeping_phase(
+            ledger.handoff().as_ref(),
+            "2026-11-11T15:00:00.000Z".to_string(),
+            None,
+            "b2".to_string(),
+        );
+        assert_eq!(next.phase.as_deref(), Some("Building the queue"));
+        assert_eq!(next.phase_at.as_deref(), Some("2026-11-11T14:00:00.000Z"));
+    }
+
+    #[test]
     fn in_a_linked_worktree_the_exclude_line_goes_to_the_common_git_folder() {
         let main = temp_dir();
         let common = main.join(".git");
@@ -956,6 +1150,31 @@ mod tests {
         assert!(
             !kept.contains("## D-001 ·"),
             "the superseded entry itself was archived"
+        );
+    }
+
+    #[test]
+    fn the_exclude_line_is_added_only_when_the_ledger_is_first_created() {
+        let (root, ledger) = repo();
+        let exclude = root.join(".git").join("info").join("exclude");
+        let rec = |text: &str| {
+            ledger
+                .record(&[new(Kind::Constraint, Found::Ratified, text, &[], false)])
+                .expect("record");
+        };
+        rec("Never add new dependencies.");
+        assert!(
+            std::fs::read_to_string(&exclude)
+                .expect("exclude")
+                .contains(EXCLUDE_LINE)
+        );
+        // Removed by hand later: it stays removed.
+        std::fs::write(&exclude, "").expect("clear");
+        rec("Never skip tests.");
+        assert!(
+            !std::fs::read_to_string(&exclude)
+                .expect("exclude")
+                .contains(EXCLUDE_LINE)
         );
     }
 
