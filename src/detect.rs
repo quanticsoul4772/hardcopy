@@ -639,6 +639,23 @@ mod tests {
     }
 
     #[test]
+    fn a_determiner_cancels_only_before_a_generic_noun() {
+        for kept in [
+            "Let's go with this `sqlx` crate.",
+            "We'll go with that `tokio` runtime.",
+            "Let's go with your `axum` setup.",
+        ] {
+            assert_eq!(detect(kept).len(), 1, "{kept}");
+        }
+        for casual in [
+            "Let's go with this plan for `x.rs`.",
+            "Let's go with that idea in `y.rs`.",
+        ] {
+            assert!(detect(casual).is_empty(), "{casual}");
+        }
+    }
+
+    #[test]
     fn suppressors_and_debugging_talk_cancel_a_match() {
         assert!(detect("Let's go with your suggestion for `x.rs` then.").is_empty());
         assert!(detect("Switching to the test file `a_test.rs` now.").is_empty());
