@@ -233,6 +233,38 @@ const TOOLS: &[&str] = &[
 
 /// Words after a commitment phrase that make it casual ("go with your suggestion").
 const AFTER_DETERMINER: &[&str] = &["your", "that", "this", "the"];
+/// Words after "since" that mark a time, not a reason.
+const TIME_WORDS: &[&str] = &[
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+    "yesterday",
+    "today",
+    "last",
+    "then",
+    "morning",
+    "noon",
+    "midnight",
+    "tonight",
+    "earlier",
+];
+
 const GENERIC_NOUNS: &[&str] = &[
     "flow",
     "idea",
@@ -564,7 +596,14 @@ fn why(sentence: &str) -> Option<String> {
     for marker in ["because", "since", "so that"] {
         for end in word_matches(&lower, marker) {
             let next = lower[end..].trim_start().chars().next();
-            let time = marker == "since" && next.is_some_and(|c| c.is_ascii_digit());
+            let word = lower[end..]
+                .split_whitespace()
+                .next()
+                .unwrap_or_default()
+                .trim_matches(|c: char| !c.is_alphanumeric());
+            // A number, weekday, month or date word after "since" marks a time (analyze decision).
+            let time = marker == "since"
+                && (next.is_some_and(|c| c.is_ascii_digit()) || TIME_WORDS.contains(&word));
             if !time {
                 // The clause begins after the marker word, as before.
                 starts.push(end);
