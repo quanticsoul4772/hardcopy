@@ -176,3 +176,23 @@ fn redacted_positions_map_back_to_the_original() {
     assert_eq!(map.to_original(inside, false), run_at);
     assert_eq!(map.to_original(inside, true), run_at + entropy_run.len());
 }
+
+/// A cut exactly at a marker's first byte leaves the whole marker shown, so rounding up there
+/// stays at the secret's start (analyze 2026-11-12 review).
+#[test]
+fn a_position_at_a_markers_start_maps_to_the_secret_start_either_way() {
+    let key = format!("AKIA{}", "IOSFODNN7EXAMPLE");
+    let entropy_run = format!("{}{}", "Build7xQ2mZ9", "pL4rT8vW1nK3jH6");
+    let raw = format!("ab {key} cd {entropy_run} ef");
+    let (out, map) = hardcopy::redact::redact_mapped(&raw);
+    let aws = out.text.find("[REDACTED:aws]").expect("aws marker");
+    let key_at = raw.find(&key).expect("key");
+    assert_eq!(map.to_original(aws, true), key_at);
+    assert_eq!(map.to_original(aws, false), key_at);
+    let high = out
+        .text
+        .find("[REDACTED:high_entropy]")
+        .expect("second-pass marker");
+    let run_at = raw.find(&entropy_run).expect("run");
+    assert_eq!(map.to_original(high, true), run_at);
+}
