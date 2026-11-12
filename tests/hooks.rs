@@ -758,3 +758,26 @@ fn clear_never_injects_another_folders_state_when_both_are_stored_redacted() {
         "folder A's state reached folder B: {text}"
     );
 }
+
+/// Spec 001 (analyze 2026-11-12): a documented value matches in any case and is stored
+/// lowercase; a value stored as `other` adds no redaction count, since none of it is stored.
+#[test]
+fn source_matches_in_any_case_and_other_adds_no_redaction_count() {
+    let home = sandbox();
+    let mut payload = fixture_json("session-start-startup");
+    payload["source"] = Value::String("Startup".to_string());
+    run(&home, "session-start", payload.to_string().as_bytes());
+    let entry = entries(&home, &session_of(&payload)).pop().expect("entry");
+    assert_eq!(entry["source"], "startup", "{entry}");
+
+    let home = sandbox();
+    let mut payload = fixture_json("session-start-startup");
+    payload["source"] = Value::String(format!("AKIA{}", "IOSFODNN7EXAMPLE"));
+    run(&home, "session-start", payload.to_string().as_bytes());
+    let entry = entries(&home, &session_of(&payload)).pop().expect("entry");
+    assert_eq!(
+        (entry["source"].as_str(), entry["redactions"].as_u64()),
+        (Some("other"), Some(0)),
+        "{entry}"
+    );
+}

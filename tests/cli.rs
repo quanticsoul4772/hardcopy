@@ -1477,6 +1477,11 @@ mod doctor_and_uninstall {
             before,
             "unchanged"
         );
+        // FR-002: the data location and purge command are printed on a refusal too.
+        assert!(
+            t.contains(".hardcopy") && t.contains("hardcopy purge"),
+            "{t}"
+        );
     }
 
     #[test]
