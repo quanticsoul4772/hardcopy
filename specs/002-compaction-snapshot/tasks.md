@@ -177,7 +177,7 @@ committed on its own before its fix.
 - [x] B006 `purge --dir` and `purge --session` remove `.corrupt` and `.tmp` snapshot files
 - [x] B007 PreCompact sets a corrupt snapshot aside with a fault before writing
 - [x] B008 Every next task capped at 160 characters
-- [ ] B009 A file is kept only on a boundary-checked match
+- [x] B009 A file is kept only on a boundary-checked match
 - [ ] B010 Snapshot fault wording "could not save the snapshot during pre_compact", in the 001 contract
 - [ ] B011 SC-001 test: five constraints with exact values survive compaction
 - [ ] B012 Docs: FR-001, FR-002, FR-010/SC-003 framing lines, edge case wording, superseded audit item, `Proposed: `, reason, T003, T013, T018, contract, data model, plan
