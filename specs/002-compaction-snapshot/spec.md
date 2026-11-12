@@ -48,6 +48,9 @@ drifted. Each was scored with Parallax and decided by the owner.
 - On `fork`, the parent session comes from the SessionStart payload when Claude Code sends one;
   otherwise the `/clear` rule applies and the limit with parallel sessions is documented
   (82 vs 58).
+- The dropped check also covers in-flight files, so what the instruction block requests and what
+  is checked are the same items, as Q6 intends; a file is kept when its path appears in the
+  summary (85 vs 62).
 - The remaining behaviors are decided as they are, except two: `+ [ ]` and numbered `1. [ ]`
   also count as unchecked checkboxes, and sentences from one prompt keep their order in the
   prompt (90 vs 62).
@@ -138,7 +141,7 @@ After compaction, Hardcopy compares the compactor's summary with the snapshot an
 - **FR-010**: The injected block MUST open with a dated, factual line identifying it as working state recorded by Hardcopy and as reference, not instructions, and every line MUST carry its provenance: the source (prompt, assistant message, edit) and its time (constitution V).
 - **FR-011**: The injected block MUST target 400 tokens and MUST NOT exceed 800 tokens; when content exceeds the target, every non-empty section keeps at least its newest item, the oldest items in each section are dropped first, and the pointer line and next task are kept (brief section 4; Clarifications, spec audit). The block MUST also stay under Claude Code's 10,000-character limit for injected text.
 - **FR-012**: On source `compact` the block MUST be the shorter variant the brief names: the pointer line, constraints with exact values, chosen versus rejected options, and the next task only. In-flight files and failed attempts are left out, on the unverified expectation that the compactor's summary keeps them (Clarifications).
-- **FR-013**: After compaction, Hardcopy MUST compare the compactor's summary with the snapshot and record in the trail, with the post-compaction entry, each saved constraint and decision the summary did not keep. An item is kept when every exact value in it appears in the summary: numbers with units, quoted text, file paths, identifiers and flags. An item with no exact values is kept when most of its significant words appear (Clarifications).
+- **FR-013**: After compaction, Hardcopy MUST compare the compactor's summary with the snapshot and record in the trail, with the post-compaction entry, each saved constraint, decision and in-flight file the summary did not keep, the same items FR-007 asks it to keep. An item is kept when every exact value in it appears in the summary: numbers with units, quoted text, file paths, identifiers and flags. An item with no exact values is kept when most of its significant words appear. A file is kept when its path appears in the summary in either separator form, ignoring case (Clarifications, spec audit).
 - **FR-014**: The snapshot MUST be capped at 800 tokens and MUST be written only to the snapshot location listed in the README's "What it writes" section (constitution IV).
 - **FR-015**: Every hook in this feature MUST exit 0, never block a compaction, a prompt or a session start, and show and log its own faults as in feature 001 (constitution II).
 - **FR-016**: `hardcopy show` MUST display dropped items recorded after a compaction, and `hardcopy purge` MUST delete a folder's snapshot along with the sessions it removes for that folder.

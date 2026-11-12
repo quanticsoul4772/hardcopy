@@ -508,12 +508,14 @@ fn post_compact_records_exactly_the_items_the_summary_dropped() {
         .iter()
         .filter_map(|d| d["text"].as_str())
         .collect();
-    assert_eq!(texts.len(), 2, "{texts:?}");
+    // FR-013 (spec audit): the in-flight file the instruction block requested is checked too.
+    assert_eq!(texts.len(), 3, "{texts:?}");
     assert!(
         texts.iter().any(|t| t.contains("new dependencies")),
         "{texts:?}"
     );
     assert!(texts.iter().any(|t| t.contains("serde")), "{texts:?}");
+    assert!(texts.iter().any(|t| t.contains("main.rs")), "{texts:?}");
 }
 
 #[test]
@@ -524,7 +526,8 @@ fn a_summary_that_keeps_everything_records_an_empty_list() {
     post_compact(
         &home,
         "s1",
-        "The timeout is 5 seconds; never add new dependencies; we chose serde over miniserde.",
+        "The timeout is 5 seconds; never add new dependencies; we chose serde over miniserde; \
+         work continues in C:\\work\\proj\\src\\main.rs.",
     );
     assert_eq!(last_post_compact(&home, "s1")["dropped"], json!([]));
 }
