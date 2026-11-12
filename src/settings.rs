@@ -4,7 +4,7 @@
 //! an atomic write through `settings.json.hardcopy-tmp` with a SHA-256 change check.
 
 use jsonc_parser::ParseOptions;
-use jsonc_parser::cst::{CstInputValue, CstRootNode};
+use jsonc_parser::cst::{CstInputValue, CstNode, CstRootNode};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::fmt;
@@ -44,7 +44,10 @@ pub enum InstallError {
     NotAnArray(String),
     /// A group on `event` mixes Hardcopy with other commands; `index` is 0-based.
     MixedGroup { event: String, index: usize },
-    /// A key on the edit path appears twice, so the edit could hit the copy Claude Code ignores.
+    /// Uninstall found Hardcopy in a mixed group it will not edit; `index` is 0-based.
+    MixedGroupLeft { event: String, index: usize },
+    /// A key appears twice in one object, so an edit or a reader could use the copy Claude Code
+    /// ignores.
     DuplicateKey(String),
 }
 
@@ -70,6 +73,13 @@ impl fmt::Display for InstallError {
                 f,
                 "has {event} hook group {} mixing Hardcopy with other commands; remove Hardcopy \
                  from that group, then run install again",
+                index + 1
+            ),
+            Self::MixedGroupLeft { event, index } => write!(
+                f,
+                "has {event} hook group {} mixing Hardcopy with other commands; uninstall does \
+                 not edit it, so Hardcopy's hook there would still run. Remove Hardcopy from \
+                 that group by hand, then run uninstall again",
                 index + 1
             ),
         }
@@ -120,15 +130,10 @@ pub fn install_text(text: &str, exe: &str) -> Result<Option<String>, InstallErro
             message: e.to_string(),
         }
     })?;
-    if let Some(obj) = cst.object_value() {
-        unique_keys(&obj.properties(), "")?;
-        if let Some(hooks) = obj.object_value("hooks") {
-            unique_keys(&hooks.properties(), "hooks.")?;
-        }
-    }
     let root = value
         .as_object()
         .ok_or(InstallError::NotAnObject("a top level"))?;
+    unique_keys(&cst)?;
     let hooks = match root.get("hooks") {
         None => None,
         Some(Value::Object(h)) => Some(h),
@@ -208,7 +213,7 @@ pub fn install_file_with(path: &Path, exe: &str, between: impl FnMut()) -> Resul
 /// Returns `None` when there is nothing to remove. Mixed groups are never edited.
 ///
 /// # Errors
-/// Fails when the text is not strict JSON or has a duplicate key on the edit path.
+/// Fails when the text is not strict JSON, has a duplicate key, or holds a mixed group.
 pub fn uninstall_text(text: &str) -> Result<Option<String>, InstallError> {
     if text.trim().is_empty() {
         return Ok(None);
@@ -228,14 +233,18 @@ pub fn uninstall_text(text: &str) -> Result<Option<String>, InstallError> {
     let Some(obj) = cst.object_value() else {
         return Ok(None);
     };
-    unique_keys(&obj.properties(), "")?;
+    unique_keys(&cst)?;
     let Some(hooks) = obj.object_value("hooks") else {
         return Ok(None);
     };
-    unique_keys(&hooks.properties(), "hooks.")?;
     let Some(hooks_value) = value.get("hooks").and_then(Value::as_object) else {
         return Ok(None);
     };
+    // A mixed group is never edited, so Hardcopy's hook in it would keep running: change nothing
+    // and say so (spec FR-002).
+    if let Some((event, index)) = mixed_groups(&value).into_iter().next() {
+        return Err(InstallError::MixedGroupLeft { event, index });
+    }
 
     let mut removed = false;
     for prop in hooks.properties() {
@@ -340,20 +349,36 @@ fn edit_file_with(
     Err(Error::Changed)
 }
 
-fn unique_keys(
-    props: &[jsonc_parser::cst::CstObjectProp],
-    prefix: &str,
-) -> Result<(), InstallError> {
-    let mut seen = std::collections::HashSet::new();
-    for name in props
-        .iter()
-        .filter_map(|p| p.name().and_then(|n| n.decoded_value().ok()))
-    {
-        if !seen.insert(name.clone()) {
-            return Err(InstallError::DuplicateKey(format!("{prefix}{name}")));
+/// Refuses a repeated key in any object of the document, naming it by its path, such as
+/// `hooks.Stop[0].matcher`: serde keeps the last copy and the CST edits the first.
+fn unique_keys(cst: &CstRootNode) -> Result<(), InstallError> {
+    fn walk(node: &CstNode, at: &str) -> Result<(), InstallError> {
+        if let Some(obj) = node.as_object() {
+            let mut seen = std::collections::HashSet::new();
+            for prop in obj.properties() {
+                let Some(name) = prop.name().and_then(|n| n.decoded_value().ok()) else {
+                    continue;
+                };
+                let here = if at.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{at}.{name}")
+                };
+                if !seen.insert(name) {
+                    return Err(InstallError::DuplicateKey(here));
+                }
+                if let Some(value) = prop.value() {
+                    walk(&value, &here)?;
+                }
+            }
+        } else if let Some(arr) = node.as_array() {
+            for (i, element) in arr.elements().iter().enumerate() {
+                walk(element, &format!("{at}[{i}]"))?;
+            }
         }
+        Ok(())
     }
-    Ok(())
+    cst.value().map_or(Ok(()), |v| walk(&v, ""))
 }
 
 fn read_or_empty(path: &Path) -> Result<Vec<u8>, Error> {
@@ -365,6 +390,54 @@ fn read_or_empty(path: &Path) -> Result<Vec<u8>, Error> {
             source,
         }),
     }
+}
+
+/// Checks the shape Claude Code expects in a settings file.
+///
+/// No duplicate key at any depth, an object root and `hooks` value, and an
+/// array for each event. Invalid JSON passes here; the caller reports it with its parse position.
+///
+/// # Errors
+/// The first shape problem found.
+pub fn shape(text: &str) -> Result<(), InstallError> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    if text.trim().is_empty() {
+        return Ok(());
+    }
+    let Ok(value) = serde_json::from_str::<Value>(text) else {
+        return Ok(());
+    };
+    let root = value
+        .as_object()
+        .ok_or(InstallError::NotAnObject("a top level"))?;
+    if let Ok(cst) = CstRootNode::parse(text, &ParseOptions::default()) {
+        unique_keys(&cst)?;
+    }
+    match root.get("hooks") {
+        None => Ok(()),
+        Some(Value::Object(hooks)) => hooks
+            .iter()
+            .find(|(_, groups)| !groups.is_array())
+            .map_or(Ok(()), |(event, _)| {
+                Err(InstallError::NotAnArray(event.clone()))
+            }),
+        Some(_) => Err(InstallError::NotAnObject("a hooks value")),
+    }
+}
+
+/// Whether any group, pure or mixed, on any event runs a Hardcopy command.
+#[must_use]
+pub fn has_hardcopy_hook(settings: &Value) -> bool {
+    settings
+        .get("hooks")
+        .and_then(Value::as_object)
+        .is_some_and(|hooks| {
+            hooks
+                .values()
+                .filter_map(Value::as_array)
+                .flatten()
+                .any(|g| !matches!(classify(g), Kind::Other))
+        })
 }
 
 /// Every group, on any event, that mixes Hardcopy with other commands: (event, 0-based index).

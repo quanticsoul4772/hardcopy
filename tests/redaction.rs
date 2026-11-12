@@ -138,3 +138,61 @@ fn identifiers_and_slash_paths_without_mixed_classes_are_left_alone() {
         assert_eq!(out.count, 0, "{text}");
     }
 }
+
+/// Spec FR-003 (analyze 2026-11-12): positions in the redacted text map back to the original
+/// through both passes, so truncation can count original bytes. A position inside a marker maps
+/// to the start of the original secret when rounding down, and to its end when rounding up.
+#[test]
+fn redacted_positions_map_back_to_the_original() {
+    // Built at run time so the source holds no secret-shaped string (no_secrets.rs).
+    let key = format!("AKIA{}", "IOSFODNN7EXAMPLE");
+    let entropy_run = format!("{}{}", "Build7xQ2mZ9", "pL4rT8vW1nK3jH6");
+    let raw = format!("ab {key} cd {entropy_run} ef");
+    let (out, map) = hardcopy::redact::redact_mapped(&raw);
+    assert_eq!(out.text, "ab [REDACTED:aws] cd [REDACTED:high_entropy] ef");
+    let plain = |p: &str| out.text.find(p).expect("in output");
+    // Plain text maps one to one around each marker.
+    assert_eq!(
+        map.to_original(plain("ab"), false),
+        raw.find("ab").expect("ab")
+    );
+    assert_eq!(
+        map.to_original(plain(" cd"), false),
+        raw.find(" cd").expect("cd")
+    );
+    assert_eq!(
+        map.to_original(plain(" ef"), true),
+        raw.find(" ef").expect("ef")
+    );
+    assert_eq!(map.to_original(out.text.len(), true), raw.len());
+    // Inside the aws marker: down to the key's start, up to its end.
+    let inside = plain("[REDACTED:aws]") + 5;
+    let key_at = raw.find(&key).expect("key");
+    assert_eq!(map.to_original(inside, false), key_at);
+    assert_eq!(map.to_original(inside, true), key_at + key.len());
+    // Inside the second-pass marker likewise.
+    let inside = plain("[REDACTED:high_entropy]") + 5;
+    let run_at = raw.find(&entropy_run).expect("run");
+    assert_eq!(map.to_original(inside, false), run_at);
+    assert_eq!(map.to_original(inside, true), run_at + entropy_run.len());
+}
+
+/// A cut exactly at a marker's first byte leaves the whole marker shown, so rounding up there
+/// stays at the secret's start (analyze 2026-11-12 review).
+#[test]
+fn a_position_at_a_markers_start_maps_to_the_secret_start_either_way() {
+    let key = format!("AKIA{}", "IOSFODNN7EXAMPLE");
+    let entropy_run = format!("{}{}", "Build7xQ2mZ9", "pL4rT8vW1nK3jH6");
+    let raw = format!("ab {key} cd {entropy_run} ef");
+    let (out, map) = hardcopy::redact::redact_mapped(&raw);
+    let aws = out.text.find("[REDACTED:aws]").expect("aws marker");
+    let key_at = raw.find(&key).expect("key");
+    assert_eq!(map.to_original(aws, true), key_at);
+    assert_eq!(map.to_original(aws, false), key_at);
+    let high = out
+        .text
+        .find("[REDACTED:high_entropy]")
+        .expect("second-pass marker");
+    let run_at = raw.find(&entropy_run).expect("run");
+    assert_eq!(map.to_original(high, true), run_at);
+}

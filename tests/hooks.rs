@@ -666,3 +666,136 @@ fn an_edit_or_write_missing_its_text_field_is_a_fault_and_records_no_edit() {
         );
     }
 }
+
+/// Spec 001 FR-005 (analyze 2026-11-12): `source` and `trigger` are redacted and kept only when
+/// they are a documented value; anything else is stored as `other`, so payload text in these
+/// fields never reaches the trail.
+#[test]
+fn an_unknown_source_or_trigger_is_stored_as_other_and_never_as_text() {
+    // Built at run time so the source file holds no secret-shaped string.
+    let key = format!("AKIA{}", "IOSFODNN7EXAMPLE");
+    for (sub, name, field) in [
+        ("session-start", "session-start-startup", "source"),
+        ("pre-compact", "pre-compact-manual", "trigger"),
+        ("post-compact", "post-compact-manual", "trigger"),
+    ] {
+        let home = sandbox();
+        let mut payload = fixture_json(name);
+        payload[field] = Value::String(key.clone());
+        run(&home, sub, payload.to_string().as_bytes());
+        let session = session_of(&payload);
+        let all = entries(&home, &session);
+        let entry = all.last().expect("entry");
+        assert_eq!(entry[field], "other", "{sub}: {entry}");
+        let text = std::fs::read_to_string(trail_dir(&home).join(format!("{session}.jsonl")))
+            .expect("trail");
+        assert!(!text.contains(&key), "{sub}: {text}");
+    }
+    // A documented value is kept as is.
+    let home = sandbox();
+    let payload = fixture_json("session-start-resume");
+    run(&home, "session-start", payload.to_string().as_bytes());
+    assert_eq!(
+        entries(&home, &session_of(&payload)).last().expect("entry")["source"],
+        "resume"
+    );
+}
+
+/// Spec 001 FR-005 (analyze 2026-11-12): canonicalizing a path can bring in text never scanned,
+/// such as a junction's target, so the canonical path is redacted as well.
+#[test]
+fn a_junction_to_a_secret_named_folder_stores_the_target_redacted() {
+    let home = sandbox();
+    // Built from parts so the source holds no secret-shaped string.
+    let secret = format!("{}{}", "Build7xQ2mZ9", "pL4rT8vW1nK3jH6");
+    let target = home.join(&secret);
+    std::fs::create_dir_all(&target).expect("target");
+    let link = home.join("plain");
+    let mk = Command::new("cmd")
+        .args(["/c", "mklink", "/J"])
+        .arg(&link)
+        .arg(&target)
+        .output()
+        .expect("mklink");
+    assert!(mk.status.success(), "{mk:?}");
+    let payload = serde_json::json!({"session_id": "junction", "cwd": link.display().to_string(),
+                                     "hook_event_name": "UserPromptSubmit", "prompt": "hello"});
+    run(&home, "prompt", payload.to_string().as_bytes());
+    let text = std::fs::read_to_string(trail_dir(&home).join("junction.jsonl")).expect("trail");
+    // Remove the junction itself, never what it points to.
+    let _ = Command::new("cmd")
+        .args(["/c", "rmdir"])
+        .arg(&link)
+        .output();
+    assert!(
+        !text.to_lowercase().contains(&secret.to_lowercase()),
+        "{text}"
+    );
+    assert!(text.contains("[REDACTED:"), "{text}");
+}
+
+/// Spec 001 FR-011 (analyze 2026-11-12): a session belongs to its folder by `cwd_key`. Two folders
+/// whose names redact to the same marker store the same `cwd`, so `/clear` in one must not inject
+/// the other's working state.
+#[test]
+fn clear_never_injects_another_folders_state_when_both_are_stored_redacted() {
+    let home = sandbox();
+    // Built from parts so the source holds no secret-shaped string.
+    let a = home.join(format!("{}{}", "Build7xQ2mZ9", "pL4rT8vW1nK3jH6"));
+    let b = home.join(format!("{}{}", "Zeta9kR3vQ7m", "Lw2xT5nB8pJ4sD1"));
+    std::fs::create_dir_all(&a).expect("a");
+    std::fs::create_dir_all(&b).expect("b");
+    let prompt = serde_json::json!({"session_id": "in-a", "cwd": a.display().to_string(),
+        "hook_event_name": "UserPromptSubmit", "prompt": "Never use unsafe code."});
+    run(&home, "prompt", prompt.to_string().as_bytes());
+    let stored = std::fs::read_to_string(trail_dir(&home).join("in-a.jsonl")).expect("trail");
+    assert!(stored.contains("[REDACTED:"), "{stored}");
+    let clear = serde_json::json!({"session_id": "in-b", "cwd": b.display().to_string(),
+        "hook_event_name": "SessionStart", "source": "clear"});
+    let out = run(&home, "session-start", clear.to_string().as_bytes());
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        !text.contains("unsafe"),
+        "folder A's state reached folder B: {text}"
+    );
+}
+
+/// Spec 001 (analyze 2026-11-12): a documented value matches in any case and is stored
+/// lowercase; a value stored as `other` adds no redaction count, since none of it is stored.
+#[test]
+fn source_matches_in_any_case_and_other_adds_no_redaction_count() {
+    let home = sandbox();
+    let mut payload = fixture_json("session-start-startup");
+    payload["source"] = Value::String("Startup".to_string());
+    run(&home, "session-start", payload.to_string().as_bytes());
+    let entry = entries(&home, &session_of(&payload)).pop().expect("entry");
+    assert_eq!(entry["source"], "startup", "{entry}");
+
+    let home = sandbox();
+    let mut payload = fixture_json("session-start-startup");
+    payload["source"] = Value::String(format!("AKIA{}", "IOSFODNN7EXAMPLE"));
+    run(&home, "session-start", payload.to_string().as_bytes());
+    let entry = entries(&home, &session_of(&payload)).pop().expect("entry");
+    assert_eq!(
+        (entry["source"].as_str(), entry["redactions"].as_u64()),
+        (Some("other"), Some(0)),
+        "{entry}"
+    );
+}
+
+/// Spec 001 (analyze 2026-11-12): injection uses the same lowercased source as the trail, so a
+/// documented value in another case still brings back the working state.
+#[test]
+fn a_capitalized_resume_still_injects_the_working_state() {
+    let home = sandbox();
+    let cwd = home.join("work");
+    std::fs::create_dir_all(&cwd).expect("work");
+    let prompt = serde_json::json!({"session_id": "cap", "cwd": cwd.display().to_string(),
+        "hook_event_name": "UserPromptSubmit", "prompt": "Never use unsafe code."});
+    run(&home, "prompt", prompt.to_string().as_bytes());
+    let resume = serde_json::json!({"session_id": "cap", "cwd": cwd.display().to_string(),
+        "hook_event_name": "SessionStart", "source": "Resume"});
+    let out = run(&home, "session-start", resume.to_string().as_bytes());
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("unsafe"), "{text}");
+}

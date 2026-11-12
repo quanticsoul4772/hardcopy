@@ -241,6 +241,47 @@ mod install {
     }
 
     #[test]
+    fn duplicate_keys_at_any_depth_are_refused_and_named() {
+        for (text, key) in [
+            (
+                r#"{"hooks":{"Stop":[{"matcher":"a","matcher":"b","hooks":[]}]}}"#,
+                "hooks.Stop[0].matcher",
+            ),
+            (
+                r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"a","command":"b"}]}]}}"#,
+                "hooks.Stop[0].hooks[0].command",
+            ),
+            (
+                r#"{"permissions":{"allow":[],"allow":[]}}"#,
+                "permissions.allow",
+            ),
+        ] {
+            for err in [
+                settings::install_text(text, HARDCOPY).expect_err(text),
+                settings::uninstall_text(text).expect_err(text),
+                settings::shape(text).expect_err(text),
+            ] {
+                assert!(
+                    matches!(&err, InstallError::DuplicateKey(k) if k == key),
+                    "{text}: {err:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_non_object_root_is_reported_before_a_nested_duplicate() {
+        let text = r#"[{"a":1,"a":2}]"#;
+        for err in [
+            settings::install_text(text, HARDCOPY).expect_err(text),
+            settings::shape(text).expect_err(text),
+        ] {
+            assert!(matches!(err, InstallError::NotAnObject(_)), "{err:?}");
+        }
+        assert!(matches!(settings::uninstall_text(text), Ok(None)));
+    }
+
+    #[test]
     fn install_file_creates_a_missing_file_through_the_temporary_file() {
         let dir = temp_dir();
         let path = dir.join("settings.json");
@@ -389,16 +430,19 @@ mod uninstall {
         assert_eq!(out, original);
     }
 
+    /// Spec FR-002 (analyze 2026-11-12, replacing the earlier keep-and-remove-the-rest rule): a
+    /// mixed group holding Hardcopy makes uninstall refuse and change nothing.
     #[test]
-    fn a_real_mixed_group_is_kept() {
+    fn a_real_mixed_group_makes_uninstall_refuse() {
         let hc = serde_json::to_string(HARDCOPY).expect("json string");
         let original = format!(
             "{{\n  \"hooks\": {{\n    \"Notification\": [\n      {{ \"hooks\": [{{ \"type\": \"command\", \"command\": \"x.exe\" }}, {{ \"type\": \"command\", \"command\": {hc}, \"args\": [\"stop\"] }}] }}\n    ]\n  }}\n}}"
         );
-        let out = settings::uninstall_text(&installed(&original))
-            .expect("uninstall")
-            .expect("removed");
-        assert_eq!(out, original);
+        let err = settings::uninstall_text(&installed(&original)).expect_err("refused");
+        assert!(
+            matches!(&err, settings::InstallError::MixedGroupLeft { event, index: 0 } if event == "Notification"),
+            "{err:?}"
+        );
     }
 
     #[test]

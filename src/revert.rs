@@ -67,15 +67,22 @@ pub fn qualifies(line: &str) -> bool {
         && line.chars().any(char::is_alphanumeric)
 }
 
+/// Whether a trail `edit` or `warning` is about the file at `path` with key `key`. Entries
+/// written before `path_key` existed compare by the stored path.
+fn same_file(item: &Value, path: &str, key: &str) -> bool {
+    item.get("path_key")
+        .map_or_else(|| item["path"] == path, |k| k == key)
+}
+
 /// Fingerprints removed from `path` whose removal still stands, with the time of that removal,
 /// replayed oldest first from the session's `tool` entries.
 #[must_use]
-pub fn standing_removals(entries: &[Value], path: &str) -> HashMap<String, String> {
+pub fn standing_removals(entries: &[Value], path: &str, key: &str) -> HashMap<String, String> {
     let mut standing = HashMap::new();
     for e in entries {
         // A warning given for a line uses up that removal, so a failed edit's retry is not
         // warned again (spec audit).
-        if e["event"] == "guard" && e["warning"]["path"] == path {
+        if e["event"] == "guard" && same_file(&e["warning"], path, key) {
             for f in e["warning"]["warned"].as_array().into_iter().flatten() {
                 if let Some(f) = f.as_str() {
                     standing.remove(f);
@@ -83,7 +90,7 @@ pub fn standing_removals(entries: &[Value], path: &str) -> HashMap<String, Strin
             }
             continue;
         }
-        if e["event"] != "tool" || e["edit"]["path"] != path {
+        if e["event"] != "tool" || !same_file(&e["edit"], path, key) {
             continue;
         }
         let list = |k: &str| -> Vec<String> {
@@ -111,10 +118,10 @@ pub fn standing_removals(entries: &[Value], path: &str) -> HashMap<String, Strin
 /// Fingerprints the last Edit or Write on `path` removed, when no turn has ended since: lines
 /// added back by the next call in the same turn are a move, not a reversion (spec audit).
 #[must_use]
-pub fn moved(entries: &[Value], path: &str) -> std::collections::HashSet<String> {
+pub fn moved(entries: &[Value], path: &str, key: &str) -> std::collections::HashSet<String> {
     let Some(last) = entries
         .iter()
-        .rposition(|e| e["event"] == "tool" && e["edit"]["path"] == path)
+        .rposition(|e| e["event"] == "tool" && same_file(&e["edit"], path, key))
     else {
         return std::collections::HashSet::new();
     };
@@ -327,7 +334,7 @@ mod tests {
             &["retries = 3"],
             &[],
         )];
-        let standing = standing_removals(&entries, p);
+        let standing = standing_removals(&entries, p, p);
         assert_eq!(
             standing.get(&line("retries = 3")).map(String::as_str),
             Some("2026-11-11T14:02:00Z")
@@ -341,7 +348,7 @@ mod tests {
             &["retries = 3"],
         ));
         assert!(
-            standing_removals(&entries, p).is_empty(),
+            standing_removals(&entries, p, p).is_empty(),
             "once per removal"
         );
 
@@ -353,7 +360,7 @@ mod tests {
             &[],
         ));
         assert_eq!(
-            standing_removals(&entries, p)
+            standing_removals(&entries, p, p)
                 .get(&line("retries = 3"))
                 .map(String::as_str),
             Some("2026-11-11T14:04:00Z"),
@@ -376,7 +383,7 @@ mod tests {
             tool("2026-11-11T14:03:00Z", p, "Write", &[], &["timeout = 5000"]),
             json!({"event": "prompt", "ts": "2026-11-11T14:03:30Z", "prompt": {"text": "x"}}),
         ];
-        assert!(standing_removals(&entries, p).is_empty());
+        assert!(standing_removals(&entries, p, p).is_empty());
     }
 
     fn r<'a>(text: &'a str, ts: &'a str) -> Returning<'a> {
@@ -471,7 +478,7 @@ mod tests {
             &["retries = 3"],
             &[],
         )];
-        let standing = standing_removals(&entries, p);
+        let standing = standing_removals(&entries, p, p);
         let added = added_lines(Some("x"), "retries = 3\nretries = 3\nshort");
         let back = returning(added, &standing);
         assert_eq!(back, vec![r("retries = 3", "2026-11-11T14:02:00Z")]);
@@ -495,9 +502,9 @@ mod tests {
     fn a_gap_after_the_removal_ends_the_turn() {
         let p = "d:\\w\\q.rs";
         let removal = tool("2026-11-11T14:02:00Z", p, "Edit", &["retries = 3"], &[]);
-        assert_eq!(moved(std::slice::from_ref(&removal), p).len(), 1);
+        assert_eq!(moved(std::slice::from_ref(&removal), p, p).len(), 1);
         let gap = json!({"event": "gap", "ts": "2026-11-11T14:03:00Z"});
-        assert!(moved(&[removal, gap], p).is_empty());
+        assert!(moved(&[removal, gap], p, p).is_empty());
     }
 
     #[test]

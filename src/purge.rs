@@ -13,7 +13,7 @@ const STALE: Duration = Duration::from_secs(30);
 #[derive(Debug)]
 pub enum Scope<'a> {
     Session(&'a str),
-    /// Sessions whose first entry's normalized folder equals this folder, normalized.
+    /// Sessions whose first entry's `cwd_key` is the key of this folder, normalized.
     Dir(&'a str),
     All,
 }
@@ -33,10 +33,11 @@ pub fn purge(dir: &Path, scope: &Scope) -> Report {
     let ids: Vec<String> = match scope {
         Scope::Session(id) => vec![(*id).to_string()],
         Scope::Dir(path) => {
-            let want = crate::paths::normalize(path);
+            // By cwd_key, so a folder stored redacted is matched too (spec FR-012).
+            let want = crate::paths::cwd_key(&crate::paths::normalize(path));
             show::sessions(dir)
                 .into_iter()
-                .filter(|s| s.first_cwd().as_deref() == Some(want.as_str()))
+                .filter(|s| s.first_cwd_key().as_deref() == Some(want.as_str()))
                 .map(|s| s.id)
                 .collect()
         }

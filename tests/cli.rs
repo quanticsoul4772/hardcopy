@@ -315,6 +315,99 @@ mod show_and_purge {
         (home, work)
     }
 
+    /// Spec 001 decided behaviors (analyze 2026-11-12): the empty-folder line, control characters
+    /// shown as spaces, and sessions sorted by start time.
+    #[test]
+    fn show_prints_the_no_sessions_line_spaces_for_control_characters_and_start_order() {
+        let home = sandbox();
+        let work = home.join("work");
+        std::fs::create_dir_all(&work).expect("work");
+        let out = hc(&home, &work, &["show"]);
+        assert_eq!(out.status.code(), Some(0));
+        assert!(
+            stdout(&out).starts_with("No recorded sessions started in "),
+            "{}",
+            stdout(&out)
+        );
+
+        let w = norm(&work);
+        let t = trail(&home);
+        std::fs::create_dir_all(&t).expect("trail");
+        // Named so that name order and start order differ.
+        write(
+            &t.join("zz.jsonl"),
+            &[entry(
+                "zz",
+                &w,
+                "2026-11-11T09:00:00.000Z",
+                "session_start",
+                &json!({"source": "startup"}),
+            )],
+        );
+        write(
+            &t.join("aa.jsonl"),
+            &[entry(
+                "aa",
+                &w,
+                "2026-11-11T10:00:00.000Z",
+                "prompt",
+                &json!({"prompt": {"text": "one\u{7}two\tthree", "truncated": false, "bytes": 13}}),
+            )],
+        );
+        let listed = stdout(&hc(&home, &work, &["show"]));
+        let ids: Vec<&str> = listed
+            .lines()
+            .filter_map(|l| l.split_whitespace().next())
+            .collect();
+        assert_eq!(ids, ["zz", "aa"], "sorted by start time: {listed}");
+        let shown = stdout(&hc(&home, &work, &["show", "aa"]));
+        assert!(shown.contains("one two three"), "{shown}");
+    }
+
+    /// Spec 001 decided behavior: a hook fault with `USERPROFILE` unset shows the message without
+    /// "Details in" and logs nothing.
+    #[test]
+    fn a_hook_fault_without_userprofile_has_no_details_line() {
+        let home = sandbox();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_hardcopy"))
+            .arg("prompt")
+            .env_remove("USERPROFILE")
+            .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("spawn");
+        std::io::Write::write_all(
+            &mut child.stdin.take().expect("stdin"),
+            br#"{"session_id":"s","cwd":"C:\\work","prompt":"hi"}"#,
+        )
+        .expect("write");
+        let out = child.wait_with_output().expect("wait");
+        assert_eq!(out.status.code(), Some(0));
+        let v: Value = serde_json::from_slice(&out.stdout).expect("json");
+        let message = v["systemMessage"].as_str().expect("message");
+        assert!(
+            message.starts_with("Hardcopy could not record prompt:"),
+            "{message}"
+        );
+        assert!(!message.contains("Details in"), "{message}");
+        assert!(!home.join(".hardcopy").exists(), "nothing logged");
+    }
+
+    /// Spec 001 (analyze 2026-11-12): when the current folder cannot be read, `show` reports it
+    /// and exits 1 instead of listing against an empty folder name.
+    #[test]
+    fn show_reports_an_unreadable_current_folder() {
+        let (home, _) = recorded();
+        let err = hardcopy::show::list_in(&trail(&home), Err(std::io::Error::other("gone")))
+            .expect_err("an error");
+        assert_eq!(err, "cannot read the current folder (gone)");
+        let (folder, lines) =
+            hardcopy::show::list_in(&trail(&home), Ok(home.join("work"))).expect("listed");
+        assert!(folder.ends_with("work"), "{folder}");
+        assert_eq!(lines.len(), 1, "{lines:?}");
+    }
+
     #[test]
     fn show_lists_sessions_started_in_the_current_folder() {
         let (home, work) = recorded();
@@ -509,6 +602,50 @@ mod show_and_purge {
             files(&home),
             ["b.jsonl", "c.jsonl"],
             "not the subfolder's session c"
+        );
+    }
+
+    /// Spec 001 FR-011/FR-012 (analyze 2026-11-12): a folder whose name looks like a secret is
+    /// stored redacted, so `show` and `purge --dir` match on `cwd_key`, the hash of the real path.
+    #[test]
+    fn show_and_purge_dir_find_a_folder_stored_redacted() {
+        let home = sandbox();
+        // Built from parts so the source holds no secret-shaped string.
+        let work = home.join(format!("{}{}", "Build7xQ2mZ9", "pL4rT8vW1nK3jH6"));
+        std::fs::create_dir_all(&work).expect("work");
+        let payload = json!({"session_id": "red", "cwd": work.display().to_string(),
+                             "hook_event_name": "UserPromptSubmit", "prompt": "hello"});
+        let mut child = Command::new(env!("CARGO_BIN_EXE_hardcopy"))
+            .arg("prompt")
+            .env("USERPROFILE", &home)
+            .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .expect("spawn");
+        std::io::Write::write_all(
+            &mut child.stdin.take().expect("stdin"),
+            payload.to_string().as_bytes(),
+        )
+        .expect("write");
+        assert!(child.wait().expect("wait").success());
+        let stored = std::fs::read_to_string(trail(&home).join("red.jsonl")).expect("trail");
+        assert!(
+            stored.contains("[REDACTED:"),
+            "the folder is stored redacted: {stored}"
+        );
+
+        let listed = stdout(&hc(&home, &work, &["show"]));
+        assert!(listed.starts_with("red "), "{listed}");
+        let out = hc(
+            &home,
+            &home,
+            &["purge", "--dir", &work.display().to_string()],
+        );
+        assert_eq!(out.status.code(), Some(0));
+        assert!(
+            !files(&home).contains(&"red.jsonl".to_string()),
+            "{:?}",
+            files(&home)
         );
     }
 
@@ -1029,6 +1166,102 @@ mod doctor_and_uninstall {
         assert!(r.text().contains("run hardcopy install"), "{}", r.text());
     }
 
+    /// Spec 001 FR-001 and FR-013 (analyze 2026-11-12): a user file that starts with a
+    /// byte-order mark is judged like any other, so a missing hooks block is a problem.
+    #[test]
+    fn a_byte_order_mark_user_file_without_the_block_is_a_problem() {
+        let dir = sandbox();
+        let i = inputs(&dir);
+        std::fs::write(&i.user, "\u{feff}{\"model\": \"x\"}").expect("write");
+        let r = doctor::check(&i);
+        assert!(r.has_problems(), "{}", r.text());
+        assert!(r.text().contains("missing or not current"), "{}", r.text());
+    }
+
+    /// Spec 001 FR-013 (analyze 2026-11-12): a duplicate key, a non-object root or `hooks`, a
+    /// non-array event or a non-UTF-8 file is a problem in every layer, whatever the plugin state.
+    #[test]
+    fn malformed_settings_are_problems_in_every_layer() {
+        // PLUG keeps the hardcopy plugin enabled in the user file where the shape allows it, so
+        // the plugin is present and the user file's hooks block is not judged.
+        let cases: [(&str, &[u8]); 5] = [
+            ("duplicate", br#"{PLUG "model": "a", "model": "b"}"#),
+            ("root", b"[]"),
+            ("hooks", br#"{PLUG "hooks": []}"#),
+            ("event", br#"{PLUG "hooks": {"Stop": {}}}"#),
+            ("utf8", b"{PLUG \"model\": \"\xff\"}"),
+        ];
+        let plug = br#""enabledPlugins": {"hardcopy@hardcopy": true},"#;
+        for (name, bytes) in cases {
+            for layer in ["user", "project", "local", "managed", "drop-in"] {
+                let dir = sandbox();
+                let i = inputs(&dir);
+                with_plugins(&i, false, serde_json::json!({"hardcopy@hardcopy": true}));
+                let (path, fill): (PathBuf, &[u8]) = match layer {
+                    "user" => (i.user.clone(), plug),
+                    "project" => (i.project.join(".claude").join("settings.json"), b""),
+                    "local" => (i.project.join(".claude").join("settings.local.json"), b""),
+                    "managed" => (i.managed_dir.join("managed-settings.json"), b""),
+                    _ => (
+                        i.managed_dir
+                            .join("managed-settings.d")
+                            .join("10-team.json"),
+                        b"",
+                    ),
+                };
+                let mut content = Vec::new();
+                for (k, part) in bytes.split(|&b| b == b'P').enumerate() {
+                    if k > 0 {
+                        // Every "P" in these samples starts "PLUG".
+                        content.extend_from_slice(fill);
+                        content.extend_from_slice(&part[3..]);
+                    } else {
+                        content.extend_from_slice(part);
+                    }
+                }
+                std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+                std::fs::write(&path, content).expect("write");
+                let r = doctor::check(&i);
+                let shown = path.display().to_string();
+                assert!(
+                    r.has_problems()
+                        && r.text()
+                            .lines()
+                            .any(|l| l.starts_with("problem:") && l.contains(&shown)),
+                    "{name} in {layer}: {}",
+                    r.text()
+                );
+            }
+        }
+    }
+
+    /// Spec 001 (analyze 2026-11-12): Hardcopy's command inside a mixed group still runs, so with
+    /// the plugin present doctor reports the hooks registered twice.
+    #[test]
+    fn a_mixed_group_with_the_plugin_present_is_registered_twice() {
+        let dir = sandbox();
+        let i = inputs(&dir);
+        with_plugins(&i, true, serde_json::json!({"hardcopy@hardcopy": true}));
+        let mut v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&i.user).expect("read")).expect("json");
+        v["hooks"]["Stop"][0]["hooks"]
+            .as_array_mut()
+            .expect("hooks")
+            .push(serde_json::json!({"type": "command", "command": "echo mine"}));
+        std::fs::write(&i.user, v.to_string()).expect("write");
+        let r = doctor::check(&i);
+        assert!(r.text().contains("registered twice"), "{}", r.text());
+        // Uninstall refuses mixed groups, so the advice is the hand fix (analyze 2026-11-12).
+        let twice = r
+            .text()
+            .lines()
+            .find(|l| l.contains("registered twice"))
+            .unwrap_or_default()
+            .to_string();
+        assert!(!twice.contains("run hardcopy uninstall"), "{twice}");
+        assert!(twice.contains("by hand"), "{twice}");
+    }
+
     #[test]
     fn settings_block_and_enabled_plugin_together_are_a_problem() {
         let dir = sandbox();
@@ -1244,6 +1477,39 @@ mod doctor_and_uninstall {
         );
         let after = std::fs::read_to_string(env.settings()).expect("read");
         assert!(!after.to_lowercase().contains("hardcopy"), "{after}");
+    }
+
+    /// Spec 001 FR-002 (analyze 2026-11-12): when Hardcopy's hook sits in a group that also holds
+    /// the user's own hook, uninstall does not edit it: it names the event, changes nothing and
+    /// exits 1, since the hook would still run.
+    #[test]
+    fn uninstall_refuses_a_mixed_group_and_changes_nothing() {
+        let env = Env::new();
+        env.installed();
+        let mut v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(env.settings()).expect("read"))
+                .expect("json");
+        v["hooks"]["Stop"][0]["hooks"]
+            .as_array_mut()
+            .expect("hooks")
+            .push(serde_json::json!({"type": "command", "command": "echo mine"}));
+        std::fs::write(env.settings(), v.to_string()).expect("write");
+        let before = std::fs::read(env.settings()).expect("read");
+        let out = env.hc(&["uninstall"]);
+        let t = text(&out);
+        assert_eq!(out.status.code(), Some(1), "{t}");
+        assert!(t.contains("Stop"), "names the event: {t}");
+        assert!(!t.contains("not installed"), "{t}");
+        assert_eq!(
+            std::fs::read(env.settings()).expect("read"),
+            before,
+            "unchanged"
+        );
+        // FR-002: the data location and purge command are printed on a refusal too.
+        assert!(
+            t.contains(".hardcopy") && t.contains("hardcopy purge"),
+            "{t}"
+        );
     }
 
     #[test]

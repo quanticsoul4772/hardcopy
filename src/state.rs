@@ -5,7 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::Path;
 
 /// Longest stored sentence, in characters, marker included.
@@ -87,10 +87,11 @@ pub fn session_entries(dir: &Path, session: &str) -> Vec<Value> {
 
 /// The folder's most recent session other than `exclude`.
 ///
-/// Among sessions whose first entry's `cwd` equals `cwd`, the one whose newest trail file was
-/// modified last. Reads only the first line of each candidate's oldest file (research.md R7).
+/// Among sessions whose first entry's `cwd_key` equals `cwd_key`, the one whose newest trail file
+/// was modified last. Reads only the first line of each candidate's oldest file (research.md R7).
+/// The key, not the stored `cwd`, so two folders stored redacted alike never share state.
 #[must_use]
-pub fn previous_session(dir: &Path, cwd: &str, exclude: &str) -> Option<String> {
+pub fn previous_session(dir: &Path, cwd_key: &str, exclude: &str) -> Option<String> {
     let mut ids: Vec<String> = std::fs::read_dir(dir)
         .ok()?
         .filter_map(|e| e.ok()?.file_name().into_string().ok())
@@ -109,7 +110,7 @@ pub fn previous_session(dir: &Path, cwd: &str, exclude: &str) -> Option<String> 
             let files = crate::show::session(dir, &id)?.files;
             let first = first_line(files.first()?)?;
             let v: Value = serde_json::from_str(&first).ok()?;
-            if v["cwd"].as_str()? != cwd {
+            if v["cwd_key"].as_str()? != cwd_key {
                 return None;
             }
             let modified = std::fs::metadata(files.last()?).ok()?.modified().ok()?;
@@ -135,9 +136,10 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
     // One group per prompt or reply, so a message's sentences keep their order when the groups
     // are put newest first.
     let mut sentences: Vec<Vec<Item>> = Vec::new();
-    let mut files: Vec<Item> = Vec::new();
+    // In-flight files by edited-file index, newest last.
+    let mut files: Vec<(usize, Item)> = Vec::new();
     let mut reverted: Vec<Item> = Vec::new();
-    let mut changes: HashMap<String, Vec<Change>> = HashMap::new();
+    let mut edited: Vec<EditedFile> = Vec::new();
     let trivial = trivial_lines();
     let mut latest_prompt: Option<(String, String)> = None;
     let mut latest_reply: Option<(String, String)> = None;
@@ -163,6 +165,7 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
             }
             "tool" => {
                 let path = e["edit"]["path"].as_str().unwrap_or_default().to_string();
+                let g = EditedFile::find(&mut edited, &path, e["edit"]["path_key"].as_str());
                 let set = |k: &str| -> HashSet<String> {
                     e["edit"][k]
                         .as_array()
@@ -174,7 +177,7 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
                         .unwrap_or_default()
                 };
                 let (removed, added) = (set("removed"), set("added"));
-                let earlier = changes.entry(path.clone()).or_default();
+                let earlier = &mut edited[g].changes;
                 earlier.retain(|c| {
                     // Undone: this edit removes lines that change introduced; replaced lines need
                     // not come back (spec FR-004, audit decision).
@@ -205,8 +208,8 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
                     ts: ts.to_string(),
                     introduced: meaningful(&added, &removed),
                 });
-                files.retain(|f| f.text != path);
-                files.push(Item::new(Kind::File, path, Source::Edit, ts));
+                files.retain(|(i, _)| *i != g);
+                files.push((g, Item::new(Kind::File, path, Source::Edit, ts)));
             }
             _ => {}
         }
@@ -226,13 +229,47 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
         out.extend(sentences.iter().filter(|i| i.kind == kind).cloned());
     }
     out.extend(reverted.into_iter().rev());
-    out.extend(files.into_iter().rev());
+    out.extend(files.into_iter().rev().map(|(_, item)| item));
     if let Some(next) = next_task(latest_reply.as_ref(), latest_prompt.as_ref())
         && !sentences.iter().any(|i| i.text == next.text)
     {
         out.push(next);
     }
     out
+}
+
+/// A file the session edited: its stored path, its key once a keyed entry names it, and its
+/// changes still standing.
+struct EditedFile {
+    path: String,
+    key: Option<String>,
+    changes: Vec<Change>,
+}
+
+impl EditedFile {
+    /// Index of the file an entry names, added when new. Two files whose paths redact alike
+    /// differ by key; an entry without one (written before `path_key`) matches by path, as the
+    /// reversion warning does (`revert::same_file`).
+    fn find(edited: &mut Vec<Self>, path: &str, key: Option<&str>) -> usize {
+        let i = edited
+            .iter()
+            .position(|f| match (f.key.as_deref(), key) {
+                (Some(a), Some(b)) => a == b,
+                _ => f.path == path,
+            })
+            .unwrap_or_else(|| {
+                edited.push(Self {
+                    path: path.to_string(),
+                    key: None,
+                    changes: Vec::new(),
+                });
+                edited.len() - 1
+            });
+        if edited[i].key.is_none() {
+            edited[i].key = key.map(str::to_string);
+        }
+        i
+    }
 }
 
 /// One Edit or Write on a path, for revert detection.
@@ -498,6 +535,35 @@ mod tests {
         let text = &of(&items, Kind::Constraint)[0].text;
         assert_eq!(text.chars().count(), 300);
         assert!(text.ends_with('…'));
+    }
+
+    #[test]
+    fn files_whose_paths_redact_alike_stay_apart_by_key() {
+        let p = r"c:\w\[REDACTED:aws]\q.py";
+        let keyed = |ts: &str, key: &str, removed: &[&str], added: &[&str]| {
+            let mut e = edit(ts, p, removed, added);
+            e["edit"]["path_key"] = json!(key);
+            e
+        };
+        let items = from_entries(&[
+            keyed("2026-11-11T10:00:00.000Z", "k1", &[], &["line one here"]),
+            keyed("2026-11-11T10:05:00.000Z", "k2", &["line one here"], &[]),
+        ]);
+        assert!(of(&items, Kind::Reverted).is_empty(), "{items:?}");
+        assert_eq!(of(&items, Kind::File).len(), 2, "{items:?}");
+    }
+
+    #[test]
+    fn an_entry_without_a_key_matches_a_keyed_one_by_path() {
+        let p = r"c:\w\q.py";
+        let mut keyed = edit("2026-11-11T10:05:00.000Z", p, &["line one here"], &[]);
+        keyed["edit"]["path_key"] = json!("k1");
+        let items = from_entries(&[
+            edit("2026-11-11T10:00:00.000Z", p, &[], &["line one here"]),
+            keyed,
+        ]);
+        assert_eq!(of(&items, Kind::Reverted).len(), 1, "{items:?}");
+        assert_eq!(of(&items, Kind::File).len(), 1, "{items:?}");
     }
 
     #[test]

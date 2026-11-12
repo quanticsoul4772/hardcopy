@@ -14,8 +14,9 @@ file name (spec FR-018).
 One trail per Claude Code session.
 
 - **Active file**: `<data>/trail/<session_id>.jsonl`
-- **Directory**: a session belongs to the normalized `cwd` of its first entry; show and
-  `purge --dir` use that value.
+- **Directory**: a session belongs to the directory of its first entry; show, `purge --dir` and
+  the `/clear` and fork lookup match it by that entry's `cwd_key`, so a `cwd` stored redacted
+  still matches.
 - **Rotated files**: `<data>/trail/<session_id>.1.jsonl` (newest) through `.5.jsonl` (oldest).
   On rotation each file shifts up by one and `.5` is deleted (spec FR-010).
 - **Rotation trigger**: an append that would take the active file past 10 MiB.
@@ -43,12 +44,12 @@ One JSON object per line, UTF-8, written in a single write call under the lock.
 | `event` | string | always | `session_start`, `prompt`, `tool`, `stop`, `pre_compact`, `post_compact`, `gap` (PreToolUse records nothing in 001; on main, feature 004 adds `guard` entries with a `warning` field, and feature 002 adds `dropped` to `post_compact` entries; see those features' data models) |
 | `session` | string | always | Claude Code `session_id` |
 | `cwd` | string | always | Normalized working directory |
-| `cwd_key` | string | always | First 16 bytes of SHA-256 of `cwd`, hex |
-| `source` | string | `session_start` | `startup`, `resume`, `clear`, `compact` or `fork` |
+| `cwd_key` | string | always | First 16 bytes of SHA-256 of the unredacted normalized working directory, hex; `show` and `purge --dir` match on it, so a `cwd` stored redacted still matches |
+| `source` | string | `session_start` | `startup`, `resume`, `clear`, `compact` or `fork` in any case, stored lowercase; any other value is stored as `other` and adds no redaction count |
 | `prompt` | object | `prompt` | `text` (redacted), `truncated` (bool), `bytes` (original size) |
-| `edit` | object | `tool` | `tool` (`Edit` or `Write`), `path` (normalized), `removed` and `added` (arrays of line fingerprints) |
+| `edit` | object | `tool` | `tool` (`Edit` or `Write`), `path` (backslashed, each component redacted, the canonical path redacted when nothing was found, then lowercased; FR-005), `path_key` (hex16 of the unredacted path as given, backslashed and lowercased but never resolved on disk, so two files whose paths redact alike stay apart and a file keeps its key whether or not it exists), `removed` and `added` (arrays of line fingerprints) |
 | `message` | object | `stop` | `text` (redacted final assistant message), `truncated` (bool), `bytes` |
-| `trigger` | string | `pre_compact`, `post_compact` | `manual` or `auto` |
+| `trigger` | string | `pre_compact`, `post_compact` | `manual` or `auto` in any case, stored lowercase; any other value is stored as `other` and adds no redaction count |
 | `summary` | object | `post_compact` | `text` (redacted compaction summary), `truncated`, `bytes` |
 | `gap` | object | `gap` | `since` and `until` (RFC 3339 times bounding the missed span), `faults` (count from the error log), `cut_off` (count of stale in-progress markers) |
 | `redactions` | integer | always | Count of redactions applied to this entry |
@@ -69,7 +70,11 @@ the first 16 bytes, hex. Edit fingerprints come from `old_string` (removed) and 
 
 `cwd` is normalized before use: surrounding quotes and the `\\?\` prefix stripped, Git Bash
 `/d/...` mapped to `D:\...`, forward slashes turned into backslashes, `dunce` canonicalization
-when the path exists, then lowercased. Environment variables are not expanded. `cwd_key` lets later features find sessions for a directory
+when the path exists, then lowercased. Environment variables are not expanded. The stored `cwd`
+is redacted: each component of the raw path is redacted, and when nothing is found the
+canonical path is redacted too (a junction target or a long name can bring in new text); a path
+with a redacted component is stored redacted and lowercased, not canonicalized. `cwd_key` is
+always the hash of the unredacted normalized path. `cwd_key` lets later features find sessions for a directory
 across `/clear` (which issues a new `session_id`).
 
 ## Error log
@@ -93,7 +98,9 @@ when set, otherwise in `~/.claude`) under `hooks`. Writes go through a temporary
 `settings.json.hardcopy-tmp` in the same folder, renamed over the original. Each entry Hardcopy adds is a
 matcher group whose hooks all have `command` naming a Hardcopy binary (file name `hardcopy` or
 `hardcopy.exe`, including an old install path), with `args[0]` naming the subcommand. Uninstall removes exactly those groups, then removes any event
-array or `hooks` object left empty. See `contracts/settings-block.md`.
+array or `hooks` object left empty. When a group mixes Hardcopy with other commands, uninstall
+changes nothing, names the group, prints the data location and exits 1. A duplicate key at any
+depth is refused by install, uninstall and doctor. See `contracts/settings-block.md`.
 
 ## State transitions
 
@@ -106,4 +113,5 @@ array or `hooks` object left empty. See `contracts/settings-block.md`.
 - **Faulted → recording again**: the first successful write after faults appends a `gap` entry,
   then the event's own entry.
 - **Installed → uninstalled**: uninstall removes the hooks block; trail data stays and its
-  location is printed (spec Clarifications).
+  location is printed (spec Clarifications). A mixed group blocks this: nothing changes and
+  uninstall exits 1.

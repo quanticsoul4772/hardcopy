@@ -46,9 +46,14 @@ pub fn settings_path_from(
 /// shells produce. Environment variables are not expanded (owner decision C2).
 #[must_use]
 pub fn normalize(raw: &str) -> String {
+    canonical(raw).to_lowercase()
+}
+
+/// [`normalize`] without lowercasing: backslashed, then canonicalized when the path exists.
+#[must_use]
+pub fn canonical(raw: &str) -> String {
     let s = backslashed(raw);
-    let s = dunce::canonicalize(Path::new(&s)).map_or(s, |p| p.display().to_string());
-    s.to_lowercase()
+    dunce::canonicalize(Path::new(&s)).map_or(s, |p| p.display().to_string())
 }
 
 /// The first steps of [`normalize`], without canonicalizing or lowercasing: quotes and the
@@ -68,6 +73,13 @@ pub fn backslashed(raw: &str) -> String {
         s = format!("{}:{}", char::from(bytes[1]).to_ascii_uppercase(), &s[2..]);
     }
     s.replace('/', "\\")
+}
+
+/// Key for an edited file: [`cwd_key`] of the path as given, backslashed and lowercased but never
+/// resolved on disk, so a file keeps its key whether or not it exists at the time.
+#[must_use]
+pub fn file_key(raw: &str) -> String {
+    cwd_key(&backslashed(raw).to_lowercase())
 }
 
 /// Stable key for a normalized directory: first 16 bytes of its SHA-256, hex.

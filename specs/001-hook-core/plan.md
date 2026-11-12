@@ -19,7 +19,8 @@ recordings of real payloads.
 
 **Primary Dependencies**: `serde`, `serde_json`, `dunce`, `sha2` (owner choice), `jsonc-parser`
 0.34 with `cst` (owner choice, see Complexity Tracking), `jiff` for local-time display in `show`
-(owner choice, see Complexity Tracking). No async runtime, no regex crate, no CLI framework.
+(owner choice, see Complexity Tracking), `windows-link` for the registry API in `doctor` (see
+Complexity Tracking). No async runtime, no regex crate, no CLI framework.
 
 **Storage**: append-only JSONL trail files and one error log under `%USERPROFILE%\.hardcopy`; no
 database (constitution III).
@@ -97,7 +98,7 @@ src/
 ├── hook.rs              # the seven hook subcommands, exit-0 wrapper, systemMessage on fault
 ├── trail.rs             # entry building, lock, append, rotation
 ├── redact.rs            # secret pattern scanners and high-entropy check
-├── paths.rs             # data directory, cwd normalization, cwd_key
+├── paths.rs             # data directory, cwd normalization, cwd_key, file_key (edit.path_key)
 ├── session.rs           # session id allow-list
 ├── fingerprint.rs       # SHA-256 line fingerprints
 ├── errlog.rs            # error log append and 1 MiB cap

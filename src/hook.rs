@@ -338,8 +338,9 @@ fn record(event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     };
     if event == Event::SessionStart {
         // Before this invocation's own entry exists, so a current snapshot is not seen as stale.
-        let source = p.source.as_deref().unwrap_or_default();
-        ctx.context = inject(ctx, &data, &trail_dir, session, source, &entry);
+        // The same lowercased documented value the trail stores (spec FR-005).
+        let source = entry.source.clone().unwrap_or_default();
+        ctx.context = inject(ctx, &data, &trail_dir, session, &source, &entry);
     }
     if event == Event::PostCompact {
         let summary = p.compact_summary.as_deref().unwrap_or_default();
@@ -420,10 +421,11 @@ fn guard(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     let mut redactions = 0;
     // Stored exactly as `tool` stores `edit.path`, so the two compare equal.
     let path = redacted_path(raw_path, &mut redactions);
-    let mut standing = revert::standing_removals(&entries, &path);
+    let path_key = paths::file_key(raw_path);
+    let mut standing = revert::standing_removals(&entries, &path, &path_key);
     // A move within the turn, and a line the file already holds (restored outside the session),
     // are not reversions (spec audit). The file is hashed line by line and never stored.
-    for f in revert::moved(&entries, &path) {
+    for f in revert::moved(&entries, &path, &path_key) {
         standing.remove(&f);
     }
     let mut returning = revert::returning(added, &standing);
@@ -457,6 +459,7 @@ fn guard(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
         cwd: redacted_path(raw_cwd, &mut redactions),
         warning: Some(Warning {
             path,
+            path_key,
             lines: w.lines,
             removed_at: w.removed_at,
             warned: w.warned,
@@ -544,7 +547,7 @@ fn inject(
         "resume" => (session.to_string(), Variant::Full),
         // A new session id: the state of the session that came before it in this folder.
         "clear" | "fork" => (
-            state::previous_session(trail_dir, &entry.cwd, session)?,
+            state::previous_session(trail_dir, &entry.cwd_key, session)?,
             Variant::Full,
         ),
         _ => return None,
@@ -644,7 +647,8 @@ fn build(event: Event, p: &Payload, session: &str) -> Result<Option<Entry>, Faul
     };
     match event {
         Event::SessionStart => {
-            entry.source = Some(required(p.source.as_ref(), "source")?.clone());
+            let raw = required(p.source.as_ref(), "source")?;
+            entry.source = Some(known(raw, SOURCES, &mut redactions));
         }
         Event::Prompt => {
             entry.prompt = Some(store(
@@ -663,10 +667,12 @@ fn build(event: Event, p: &Payload, session: &str) -> Result<Option<Entry>, Faul
             entry.message = Some(store(text, &mut redactions));
         }
         Event::PreCompact => {
-            entry.trigger = Some(required(p.trigger.as_ref(), "trigger")?.clone());
+            let raw = required(p.trigger.as_ref(), "trigger")?;
+            entry.trigger = Some(known(raw, TRIGGERS, &mut redactions));
         }
         Event::PostCompact => {
-            entry.trigger = Some(required(p.trigger.as_ref(), "trigger")?.clone());
+            let raw = required(p.trigger.as_ref(), "trigger")?;
+            entry.trigger = Some(known(raw, TRIGGERS, &mut redactions));
             let text = required(p.compact_summary.as_ref(), "compact_summary")?;
             entry.summary = Some(store(text, &mut redactions));
         }
@@ -676,15 +682,14 @@ fn build(event: Event, p: &Payload, session: &str) -> Result<Option<Entry>, Faul
     Ok(Some(entry))
 }
 
-/// The Edit or Write record: the path normalized then redacted, and fingerprints of the removed
-/// and added lines. Fingerprints are generated, so they are never redacted.
+/// The Edit or Write record: the path redacted as [`redacted_path`] does, its unredacted
+/// [`paths::file_key`], and fingerprints of the removed and added lines. Fingerprints and the key
+/// are generated, so they are never redacted.
 fn edit(p: &Payload, redactions: &mut usize) -> Result<Option<Edit>, Fault> {
     let tool = required(p.tool_name.as_ref(), "tool_name")?;
     let input = p.tool_input.as_ref().ok_or(Fault::Missing("tool_input"))?;
-    let path = redacted_path(
-        required(input.file_path.as_ref(), "tool_input.file_path")?,
-        redactions,
-    );
+    let raw_path = required(input.file_path.as_ref(), "tool_input.file_path")?;
+    let path = redacted_path(raw_path, redactions);
     // A missing text field is a malformed payload, never an empty edit (constitution II).
     let lines = |s: Option<&String>, name| required(s, name).map(|t| fingerprint::lines(t));
     let (removed, added) = match tool.as_str() {
@@ -701,6 +706,7 @@ fn edit(p: &Payload, redactions: &mut usize) -> Result<Option<Edit>, Fault> {
     Ok(Some(Edit {
         tool: tool.clone(),
         path,
+        path_key: paths::file_key(raw_path),
         removed,
         added,
     }))
@@ -711,9 +717,22 @@ fn edit(p: &Payload, redactions: &mut usize) -> Result<Option<Edit>, Fault> {
 /// with no secret is normalized as is; otherwise it is lowercased with the markers kept as
 /// `[REDACTED:<kind>]`.
 fn redacted_path(raw: &str, redactions: &mut usize) -> String {
-    let separated = paths::backslashed(raw);
+    let (parts, count) = redact_components(&paths::backslashed(raw));
+    if count > 0 {
+        *redactions += count;
+        return lowered(&parts);
+    }
+    // Canonicalizing can bring in text never scanned (a junction target, a long name for an 8.3
+    // short name), so the canonical path is redacted too (spec FR-005).
+    let (parts, count) = redact_components(&paths::canonical(raw));
+    *redactions += count;
+    lowered(&parts)
+}
+
+/// Each `\`-separated component redacted on its own, and the number of redactions.
+fn redact_components(path: &str) -> (Vec<String>, usize) {
     let mut count = 0;
-    let parts: Vec<String> = separated
+    let parts = path
         .split('\\')
         .map(|part| {
             let r = redact::redact(part);
@@ -721,26 +740,49 @@ fn redacted_path(raw: &str, redactions: &mut usize) -> String {
             r.text
         })
         .collect();
-    *redactions += count;
-    if count == 0 {
-        paths::normalize(raw)
-    } else {
-        parts
-            .join("\\")
-            .to_lowercase()
-            .replace("[redacted:", "[REDACTED:")
-    }
+    (parts, count)
+}
+
+/// The components joined and lowercased, keeping the documented marker's case.
+fn lowered(parts: &[String]) -> String {
+    parts
+        .join("\\")
+        .to_lowercase()
+        .replace("[redacted:", "[REDACTED:")
 }
 
 fn required<'a>(value: Option<&'a String>, name: &'static str) -> Result<&'a String, Fault> {
     value.ok_or(Fault::Missing(name))
 }
 
+/// The `SessionStart` sources and compaction triggers Claude Code documents.
+const SOURCES: &[&str] = &["startup", "resume", "clear", "compact", "fork"];
+const TRIGGERS: &[&str] = &["manual", "auto"];
+
+/// A payload field with a fixed set of values: redacted, then kept, lowercased, only when it is
+/// one of `allowed` in any case, otherwise stored as `other`, so payload text never reaches the
+/// trail. A value stored as `other` adds no redaction count, since none of it is stored
+/// (spec FR-005, analyze 2026-11-12).
+fn known(raw: &str, allowed: &[&str], redactions: &mut usize) -> String {
+    let redacted = redact::redact(raw);
+    let lower = redacted.text.to_lowercase();
+    if allowed.contains(&lower.as_str()) {
+        *redactions += redacted.count;
+        lower
+    } else {
+        "other".to_string()
+    }
+}
+
 /// Redacts, then truncates, user or assistant text. `bytes` is the original size.
 fn store(raw: &str, redactions: &mut usize) -> Text {
-    let redacted = redact::redact(raw);
+    let (redacted, map) = redact::redact_mapped(raw);
     *redactions += redacted.count;
-    let (text, truncated) = truncate(&redacted.text);
+    // N counts the original bytes not shown (spec FR-003, Decided behaviors): the cut maps back
+    // through redaction.
+    let (text, truncated) = truncate(&redacted.text, raw.len(), |head, tail| {
+        map.to_original(tail, true) - map.to_original(head, false)
+    });
     Text {
         text,
         truncated,
@@ -748,15 +790,21 @@ fn store(raw: &str, redactions: &mut usize) -> Text {
     }
 }
 
-/// Keeps the beginning and end of text over [`MAX_TEXT`], joined by a marker naming the bytes
-/// removed, so the whole result is at most [`MAX_TEXT`] with both cuts on character boundaries.
-fn truncate(text: &str) -> (String, bool) {
+/// Keeps the beginning and end of redacted `text` over [`MAX_TEXT`], joined by a marker, so the
+/// whole result is at most [`MAX_TEXT`] with both cuts on character boundaries. The marker counts
+/// the original bytes not shown: `removed(head, tail)` maps the cut `head..tail` back to the
+/// original text, whose length `original` bounds that count.
+fn truncate(
+    text: &str,
+    original: usize,
+    removed: impl Fn(usize, usize) -> usize,
+) -> (String, bool) {
     if text.len() <= MAX_TEXT {
         return (text.to_string(), false);
     }
     let marker = |n: usize| format!("\n[hardcopy: {n} bytes removed]\n");
-    // The marker for the full length has at least as many digits as the final one.
-    let room = MAX_TEXT - marker(text.len()).len();
+    // A marker for the longer length has at least as many digits as the final one.
+    let room = MAX_TEXT - marker(text.len().max(original)).len();
     let mut head = room / 2;
     while !text.is_char_boundary(head) {
         head -= 1;
@@ -766,7 +814,12 @@ fn truncate(text: &str) -> (String, bool) {
         tail += 1;
     }
     (
-        format!("{}{}{}", &text[..head], marker(tail - head), &text[tail..]),
+        format!(
+            "{}{}{}",
+            &text[..head],
+            marker(removed(head, tail)),
+            &text[tail..]
+        ),
         true,
     )
 }
@@ -785,6 +838,36 @@ mod tests {
         assert!(!Fault::SnapshotWrite(io()).loses_event());
         assert!(!Fault::Ledger(io()).loses_event());
         assert!(!Fault::TrailRead(io()).loses_event());
+    }
+
+    /// Spec FR-003 (analyze 2026-11-12): N in the truncation marker counts bytes of the original
+    /// text not shown, not bytes of the redacted text.
+    #[test]
+    fn the_truncation_marker_counts_original_bytes_not_shown() {
+        // Built at run time so the source holds no secret-shaped string (no_secrets.rs).
+        let key = format!("AKIA{}", "IOSFODNN7EXAMPLE");
+        // Secrets only in the middle, which is cut out; redaction shortens each (20 to 14 bytes).
+        let middle = format!(" {key}").repeat(200);
+        let raw = format!("{}{middle}{}", "a".repeat(MAX_TEXT), "b".repeat(MAX_TEXT));
+        let mut n = 0;
+        let t = store(&raw, &mut n);
+        assert!(t.truncated);
+        let start = t.text.find("\n[hardcopy: ").expect("marker");
+        let end = t.text[start..]
+            .find(" bytes removed]\n")
+            .expect("marker end")
+            + start;
+        let removed: usize = t.text[start + "\n[hardcopy: ".len()..end]
+            .parse()
+            .expect("N");
+        let shown = t.text.len() - (end + " bytes removed]\n".len() - start);
+        // Nothing redacted is shown, so shown bytes are original bytes.
+        assert!(
+            !t.text.contains("[REDACTED:"),
+            "{}",
+            &t.text[start - 20..end + 20]
+        );
+        assert_eq!(removed, raw.len() - shown);
     }
 
     #[test]
@@ -839,18 +922,23 @@ mod tests {
         );
     }
 
+    /// Unredacted text: the count is the cut's length.
+    fn plain(text: &str) -> (String, bool) {
+        truncate(text, text.len(), |head, tail| tail - head)
+    }
+
     #[test]
     fn short_text_is_kept_whole() {
-        assert_eq!(truncate("abc"), ("abc".to_string(), false));
+        assert_eq!(plain("abc"), ("abc".to_string(), false));
         let exact = "a".repeat(MAX_TEXT);
-        assert_eq!(truncate(&exact), (exact.clone(), false));
+        assert_eq!(plain(&exact), (exact.clone(), false));
     }
 
     #[test]
     fn long_text_fits_the_limit_on_char_boundaries() {
         for extra in [1, 2, 3, 1000, 100_000] {
             let text = "😀".repeat((MAX_TEXT + extra) / 4 + 1);
-            let (out, truncated) = truncate(&text);
+            let (out, truncated) = plain(&text);
             assert!(truncated);
             assert!(out.len() <= MAX_TEXT, "{} bytes", out.len());
             assert!(out.starts_with('😀') && out.ends_with('😀'));

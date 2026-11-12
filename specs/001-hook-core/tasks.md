@@ -59,7 +59,7 @@ MVP; US3 and US4 are P2. Sizes are binary (KiB, MiB) as in data-model.md.
 - [x] T014 [P] Create `tests/fixtures/secrets/` with synthetic samples for every pattern in plan.md "Redaction" (documented example keys such as AWS's documented example access key, or deliberately invalid values shaped like each format, never real credentials) and a known non-secrets file (40-character git SHAs, UUIDs, SHA-256 hex digests, Windows paths)
 - [x] T015 [P] Tests in `tests/redaction.rs`: every sample in T014 is replaced by `[REDACTED:<kind>]` (spec SC-004); every known non-secret is unchanged (spec SC-007); runs of 24 or more token characters at or above the entropy threshold constant exported by `src/redact.rs` are redacted
 - [x] T016 [P] Unit tests in `src/payload.rs` with synthetic payloads (recorded fixtures arrive in T028): stdin read as bytes, invalid UTF-8 replaced (spec FR-008), fields from `contracts/hook-io.md` extracted, `stop_hook_active` accepted as string or boolean, `tool_response` never read
-- [x] T017 [P] Unit tests in `src/errlog.rs`: entry fields `ts`, `session` (empty when unknown), `event`, `kind`, `detail` (redacted); "when an append would exceed 1 MiB, the oldest half of the lines is dropped first", rewriting in place under an exclusive lock on the log file; reading this session's faults newer than a given time; concurrent appends during a trim lose nothing
+- [x] T017 [P] Unit tests in `src/errlog.rs`: entry fields `ts`, `session` (empty when unknown), `event`, `kind`, `detail` (redacted); "when an append would exceed 1 MiB, the oldest lines are dropped until the log is at most half the cap" (FR-010, as amended), rewriting in place under an exclusive lock on the log file; reading this session's faults newer than a given time; concurrent appends during a trim lose nothing
 - [x] T018 [P] Tests in `tools/fixtures/src/main.rs`: `record <event>` saves stdin unchanged to a scratch folder given on the command line; `scrub` replaces prompt, message, summary, path and secret string values while keeping field names, types, structure and escaping byte-for-byte, and adds the Claude Code version stamp; `leak-check` fails when any file under `tests/fixtures/` contains a value from `HARDCOPY_LEAK_VALUES`, fails with a clear message when `HARDCOPY_LEAK_VALUES` is unset or empty, and passes on an empty fixture tree when the values are set
 - [x] T019 [P] Tests in `tests/cli.rs` for dispatch only, with synthetic payloads: every hook subcommand exits 0 with empty stdout on a valid payload; an unknown subcommand exits 0 silently for any piped stdin, including empty, non-JSON and valid JSON; the console case (exit 2) is covered by a unit test of the is-terminal branch, since `cargo test` cannot attach a console; bad arguments to a user command exit 2. Exit codes 1 and 3 are tested with their commands in US1, US3 and US4
 
@@ -162,12 +162,12 @@ settings file byte for byte.
 
 ### Tests for User Story 4 (write first, must fail)
 
-- [x] T049 [P] [US4] Doctor tests in `tests/cli.rs`: a correct install exits 0 and points to the `/hooks` menu and `claude --debug`; a settings file that is not valid JSON is named with its parse position (exit 3); `--fix` exits 0 when it repairs or finds nothing to fix, 3 when problems remain that it cannot repair, and 1 when it fails; `disableAllHooks` or `allowManagedHooksOnly` in the user, project, local or managed file is named, and a managed source says it cannot be changed locally (exit 3); a missing or non-current block (exact-match comparison) exits 3; mixed groups exit 3; an unreadable settings file is named with its OS error (exit 3); a missing Git Bash or PowerShell 7 is reported as information and does not change the exit code; doctor says server-managed settings cannot be read locally; Git Bash and PowerShell 5.1 and 7 detection follow the order in `contracts/cli.md`; `--fix` repairs only Hardcopy's block and never another setting. The `reg.exe query` output parser is unit-tested on recorded sample output; the live registry query is exercised only where the policy keys are absent, because tests must not write policy keys that change the real Claude Code
+- [x] T049 [P] [US4] Doctor tests in `tests/cli.rs`: a correct install exits 0 and points to the `/hooks` menu and `claude --debug`; a settings file that is not valid JSON is named with its parse position (exit 3); `--fix` exits 0 when it repairs or finds nothing to fix, 3 when problems remain that it cannot repair, and 1 when it fails; `disableAllHooks` or `allowManagedHooksOnly` in the user, project, local or managed file is named, and a managed source says it cannot be changed locally (exit 3); a missing or non-current block (exact-match comparison) exits 3; mixed groups exit 3; an unreadable settings file is named with its OS error (exit 3); a missing Git Bash or PowerShell 7 is reported as information and does not change the exit code; doctor says server-managed settings cannot be read locally; Git Bash and PowerShell 5.1 and 7 detection follow the order in `contracts/cli.md`; `--fix` repairs only Hardcopy's block and never another setting. The registry read (through the Windows registry API, which replaced `reg.exe query` in the spec audit) is exercised only where the policy keys are absent, because tests must not write policy keys that change the real Claude Code
 - [x] T050 [US4] Uninstall tests in `tests/cli.rs` and `tests/settings_roundtrip.rs`: removes only Hardcopy's groups and any event array or `hooks` object left empty; writes through the temporary file with the same change check as install; round trip byte-identical except the documented cases (already-empty objects, and a missing or empty file left as `{}`) (spec SC-005); prints the settings file it edited or checked, the data location and the purge command; when not installed changes nothing, says so and exits 0; extend `tests/write_locations.rs` to doctor, `doctor --fix` and uninstall
 
 ### Implementation for User Story 4
 
-- [x] T051 [US4] Implement `src/doctor.rs`: settings files and the managed file and drop-in folder read directly, HKLM and HKCU policy values through `reg.exe query`, shell detection per `contracts/cli.md`, `--fix` calling the install path in `src/settings.rs`
+- [x] T051 [US4] Implement `src/doctor.rs`: settings files and the managed file and drop-in folder read directly, HKLM and HKCU policy values through the Windows registry API (spec audit; originally `reg.exe query`), shell detection per `contracts/cli.md`, `--fix` calling the install path in `src/settings.rs`
 - [x] T052 [US4] Implement uninstall in `src/settings.rs`
 
 **Checkpoint**: all four stories pass.
@@ -261,3 +261,32 @@ Each item records an owner decision from the audit (spec Clarifications, "Spec a
   YAML password values redacted and code kept, `purge --all` deletes the error log, unknown id
   exits 1, byte-order-mark settings round trip, doctor from a repo subfolder, `show --json`
   skipped count, no gap after a corrupt snapshot) all pass
+
+## After /speckit-analyze 2026-11-12
+
+Decisions are in spec.md Clarifications, "After /speckit-analyze 2026-11-12". Each failing test is
+committed on its own before its fix.
+
+- [x] B001 `source` and `trigger` redacted and kept only as documented values, else `other` (test `an_unknown_source_or_trigger_is_stored_as_other_and_never_as_text`)
+- [x] B002 `show` and `purge --dir` match by `cwd_key` (test `show_and_purge_dir_find_a_folder_stored_redacted`)
+- [x] B003 Truncation marker counts original bytes not shown; `redact::redact_mapped` maps positions back (tests `the_truncation_marker_counts_original_bytes_not_shown`, `redacted_positions_map_back_to_the_original`)
+- [x] B004 Uninstall refuses a mixed group, changes nothing, exits 1 (test `uninstall_refuses_a_mixed_group_and_changes_nothing`; `a_real_mixed_group_is_kept` replaced by `a_real_mixed_group_makes_uninstall_refuse`)
+- [x] B005 `show` reports an unreadable current folder and exits 1 (test `show_reports_an_unreadable_current_folder`)
+- [x] B006 Tests for decided behaviors that had none: no-sessions line, control characters as spaces, start-time order, no "Details in" without `USERPROFILE`
+- [x] B007 Spec FR-002, FR-005, FR-011, FR-012, FR-013 and Decided behaviors amended; data model, contract, plan and tasks T017, T049, T051 aligned
+- [x] B009 A cut at a marker's first byte counts the marker as shown (test `a_position_at_a_markers_start_maps_to_the_secret_start_either_way`)
+- [x] B010 The canonical path is redacted too (test `a_junction_to_a_secret_named_folder_stores_the_target_redacted`)
+- [x] B011 Doctor finds Hardcopy in pure or mixed groups for "registered twice" (test `a_mixed_group_with_the_plugin_present_is_registered_twice`)
+- [x] B012 Doctor's shape checks in every layer, whatever the plugin state; `settings::shape` (test `malformed_settings_are_problems_in_every_layer`)
+- [x] B013 `/clear` and fork find the earlier session by `cwd_key` (test `clear_never_injects_another_folders_state_when_both_are_stored_redacted`)
+- [x] B014 Documented values match in any case; `other` adds no redaction count; uninstall refusal prints the data lines (tests `source_matches_in_any_case_and_other_adds_no_redaction_count`, `uninstall_refuses_a_mixed_group_and_changes_nothing`)
+- [x] B015 Contracts cli.md and settings-block.md, data model, FR-003 citations; post-compact added to the source/trigger test; the control-character check shown failing on its own
+- [x] B016 Injection uses the stored `source`; doctor's mixed-group advice points to the hand fix; doctor strips a byte-order mark before judging the hooks block
+- [x] B017 `edit.path_key` and `warning.path_key`; the guard matches files by key (test `files_whose_paths_redact_alike_are_still_different_files`)
+- [x] B018 Duplicate keys refused at any depth and named by path (test `duplicate_keys_at_any_depth_are_refused_and_named`)
+- [x] B019 truncate and `Scope::Dir` doc comments; the layer test covers the local file and drop-ins; data model states the uninstall refusal and source/trigger case rule
+- [x] B020 Branch rewritten so every commit passes fmt and clippy, failing-test commits excepted only for the missing code they name
+- [x] B021 Independent review of round 3: the file key never resolved on disk; NOW.md groups by `path_key`; a non-object root reported before a duplicate key (tests `a_file_deleted_then_recreated_keeps_its_key`, `files_whose_paths_redact_alike_stay_apart_by_key`, `a_non_object_root_is_reported_before_a_nested_duplicate`)
+- [x] B022 Fourth analyze: NOW.md matches an entry without `path_key` by path (test `an_entry_without_a_key_matches_a_keyed_one_by_path`); `path_key` in FR-003, FR-005 and the plan; one path-order description everywhere; 004's spec describes matching by key; the superseded exemption bullet marked
+- [ ] B023 Constitution amendment PR (version bump, Sync Impact Report, the round-3 wording) merged before this branch
+- [x] B008 Full gate and the live quickstart's affected steps in `D:\Projects\kurodyne\hc-live` (billed; approved)
