@@ -76,7 +76,8 @@ test committed on its own.
 - An option is rejected only when "not" or "rather than" negates the option itself, not when "not"
   appears elsewhere in the sentence (90 vs 12).
 - Only a snapshot that reads but does not parse is renamed to `.corrupt`; any other read error is
-  a visible fault, the file stays in place and nothing is injected that time (90 vs 15).
+  a visible fault, the file stays in place and the block is built from the trail as before
+  (90 vs 15; trail use confirmed 88 vs 22).
 - The snapshot stores every item within its file cap; the budget applies when each variant is
   rendered, so the compact block can show constraints the full block left out (SC-001; 88 vs 55).
 - `purge --dir` removes the folder's snapshot with its `.corrupt` and `.tmp` files; `purge

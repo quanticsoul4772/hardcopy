@@ -501,6 +501,36 @@ fn an_unreadable_snapshot_folder_still_injects_from_the_trail() {
 }
 
 #[test]
+fn a_snapshot_that_cannot_be_read_is_never_set_aside() {
+    let home = sandbox();
+    worked(&home, "s1");
+    pre_compact(&home, "s1");
+    // Unreadable as a file, but not corrupt: it must stay where it is.
+    std::fs::remove_file(snapshot_path(&home)).expect("remove");
+    std::fs::create_dir_all(snapshot_path(&home)).expect("block");
+    let mut corrupt = snapshot_path(&home).into_os_string();
+    corrupt.push(".corrupt");
+    for _ in 0..2 {
+        let out = session_start(&home, "s1", "resume");
+        let v: Value = serde_json::from_str(stdout(&out).trim()).expect("one JSON object");
+        assert!(
+            v["systemMessage"]
+                .as_str()
+                .expect("fault each time")
+                .contains("snapshot unreadable"),
+            "{v}"
+        );
+    }
+    run(
+        &home,
+        "post-compact",
+        &json!({"session_id": "s1", "cwd": CWD, "trigger": "manual", "compact_summary": "x"}),
+    );
+    assert!(snapshot_path(&home).is_dir(), "left in place");
+    assert!(!PathBuf::from(corrupt).exists(), "not set aside");
+}
+
+#[test]
 fn a_folder_with_nothing_recorded_gets_nothing() {
     let home = sandbox();
     for source in ["resume", "clear", "fork", "compact"] {
