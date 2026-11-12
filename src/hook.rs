@@ -619,12 +619,12 @@ fn save_snapshot(ctx: &mut Ctx, data: &Path, trail_dir: &Path, session: &str, en
     // compaction can still fail after PreCompact, and another session's state must survive it
     // (spec edge case, audit decisions).
     let items = state::from_entries(&state::session_entries(trail_dir, session));
-    if items.is_empty()
-        && snapshot::read(&data.join("snapshot"), &entry.cwd_key)
-            .ok()
-            .flatten()
-            .is_some_and(|s| s.session != session)
-    {
+    // A corrupt snapshot is set aside with a fault before it is replaced (analyze decision).
+    let existing = snapshot::read(&data.join("snapshot"), &entry.cwd_key).unwrap_or_else(|e| {
+        snapshot_read_fault(ctx, Event::PreCompact, data, &entry.cwd_key, e);
+        None
+    });
+    if items.is_empty() && existing.is_some_and(|s| s.session != session) {
         return;
     }
     let written = time::now().unwrap_or_default();

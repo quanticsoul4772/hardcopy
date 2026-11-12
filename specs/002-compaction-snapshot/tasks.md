@@ -175,7 +175,7 @@ committed on its own before its fix.
 - [x] B004 Only an unparsable snapshot is renamed `.corrupt`; other read errors are faults
 - [x] B005 Snapshot stores every item within its cap; budget at render time
 - [x] B006 `purge --dir` and `purge --session` remove `.corrupt` and `.tmp` snapshot files
-- [ ] B007 PreCompact sets a corrupt snapshot aside with a fault before writing
+- [x] B007 PreCompact sets a corrupt snapshot aside with a fault before writing
 - [ ] B008 Every next task capped at 160 characters
 - [ ] B009 A file is kept only on a boundary-checked match
 - [ ] B010 Snapshot fault wording "could not save the snapshot during pre_compact", in the 001 contract
