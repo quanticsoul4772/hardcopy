@@ -136,7 +136,7 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
     // One group per prompt or reply, so a message's sentences keep their order when the groups
     // are put newest first.
     let mut sentences: Vec<Vec<Item>> = Vec::new();
-    let mut files: Vec<Item> = Vec::new();
+    let mut files: Vec<(String, Item)> = Vec::new();
     let mut reverted: Vec<Item> = Vec::new();
     let mut changes: HashMap<String, Vec<Change>> = HashMap::new();
     let trivial = trivial_lines();
@@ -164,6 +164,10 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
             }
             "tool" => {
                 let path = e["edit"]["path"].as_str().unwrap_or_default().to_string();
+                // Two files whose paths redact alike differ by key; older entries have none.
+                let key = e["edit"]["path_key"]
+                    .as_str()
+                    .map_or_else(|| path.clone(), str::to_string);
                 let set = |k: &str| -> HashSet<String> {
                     e["edit"][k]
                         .as_array()
@@ -175,7 +179,7 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
                         .unwrap_or_default()
                 };
                 let (removed, added) = (set("removed"), set("added"));
-                let earlier = changes.entry(path.clone()).or_default();
+                let earlier = changes.entry(key.clone()).or_default();
                 earlier.retain(|c| {
                     // Undone: this edit removes lines that change introduced; replaced lines need
                     // not come back (spec FR-004, audit decision).
@@ -206,8 +210,8 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
                     ts: ts.to_string(),
                     introduced: meaningful(&added, &removed),
                 });
-                files.retain(|f| f.text != path);
-                files.push(Item::new(Kind::File, path, Source::Edit, ts));
+                files.retain(|(k, _)| *k != key);
+                files.push((key, Item::new(Kind::File, path, Source::Edit, ts)));
             }
             _ => {}
         }
@@ -227,7 +231,7 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
         out.extend(sentences.iter().filter(|i| i.kind == kind).cloned());
     }
     out.extend(reverted.into_iter().rev());
-    out.extend(files.into_iter().rev());
+    out.extend(files.into_iter().rev().map(|(_, item)| item));
     if let Some(next) = next_task(latest_reply.as_ref(), latest_prompt.as_ref())
         && !sentences.iter().any(|i| i.text == next.text)
     {
