@@ -66,6 +66,7 @@ fn log_fault(home: &Path, session: &str, kind: &str, ts: &str) {
             event: "prompt".to_string(),
             kind: kind.to_string(),
             detail: String::new(),
+            lost: true,
         })
         .expect("log");
 }

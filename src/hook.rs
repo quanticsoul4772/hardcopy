@@ -87,6 +87,15 @@ pub enum Fault {
 }
 
 impl Fault {
+    /// Whether this fault kept the event's trail entry from being written (spec FR-010b).
+    /// Snapshot, ledger and trail-read faults happen beside a recorded entry.
+    const fn loses_event(&self) -> bool {
+        !matches!(
+            self,
+            Self::SnapshotRead(_) | Self::SnapshotWrite(_) | Self::Ledger(_) | Self::TrailRead(_)
+        )
+    }
+
     /// The fault kind shown in the message and stored in the error log.
     fn kind(&self) -> String {
         match self {
@@ -159,7 +168,7 @@ impl Ctx {
     }
 
     /// Appends to the error log; a log that cannot be written is skipped, the message stays.
-    fn log(&self, ts: String, event: &str, kind: &str, detail: String) {
+    fn log(&self, ts: String, event: &str, kind: &str, detail: String, lost: bool) {
         if let Some(path) = self.log_path() {
             let _ = ErrLog::new(path).append(&LogEntry {
                 ts,
@@ -167,6 +176,7 @@ impl Ctx {
                 event: event.to_string(),
                 kind: kind.to_string(),
                 detail,
+                lost,
             });
         }
     }
@@ -180,6 +190,7 @@ impl Ctx {
             event,
             &kind,
             detail.unwrap_or_default(),
+            fault.loses_event(),
         );
     }
 
@@ -222,6 +233,7 @@ impl Ctx {
                 "earlier event",
                 "cut_off",
                 started,
+                true,
             );
         }
     }
@@ -697,6 +709,18 @@ fn truncate(text: &str) -> (String, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_faults_that_stop_the_entry_count_as_lost() {
+        let io = || io::Error::other("x");
+        assert!(Fault::Write(io()).loses_event());
+        assert!(Fault::Missing("cwd").loses_event());
+        assert!(Fault::Panic.loses_event());
+        assert!(!Fault::SnapshotRead("x".into()).loses_event());
+        assert!(!Fault::SnapshotWrite(io()).loses_event());
+        assert!(!Fault::Ledger(io()).loses_event());
+        assert!(!Fault::TrailRead(io()).loses_event());
+    }
 
     #[test]
     fn forward_slash_paths_stay_readable_and_match_backslash_paths() {

@@ -1,5 +1,6 @@
 //! The error log (data-model.md "Error log"): one JSON line per fault, capped at 1 MiB by
-//! dropping the oldest half of the lines, rewritten in place under an exclusive lock.
+//! dropping the oldest lines until it is at most half the cap, rewritten in place under an
+//! exclusive lock.
 
 use serde::{Deserialize, Serialize};
 use std::fs::{File, OpenOptions};
@@ -21,6 +22,14 @@ pub struct Entry {
     pub event: String,
     pub kind: String,
     pub detail: String,
+    /// Whether the fault kept the event's trail entry from being written; only those count
+    /// toward a gap (spec FR-010b). Lines written before this field existed count as lost.
+    #[serde(default = "lost_by_default")]
+    pub lost: bool,
+}
+
+const fn lost_by_default() -> bool {
+    true
 }
 
 /// What the error log holds for one session after a given time.
@@ -54,8 +63,8 @@ impl ErrLog {
         Self { path, cap }
     }
 
-    /// Appends `entry` with its detail redacted, first dropping the oldest half of the lines
-    /// (repeatedly) when the append would pass the cap.
+    /// Appends `entry` with its detail redacted, first dropping the oldest lines until the log
+    /// is at most half the cap when the append would pass the cap.
     ///
     /// # Errors
     /// Fails when the file cannot be opened, locked within 2 seconds, read or written.
@@ -87,10 +96,15 @@ impl ErrLog {
 
         let mut text = String::new();
         file.read_to_string(&mut text)?;
-        let mut kept: Vec<&str> = text.lines().collect();
-        while !kept.is_empty() && size(&kept) + line_len > self.cap {
-            kept.drain(..kept.len().div_ceil(2));
+        // Drop the oldest lines until the log is at most half the cap (spec FR-010).
+        let lines: Vec<&str> = text.lines().collect();
+        let mut total = size(&lines);
+        let mut first = 0;
+        while first < lines.len() && (total > self.cap / 2 || total + line_len > self.cap) {
+            total -= lines[first].len() as u64 + 1;
+            first += 1;
         }
+        let kept = &lines[first..];
         let mut out = String::with_capacity(text.len());
         for l in kept {
             out.push_str(l);
@@ -124,7 +138,7 @@ impl ErrLog {
             .filter_map(|l| serde_json::from_str::<Entry>(l).ok())
         {
             // Stored times share one fixed RFC 3339 format, so text order is time order.
-            if e.session != session || e.ts.as_str() <= ts {
+            if e.session != session || e.ts.as_str() <= ts || (e.kind != "cut_off" && !e.lost) {
                 continue;
             }
             if e.kind == "cut_off" {
@@ -196,7 +210,88 @@ mod tests {
             event: "prompt".to_string(),
             kind: kind.to_string(),
             detail: "detail text".to_string(),
+            lost: true,
         }
+    }
+
+    #[test]
+    fn a_trim_drops_only_the_oldest_lines_needed_to_reach_half_the_cap() {
+        let path = temp_file("errors.log");
+        let cap = 2_000;
+        let log = ErrLog::with_cap(path.clone(), cap);
+        // Small old lines, then large new ones, filled to just under the cap: halving by line
+        // count would keep mostly large lines and need a second halving.
+        let kinds: Vec<String> = (0..12)
+            .map(|i| format!("s{i:02}"))
+            .chain((0..40).map(|i| format!("{i:02}{}", "L".repeat(120))))
+            .collect();
+        for kind in &kinds {
+            let e = entry("s1", kind, "2026-11-10T10:00:00.000Z");
+            let next = serde_json::to_string(&e).expect("json").len() as u64 + 1;
+            let len = std::fs::metadata(&path).map_or(0, |m| m.len());
+            if len + next > cap {
+                break;
+            }
+            log.append(&e).expect("append");
+        }
+        // A line too large to fit, so this append trims.
+        let last_kind = format!("last{}", "L".repeat(120));
+        log.append(&entry("s1", &last_kind, "2026-11-10T10:00:00.000Z"))
+            .expect("append");
+        let text = std::fs::read_to_string(&path).expect("read");
+        let lines: Vec<&str> = text.lines().collect();
+        let last = lines.last().expect("a line");
+        assert!(last.contains(&last_kind));
+        let before_last = size(&lines[..lines.len() - 1]);
+        assert!(
+            before_last <= cap / 2,
+            "kept {before_last} bytes, more than half the cap"
+        );
+        // Only as many as needed: keeping the last dropped line would have passed half the cap.
+        let first_kept: Entry = serde_json::from_str(lines[0]).expect("entry");
+        let idx = kinds
+            .iter()
+            .position(|k| *k == first_kept.kind)
+            .expect("known kind");
+        assert!(idx > 0, "nothing was dropped");
+        let dropped = entry("s1", &kinds[idx - 1], "2026-11-10T10:00:00.000Z");
+        let dropped_len = serde_json::to_string(&dropped).expect("json").len() as u64 + 1;
+        assert!(
+            before_last + dropped_len > cap / 2,
+            "dropped more lines than needed"
+        );
+    }
+
+    #[test]
+    fn faults_that_lost_no_entry_are_not_counted_for_a_gap() {
+        let path = temp_file("errors.log");
+        let log = ErrLog::new(path);
+        let mut kept = entry("s1", "snapshot not readable", "2026-11-10T10:00:01.000Z");
+        kept.lost = false;
+        log.append(&kept).expect("append");
+        log.append(&entry(
+            "s1",
+            "trail not writable",
+            "2026-11-10T10:00:02.000Z",
+        ))
+        .expect("append");
+        let since = log.since("s1", "2026-11-10T10:00:00.000Z").expect("read");
+        assert_eq!(since.faults, 1);
+        assert_eq!(since.first.as_deref(), Some("2026-11-10T10:00:02.000Z"));
+    }
+
+    #[test]
+    fn a_line_without_the_lost_field_counts_as_lost() {
+        let path = temp_file("errors.log");
+        std::fs::write(
+            &path,
+            "{\"ts\":\"2026-11-10T10:00:01.000Z\",\"session\":\"s1\",\"event\":\"prompt\",\"kind\":\"x\",\"detail\":\"\"}\n",
+        )
+        .expect("write");
+        let since = ErrLog::new(path)
+            .since("s1", "2026-11-10T10:00:00.000Z")
+            .expect("read");
+        assert_eq!(since.faults, 1);
     }
 
     #[test]
