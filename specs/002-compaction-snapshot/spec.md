@@ -30,7 +30,8 @@ drifted. Each was scored with Parallax and decided by the owner.
   pass (chose or rejected for options; never, do not, must or always anywhere in a sentence for
   constraints), de-duplicated by text; the ledger (003) keeps the detector only (Parallax 82 vs 30).
 - Options are two kinds, chosen and rejected; a sentence is rejected when it says "rejected",
-  "ruled out", "instead of" or "not <X>" about the choice. Each carries its reason when the
+  "ruled out", "instead of", "rather than" or "not <X>" about the choice (a "not" in the reason
+  does not count; analyze 2026-11-12). Each carries its reason when the
   sentence states one (a "because" or "since" clause) and is shown under "Chosen" or "Rejected"
   (88 vs 54).
 - The budget keeps at least the newest item of every non-empty section, then gives the remaining

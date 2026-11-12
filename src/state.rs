@@ -341,11 +341,19 @@ fn has_word(lower: &str, words: &[&str]) -> bool {
         .any(|w| words.contains(&w))
 }
 
-/// A rejected option says "rejected", "ruled out", "instead of" or "not" (spec audit).
+/// A rejected option says "rejected", "ruled out", "instead of", "rather than" or "not" about the
+/// option itself: a "not" in its "because" or "since" reason does not count (analyze decision).
 fn is_rejected(lower: &str) -> bool {
-    has_word(lower, &["rejected", "not"])
+    let choice = [" because ", " since "]
+        .iter()
+        .filter_map(|w| lower.find(w))
+        .min()
+        .map_or(lower, |at| &lower[..at]);
+    has_word(lower, &["rejected"])
+        || has_word(choice, &["not"])
         || lower.contains("ruled out")
         || lower.contains("instead of")
+        || lower.contains("rather than")
 }
 
 /// The reason an option's sentence states: the text after "because" or "since".

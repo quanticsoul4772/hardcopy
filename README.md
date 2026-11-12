@@ -102,7 +102,7 @@ The full block holds, in order: constraints with their exact values, chosen and 
 
 Limits:
 
-- Constraints and options come from the decision detector described under [Repository ledger](#repository-ledger), plus a keyword pass for sentences it does not take: "chose" or "rejected" marks an option, and "never", "must", "always" or "do not" anywhere marks a constraint. Options are shown as "Chosen:" or "Rejected:" (a sentence with "rejected", "ruled out", "instead of" or "not"); hedged ones have "Proposed: " in front.
+- Constraints and options come from the decision detector described under [Repository ledger](#repository-ledger), plus a keyword pass for sentences it does not take: "chose" or "rejected" marks an option, and "never", "must", "always" or "do not" anywhere marks a constraint. Options are shown as "Chosen:" or "Rejected:" (a sentence with "rejected", "ruled out", "instead of", "rather than", or "not" outside its "because" or "since" reason); hedged ones have "Proposed: " in front.
 - When the budget is tight, every section keeps at least its newest item.
 - After `/clear` or a fork, the block comes from the folder's most recent earlier session; with several sessions in one folder, that can be a different session than the one you forked.
 - Failed attempts appear only as edits that a later edit undid, because Hardcopy never reads tool output.
