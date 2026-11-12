@@ -502,6 +502,22 @@ mod tests {
     }
 
     #[test]
+    fn files_whose_paths_redact_alike_stay_apart_by_key() {
+        let p = r"c:\w\[REDACTED:aws]\q.py";
+        let keyed = |ts: &str, key: &str, removed: &[&str], added: &[&str]| {
+            let mut e = edit(ts, p, removed, added);
+            e["edit"]["path_key"] = json!(key);
+            e
+        };
+        let items = from_entries(&[
+            keyed("2026-11-11T10:00:00.000Z", "k1", &[], &["line one here"]),
+            keyed("2026-11-11T10:05:00.000Z", "k2", &["line one here"], &[]),
+        ]);
+        assert!(of(&items, Kind::Reverted).is_empty(), "{items:?}");
+        assert_eq!(of(&items, Kind::File).len(), 2, "{items:?}");
+    }
+
+    #[test]
     fn a_later_edit_restoring_what_an_earlier_edit_replaced_is_a_revert() {
         let items = from_entries(&[
             edit(
