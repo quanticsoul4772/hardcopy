@@ -866,6 +866,20 @@ mod tests {
     }
 
     #[test]
+    fn since_a_weekday_month_or_date_word_is_not_a_reason() {
+        for text in [
+            "We'll use `tokio` since Monday.",
+            "We'll use `tokio` since March.",
+            "We'll use `tokio` since yesterday.",
+            "We'll use `tokio` since last week.",
+        ] {
+            assert_eq!(detect(text)[0].why, None, "{text}");
+        }
+        let d = &detect("We'll use `tokio` since it scales.")[0];
+        assert_eq!(d.why.as_deref(), Some("it scales"));
+    }
+
+    #[test]
     fn each_sentence_is_judged_on_its_own() {
         let all = detect("Let's use `ruff` for linting. Never commit secrets. Lunch was fine.");
         assert_eq!(all.len(), 2, "{all:?}");
