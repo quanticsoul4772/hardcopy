@@ -618,9 +618,11 @@ fn handoff(phase: Option<&str>) -> ExitCode {
             lines.join("\n")
         }
     };
+    // The same next task NOW.md shows: this session's, else the one it keeps (analyze decision).
+    let next = input.next.clone().or_else(|| led.kept_next());
     let block = format!(
         "Next task: {}\nIn flight: {}\nOpen proposals:\n{}\nConstraints in force:\n{}",
-        input.next.as_deref().unwrap_or("none recorded"),
+        next.as_deref().unwrap_or("none recorded"),
         if input.files.is_empty() {
             "none".to_string()
         } else {

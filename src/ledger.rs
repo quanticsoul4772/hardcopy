@@ -467,6 +467,12 @@ impl Ledger {
         })
     }
 
+    /// The next task NOW.md keeps from an earlier session (spec FR-007), for the handoff block.
+    #[must_use]
+    pub fn kept_next(&self) -> Option<String> {
+        previous_next(&read_or_empty(&self.file("NOW.md")).ok()?)
+    }
+
     /// The latest handoff, if any.
     #[must_use]
     pub fn handoff(&self) -> Option<Handoff> {
