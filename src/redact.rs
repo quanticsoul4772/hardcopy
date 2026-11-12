@@ -80,7 +80,8 @@ fn back(pieces: &[Piece], pos: usize, up: bool) -> usize {
     // Positions before a piece shift by the length change of the pieces already passed.
     let mut shift: isize = 0;
     for p in pieces {
-        if pos < p.out_start {
+        // At a marker's first byte the whole marker is still shown: that is before the piece.
+        if pos <= p.out_start {
             break;
         }
         if pos < p.out_end {
