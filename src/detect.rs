@@ -413,6 +413,13 @@ fn judge(sentence: &str) -> Option<Detected> {
     })
 }
 
+/// The paths and identifiers `sentence` names: the scope a detected entry gets, and the one
+/// `decide` uses without `--scope` (003 analyze decision).
+#[must_use]
+pub fn scope(sentence: &str) -> Vec<String> {
+    signals(sentence).1
+}
+
 /// Whether the sentence holds a technical signal (spec FR-001, audit decision), and its scope:
 /// the paths and identifiers it names, for supersede (spec Clarifications).
 ///

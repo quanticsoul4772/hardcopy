@@ -1,9 +1,7 @@
 //! Argument dispatch to the hook subcommands and the user commands (contracts/cli.md).
 
 use hardcopy::ledger::{self, Handoff, Ledger, NewEntry, NowInput};
-use hardcopy::{
-    detect, doctor, hook, kept, paths, purge, redact, session, settings, show, state, time,
-};
+use hardcopy::{detect, doctor, hook, paths, purge, redact, session, settings, show, state, time};
 use std::io::IsTerminal;
 use std::process::ExitCode;
 
@@ -515,7 +513,7 @@ fn decide(text: &str, why: Option<&str>, scope: Option<&str>) -> ExitCode {
     // Without --why, the text's own reason clause (spec FR-008, audit decision).
     let own_why = detect::reason(&text);
     let scope = scope.map_or_else(
-        || kept::exact_values(&text),
+        || detect::scope(&text),
         |s| {
             // Everything written passes redaction (constitution VI, analyze decision).
             s.split(',')
