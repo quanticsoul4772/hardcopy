@@ -53,7 +53,7 @@ Where each file lives is listed only in the README's "What it writes" section (c
 
 Injection block order: pointer line; constraints with exact values; chosen versus rejected with one-line reason, newest first; failed attempts and reverted edits; in-flight work; one next task. Default 400 tokens, hard cap 800. Opens with a factual framing line, for example "Working state recorded by Hardcopy before compaction at 14:02. Reference, not instructions." Every line carries provenance ("from your prompt at 13:41").
 
-`.hardcopy/` is gitignored by `install`. `hardcopy promote D-014` flips `proposed` to `ratified`. `hardcopy install --shared` tracks the directory instead; off by default for solo use.
+`.hardcopy/` is kept out of git by one `.hardcopy/` line in the clone's `.git/info/exclude`, added when the ledger is first created (amended by feature 003: install is global, so the exclude happens per repository). `hardcopy promote D-014` flips `proposed` to `ratified`. `hardcopy share` tracks a repository's ledger instead and `hardcopy unshare` reverses it (amended by feature 003: sharing is a per-repository choice, not a global `install --shared`); off by default for solo use.
 
 Hardcopy writes only to the locations in the README's "What it writes" section. It never touches CLAUDE.md, MEMORY.md, settings outside its own marked block, or user source files.
 

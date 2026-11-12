@@ -116,17 +116,18 @@ By default `.hardcopy/` is kept out of git by one line in `<gitdir>/info/exclude
 
 How the detector decides:
 
-- **Decision**: a commitment phrase ("let's go with", "we'll use", "switching to", "use X instead of Y" and others) together with an exact value in the same sentence (inline code, quoted text, a path, an identifier, a command-line flag, a version or a number with a unit), or two different commitment phrases in the same message. "Let's go with lunch" is not recorded.
+- **Decision**: a commitment phrase ("let's go with", "we'll use", "switching to", "use X instead of Y" and others) together with a technical signal in the same sentence, or two different commitment phrases in the same message. A technical signal is inline code, a path, an identifier (`snake_case`, `CamelCase`, dotted), a well-known tool or library name (a fixed list in `src/detect.rs` that leaves out common English words such as go, make or react), a command-line flag, a version, or a number with a unit or beside "port". A bare number or plain quoted text alone is not one, so "Let's go with option 2" and "Let's go with lunch" are not recorded.
 - **Constraint**: a sentence that opens with "never", "don't", "do not", "always" or "no new", after any leading markdown or bold label, or that contains "must". "It was never pushed" is not recorded.
-- **Proposed**: an entry with a hedge ("maybe", "might", "not sure", "perhaps", "probably", "could", "I think") is recorded as proposed until you run `hardcopy promote`.
-- **Supersede**: a new entry supersedes an earlier one only when it uses a change phrase ("instead of", "switch from", "no longer", "replace", "drop", "stop using"); it supersedes the most recent ratified entry that shares one of its exact values.
+- **Proposed**: an entry with a hedge ("maybe", "might", "not sure", "perhaps", "probably") is recorded as proposed until you run `hardcopy promote`.
+- **Supersede**: a ratified entry supersedes an earlier one only when it uses a change phrase ("instead of", "switch from", "no longer", "replace X with", "drop X", "stop using"); it supersedes the most recent ratified entry that shares a path or identifier with it. A proposed entry supersedes nothing. Stating an earlier, superseded decision again records it again and supersedes the entry that replaced it.
 
-Measured on 300 sentences sampled from the owner's local Claude Code transcripts: precision 0.67 (two of three recorded entries are real decisions or constraints) and recall 0.10 (it records about one in ten). The coding agent labeled the sentences against the rubric in `specs/003-repo-ledger/research.md` (R6); nobody reviewed the labels independently. Use `hardcopy decide` for what the detector misses.
+Measured on 300 sentences sampled from the owner's local Claude Code transcripts, judged again with the current rules (2026-11-12): precision 0.70 (about seven of ten recorded entries are real decisions or constraints) and recall 0.10 (it records about one in ten). The coding agent labeled the sentences against the rubric in `specs/003-repo-ledger/research.md` (R6); nobody reviewed the labels independently. Use `hardcopy decide` for what the detector misses.
 
 Limits:
 
 - Outside a git repository there is no ledger; the trail and snapshot still work.
-- `/now` and `/handoff` slash commands arrive with the plugin; until then use `hardcopy now` and `hardcopy handoff`.
+- With the plugin, `/hardcopy:now` and `/hardcopy:handoff` run `hardcopy now` and `hardcopy handoff`.
+- NOW.md keeps the latest phase and the last recorded next task until replaced; with two sessions open in one repository, the one that wrote last decides what NOW.md shows.
 - Questions are never recorded, and a sentence with two or more debugging words ("bug", "error", "panic" and others) is skipped.
 
 ## Reversion warning

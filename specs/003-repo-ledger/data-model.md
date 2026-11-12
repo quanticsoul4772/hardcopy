@@ -64,13 +64,16 @@ Building the queue (set 2026-11-11 13:30)
 ```
 
 Constraints in force are the ratified constraint entries, newest first. Next task and in-flight
-files come from the current session (feature 002's builder). Phase and the handoff block come from
-`handoff.json`.
+files come from the current session (feature 002's builder); when that session has recorded no
+next task, the next task NOW.md already shows is kept (spec audit). Phase and the handoff block
+come from `handoff.json`.
 
 ## handoff.json
 
-`{"v": 1, "at": "<RFC 3339>", "phase": "<text or null>", "block": "<rendered handoff text>"}`,
-written by `hardcopy handoff`, replacing the previous one.
+`{"v": 1, "at": "<RFC 3339>", "phase": "<text or null>", "phase_at": "<RFC 3339, optional>", "block": "<rendered handoff text>"}`,
+written by `hardcopy handoff`, replacing the previous one. A handoff without a phase keeps the
+previous phase, with `phase_at` holding the time it was set, so the latest phase stays until
+replaced (spec FR-007, Clarifications).
 
 ## shared
 
