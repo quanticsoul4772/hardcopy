@@ -298,6 +298,11 @@ From the second review and the third `/speckit-analyze`:
   entries match by `path` (72 vs 48).
 - The key hashes the path as given, backslashed and lowercased, never resolved on disk, so a file
   deleted and recreated keeps its key (independent review; 88 vs 47).
+- NOW.md groups edits by `path_key` too, falling back to `path`, so two files whose paths redact
+  alike are never one file or one undone edit (002's working state, fixed here for the shared
+  cause; independent review; 88 vs 55).
+- Settings checks report a non-object root before any duplicate key (independent review; 82 vs
+  45).
 - Duplicate keys are refused at any depth of a settings file, named by their path such as
   `hooks.Stop[0].matcher` (FR-013; 78 vs 61).
 - The constitution amendment's wording: failing-test commits must pass fmt and may fail to compile

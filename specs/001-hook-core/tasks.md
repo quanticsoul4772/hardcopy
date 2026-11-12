@@ -286,4 +286,5 @@ committed on its own before its fix.
 - [x] B018 Duplicate keys refused at any depth and named by path (test `duplicate_keys_at_any_depth_are_refused_and_named`)
 - [x] B019 truncate and `Scope::Dir` doc comments; the layer test covers the local file and drop-ins; data model states the uninstall refusal and source/trigger case rule
 - [x] B020 Branch rewritten so every commit passes fmt and clippy, failing-test commits excepted only for the missing code they name
+- [x] B021 Independent review of round 3: the file key never resolved on disk; NOW.md groups by `path_key`; a non-object root reported before a duplicate key (tests `a_file_deleted_then_recreated_keeps_its_key`, `files_whose_paths_redact_alike_stay_apart_by_key`, `a_non_object_root_is_reported_before_a_nested_duplicate`)
 - [ ] B008 Full gate and the live quickstart's affected steps in `D:\Projects\kurodyne\hc-live` (billed; approved)

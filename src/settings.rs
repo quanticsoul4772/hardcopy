@@ -130,10 +130,10 @@ pub fn install_text(text: &str, exe: &str) -> Result<Option<String>, InstallErro
             message: e.to_string(),
         }
     })?;
-    unique_keys(&cst)?;
     let root = value
         .as_object()
         .ok_or(InstallError::NotAnObject("a top level"))?;
+    unique_keys(&cst)?;
     let hooks = match root.get("hooks") {
         None => None,
         Some(Value::Object(h)) => Some(h),
@@ -230,10 +230,10 @@ pub fn uninstall_text(text: &str) -> Result<Option<String>, InstallError> {
             message: e.to_string(),
         }
     })?;
-    unique_keys(&cst)?;
     let Some(obj) = cst.object_value() else {
         return Ok(None);
     };
+    unique_keys(&cst)?;
     let Some(hooks) = obj.object_value("hooks") else {
         return Ok(None);
     };
@@ -407,12 +407,12 @@ pub fn shape(text: &str) -> Result<(), InstallError> {
     let Ok(value) = serde_json::from_str::<Value>(text) else {
         return Ok(());
     };
-    if let Ok(cst) = CstRootNode::parse(text, &ParseOptions::default()) {
-        unique_keys(&cst)?;
-    }
     let root = value
         .as_object()
         .ok_or(InstallError::NotAnObject("a top level"))?;
+    if let Ok(cst) = CstRootNode::parse(text, &ParseOptions::default()) {
+        unique_keys(&cst)?;
+    }
     match root.get("hooks") {
         None => Ok(()),
         Some(Value::Object(hooks)) => hooks
