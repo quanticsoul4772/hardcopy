@@ -46,6 +46,10 @@ with Parallax and decided by the owner.
   revert-replay tool applies the move rule, the warning rate is re-measured and 20 samples are
   re-judged (92 vs 30). The feature 001 tool recorder's missing text fields are fixed in the 001
   repair (88 vs 55).
+- The `edited file not readable` fault does not count as a lost event, like `trail not readable`:
+  whether a warning would have been written cannot be known (78 vs 34). The README overhead
+  table is re-measured in one full run on the build that merges 004, in PowerShell 5.1 and 7
+  (88 vs 42).
 - A removed line warns at most once per session even when the edit that brought it back failed
   and is retried (78 vs 70).
 - Lines removed and added back by the next Edit or Write on the same file within the same turn
