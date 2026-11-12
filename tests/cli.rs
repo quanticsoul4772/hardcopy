@@ -1663,6 +1663,26 @@ mod ledger_commands {
     }
 
     #[test]
+    fn decide_scope_values_are_redacted() {
+        let (home, repo) = repo();
+        let key = format!("AKIA{}", "IOSFODNN7EXAMPLE");
+        hc(
+            &home,
+            &repo,
+            &[
+                "decide",
+                "Use `tokio` here.",
+                "--scope",
+                &format!("src/a.rs,{key}"),
+            ],
+        );
+        let ledger =
+            std::fs::read_to_string(repo.join(".hardcopy").join("DECISIONS.md")).expect("ledger");
+        assert!(!ledger.contains(&key), "{ledger}");
+        assert!(ledger.contains("[REDACTED:"), "{ledger}");
+    }
+
+    #[test]
     fn decide_without_text_or_with_a_bad_flag_is_a_usage_error() {
         let (home, repo) = repo();
         assert_eq!(hc(&home, &repo, &["decide"]).status.code(), Some(2));
