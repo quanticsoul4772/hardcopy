@@ -5,7 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::Path;
 
 /// Longest stored sentence, in characters, marker included.
@@ -136,9 +136,10 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
     // One group per prompt or reply, so a message's sentences keep their order when the groups
     // are put newest first.
     let mut sentences: Vec<Vec<Item>> = Vec::new();
-    let mut files: Vec<(String, Item)> = Vec::new();
+    // In-flight files by edited-file index, newest last.
+    let mut files: Vec<(usize, Item)> = Vec::new();
     let mut reverted: Vec<Item> = Vec::new();
-    let mut changes: HashMap<String, Vec<Change>> = HashMap::new();
+    let mut edited: Vec<EditedFile> = Vec::new();
     let trivial = trivial_lines();
     let mut latest_prompt: Option<(String, String)> = None;
     let mut latest_reply: Option<(String, String)> = None;
@@ -164,10 +165,7 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
             }
             "tool" => {
                 let path = e["edit"]["path"].as_str().unwrap_or_default().to_string();
-                // Two files whose paths redact alike differ by key; older entries have none.
-                let key = e["edit"]["path_key"]
-                    .as_str()
-                    .map_or_else(|| path.clone(), str::to_string);
+                let g = EditedFile::find(&mut edited, &path, e["edit"]["path_key"].as_str());
                 let set = |k: &str| -> HashSet<String> {
                     e["edit"][k]
                         .as_array()
@@ -179,7 +177,7 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
                         .unwrap_or_default()
                 };
                 let (removed, added) = (set("removed"), set("added"));
-                let earlier = changes.entry(key.clone()).or_default();
+                let earlier = &mut edited[g].changes;
                 earlier.retain(|c| {
                     // Undone: this edit removes lines that change introduced; replaced lines need
                     // not come back (spec FR-004, audit decision).
@@ -210,8 +208,8 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
                     ts: ts.to_string(),
                     introduced: meaningful(&added, &removed),
                 });
-                files.retain(|(k, _)| *k != key);
-                files.push((key, Item::new(Kind::File, path, Source::Edit, ts)));
+                files.retain(|(i, _)| *i != g);
+                files.push((g, Item::new(Kind::File, path, Source::Edit, ts)));
             }
             _ => {}
         }
@@ -238,6 +236,40 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
         out.push(next);
     }
     out
+}
+
+/// A file the session edited: its stored path, its key once a keyed entry names it, and its
+/// changes still standing.
+struct EditedFile {
+    path: String,
+    key: Option<String>,
+    changes: Vec<Change>,
+}
+
+impl EditedFile {
+    /// Index of the file an entry names, added when new. Two files whose paths redact alike
+    /// differ by key; an entry without one (written before `path_key`) matches by path, as the
+    /// reversion warning does (`revert::same_file`).
+    fn find(edited: &mut Vec<Self>, path: &str, key: Option<&str>) -> usize {
+        let i = edited
+            .iter()
+            .position(|f| match (f.key.as_deref(), key) {
+                (Some(a), Some(b)) => a == b,
+                _ => f.path == path,
+            })
+            .unwrap_or_else(|| {
+                edited.push(Self {
+                    path: path.to_string(),
+                    key: None,
+                    changes: Vec::new(),
+                });
+                edited.len() - 1
+            });
+        if edited[i].key.is_none() {
+            edited[i].key = key.map(str::to_string);
+        }
+        i
+    }
 }
 
 /// One Edit or Write on a path, for revert detection.
