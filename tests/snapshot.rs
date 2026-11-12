@@ -360,8 +360,9 @@ fn a_snapshot_that_cannot_be_written_still_instructs_and_shows_the_fault() {
 
 // User Story 2: resume, clear, fork and startup.
 
-/// Claude Code can abandon a compaction after PreCompact fired (seen live: `too_few_groups`), so
-/// no PostCompact follows. The snapshot written at that PreCompact stands (spec Decided behaviors).
+/// Claude Code can abandon a compaction after `PreCompact` fired (seen live: `too_few_groups`),
+/// so no `PostCompact` follows. The snapshot written at that `PreCompact` stands (spec Decided
+/// behaviors).
 #[test]
 fn a_snapshot_from_an_abandoned_compaction_stands() {
     let home = sandbox();
