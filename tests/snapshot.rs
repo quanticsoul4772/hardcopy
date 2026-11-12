@@ -344,6 +344,27 @@ fn a_marker_fault_is_shown_even_when_the_payload_also_fails() {
 }
 
 #[test]
+fn one_lost_pre_compact_counts_once_in_the_error_log() {
+    let home = sandbox();
+    worked(&home, "s1");
+    let trail = home.join(".hardcopy").join("trail");
+    icacls(&trail, &["/deny", "USER:(WD,AD)"]);
+    run(
+        &home,
+        "pre-compact",
+        &json!({"session_id": "s1", "cwd": CWD}),
+    );
+    icacls(&trail, &["/remove:d", "USER"]);
+    let log = std::fs::read_to_string(home.join(".hardcopy/errors.log")).expect("log");
+    let lost = log
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter(|v| v["lost"] == true)
+        .count();
+    assert_eq!(lost, 1, "{log}");
+}
+
+#[test]
 fn an_unreadable_trail_never_empties_the_sessions_snapshot() {
     let home = sandbox();
     worked(&home, "s1");
