@@ -65,6 +65,13 @@ pub fn purge(dir: &Path, scope: &Scope) -> Report {
     for path in snapshots(dir, scope) {
         remove(&mut report, path);
     }
+    // `--all` deletes everything Hardcopy wrote under the data folder, the error log included
+    // (spec FR-012, audit decision).
+    if matches!(scope, Scope::All)
+        && let Some(data) = dir.parent()
+    {
+        remove(&mut report, data.join("errors.log"));
+    }
     report
 }
 

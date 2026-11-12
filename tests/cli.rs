@@ -43,6 +43,31 @@ fn run(args: &[&str], stdin: &[u8]) -> Output {
 const VALID: &[u8] = br#"{"session_id":"test-session","cwd":"C:\\work","hook_event_name":"UserPromptSubmit","prompt":"hello"}"#;
 
 #[test]
+fn install_says_which_of_your_keys_it_drops_from_its_own_groups() {
+    let home = sandbox();
+    let install = || {
+        Command::new(env!("CARGO_BIN_EXE_hardcopy"))
+            .arg("install")
+            .env("USERPROFILE", &home)
+            .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+            .output()
+            .expect("run install")
+    };
+    assert_eq!(install().status.code(), Some(0));
+    let path = home.join(".claude").join("settings.json");
+    let mut v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).expect("read")).expect("json");
+    v["hooks"]["Stop"][0]["note"] = serde_json::json!("mine");
+    v["hooks"]["Stop"][0]["hooks"][0]["statusMessage"] = serde_json::json!("saving");
+    std::fs::write(&path, v.to_string()).expect("write");
+    let out = install();
+    assert_eq!(out.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("Stop: note"), "{stdout}");
+    assert!(stdout.contains("Stop: statusMessage"), "{stdout}");
+}
+
+#[test]
 fn every_hook_subcommand_exits_zero_with_empty_stdout() {
     for (sub, fixture) in [
         ("session-start", "session-start-startup"),
@@ -298,6 +323,18 @@ mod show_and_purge {
     }
 
     #[test]
+    fn show_json_keeps_stdout_to_entries_and_reports_skipped_lines_on_stderr() {
+        let (home, work) = recorded();
+        let out = hc(&home, &work, &["show", "a", "--json"]);
+        assert_eq!(out.status.code(), Some(0));
+        for line in stdout(&out).lines() {
+            serde_json::from_str::<serde_json::Value>(line).expect("each stdout line is JSON");
+        }
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.contains("1 invalid line skipped"), "{err}");
+    }
+
+    #[test]
     fn show_counts_a_line_with_invalid_utf8_as_skipped_and_keeps_the_rest() {
         let home = sandbox();
         let work = home.join("work");
@@ -438,6 +475,27 @@ mod show_and_purge {
         let (home, work) = recorded();
         assert_eq!(hc(&home, &work, &["purge", "--all"]).status.code(), Some(0));
         assert!(files(&home).is_empty(), "{:?}", files(&home));
+    }
+
+    #[test]
+    fn purge_all_also_deletes_the_error_log_and_says_ledgers_stay() {
+        let (home, work) = recorded();
+        let log = home.join(".hardcopy").join("errors.log");
+        std::fs::write(&log, "{\"kind\":\"x\"}\n").expect("log");
+        let out = hc(&home, &work, &["purge", "--all"]);
+        assert_eq!(out.status.code(), Some(0));
+        assert!(!log.exists(), "errors.log is still there");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(stdout.contains("ledger"), "{stdout}");
+    }
+
+    #[test]
+    fn purge_of_an_unknown_session_exits_1_and_deletes_nothing() {
+        let (home, work) = recorded();
+        let before = files(&home);
+        let out = hc(&home, &work, &["purge", "--session", "nosuchsession"]);
+        assert_eq!(out.status.code(), Some(1));
+        assert_eq!(files(&home), before);
     }
 
     #[test]
@@ -842,6 +900,15 @@ mod doctor_and_uninstall {
         let r = doctor::check(&i);
         assert!(!r.has_problems(), "{}", r.text());
         assert!(!r.text().contains("run hardcopy install"), "{}", r.text());
+        // FR-001: doctor names the settings file it used.
+        let shown = i.user.display().to_string();
+        assert!(
+            r.text()
+                .lines()
+                .any(|l| l.contains("hardcopy plugin") && l.contains(&shown)),
+            "{}",
+            r.text()
+        );
     }
 
     #[test]

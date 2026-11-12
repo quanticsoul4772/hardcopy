@@ -97,12 +97,16 @@ fn main() -> ExitCode {
 /// An unknown or missing subcommand: silent exit 0 when Claude Code pipes stdin, a usage error
 /// only at a console.
 fn unknown() -> ExitCode {
-    if std::io::stdin().is_terminal() {
+    let at_console = std::io::stdin().is_terminal();
+    if at_console {
         eprintln!("{USAGE}");
-        ExitCode::from(2)
-    } else {
-        ExitCode::SUCCESS
     }
+    ExitCode::from(unknown_code(at_console))
+}
+
+/// The exit code for an unknown subcommand: 2 at a console, 0 when stdin is piped.
+const fn unknown_code(at_console: bool) -> u8 {
+    if at_console { 2 } else { 0 }
 }
 
 fn parse(name: &str, rest: &[String]) -> Result<Command, String> {
@@ -196,8 +200,14 @@ fn show_command(session: Option<&str>, json: bool) -> ExitCode {
         return ExitCode::FAILURE;
     };
     if json {
-        for (raw, _) in s.read().0 {
+        let (entries, skipped) = s.read();
+        for (raw, _) in entries {
             println!("{raw}");
+        }
+        // stdout stays raw entries; the count goes to stderr (spec FR-010a).
+        if skipped > 0 {
+            let s = if skipped == 1 { "" } else { "s" };
+            eprintln!("{skipped} invalid line{s} skipped");
         }
     } else {
         for line in show::print(&s) {
@@ -211,6 +221,13 @@ fn purge_command(scope: &Scope) -> ExitCode {
     let Some(dir) = trail_dir() else {
         return ExitCode::FAILURE;
     };
+    if let Scope::Session(id) = scope
+        && show::session(&dir, id).is_none()
+    {
+        eprintln!("hardcopy: no trail for session {id}; nothing was deleted");
+        return ExitCode::FAILURE;
+    }
+    let all = matches!(scope, Scope::All);
     let scope = match scope {
         Scope::Session(id) => purge::Scope::Session(id),
         Scope::Dir(path) => purge::Scope::Dir(path),
@@ -222,6 +239,9 @@ fn purge_command(scope: &Scope) -> ExitCode {
     }
     let s = if report.deleted == 1 { "" } else { "s" };
     println!("Deleted {} file{s}.", report.deleted);
+    if all {
+        println!("Repository ledgers (<repo>/.hardcopy) are not touched.");
+    }
     if report.failed.is_empty() {
         ExitCode::SUCCESS
     } else {
@@ -268,9 +288,20 @@ fn install() -> ExitCode {
         Ok(v) => v,
         Err(code) => return code,
     };
+    let dropped = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|t| serde_json::from_str(t.trim_start_matches('\u{feff}')).ok())
+        .map(|v| settings::user_keys_in_hardcopy_groups(&v))
+        .unwrap_or_default();
     match settings::install_file(&path, &exe) {
         Ok(settings::Outcome::Installed) => {
             println!("Installed Hardcopy's hooks in {}", path.display());
+            if !dropped.is_empty() {
+                println!("Dropped keys you added inside Hardcopy's own groups:");
+                for key in &dropped {
+                    println!("  {key}");
+                }
+            }
             ExitCode::SUCCESS
         }
         Ok(settings::Outcome::Current) => {
@@ -595,4 +626,15 @@ fn share(on: bool) -> ExitCode {
         );
     }
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::unknown_code;
+
+    #[test]
+    fn an_unknown_subcommand_is_a_usage_error_only_at_a_console() {
+        assert_eq!(unknown_code(true), 2);
+        assert_eq!(unknown_code(false), 0);
+    }
 }

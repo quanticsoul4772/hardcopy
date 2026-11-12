@@ -84,9 +84,24 @@ pub enum Fault {
     SnapshotRead(String),
     Ledger(io::Error),
     TrailRead(io::Error),
+    /// The payload's `cwd` is empty; the entry is still recorded (spec FR-007a).
+    EmptyCwd,
 }
 
 impl Fault {
+    /// Whether this fault kept the event's trail entry from being written (spec FR-010b).
+    /// Snapshot, ledger and trail-read faults happen beside a recorded entry.
+    const fn loses_event(&self) -> bool {
+        !matches!(
+            self,
+            Self::SnapshotRead(_)
+                | Self::SnapshotWrite(_)
+                | Self::Ledger(_)
+                | Self::TrailRead(_)
+                | Self::EmptyCwd
+        )
+    }
+
     /// The fault kind shown in the message and stored in the error log.
     fn kind(&self) -> String {
         match self {
@@ -105,6 +120,7 @@ impl Fault {
             Self::SnapshotRead(_) => "snapshot unreadable".into(),
             Self::Ledger(_) => "ledger not writable".into(),
             Self::TrailRead(_) => "trail not readable".into(),
+            Self::EmptyCwd => "payload has an empty cwd".into(),
         }
     }
 
@@ -159,7 +175,7 @@ impl Ctx {
     }
 
     /// Appends to the error log; a log that cannot be written is skipped, the message stays.
-    fn log(&self, ts: String, event: &str, kind: &str, detail: String) {
+    fn log(&self, ts: String, event: &str, kind: &str, detail: String, lost: bool) {
         if let Some(path) = self.log_path() {
             let _ = ErrLog::new(path).append(&LogEntry {
                 ts,
@@ -167,6 +183,7 @@ impl Ctx {
                 event: event.to_string(),
                 kind: kind.to_string(),
                 detail,
+                lost,
             });
         }
     }
@@ -180,6 +197,7 @@ impl Ctx {
             event,
             &kind,
             detail.unwrap_or_default(),
+            fault.loses_event(),
         );
     }
 
@@ -222,6 +240,7 @@ impl Ctx {
                 "earlier event",
                 "cut_off",
                 started,
+                true,
             );
         }
     }
@@ -252,6 +271,8 @@ fn invoke(
         context: None,
         instructions: None,
     };
+    // Every lock wait in this run shares one 2-second budget, well inside the hook timeout.
+    crate::errlog::start_deadline(Duration::from_secs(2));
     let result = std::panic::catch_unwind(AssertUnwindSafe(|| handler(event, &mut ctx)));
     if let Some(marker) = ctx.marker.take() {
         let _ = std::fs::remove_file(marker);
@@ -264,6 +285,7 @@ fn invoke(
     if let Some(f) = fault {
         ctx.fault(event.trail_name(), &f);
     }
+    crate::errlog::clear_deadline();
     // PreCompact stdout is the compactor's instruction channel, JSON included (research.md R2):
     // plain text only, the instruction block then any fault lines.
     if event == Event::PreCompact {
@@ -322,10 +344,15 @@ fn record(event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     Trail::new(trail_dir.clone())
         .append_after_gap(&entry, &ErrLog::new(data.join("errors.log")))
         .map_err(Fault::Write)?;
+    let empty_cwd = p.cwd.as_deref().is_some_and(|c| c.trim().is_empty());
+    if empty_cwd {
+        ctx.fault(event.trail_name(), &Fault::EmptyCwd);
+    }
     if event == Event::PreCompact {
         save_snapshot(ctx, &data, &trail_dir, session, &entry);
     }
-    if matches!(event, Event::Prompt | Event::Tool | Event::Stop) {
+    // No folder means no repository to find; an empty path would resolve to the current folder.
+    if !empty_cwd && matches!(event, Event::Prompt | Event::Tool | Event::Stop) {
         let cwd = paths::normalize(p.cwd.as_deref().unwrap_or_default());
         if let Some(repo) = ledger::find_repo(Path::new(&cwd)) {
             update_ledger(ctx, event, &p, &entry, &trail_dir, &Ledger::new(&repo));
@@ -629,15 +656,29 @@ fn edit(p: &Payload, redactions: &mut usize) -> Result<Option<Edit>, Fault> {
     }))
 }
 
-/// Redacts a path before normalizing it, because normalizing lowercases and case-sensitive key
-/// formats would then be missed. A path with no secret is normalized as is.
+/// Redacts each path component on its own, so a separator is never part of an entropy token,
+/// and before lowercasing, so case-sensitive key formats are still found (spec FR-005). A path
+/// with no secret is normalized as is; otherwise it is lowercased with the markers kept as
+/// `[REDACTED:<kind>]`.
 fn redacted_path(raw: &str, redactions: &mut usize) -> String {
-    let r = redact::redact(raw);
-    *redactions += r.count;
-    if r.count == 0 {
+    let separated = paths::backslashed(raw);
+    let mut count = 0;
+    let parts: Vec<String> = separated
+        .split('\\')
+        .map(|part| {
+            let r = redact::redact(part);
+            count += r.count;
+            r.text
+        })
+        .collect();
+    *redactions += count;
+    if count == 0 {
         paths::normalize(raw)
     } else {
-        paths::normalize(&r.text)
+        parts
+            .join("\\")
+            .to_lowercase()
+            .replace("[redacted:", "[REDACTED:")
     }
 }
 
@@ -683,6 +724,44 @@ fn truncate(text: &str) -> (String, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_faults_that_stop_the_entry_count_as_lost() {
+        let io = || io::Error::other("x");
+        assert!(Fault::Write(io()).loses_event());
+        assert!(Fault::Missing("cwd").loses_event());
+        assert!(Fault::Panic.loses_event());
+        assert!(!Fault::SnapshotRead("x".into()).loses_event());
+        assert!(!Fault::SnapshotWrite(io()).loses_event());
+        assert!(!Fault::Ledger(io()).loses_event());
+        assert!(!Fault::TrailRead(io()).loses_event());
+    }
+
+    #[test]
+    fn forward_slash_paths_stay_readable_and_match_backslash_paths() {
+        let mut n = 0;
+        // Split by "~~": the whole path reads as high entropy to the free-text scan (no_secrets.rs).
+        let slash = "C:/Users/Alex/Documents/GitHub/~~WebApp~~2024/src/~~components/Header.tsx"
+            .replace("~~", "");
+        let slash = slash.as_str();
+        let back = r"C:\Users\Alex\Documents\GitHub\WebApp2024\src\components\Header.tsx";
+        assert_eq!(redacted_path(slash, &mut n), redacted_path(back, &mut n));
+        assert_eq!(
+            redacted_path(slash, &mut n),
+            r"c:\users\alex\documents\github\webapp2024\src\components\header.tsx"
+        );
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn a_secret_in_one_path_component_is_redacted_with_the_documented_marker() {
+        let mut n = 0;
+        // Split by "~~" so no committed file holds a whole secret-shaped string (no_secrets.rs).
+        let raw = r"C:\keys\AKIA~~IOSFODNN7~~EXAMPLE\notes.txt".replace("~~", "");
+        let out = redacted_path(&raw, &mut n);
+        assert_eq!(out, r"c:\keys\[REDACTED:aws]\notes.txt");
+        assert_eq!(n, 1);
+    }
 
     #[test]
     fn a_panicking_handler_becomes_a_logged_fault() {

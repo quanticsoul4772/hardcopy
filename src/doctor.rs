@@ -196,7 +196,7 @@ fn hooks_block(r: &mut Report, shown: &str, text: &str, v: &Value, exe: &str) {
         } else {
             r.add(
                 Level::Ok,
-                "Hardcopy's hooks come from the hardcopy plugin".to_string(),
+                format!("Hardcopy's hooks come from the hardcopy plugin, enabled in {shown}"),
             );
         }
         return;
@@ -240,6 +240,8 @@ fn read(path: &Path) -> std::io::Result<Option<String>> {
 }
 
 fn parse(r: &mut Report, shown: &str, text: &str) -> Option<Value> {
+    // A leading byte-order mark is valid, as install accepts it (spec FR-001).
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let text = if text.trim().is_empty() { "{}" } else { text };
     match serde_json::from_str(text) {
         Ok(v) => Some(v),
@@ -306,16 +308,6 @@ fn shells(r: &mut Report, s: &Shells) {
     r.add(Level::Info, found("PowerShell 7", s.pwsh7.as_ref()));
 }
 
-/// The value of `Settings` in `reg.exe query <key> /v Settings` output, if present.
-#[must_use]
-pub fn parse_reg_query(out: &str) -> Option<String> {
-    out.lines().find_map(|line| {
-        let after = line.trim_start().strip_prefix("Settings")?.trim_start();
-        let (kind, value) = after.split_once(char::is_whitespace)?;
-        kind.starts_with("REG_").then(|| value.trim().to_string())
-    })
-}
-
 /// Git Bash in the order Claude Code looks: `CLAUDE_CODE_GIT_BASH_PATH`, the default install
 /// path, then `bash.exe` on `PATH`.
 #[must_use]
@@ -379,7 +371,7 @@ pub fn machine_inputs(user: PathBuf, exe: String) -> std::io::Result<Inputs> {
         .collect();
     Ok(Inputs {
         user,
-        project: std::env::current_dir()?,
+        project: project_dir(&std::env::current_dir()?),
         managed_dir: PathBuf::from(MANAGED_DIR),
         policies,
         exe,
@@ -395,41 +387,163 @@ pub fn machine_inputs(user: PathBuf, exe: String) -> std::io::Result<Inputs> {
     })
 }
 
+/// The folder whose `.claude` holds the project settings (spec FR-013).
+///
+/// The nearest folder from `start` upward that has one, stopping at the git root, or at the
+/// drive root outside a repository; `start` itself when none is found.
+#[must_use]
+pub fn project_dir(start: &Path) -> PathBuf {
+    for dir in start.ancestors() {
+        if dir.join(".claude").is_dir() {
+            return dir.to_path_buf();
+        }
+        if dir.join(".git").exists() {
+            break;
+        }
+    }
+    start.to_path_buf()
+}
+
 /// The `Settings` value under a policy key: `Ok(None)` when absent, `Err` when it cannot be
 /// read.
 fn reg_settings(key: &str) -> Result<Option<String>, String> {
-    let out = std::process::Command::new("reg.exe")
-        .args(["query", key, "/v", "Settings"])
-        .output()
-        .map_err(|e| format!("cannot run reg.exe: {e}"))?;
-    if out.status.success() {
-        return Ok(parse_reg_query(&String::from_utf8_lossy(&out.stdout)));
-    }
-    let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-    if err.contains("unable to find") {
-        Ok(None)
+    reg_string(key, "Settings")
+}
+
+windows_link::link!("advapi32.dll" "system" fn RegGetValueW(hkey: isize, subkey: *const u16, value: *const u16, flags: u32, kind: *mut u32, data: *mut core::ffi::c_void, size: *mut u32) -> i32);
+
+// The predefined handles are these 32-bit values sign-extended, as winreg.h defines them.
+const HKEY_CURRENT_USER: isize = 0x8000_0001_u32.cast_signed() as isize;
+const HKEY_LOCAL_MACHINE: isize = 0x8000_0002_u32.cast_signed() as isize;
+/// `RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ`.
+const STRING_TYPES: u32 = 0x0000_0002 | 0x0000_0004;
+const ERROR_FILE_NOT_FOUND: i32 = 2;
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// A string value through the Windows registry API (spec FR-013): `Ok(None)` when the key or
+/// value is absent, detected by error code so it works in any Windows language.
+fn reg_string(key: &str, value: &str) -> Result<Option<String>, String> {
+    let (root, subkey) = if let Some(rest) = key.strip_prefix(r"HKLM\") {
+        (HKEY_LOCAL_MACHINE, rest)
+    } else if let Some(rest) = key.strip_prefix(r"HKCU\") {
+        (HKEY_CURRENT_USER, rest)
     } else {
-        Err(err)
+        return Err(format!("unsupported registry root in {key}"));
+    };
+    let (subkey, value) = (wide(subkey), wide(value));
+    let mut size: u32 = 0;
+    // SAFETY: both strings are NUL-terminated UTF-16 buffers that outlive the call; a null data
+    // pointer with a valid size pointer asks only for the size, as documented for RegGetValueW.
+    let status = unsafe {
+        RegGetValueW(
+            root,
+            subkey.as_ptr(),
+            value.as_ptr(),
+            STRING_TYPES,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &raw mut size,
+        )
+    };
+    if status == ERROR_FILE_NOT_FOUND {
+        return Ok(None);
     }
+    if status != 0 {
+        return Err(format!("registry read failed with error {status}"));
+    }
+    let mut buf = vec![0u16; (size as usize).div_ceil(2)];
+    // SAFETY: `buf` holds at least `size` bytes, and `size` tells the API its length in bytes.
+    let status = unsafe {
+        RegGetValueW(
+            root,
+            subkey.as_ptr(),
+            value.as_ptr(),
+            STRING_TYPES,
+            std::ptr::null_mut(),
+            buf.as_mut_ptr().cast(),
+            &raw mut size,
+        )
+    };
+    if status == ERROR_FILE_NOT_FOUND {
+        return Ok(None);
+    }
+    if status != 0 {
+        return Err(format!("registry read failed with error {status}"));
+    }
+    let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    Ok(Some(String::from_utf16_lossy(&buf[..len])))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Recorded from `reg.exe query` on Windows 11 (a Run key, renamed to the policy layout).
-    const PRESENT: &str = "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {\"disableAllHooks\": true}\r\n\r\n";
-    const ABSENT: &str =
-        "ERROR: The system was unable to find the specified registry key or value.\r\n";
+    fn tmp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("hardcopy-doctor-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
 
     #[test]
-    fn parses_the_settings_value() {
+    fn the_project_folder_is_found_upward_to_the_git_root() {
+        let repo = tmp("up");
+        std::fs::create_dir_all(repo.join(".git")).expect("git");
+        std::fs::create_dir_all(repo.join(".claude")).expect("claude");
+        let deep = repo.join("src").join("deep");
+        std::fs::create_dir_all(&deep).expect("deep");
+        assert_eq!(project_dir(&deep), repo);
+    }
+
+    #[test]
+    fn the_search_stops_at_the_git_root() {
+        let outer = tmp("stop");
+        std::fs::create_dir_all(outer.join(".claude")).expect("claude");
+        let repo = outer.join("repo");
+        std::fs::create_dir_all(repo.join(".git")).expect("git");
+        let sub = repo.join("sub");
+        std::fs::create_dir_all(&sub).expect("sub");
         assert_eq!(
-            parse_reg_query(PRESENT).as_deref(),
-            Some(r#"{"disableAllHooks": true}"#)
+            project_dir(&sub),
+            sub,
+            "outer .claude is outside the repository"
         );
-        assert_eq!(parse_reg_query(ABSENT), None);
-        assert_eq!(parse_reg_query(""), None);
+    }
+
+    #[test]
+    fn outside_a_repository_the_search_goes_up_to_the_drive_root() {
+        let top = tmp("norepo");
+        std::fs::create_dir_all(top.join(".claude")).expect("claude");
+        let sub = top.join("a").join("b");
+        std::fs::create_dir_all(&sub).expect("sub");
+        assert_eq!(project_dir(&sub), top);
+    }
+
+    #[test]
+    fn reads_a_string_value_through_the_registry_api() {
+        let name = reg_string(
+            r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion",
+            "ProductName",
+        )
+        .expect("readable");
+        assert!(name.is_some_and(|n| n.starts_with("Windows")));
+    }
+
+    #[test]
+    fn an_absent_key_or_value_is_none_in_any_language() {
+        assert_eq!(
+            reg_string(r"HKCU\SOFTWARE\Policies\HardcopyNoSuchKey", "Settings"),
+            Ok(None)
+        );
+        assert_eq!(
+            reg_string(
+                r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion",
+                "HardcopyNoSuchValue"
+            ),
+            Ok(None)
+        );
     }
 
     #[test]

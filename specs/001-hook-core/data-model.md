@@ -40,7 +40,7 @@ One JSON object per line, UTF-8, written in a single write call under the lock.
 |---|---|---|---|
 | `v` | integer | always | Entry schema version, starting at 1 |
 | `ts` | string | always | UTC time, RFC 3339 with milliseconds |
-| `event` | string | always | `session_start`, `prompt`, `tool`, `stop`, `pre_compact`, `post_compact`, `gap` (PreToolUse records nothing in 001) |
+| `event` | string | always | `session_start`, `prompt`, `tool`, `stop`, `pre_compact`, `post_compact`, `gap` (PreToolUse records nothing in 001; on main, feature 004 adds `guard` entries with a `warning` field, and feature 002 adds `dropped` to `post_compact` entries; see those features' data models) |
 | `session` | string | always | Claude Code `session_id` |
 | `cwd` | string | always | Normalized working directory |
 | `cwd_key` | string | always | First 16 bytes of SHA-256 of `cwd`, hex |
@@ -76,12 +76,15 @@ across `/clear` (which issues a new `session_id`).
 
 - **File**: `<data>/errors.log`
 - **Entry**: one line per fault: `ts`, `session` (empty when unknown), `event`, `kind`, `detail`
-  (redacted). `kind` is `cut_off` for cut-off notices. The gap check reads lines for its session
-  newer than the trail's last entry; it is best effort, so faults that could not be logged or whose
-  lines were trimmed leave no gap entry.
-- **Cap**: when an append would exceed 1 MiB, the oldest half of the lines is dropped first. One
-  file only, so no new write location. The trim rewrites the file in place while holding an
-  exclusive lock on the error log file itself.
+  (redacted), and `lost` (whether the fault kept the event's trail entry from being written;
+  lines without it count as lost). `kind` is `cut_off` for cut-off notices. The gap check reads
+  lines for its session newer than the trail's last entry and counts cut-off notices and lost
+  faults only (spec audit); it is best effort, so faults that could not be logged or whose lines
+  were trimmed leave no gap entry.
+- **Cap**: when an append would exceed 1 MiB, the oldest lines are dropped until the log is at
+  most half the cap, then the line is appended (spec audit). One file only, so no new write
+  location. The trim rewrites the file in place while holding an exclusive lock on the error log
+  file itself; constitution III names this as the one exception to append-only state.
 
 ## Hooks block
 

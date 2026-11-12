@@ -46,6 +46,15 @@ pub fn settings_path_from(
 /// shells produce. Environment variables are not expanded (owner decision C2).
 #[must_use]
 pub fn normalize(raw: &str) -> String {
+    let s = backslashed(raw);
+    let s = dunce::canonicalize(Path::new(&s)).map_or(s, |p| p.display().to_string());
+    s.to_lowercase()
+}
+
+/// The first steps of [`normalize`], without canonicalizing or lowercasing: quotes and the
+/// `\?\` prefix removed, the Git Bash drive form mapped, and every `/` turned into `\`.
+#[must_use]
+pub fn backslashed(raw: &str) -> String {
     let mut s = raw.trim().trim_matches('"').to_string();
     if let Some(rest) = s.strip_prefix(r"\\?\") {
         s = rest.to_string();
@@ -58,9 +67,7 @@ pub fn normalize(raw: &str) -> String {
     {
         s = format!("{}:{}", char::from(bytes[1]).to_ascii_uppercase(), &s[2..]);
     }
-    let s = s.replace('/', "\\");
-    let s = dunce::canonicalize(Path::new(&s)).map_or(s, |p| p.display().to_string());
-    s.to_lowercase()
+    s.replace('/', "\\")
 }
 
 /// Stable key for a normalized directory: first 16 bytes of its SHA-256, hex.

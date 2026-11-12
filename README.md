@@ -152,11 +152,14 @@ Replayed over the owner's local Claude Code transcripts, 67 of 9,768 Edit and Wr
 
 Before anything is written, Hardcopy scans prompts, final messages, compaction summaries, the working folder and edited file paths, and replaces each match with `[REDACTED:<kind>]`:
 
-- AWS access keys (`AKIA`), GitHub tokens (`ghp_`, `gho_`, `github_pat_`), Anthropic keys (`sk-ant-`), OpenAI keys (`sk-`), Stripe keys (`sk_live_`, `rk_live_`), Google API keys (`AIza`) and Slack tokens (`xoxa-`, `xoxb-`, `xoxp-`, `xoxr-`, `xoxs-`)
+- AWS access keys (`AKIA`, and `ASIA` temporary keys), GitHub tokens (`ghp_`, `gho_`, `github_pat_`), Anthropic keys (`sk-ant-`), OpenAI keys (`sk-`), Stripe keys (`sk_live_`, `rk_live_`), Google API keys (`AIza`) and Slack tokens (`xoxa-`, `xoxb-`, `xoxp-`, `xoxr-`, `xoxs-`)
 - PEM private key blocks and JSON Web Tokens
 - The password in connection strings (`scheme://user:password@host`)
-- Values assigned to `password` or `api_key`, including environment-style names such as `DB_API_KEY`
-- Any run of 24 or more letters, digits, `+`, `/`, `=`, `_` or `-` that mixes digits with upper and lower case letters and has a Shannon entropy of at least 4.0 bits per character. The threshold was tuned against the known non-secrets in `tests/fixtures/secrets/`, whose highest run scores 3.9; the mixed-case rule keeps long identifiers and paths readable.
+- Values of `password`, `passwd`, `secret`, `token` and `api_key` (or `api-key`), any case, including environment-style names such as `DB_API_KEY`: `key=value`, JSON `"key": "value"`, and `key: value` lines (YAML, `.env`). A value that reads as code, such as `parse(x)` or `cfg.secret`, is kept
+- Any run of 24 or more letters, digits, `+`, `/`, `=`, `_` or `-` that mixes digits with upper and lower case letters and has a Shannon entropy of at least 4.0 bits per character. The threshold was tuned against the known non-secrets in `tests/fixtures/secrets/`, whose highest run scores 3.9; the mixed-case rule keeps long identifiers readable.
+- Paths are checked one folder or file name at a time, so a separator never joins a path into one long run.
+
+Redaction is best-effort: a secret in a form not listed here is stored as written.
 
 ## Hook overhead
 

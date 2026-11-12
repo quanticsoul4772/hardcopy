@@ -28,7 +28,8 @@ silently leaves the user believing their working state is protected when it is n
 ### III. Architecture Limits
 
 The free tier MUST NOT run a resident process, make network calls, call a model, or use a
-database. Its state is append-only JSONL plus Markdown, and its capture is deterministic. Paid
+database. Its state is append-only JSONL plus Markdown, and its capture is deterministic. The one
+exception is the error log, which is trimmed in place at its size cap (owner decision F16). Paid
 features MAY add a local SQLite index or an optional, off-by-default local model; each such
 addition MUST be justified in that feature's plan.
 
@@ -167,4 +168,4 @@ updates the Sync Impact Report and bumps the version:
 Compliance is checked in every plan's Constitution Check and by `/speckit-analyze`. Complexity
 that breaks Principle X MUST be justified in the plan's Complexity Tracking table or rejected.
 
-**Version**: 1.0.0 | **Ratified**: 2026-11-10 | **Last Amended**: 2026-11-10
+**Version**: 1.0.1 | **Ratified**: 2026-11-10 | **Last Amended**: 2026-11-12

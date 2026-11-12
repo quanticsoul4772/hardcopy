@@ -330,7 +330,7 @@ mod tests {
         let tz = TimeZone::UTC;
         let long = "x".repeat(500) + " = 1";
         // Split by "~~" so no committed file holds a whole secret-shaped string (no_secrets.rs).
-        let key = "token = sk-~~ant-api03-AbCdE~~fGhIjKlMn~~OpQrStUv~~WxYz0123~~456789AbCdEf"
+        let key = "tok~~en = sk-~~ant-api03-AbCdE~~fGhIjKlMn~~OpQrStUv~~WxYz0123~~456789AbCdEf"
             .replace("~~", "");
         let mut lines: Vec<(&str, &str)> = vec![(key.as_str(), "2026-11-11T14:00:00Z")];
         for _ in 0..9 {

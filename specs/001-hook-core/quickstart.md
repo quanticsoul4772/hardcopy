@@ -12,8 +12,14 @@ cargo test
 cargo deny check
 $env:HARDCOPY_LEAK_VALUES = '<your username>,<your email>,<your home path>'   # from local configuration; never commit
 cargo run -p fixtures -- leak-check
+cargo run -p fixtures -- leak-check docs
 cargo build --release
 ```
+
+On main, later features add to what a session does: run from a git repository, the ledger (003)
+writes `<repo>/.hardcopy/` and a `.git/info/exclude` line, and a resumed session gets the
+working-state block (002). Run the session steps below from a scratch folder outside this
+repository so they do not write into the Hardcopy checkout.
 
 ## Install (SC-001)
 

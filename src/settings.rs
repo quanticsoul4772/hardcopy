@@ -304,10 +304,14 @@ fn edit_file_with(
     for _attempt in 0..2 {
         let original = read_or_empty(path)?;
         let text = std::str::from_utf8(&original).map_err(|_| InstallError::NotUtf8)?;
+        // A leading byte-order mark is accepted and written back (spec FR-001).
+        let (mark, text) = text
+            .strip_prefix('\u{feff}')
+            .map_or(("", text), |rest| ("\u{feff}", rest));
         let Some(new_text) = edit(text)? else {
             return Ok(false);
         };
-        std::fs::write(&tmp, new_text).map_err(|source| Error::Io {
+        std::fs::write(&tmp, format!("{mark}{new_text}")).map_err(|source| Error::Io {
             path: tmp.clone(),
             source,
         })?;
@@ -380,6 +384,42 @@ pub fn mixed_groups(settings: &Value) -> Vec<(String, usize)> {
                 .map(move |(i, _)| (event.clone(), i))
         })
         .collect()
+}
+
+/// Keys inside Hardcopy's own groups that install would not write, as `Event: key`, sorted.
+/// Install replaces such a group, so these are the keys it drops (spec FR-001).
+#[must_use]
+pub fn user_keys_in_hardcopy_groups(settings: &Value) -> Vec<String> {
+    const GROUP: [&str; 2] = ["matcher", "hooks"];
+    const HOOK: [&str; 4] = ["type", "command", "args", "timeout"];
+    let Some(hooks) = settings.get("hooks").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (event, groups) in hooks {
+        for group in groups.as_array().into_iter().flatten() {
+            if !matches!(classify(group), Kind::Hardcopy) {
+                continue;
+            }
+            let group_keys = group.as_object().into_iter().flat_map(|o| o.keys());
+            let hook_keys = group
+                .get("hooks")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_object)
+                .flat_map(|o| o.keys().filter(|k| !HOOK.contains(&k.as_str())));
+            for key in group_keys
+                .filter(|k| !GROUP.contains(&k.as_str()))
+                .chain(hook_keys)
+            {
+                out.push(format!("{event}: {key}"));
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
 }
 
 enum Kind {

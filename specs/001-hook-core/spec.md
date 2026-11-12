@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-10
 
-**Status**: Draft
+**Status**: Implemented (merged); amended by the spec audit 2026-11-12
 
 **Input**: User description: "Hook core for Hardcopy, per docs/v1-brief.md sections 3, 4 and 6. A developer runs one install command and Claude Code starts calling Hardcopy on seven hook events. Every event is appended to a per-session trail with secrets redacted, Hardcopy never blocks anything, its own failures are shown to the developer in the session and logged, and the developer can inspect, purge, check and remove the installation. Out of scope: snapshots, repo files, warnings."
 
@@ -121,7 +121,8 @@ scored the options:
 - Disk full takes the same path as any write failure and has no separate test (F21; 78 vs 52).
 - Real payloads are recorded with a `record` subcommand of the fixtures helper (F24; 88 vs 34).
 - Doctor reads settings files directly and the HKLM and HKCU policy values through `reg.exe`;
-  server-managed settings are reported as not readable locally (F25; 90 vs 42).
+  server-managed settings are reported as not readable locally (F25; 90 vs 42). (Superseded by
+  the spec audit: the registry API replaces `reg.exe`.)
 - The subcommand decides the handler; an unknown subcommand called with a hook payload records
   nothing and exits 0, and one typed at a terminal is a usage error (F26; 88 vs 47).
 - Several messages in one invocation are joined into one `systemMessage`, one per line
@@ -139,7 +140,8 @@ scored the options:
 - `guard` exits 0 at once without reading stdin in this feature and is exempt from payload
   validation until feature 004 (I2; 86 vs 42).
 - Any fault or `cut_off` log line triggers a gap entry; the invocation that finds a stale marker
-  writes the gap entry with its own successful append (A1; 90 vs 40).
+  writes the gap entry with its own successful append (A1; 90 vs 40). (Narrowed by the spec
+  audit: only faults that lost an entry, and cut-offs, count.)
 - Doctor exits 3 only for conditions that stop or degrade Hardcopy's hooks; a missing Git Bash or
   PowerShell 7 is reported as information (A2; 90 vs 35).
 - Automatic compaction (`trigger: auto`) is verified in feature 002, not here; the plan names the
@@ -170,6 +172,70 @@ scored the options:
   (G2; 90 vs 45).
 - `THIRD_PARTY_NOTICES.md` is generated with `cargo-about`, installed as a development tool
   (U6; 88 vs 55).
+
+### Spec audit 2026-11-12
+
+An audit of main against this spec listed behaviors no document settled. Each was scored with
+Parallax and decided by the owner.
+
+- Paths (`cwd`, edited file paths) are normalized first, then each path component is redacted on
+  its own; path separators are never part of an entropy token, and the marker keeps the
+  documented form `[REDACTED:<kind>]`. Free-text fields keep the A2 token characters
+  (Parallax 92 vs 48).
+- A gap entry counts only faults that prevented a trail entry from being written; each error-log
+  line records whether its event was lost (85 vs 60).
+- The known patterns also cover `password`, `passwd`, `secret`, `token` and `api_key` (any case,
+  with `_` or `-` variants) followed by `=`, `:` or in JSON `"key": "value"` form, and AWS `ASIA`
+  temporary keys; each new pattern is tested against secrets and non-secret look-alikes
+  (88 vs 66). The `key: value` form counts only when the key is quoted (JSON) or its name starts
+  the line (YAML, `.env`).
+- A value of those keys is redacted when it is quoted, or unquoted with none of `(`, `)`, `[`,
+  `]`, `{`, `}`, `.`, `!` and not followed by `(`; values that read as code (`concat!(a, b)`,
+  `parse(x)`, `cfg.secret`) are kept (85 vs 58).
+- `purge --all` deletes everything Hardcopy wrote under `~/.hardcopy`, including `errors.log`,
+  and says that repository ledgers in project `.hardcopy` folders are not touched (88 vs 46).
+- Install accepts a settings file that starts with a UTF-8 byte-order mark and writes it back with
+  the mark kept (88 vs 54).
+- Doctor reads the hook policy keys through the Windows registry API, so absence is detected by
+  error code in any language, and finds the project's `.claude` folder by searching from the
+  current folder upward to the git root, or the drive root outside a repository (88 vs 42).
+- An empty `cwd` is a malformed payload, a fault like a missing field; what can be recorded is
+  still recorded. All lock waits in one hook invocation share one 2-second deadline, after which
+  the invocation gives up with a fault (88 vs 42).
+- The error log's in-place trim is the one exception to append-only state (constitution III
+  amended); the rule is: when an append would pass the 1 MiB cap, drop the oldest lines until the
+  log is at most half the cap, then append (88 vs 47).
+- The remaining behaviors the audit listed are decided as they are (listed under Decided
+  behaviors below), except two: `purge --session` of an unknown id exits 1, as `show` does, and
+  install says when it drops keys the user added inside Hardcopy's own groups (88 vs 60).
+
+#### Decided behaviors
+
+- Install refuses, with a message, a settings file with duplicate keys, invalid UTF-8, a
+  non-object root, a non-object `hooks` value or a non-array event value.
+- When any Hardcopy group for an event is not current, all of Hardcopy's groups are removed and
+  added again at the end of that event's array; other hooks keep their order.
+- A binary named `hardcopy` or `hardcopy.exe` (any case) in any folder counts as Hardcopy's
+  command.
+- A path that does not exist keeps a trailing backslash after normalization.
+- `stop_hook_active` given as a string is compared to `true` ignoring case; `null` means false.
+- A trail entry over 10 MiB is refused as a fault; an error-log entry larger than the cap is still
+  written alone.
+- Lock waits use the shared 2-second deadline above.
+- Doctor skips the project settings file when it is the user file; a missing Windows PowerShell
+  5.1 is reported as information.
+- A hook fault with `USERPROFILE` unset shows the message without "Details in" and logs nothing.
+- A malformed payload's detail is the parser position ("line N, column M").
+- Show prints times as `YYYY-MM-DD HH:MM:SS`, cuts summaries at 79 characters plus `…`, turns
+  control characters into spaces, sorts sessions by start time, and prints
+  "No recorded sessions started in <folder>" when there are none.
+- Purge deletes trail files even while a hook holds the lock, deletes 002's snapshots, and with
+  `--all` also deletes leftover `*.tmp` files in the snapshot folder.
+- The truncation marker is `[hardcopy: N bytes removed]` on its own line, the head keeps half the
+  room, and N counts bytes before redaction.
+- Fingerprints trim all Unicode trailing whitespace and split lines on `\n` and `\r\n`.
+- `tool` records nothing for tools other than Edit and Write.
+- Release builds unwind on panic (C3).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -336,7 +402,9 @@ run uninstall and compare the settings file to its pre-install state.
   and MUST report the file and where parsing failed. Matcher groups that mix Hardcopy's commands
   with other commands MUST NOT be edited; the `hardcopy doctor` command reports them. If such a
   mixed group already holds a Hardcopy command for an event, install MUST change nothing, name the
-  group and event, and exit with the failure code. The settings file is
+  group and event, and exit with the failure code. A leading UTF-8 byte-order mark is accepted and
+  kept when the file is written back. When install replaces one of Hardcopy's own groups that holds
+  keys the user added, it says which keys it dropped. The settings file is
   `settings.json` in `CLAUDE_CONFIG_DIR` when that variable is set, otherwise in `~/.claude`;
   install and the `hardcopy doctor` command print which file they used.
 - **FR-002**: The uninstall command MUST remove exactly Hardcopy's block and nothing else. It
@@ -362,7 +430,9 @@ run uninstall and compare the settings file to its pre-install state.
   pipe, a file or empty), and is a usage error only when stdin is a console. A payload without `session_id` is a fault. The same 16 KiB
   stored-text rule applies to final assistant messages and compaction summaries. PreToolUse
   (`guard`) records nothing in this feature: it exits 0 at once without reading its payload, so
-  the payload faults above do not apply to it until feature 004.
+  the payload faults above do not apply to it until feature 004. (On main, feature 004 replaces
+  this: `guard` reads its payload and may give the reversion warning; see
+  `specs/004-reversion-warning/`.)
 - **FR-004**: Hardcopy MUST NOT record tool output (results of reads, commands or web fetches).
 - **FR-005**: Before anything is written to the trail or the error log, Hardcopy MUST redact
   known secret patterns and high-entropy strings; the README MUST state that redaction is
@@ -370,8 +440,9 @@ run uninstall and compare the settings file to its pre-install state.
   Engram's documented set, and is repeated in the README. Redaction scans free-text and path
   fields (prompt, final message and compaction summary text, file paths, `cwd`, and the error
   log's detail); generated fields (`cwd_key`, fingerprints, session id, times, counts) are never
-  scanned. Token characters for the entropy check are letters, digits, `+`, `/`, `=`, `_` and
-  `-`.
+  scanned. Token characters for the entropy check in free text are letters, digits, `+`, `/`,
+  `=`, `_` and `-`. Paths are normalized first and each component is redacted on its own; path
+  separators are never part of a token (Clarifications, spec audit).
 - **FR-006**: Every Hardcopy invocation MUST end in a non-blocking success outcome, including on
   malformed input, on Hardcopy's own faults and on a panic, which is caught and handled as a
   fault; it MUST NOT block a tool call, prompt or compaction.
@@ -381,21 +452,27 @@ run uninstall and compare the settings file to its pre-install state.
   the fault kind, the OS error message after redaction, and the error log path; it MUST NOT
   contain prompt, message or summary text. When one invocation has several messages, they are
   joined into one message, one per line.
+- **FR-007a**: A payload whose `cwd` is empty is malformed, a fault like a missing field; what can
+  be recorded is still recorded. All lock waits in one hook invocation share one 2-second
+  deadline; past it the invocation gives up with a fault (Clarifications, spec audit).
 - **FR-008**: Hardcopy MUST read its input as raw bytes and MUST replace invalid UTF-8 rather than
   fail.
 - **FR-009**: Hardcopy MUST normalize paths so the same directory is recognized across
   backslash, forward-slash, Git Bash and `\\?\` forms, including paths with spaces and non-ASCII
   characters. Environment variables in paths are not expanded.
 - **FR-010**: The trail MUST rotate when an append would take the active file past 10 MiB; Hardcopy MUST keep the five most
-  recent rotated files per session and delete older ones. The error log MUST be capped at 1 MiB.
+  recent rotated files per session and delete older ones. The error log MUST be capped at 1 MiB:
+  when an append would pass the cap, the oldest lines are dropped until the log is at most half
+  the cap, then the line is appended.
   Concurrent Hardcopy processes writing the same trail, including during rotation, MUST NOT
   interleave, corrupt or lose entries. Deleting the oldest rotated file is documented behavior,
   not a fault; the README states it.
 - **FR-010a**: Before appending, a writer holding the trail lock MUST truncate a partial last line
   left by a crash. Readers MUST skip any line that is not a valid entry and report how many they
   skipped.
-- **FR-010b**: After one or more fault or `cut_off` log lines for a session, the first successful
-  write MUST also
+- **FR-010b**: After one or more lost-event fault or `cut_off` log lines for a session (a fault
+  whose trail entry was not written; faults that lost no entry do not count), the first
+  successful write MUST also
   append a gap entry recording that events were missed and the time span, found by reading the
   error log for that session's faults newer than the last trail entry. Detection is best effort:
   faults that could not be logged, or whose log lines were trimmed, leave no gap entry, and the
@@ -423,6 +500,8 @@ run uninstall and compare the settings file to its pre-install state.
   scope is given. A directory scope matches sessions whose first entry's normalized directory is
   exactly that directory, not its subdirectories. For each session in scope, purge deletes the active and rotated trail files,
   the lock file only when no process holds it, and in-progress markers older than 30 seconds.
+  `--all` also deletes the error log and everything else Hardcopy wrote under `~/.hardcopy`, and
+  says that repository ledgers are not touched. A session scope with an unknown id exits 1.
 - **FR-013**: The `hardcopy doctor` command MUST report whether Hardcopy's block is present and current
   (every group matches exactly what this binary's install would write),
   whether any Claude Code settings layer (managed, user, project or local) disables hooks or
@@ -432,7 +511,9 @@ run uninstall and compare the settings file to its pre-install state.
   MUST change nothing unless run with an explicit fix flag, which repairs only Hardcopy's own
   hooks block; it MUST NOT edit any other setting. It reads the user, project and local settings
   files and the managed file and drop-in folder directly, and the HKLM and HKCU policy values
-  through `reg.exe`; it says that server-managed settings cannot be read locally and points to
+  through the Windows registry API, detecting absent keys by error code; it finds the project's
+  `.claude` folder by searching from the current folder upward to the git root, or the drive root
+  outside a repository (Clarifications, spec audit); it says that server-managed settings cannot be read locally and points to
   `/status`. It exits with the problems-found code only for conditions that stop or degrade
   Hardcopy's hooks: block missing or not current, hooks disabled, managed-only hooks, mixed groups,
   an unreadable settings file, or a settings file that is not valid JSON (named with the parse
@@ -508,5 +589,5 @@ run uninstall and compare the settings file to its pre-install state.
 - The T008 spike (research.md, spike 6) showed that an async hook's fault message does not reach
   the session, so every hook, including PostToolUse and PostCompact, runs synchronously. It also
   showed that a hook exiting without reading a 202 KB payload causes no hook error, so `guard`
-  keeps exiting without reading stdin.
+  keeps exiting without reading stdin in this feature (feature 004 later makes it read stdin).
 

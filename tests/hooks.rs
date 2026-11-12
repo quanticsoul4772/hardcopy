@@ -379,6 +379,18 @@ fn error_log(home: &Path) -> PathBuf {
     home.join(".hardcopy").join("errors.log")
 }
 
+#[test]
+fn an_empty_cwd_is_a_visible_fault_and_the_entry_is_still_recorded() {
+    let home = sandbox();
+    let mut payload = fixture_json("prompt");
+    payload["cwd"] = Value::String(String::new());
+    let out = run(&home, "prompt", payload.to_string().as_bytes());
+    let msg = system_message(&out, &home, "prompt");
+    assert!(msg.contains("empty cwd"), "{msg}");
+    let e = only_entry(&home, &session_of(&payload));
+    assert_eq!(e["event"], "prompt");
+}
+
 /// The single `systemMessage` on stdout, checked against the contract's template.
 /// The fault message lines on stdout, checked against the contract's template: one JSON object
 /// with `systemMessage`, except plain text for pre-compact, whose stdout is the compactor's
