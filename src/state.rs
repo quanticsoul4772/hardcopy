@@ -351,16 +351,15 @@ fn has_word(lower: &str, words: &[&str]) -> bool {
         .any(|w| words.contains(&w))
 }
 
-/// A rejected option says "rejected" or "ruled out", or says "not", "instead of" or "rather than"
-/// about the option itself: those three in its reason do not count (analyze decisions).
+/// A rejected option says "rejected", "ruled out", "not", "instead of" or "rather than" outside
+/// its reason; in the reason they do not count (analyze decisions).
 fn is_rejected(lower: &str) -> bool {
     let choice = reason_span(lower).map_or_else(
         || lower.to_string(),
         |(at, _, end)| format!("{}{}", &lower[..at], &lower[end..]),
     );
-    has_word(lower, &["rejected"])
-        || lower.contains("ruled out")
-        || has_word(&choice, &["not"])
+    has_word(&choice, &["rejected", "not"])
+        || choice.contains("ruled out")
         || choice.contains("instead of")
         || choice.contains("rather than")
 }

@@ -30,13 +30,14 @@ drifted. Each was scored with Parallax and decided by the owner.
   pass (chose or rejected for options; never, do not, must or always anywhere in a sentence for
   constraints), de-duplicated by text; the ledger (003) keeps the detector only (Parallax 82 vs 30).
 - Options are two kinds, chosen and rejected; a sentence is rejected when it says "rejected",
-  "ruled out", "instead of", "rather than" or "not <X>" about the choice (a "not" in the reason
-  does not count; analyze 2026-11-12). Each carries its reason when the
+  "ruled out", "instead of", "rather than" or "not" outside its reason (analyze 2026-11-12, which
+  replaced "not <X>" about the choice). Each carries its reason when the
   sentence states one (a "because" or "since" clause) and is shown under "Chosen" or "Rejected"
   (88 vs 54).
 - The budget keeps at least the newest item of every non-empty section, then gives the remaining
   room to newer items across sections, dropping the oldest first within each section, within the
-  400-token target (90 vs 40).
+  400-token target (90 vs 40). Superseded in part (analyze 2026-11-12, FR-011): a section's newest
+  item may pass the target, up to the 800-token cap.
 - Removing lines that an earlier Edit or Write in the session added counts as undoing that edit,
   whether or not replaced lines come back (68 vs 55).
 - The next task taken from a prompt is the first sentence of its first line, at most 160
@@ -69,14 +70,15 @@ test committed on its own.
 - The fixes branch from the 001 repair (PR #19) and rebase onto main after it merges (82 vs 58).
 - The real-summary fixture keeps its summary text, which comes from an invented session, as a
   named exception to constitution VIII; its paths and session id go through the scrub tool
-  (88 vs 45).
+  (88 vs 45). The exception itself moves into the constitution (amendment PR #20, below).
 - Merged 002 commits landed tests and code together, so history cannot show test-first for them;
   this is a known gap, and every fix from now on commits its failing test first (88 vs 55).
 - The budget keeps each non-empty section's newest item even past the 400-token target, up to the
   800-token cap; the newest items of each section are taken in brief order until the cap, so a
   section loses its item only when that item does not fit in the room left (FR-011; 88 vs 55).
 - An option is rejected only when "not" or "rather than" negates the option itself, not when "not"
-  appears elsewhere in the sentence (90 vs 12).
+  appears elsewhere in the sentence (90 vs 12). As built and decided later: these cues count
+  outside the option's reason (see the third analyze below).
 - Only a snapshot that reads but does not parse is renamed to `.corrupt`; any other read error is
   a visible fault, the file stays in place and the block is built from the trail as before
   (90 vs 15; trail use confirmed 88 vs 22).

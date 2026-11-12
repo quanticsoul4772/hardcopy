@@ -68,8 +68,8 @@ sentence is cut on a character boundary with a marker. Identical sentences keep 
 the snapshot kept. The snapshot now uses both, in sentence order: a sentence the detector takes
 keeps the detector's text (with "Proposed: " for hedged entries); any other sentence goes through
 this keyword pass, with `never`, `must` and `always` as whole words anywhere and `do not` as a
-phrase. Options are chosen or rejected: rejected when the sentence says `rejected` or `ruled out`,
-or says `instead of`, `rather than` or the word `not` outside its reason; the reason is the text
+phrase. Options are chosen or rejected: rejected when the sentence says `rejected`, `ruled out`,
+`instead of`, `rather than` or the word `not` outside its reason; the reason is the text
 after `because` or `since`, or a leading "Because …," / "Since …," clause up to its comma, read
 after any list marker is removed (analyze 2026-11-12).
 Sentences from one message keep their order; messages come newest first. The ledger (003) uses the

@@ -193,7 +193,7 @@ committed on its own before its fix.
 - [x] B023 Next task compared before the cap and without its list marker
 - [x] B024 Wording: FR-001, edge cases, pre-compact contract, data model, research R4 and R6, T006/B005 notes, code comments
 - [x] B025 PreCompact saves the snapshot and prints the block when its entry fails
-- [ ] B026 "rejected" and "ruled out" only outside the reason; spec reworded for "not"
+- [x] B026 "rejected" and "ruled out" only outside the reason; spec reworded for "not"
 - [ ] B027 A `Proposed: ` entry is matched by the next-task repeat check
 - [ ] B028 A checkbox's `[ ]` is not captured, and the checkbox task is matched by the repeat check
 - [ ] B029 A sentence over 300 characters is matched with the detector's capped text
