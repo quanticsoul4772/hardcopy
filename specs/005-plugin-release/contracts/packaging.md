@@ -41,5 +41,6 @@ hardcopy plugin. Keep one: run `hardcopy uninstall`, or disable the plugin."
 ## Scoop
 
 `bucket/hardcopy.json`: `version`, `description`, `homepage`, `license`, `architecture.64bit.url`,
-`architecture.64bit.hash`, `bin`, `notes` ("Run `hardcopy install` to add the hooks to Claude
-Code.").
+`architecture.64bit.hash`, `bin`, `notes` ("If you do not use the Hardcopy plugin for Claude Code,
+run `hardcopy install` to add the hooks. With the plugin, do not run it: the plugin already
+registers the hooks."; spec audit).

@@ -257,12 +257,28 @@ fn settings_and_exe() -> Result<(std::path::PathBuf, String), ExitCode> {
         );
         return Err(ExitCode::FAILURE);
     };
-    match std::env::current_exe().and_then(dunce::canonicalize) {
+    match std::env::current_exe().and_then(registered_exe) {
         Ok(p) => Ok((path, p.display().to_string())),
         Err(e) => {
             eprintln!("hardcopy: cannot find this binary's path ({e}); nothing was changed");
             Err(ExitCode::FAILURE)
         }
+    }
+}
+
+/// The path hooks should name. Run through Scoop's `apps\<app>\current` junction, the path is
+/// kept as run, so hooks survive `scoop update` and `scoop cleanup` (spec 005 audit); otherwise
+/// it is resolved.
+fn registered_exe(raw: std::path::PathBuf) -> std::io::Result<std::path::PathBuf> {
+    let through_current = raw.parent().is_some_and(|dir| {
+        dir.file_name()
+            .is_some_and(|n| n.eq_ignore_ascii_case("current"))
+            && std::fs::symlink_metadata(dir).is_ok_and(|m| m.file_type().is_symlink())
+    });
+    if through_current {
+        Ok(dunce::simplified(&raw).to_path_buf())
+    } else {
+        dunce::canonicalize(raw)
     }
 }
 

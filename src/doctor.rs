@@ -28,6 +28,8 @@ pub struct Inputs {
     pub policies: Vec<(String, Result<Option<String>, String>)>,
     /// This binary's path, as install writes it.
     pub exe: String,
+    /// Claude Code's record of installed plugins, `plugins\installed_plugins.json`.
+    pub installed_plugins: PathBuf,
     pub shells: Shells,
 }
 
@@ -91,7 +93,8 @@ pub fn check(inputs: &Inputs) -> Report {
             let text = text.unwrap_or_default();
             if let Some(v) = parse(&mut r, &user_shown, &text) {
                 layer_value(&mut r, &user_shown, &v, false);
-                hooks_block(&mut r, &user_shown, &text, &v, &inputs.exe);
+                let plugin = plugin_present(&mut r, &v, &inputs.installed_plugins);
+                hooks_block(&mut r, &user_shown, &text, plugin, &inputs.exe);
             }
         }
     }
@@ -181,9 +184,9 @@ fn layer(r: &mut Report, path: &Path, managed: bool) {
 /// Reports on Hardcopy's hooks in the user settings. With the hardcopy plugin enabled, the hooks
 /// come from the plugin, so a missing settings block is expected and a present one would run
 /// every hook twice (feature 005 research R4).
-fn hooks_block(r: &mut Report, shown: &str, text: &str, v: &Value, exe: &str) {
+fn hooks_block(r: &mut Report, shown: &str, text: &str, plugin: bool, exe: &str) {
     let block = matches!(settings::uninstall_text(text), Ok(Some(_)));
-    if plugin_enabled(v) {
+    if plugin {
         if block {
             r.add(
                 Level::Problem,
@@ -222,11 +225,43 @@ fn hooks_block(r: &mut Report, shown: &str, text: &str, v: &Value, exe: &str) {
     }
 }
 
-/// Whether `enabledPlugins` turns on a plugin named `hardcopy` from any marketplace.
-fn plugin_enabled(settings: &Value) -> bool {
-    settings["enabledPlugins"].as_object().is_some_and(|m| {
-        m.iter()
-            .any(|(k, on)| k.starts_with("hardcopy@") && *on == true)
+/// Whether a plugin named `hardcopy`, from any marketplace, is both turned on in
+/// `enabledPlugins` and recorded in Claude Code's installed plugins: a leftover entry for an
+/// uninstalled plugin does not count (spec 005 audit). An unreadable record is a problem.
+fn plugin_present(r: &mut Report, settings: &Value, installed: &Path) -> bool {
+    let enabled: Vec<&String> = settings["enabledPlugins"]
+        .as_object()
+        .map(|m| {
+            m.iter()
+                .filter(|(k, on)| k.starts_with("hardcopy@") && **on == true)
+                .map(|(k, _)| k)
+                .collect()
+        })
+        .unwrap_or_default();
+    if enabled.is_empty() {
+        return false;
+    }
+    let record = match read(installed) {
+        Ok(Some(t)) => serde_json::from_str::<Value>(&t).unwrap_or_else(|e| {
+            r.add(
+                Level::Problem,
+                format!("{} is not valid JSON ({e})", installed.display()),
+            );
+            Value::Null
+        }),
+        Ok(None) => Value::Null,
+        Err(e) => {
+            r.add(
+                Level::Problem,
+                format!("cannot read {} ({e})", installed.display()),
+            );
+            Value::Null
+        }
+    };
+    enabled.iter().any(|k| {
+        record["plugins"][k.as_str()]
+            .as_array()
+            .is_some_and(|a| !a.is_empty())
     })
 }
 
@@ -369,7 +404,14 @@ pub fn machine_inputs(user: PathBuf, exe: String) -> std::io::Result<Inputs> {
         .iter()
         .map(|(name, key)| ((*name).to_string(), reg_settings(key)))
         .collect();
+    // Claude Code keeps plugins beside the user settings, unless CLAUDE_CODE_PLUGIN_CACHE_DIR
+    // moves them.
+    let plugins_dir = std::env::var_os("CLAUDE_CODE_PLUGIN_CACHE_DIR").map_or_else(
+        || user.parent().unwrap_or(Path::new("")).join("plugins"),
+        PathBuf::from,
+    );
     Ok(Inputs {
+        installed_plugins: plugins_dir.join("installed_plugins.json"),
         user,
         project: project_dir(&std::env::current_dir()?),
         managed_dir: PathBuf::from(MANAGED_DIR),

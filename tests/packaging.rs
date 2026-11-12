@@ -76,6 +76,21 @@ fn plugin_metadata_names_and_disclaims() {
     }
 }
 
+/// The codes of `claude plugin validate`'s warnings: each warning line starts with "❯" and
+/// names its code in parentheses, as in "(ICON_MISSING)".
+fn warning_codes(text: &str) -> Vec<String> {
+    text.lines()
+        .filter(|l| l.trim_start().starts_with('❯'))
+        .filter_map(|l| {
+            l.split('(').skip(1).find_map(|rest| {
+                let code = rest.split(')').next()?;
+                (!code.is_empty() && code.chars().all(|c| c.is_ascii_uppercase() || c == '_'))
+                    .then(|| code.to_string())
+            })
+        })
+        .collect()
+}
+
 fn temp() -> PathBuf {
     let dir = std::env::temp_dir().join(format!("hardcopy-pkg-it-{}", std::process::id()));
     // Windows reuses process ids: start from an empty folder.
@@ -176,8 +191,29 @@ fn package_script_renders_the_zip_marketplace_and_scoop_manifest() {
                 text.contains("✔ Validation passed") && !text.contains("passed with warnings"),
                 "{text}"
             );
+            // Only the icon warning is allowed: FR-011 rules out images (SC-003, spec audit).
+            let others: Vec<String> = warning_codes(&text)
+                .into_iter()
+                .filter(|c| c != "ICON_MISSING")
+                .collect();
+            assert!(others.is_empty(), "unexpected warnings {others:?}: {text}");
         }
         Err(e) => eprintln!("claude not on PATH ({e}); plugin validation skipped"),
     }
     let _ = std::fs::remove_dir_all(&out);
+}
+
+#[test]
+fn warning_codes_lists_every_validator_warning_code() {
+    let text = "  ❯ .claude-plugin/plugin.json icon: No icon (ICON_MISSING). No icon found.\n  \
+                ❯ README.md: too short (README_SHORT).\n  ❯ The repository root was taken to be X.\n";
+    assert_eq!(warning_codes(text), ["ICON_MISSING", "README_SHORT"]);
+}
+
+#[test]
+fn the_scoop_note_says_install_only_without_the_plugin() {
+    let manifest = json(&root().join("packaging/scoop/hardcopy.json"));
+    let notes = manifest["notes"].as_str().expect("notes");
+    assert!(notes.contains("hardcopy install"), "{notes}");
+    assert!(notes.contains("plugin"), "{notes}");
 }

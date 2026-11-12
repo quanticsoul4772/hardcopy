@@ -42,6 +42,48 @@ fn run(args: &[&str], stdin: &[u8]) -> Output {
 
 const VALID: &[u8] = br#"{"session_id":"test-session","cwd":"C:\\work","hook_event_name":"UserPromptSubmit","prompt":"hello"}"#;
 
+/// Scoop runs apps\<app>\current\<exe>, where `current` is a junction to the version folder.
+/// Hooks must name the `current` path so they survive `scoop update` and `scoop cleanup`
+/// (spec 005 audit).
+#[test]
+fn install_through_a_scoop_current_junction_registers_the_current_path() {
+    let home = sandbox();
+    let app = home.join("scoop").join("apps").join("hardcopy");
+    let version = app.join("0.1.0");
+    std::fs::create_dir_all(&version).expect("version folder");
+    std::fs::copy(env!("CARGO_BIN_EXE_hardcopy"), version.join("hardcopy.exe")).expect("copy");
+    let current = app.join("current");
+    let mk = Command::new("cmd")
+        .args(["/c", "mklink", "/J"])
+        .arg(&current)
+        .arg(&version)
+        .output()
+        .expect("mklink");
+    assert!(mk.status.success(), "{mk:?}");
+    let out = Command::new(current.join("hardcopy.exe"))
+        .arg("install")
+        .env("USERPROFILE", &home)
+        .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+        .output()
+        .expect("run install");
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let settings =
+        std::fs::read_to_string(home.join(".claude").join("settings.json")).expect("settings");
+    let v: serde_json::Value = serde_json::from_str(&settings).expect("json");
+    let command = v["hooks"]["Stop"][0]["hooks"][0]["command"]
+        .as_str()
+        .expect("command");
+    assert!(
+        command.ends_with(r"\apps\hardcopy\current\hardcopy.exe"),
+        "{command}"
+    );
+    // Remove the junction itself, never what it points to.
+    let _ = Command::new("cmd")
+        .args(["/c", "rmdir"])
+        .arg(&current)
+        .output();
+}
+
 #[test]
 fn install_says_which_of_your_keys_it_drops_from_its_own_groups() {
     let home = sandbox();
@@ -852,6 +894,7 @@ mod doctor_and_uninstall {
             managed_dir: dir.join("managed"),
             policies: Vec::new(),
             exe,
+            installed_plugins: dir.join("installed_plugins.json"),
             shells: Shells {
                 git_bash: Some(PathBuf::from(r"C:\Program Files\Git\bin\bash.exe")),
                 powershell5: Some(PathBuf::from("powershell.exe")),
@@ -866,8 +909,24 @@ mod doctor_and_uninstall {
         assert!(!doctor::check(&inputs(&dir)).has_problems());
     }
 
-    /// Feature 005 T006: the user settings with `enabledPlugins` merged in.
+    /// Feature 005 T006: the user settings with `enabledPlugins` merged in; each listed plugin
+    /// is also recorded as installed, as Claude Code does.
     fn with_plugins(inputs: &Inputs, block: bool, plugins: serde_json::Value) {
+        with_enabled(inputs, block, plugins.clone());
+        let installed: serde_json::Map<String, serde_json::Value> = plugins
+            .as_object()
+            .expect("object")
+            .keys()
+            .map(|k| (k.clone(), serde_json::json!([{"scope": "user"}])))
+            .collect();
+        std::fs::write(
+            &inputs.installed_plugins,
+            serde_json::json!({"version": 2, "plugins": installed}).to_string(),
+        )
+        .expect("write");
+    }
+
+    fn with_enabled(inputs: &Inputs, block: bool, plugins: serde_json::Value) {
         let base = if block {
             std::fs::read_to_string(&inputs.user).expect("read")
         } else {
@@ -876,6 +935,18 @@ mod doctor_and_uninstall {
         let mut v: serde_json::Value = serde_json::from_str(&base).expect("json");
         v["enabledPlugins"] = plugins;
         std::fs::write(&inputs.user, v.to_string()).expect("write");
+    }
+
+    /// Spec 005 audit: a leftover `enabledPlugins` entry for a plugin that is not installed does
+    /// not count, so doctor still says to run install.
+    #[test]
+    fn an_enabled_but_uninstalled_plugin_does_not_count() {
+        let dir = sandbox();
+        let i = inputs(&dir);
+        with_enabled(&i, false, serde_json::json!({"hardcopy@hardcopy": true}));
+        let r = doctor::check(&i);
+        assert!(r.has_problems(), "{}", r.text());
+        assert!(r.text().contains("run hardcopy install"), "{}", r.text());
     }
 
     #[test]

@@ -6,7 +6,7 @@
 
 **Status**: Draft
 
-**Input**: User description: "Release and install for Hardcopy, per docs/v1-brief.md sections 7 (week 2), 8 and 9 and docs/spec-kit-plan.md feature 005. A Windows developer installs Hardcopy from a GitHub release or Scoop in under a minute, or adds it as a Claude Code plugin that carries the /now and /handoff commands; the release workflow builds the Windows binary plus four unsupported targets with SHA-256 checksums; the README states how to install, what Hardcopy reads, where it writes, its limits and its non-affiliation, and carries the paid waitlist."
+**Input**: Feature description written by Claude for /speckit-specify: "Release and install for Hardcopy, per docs/v1-brief.md sections 7 (week 2), 8 and 9 and docs/spec-kit-plan.md feature 005. A Windows developer installs Hardcopy from a GitHub release or Scoop in under a minute, or adds it as a Claude Code plugin that carries the /now and /handoff commands; the release workflow builds the Windows binary plus four unsupported targets with SHA-256 checksums; the README states how to install, what Hardcopy reads, where it writes, its limits and its non-affiliation, and carries the paid waitlist."
 
 ## Clarifications
 
@@ -21,6 +21,45 @@ Each answer was scored with Parallax first; the owner chose.
 - Q: How does a reader join the paid waitlist? → A: a GitHub issue form in the main repository ("Join the paid waitlist") asking which paid features matter; the GitHub handle is the contact. It goes live when the repository is made public. Parallax 88 vs 66 (pinned discussion) vs 24 (email address) vs 21 (external form).
 - Q: How are the no-Git-Bash cells verified? → A: in CI, on a disposable GitHub-hosted Windows runner with Git for Windows renamed away: the binary test suite plus one headless Claude Code session on Haiku, billed through an Anthropic API key the owner stores as a repository secret. It runs on release tags and on manual dispatch, not on every pull request. Parallax 82 vs 68 (binary tests only) vs 40 (manual at publish) vs 28 (rename Git locally).
 - Q (planning): where does plugin-mode data live? → A: always `%USERPROFILE%\.hardcopy`, for the plugin and the settings install alike, so every command finds the same data; the README row promising `${CLAUDE_PLUGIN_DATA}` is corrected. Claude Code does not pass `CLAUDE_PLUGIN_DATA` to commands run through the Bash tool and deletes that folder on uninstall. Parallax 78 vs 55 (plugin data plus a pointer file) vs 38 (plugin data, passed explicitly).
+
+### Spec audit 2026-11-12
+
+An audit of main against this spec found the items below. Each was scored with Parallax and
+decided by the owner.
+
+- Under Scoop, `hardcopy install` keeps the path it was run through when that path goes through
+  Scoop's `current` link, so hooks survive `scoop update` and `scoop cleanup`; the README notes it
+  (86 vs 64).
+- The release workflow's current gating is proven with a pre-release test tag after this repair
+  merges: the whole workflow runs to a draft release, files and hashes are checked, then the draft
+  and tag are deleted with the owner's approval (88 vs 30).
+- The `/hardcopy:now` and `/hardcopy:handoff` skills give a command that works in bash and in
+  PowerShell, and a live check runs both without Git Bash (93 vs 38).
+- Whether `claude plugin marketplace add` needs git is checked against Claude Code's
+  documentation; the CI cells run the README's real commands where possible, and the README says
+  the Scoop route needs git (88 vs 52).
+- The README's release-archive route adds the folder to the user PATH and says to open a new
+  terminal; the quickstart checks it (88 vs 60).
+- The handoff skill passes the phase as one literal, safely quoted argument; a live check uses a
+  phase containing quotes and `$(` (93 vs 66).
+- SC-003 allows the `ICON_MISSING` warning only, since FR-011 rules out images; the packaging test
+  fails on any other warning (88 vs 40).
+- The Scoop manifest's note says to run `hardcopy install` only when not using the plugin,
+  matching the README; a test checks the manifest text (88 vs 58).
+- Every GitHub Action is pinned to a full commit SHA and the Claude Code npm version is pinned;
+  the unpinned Scoop installer runs only in the read-only install-check job (92 vs 55).
+- The release gate runs `cargo test --locked`; doctor treats the plugin as present only when it
+  is installed, not merely listed in `enabledPlugins`; the release leak check also scans
+  README.md, specs and packaging (90 vs 62).
+- The README links THIRD_PARTY_NOTICES.md, docs/provenance.md and LICENSE, gives the waitlist an
+  absolute link, and notes Unblock-File and SmartScreen for the unsigned binary (96 vs 55).
+- Documents that drifted from the working code are corrected to match it: the quickstart's
+  package command, the contract's artifacts and doctor message, the research note on zipping,
+  the brief's `/hardcopy:setup` and `CLAUDE_PLUGIN_DATA` marked superseded by this spec, and
+  `certutil -hashfile` in place of `Get-FileHash`, which fails in some PowerShell 5.1 windows
+  (92 vs 24).
+- The Input line names the description as written by Claude for /speckit-specify (decided in the
+  feature 004 audit, 85 vs 55).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -125,7 +164,7 @@ A developer who has never seen Hardcopy reads the README and learns how to insta
 
 - **SC-001**: From a clean isolated profile, each install path (plugin, Scoop, archive) reaches a first recorded session in under one minute, measured under PowerShell 5.1 and 7.
 - **SC-002**: The release run on a test tag produces five archives whose SHA-256 values in the notes match the files, with zero manual steps between the tag push and the draft release.
-- **SC-003**: `claude plugin validate` passes on the generated plugin with no errors and no warnings.
+- **SC-003**: `claude plugin validate` passes on the generated plugin with no errors and no warnings other than `ICON_MISSING`, which FR-011's no-images rule makes unavoidable (spec audit).
 - **SC-004**: The verification matrix (3 install paths × 2 shells × Git Bash present or absent) passes in all 12 cells and is recorded.
 
 ## Assumptions

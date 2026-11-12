@@ -10,5 +10,5 @@
         }
     },
     "bin": "hardcopy.exe",
-    "notes": "Run `hardcopy install` to add the hooks to Claude Code."
+    "notes": "If you do not use the Hardcopy plugin for Claude Code, run `hardcopy install` to add the hooks. With the plugin, do not run it: the plugin already registers the hooks."
 }
