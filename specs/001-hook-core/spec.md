@@ -213,15 +213,15 @@ Parallax and decided by the owner.
 
 - Install refuses, with a message, a settings file with duplicate keys, invalid UTF-8, a
   non-object root, a non-object `hooks` value or a non-array event value.
-- When any Hardcopy group for an event is not current, all of Hardcopy's groups are removed and
-  added again at the end of that event's array; other hooks keep their order.
+- When any of Hardcopy's groups is not current, install removes all of Hardcopy's groups, on every
+  event, and adds all seven again, each at the end of its event's array; other hooks keep their
+  order.
 - A binary named `hardcopy` or `hardcopy.exe` (any case) in any folder counts as Hardcopy's
   command.
 - A path that does not exist keeps a trailing backslash after normalization.
 - `stop_hook_active` given as a string is compared to `true` ignoring case; `null` means false.
 - A trail entry over 10 MiB is refused as a fault; an error-log entry larger than the cap is still
   written alone.
-- Lock waits use the shared 2-second deadline above.
 - Doctor skips the project settings file when it is the user file; a missing Windows PowerShell
   5.1 is reported as information.
 - A hook fault with `USERPROFILE` unset shows the message without "Details in" and logs nothing.
@@ -232,7 +232,8 @@ Parallax and decided by the owner.
 - Purge deletes trail files even while a hook holds the lock, deletes 002's snapshots, and with
   `--all` also deletes leftover `*.tmp` files in the snapshot folder.
 - The truncation marker is `[hardcopy: N bytes removed]` on its own line, the head keeps half the
-  room, and N counts bytes before redaction.
+  room, and N counts bytes of the original text not shown: the cut in the redacted text maps back
+  through redaction, a marker cut through counting its whole secret as not shown.
 - Fingerprints trim all Unicode trailing whitespace and split lines on `\n` and `\r\n`.
 - `tool` records nothing for tools other than Edit and Write.
 - Release builds unwind on panic (C3).
@@ -241,6 +242,29 @@ Parallax and decided by the owner.
   (Parallax 88 vs 55).
 - The Input line names the description as written by Claude for /speckit-specify (decided in the
   feature 004 audit, Parallax 85 vs 55).
+
+### After /speckit-analyze 2026-11-12
+
+Each item was scored with Parallax and decided by the owner.
+
+- `source` and `trigger` are redacted and kept only when they are a documented value (`startup`,
+  `resume`, `clear`, `compact`, `fork`; `manual`, `auto`); anything else is stored as `other`
+  (FR-005; 91 vs 74).
+- `show` and `purge --dir` match a folder by `cwd_key`, the hash of the real normalized path, so a
+  folder stored redacted is found (FR-011, FR-012; 93 vs 34).
+- Paths keep the code's order: separators become backslashes, each component is redacted, then the
+  path is lowercased; a path with a redacted component is not canonicalized (FR-005; 82 vs 30).
+- The truncation marker's N counts original bytes not shown; the redactor maps positions back
+  through both passes (Decided behaviors; 72 vs 68, after the cost was known).
+- Uninstall refuses when Hardcopy's command sits in a mixed group: it names the event, changes
+  nothing and exits 1 (FR-002; 88 vs 58).
+- Doctor's problems-found exit also covers duplicate keys, a non-object root or `hooks`, a
+  non-array event, a non-UTF-8 file, an unreadable drop-in folder and an unreadable policy value
+  (FR-013; 82 vs 30).
+- `show` with an unreadable current folder prints `hardcopy: cannot read the current folder
+  (<error>)` and exits 1 (90 vs 22).
+- Test first is checkable: each failing test is committed on its own before its fix, the message
+  naming the test and its failure (88 vs 45).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -414,7 +438,9 @@ run uninstall and compare the settings file to its pre-install state.
   install and the `hardcopy doctor` command print which file they used.
 - **FR-002**: The uninstall command MUST remove exactly Hardcopy's block and nothing else. It
   MUST NOT delete recorded data, and MUST print the settings file it edited or checked, where the
-  recorded data is, and the purge command that deletes it.
+  recorded data is, and the purge command that deletes it. When Hardcopy's command sits in a group
+  that also holds other commands, uninstall MUST NOT edit the file: it names the event and group,
+  says the hook there would still run, and exits 1 (analyze 2026-11-12).
 - **FR-002a**: Install, uninstall and the `hardcopy doctor` command's fix flag MUST write the settings file
   atomically: the new content goes to a temporary file in the same folder, which is then renamed
   over the settings file. Each MUST record the file's content hash when reading it and re-read it
@@ -445,9 +471,12 @@ run uninstall and compare the settings file to its pre-install state.
   Engram's documented set, and is repeated in the README. Redaction scans free-text and path
   fields (prompt, final message and compaction summary text, file paths, `cwd`, and the error
   log's detail); generated fields (`cwd_key`, fingerprints, session id, times, counts) are never
-  scanned. Token characters for the entropy check in free text are letters, digits, `+`, `/`,
-  `=`, `_` and `-`. Paths are normalized first and each component is redacted on its own; path
-  separators are never part of a token (Clarifications, spec audit).
+  scanned. `source` and `trigger` are redacted and kept only when they are a documented value,
+  otherwise stored as `other`. Token characters for the entropy check in free text are letters,
+  digits, `+`, `/`, `=`, `_` and `-`. In a path, separators become backslashes, each component is
+  redacted on its own, and then the path is lowercased; a path with a redacted component is not
+  canonicalized, since that would need the real path; path separators are never part of a token
+  (Clarifications, spec audit, analyze 2026-11-12).
 - **FR-006**: Every Hardcopy invocation MUST end in a non-blocking success outcome, including on
   malformed input, on Hardcopy's own faults and on a panic, which is caught and handled as a
   fault; it MUST NOT block a tool call, prompt or compaction.
@@ -491,7 +520,8 @@ run uninstall and compare the settings file to its pre-install state.
   finishing", log it with kind `cut_off` and that session's id, count it in the gap entry under
   `cut_off` (not `faults`), and remove the marker. An invocation scans only its own session's
   markers. A gap caused by a cut-off starts at the stale marker's modification time.
-- **FR-011**: A session belongs to the normalized working directory of its first trail entry.
+- **FR-011**: A session belongs to the normalized working directory of its first trail entry,
+  matched by that entry's `cwd_key` so a directory stored redacted is still found.
   With no arguments, the show command MUST list the current working directory's sessions with
   id, start time and entry count. Given a session id, it MUST read the rotated files oldest first
   and then the active file, and print one line per entry: local time, event, and a summary. The
@@ -503,7 +533,7 @@ run uninstall and compare the settings file to its pre-install state.
 - **FR-012**: The purge command MUST require an explicit scope (one session, one working
   directory, or all), MUST delete exactly the data in that scope, and MUST delete nothing when no
   scope is given. A directory scope matches sessions whose first entry's normalized directory is
-  exactly that directory, not its subdirectories. For each session in scope, purge deletes the active and rotated trail files,
+  exactly that directory, not its subdirectories, compared by `cwd_key`. For each session in scope, purge deletes the active and rotated trail files,
   the lock file only when no process holds it, and in-progress markers older than 30 seconds.
   `--all` also deletes the error log and everything else Hardcopy wrote under `~/.hardcopy`, and
   says that repository ledgers are not touched. A session scope with an unknown id exits 1.
@@ -520,9 +550,11 @@ run uninstall and compare the settings file to its pre-install state.
   `.claude` folder by searching from the current folder upward to the git root, or the drive root
   outside a repository (Clarifications, spec audit); it says that server-managed settings cannot be read locally and points to
   `/status`. It exits with the problems-found code only for conditions that stop or degrade
-  Hardcopy's hooks: block missing or not current, hooks disabled, managed-only hooks, mixed groups,
-  an unreadable settings file, or a settings file that is not valid JSON (named with the parse
-  position). For Claude Code's own view it points to the `/hooks` menu, which lists every
+  Hardcopy's hooks or that it could not check: block missing or not current, hooks disabled,
+  managed-only hooks, mixed groups, an unreadable settings file, a settings file that is not valid
+  JSON (named with the parse position), a duplicate key, a non-object root or `hooks` value, a
+  non-array event value, a file that is not UTF-8, an unreadable drop-in folder, or an unreadable
+  policy value (analyze 2026-11-12). For Claude Code's own view it points to the `/hooks` menu, which lists every
   configured hook with its source, and to `claude --debug` for hook run logs. A missing Git Bash or PowerShell 7 is reported as information.
 - **FR-014**: Hardcopy MUST write only to the locations listed in the README's "What it writes"
   section.

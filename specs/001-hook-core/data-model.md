@@ -43,12 +43,12 @@ One JSON object per line, UTF-8, written in a single write call under the lock.
 | `event` | string | always | `session_start`, `prompt`, `tool`, `stop`, `pre_compact`, `post_compact`, `gap` (PreToolUse records nothing in 001; on main, feature 004 adds `guard` entries with a `warning` field, and feature 002 adds `dropped` to `post_compact` entries; see those features' data models) |
 | `session` | string | always | Claude Code `session_id` |
 | `cwd` | string | always | Normalized working directory |
-| `cwd_key` | string | always | First 16 bytes of SHA-256 of `cwd`, hex |
-| `source` | string | `session_start` | `startup`, `resume`, `clear`, `compact` or `fork` |
+| `cwd_key` | string | always | First 16 bytes of SHA-256 of the unredacted normalized working directory, hex; `show` and `purge --dir` match on it, so a `cwd` stored redacted still matches |
+| `source` | string | `session_start` | `startup`, `resume`, `clear`, `compact` or `fork`; any other value is stored as `other` |
 | `prompt` | object | `prompt` | `text` (redacted), `truncated` (bool), `bytes` (original size) |
 | `edit` | object | `tool` | `tool` (`Edit` or `Write`), `path` (normalized), `removed` and `added` (arrays of line fingerprints) |
 | `message` | object | `stop` | `text` (redacted final assistant message), `truncated` (bool), `bytes` |
-| `trigger` | string | `pre_compact`, `post_compact` | `manual` or `auto` |
+| `trigger` | string | `pre_compact`, `post_compact` | `manual` or `auto`; any other value is stored as `other` |
 | `summary` | object | `post_compact` | `text` (redacted compaction summary), `truncated`, `bytes` |
 | `gap` | object | `gap` | `since` and `until` (RFC 3339 times bounding the missed span), `faults` (count from the error log), `cut_off` (count of stale in-progress markers) |
 | `redactions` | integer | always | Count of redactions applied to this entry |
