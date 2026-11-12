@@ -253,4 +253,11 @@ Each item records an owner decision from the audit (spec Clarifications, "Spec a
 - [x] A013 Unit test for the unknown-subcommand console branch (T019's claim)
 - [x] A014 Stale documents: hook-io contract points to 002 and 004; FR-003, Assumptions,
   quickstart (docs leak check, run outside the repo) and data-model updated
-- [ ] A015 Full gate and the live quickstart on main's build, then the PR
+- [x] A015 Full gate (fmt, clippy all + pedantic + nursery, 16 test suites, `cargo deny`, fixture
+  and docs leak checks, release build) and the live quickstart on this branch's build in an
+  isolated profile with real headless Haiku sessions (Claude Code 2.1.322, 2026-11-12): install,
+  record, redaction, faults never block, purge, doctor, uninstall with `fc /b` identical, latency
+  in PowerShell 5.1 and 7, and repair checks (forward-slash path readable and purgeable, JSON and
+  YAML password values redacted and code kept, `purge --all` deletes the error log, unknown id
+  exits 1, byte-order-mark settings round trip, doctor from a repo subfolder, `show --json`
+  skipped count, no gap after a corrupt snapshot) all pass
