@@ -293,7 +293,7 @@ fn hhmm(ts: &str) -> String {
         .map_or_else(|| ts.to_string(), |t| t.chars().skip(11).take(5).collect())
 }
 
-/// Longest next task taken from a prompt, in characters (spec FR-006, audit decision).
+/// Longest next task, in characters (spec FR-006, audit and analyze decisions).
 const MAX_NEXT: usize = 160;
 
 /// The text after an unchecked Markdown checkbox: `- [ ]`, `* [ ]`, `+ [ ]` or `1. [ ]`.
@@ -318,20 +318,29 @@ fn next_task(reply: Option<&(String, String)>, prompt: Option<&(String, String)>
     if let Some((text, ts)) = reply {
         let open = text.lines().rev().find_map(open_checkbox);
         if let Some(task) = open.filter(|t| !t.is_empty()) {
-            return Some(Item::new(Kind::Next, cap(task), Source::Reply, ts));
+            return Some(Item::new(Kind::Next, cap_next(task), Source::Reply, ts));
         }
     }
     let (text, ts) = prompt?;
     let first = text.lines().map(str::trim).find(|l| !l.is_empty())?;
     let sentence = sentences(first).into_iter().next()?;
-    let task = if sentence.chars().count() > MAX_NEXT {
-        let mut s: String = sentence.chars().take(MAX_NEXT - 1).collect();
-        s.push('…');
-        s
-    } else {
-        sentence
-    };
-    Some(Item::new(Kind::Next, task, Source::Prompt, ts))
+    Some(Item::new(
+        Kind::Next,
+        cap_next(&sentence),
+        Source::Prompt,
+        ts,
+    ))
+}
+
+/// At most [`MAX_NEXT`] characters, cut on a character boundary with a marker; every next task,
+/// from a prompt or a reply checkbox (analyze decision).
+fn cap_next(task: &str) -> String {
+    if task.chars().count() <= MAX_NEXT {
+        return task.to_string();
+    }
+    let mut s: String = task.chars().take(MAX_NEXT - 1).collect();
+    s.push('…');
+    s
 }
 
 /// Whether a whole word of `words` (lowercase) appears in `lower`.
