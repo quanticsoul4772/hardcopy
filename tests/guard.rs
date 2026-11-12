@@ -518,6 +518,41 @@ fn files_whose_paths_redact_alike_are_still_different_files() {
 }
 
 #[test]
+fn a_file_deleted_then_recreated_keeps_its_key() {
+    // `sub\..` resolves away only while the file exists, as a junction would.
+    let home = temp();
+    let folder = home.join(format!("AKIA{}", "IOSFODNN7EXAMPLE"));
+    std::fs::create_dir_all(folder.join("sub")).expect("dir");
+    let real = folder.join("q.py");
+    std::fs::write(&real, "def send(msg):\n    return push(msg, 0)\n").expect("write");
+    let file = format!(r"{}\sub\..\q.py", folder.display());
+    run(
+        &home,
+        "tool",
+        &edit(
+            "tool-edit",
+            SESSION,
+            &file,
+            "def send(msg):\n    retries = 3\n    return push(msg, retries)",
+            "def send(msg):\n    return push(msg, 0)",
+        ),
+    );
+    end_turn(&home);
+    std::fs::remove_file(&real).expect("delete");
+    let out = run(
+        &home,
+        "guard",
+        &write(
+            "guard-write",
+            SESSION,
+            &file,
+            "def send(msg):\n    retries = 3\n",
+        ),
+    );
+    assert!(context(&out).contains("retries = 3"));
+}
+
+#[test]
 fn nothing_to_warn_prints_and_writes_nothing() {
     let home = temp();
     remove_retries(&home);
