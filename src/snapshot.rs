@@ -138,7 +138,13 @@ pub fn read(dir: &Path, cwd_key: &str) -> Result<Option<Snapshot>, ReadError> {
         }
     };
     let snap: Snapshot = serde_json::from_slice(&bytes).map_err(|e| {
-        ReadError::Corrupt(format!("{} is not a valid snapshot ({e})", p.display()))
+        // Only the position: serde_json's message can quote the snapshot's text (analyze decision).
+        ReadError::Corrupt(format!(
+            "{} is not a valid snapshot (line {}, column {})",
+            p.display(),
+            e.line(),
+            e.column()
+        ))
     })?;
     if snap.v != VERSION {
         return Err(ReadError::Corrupt(format!(
