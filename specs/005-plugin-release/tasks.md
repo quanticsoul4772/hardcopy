@@ -109,7 +109,9 @@ Decisions are recorded in spec.md Clarifications, "Spec audit 2026-11-12". Code 
 - [x] T038 [US3] `install-check.ps1` sets `ANTHROPIC_API_KEY` only around the Claude Code session; the workflow passes the key as `HC_SESSION_ANTHROPIC_API_KEY`, so `scoop` never runs with it
 - [x] T040 [US4] Both plugin description fields start with "Hardcopy for Claude Code:" (test first in `plugin_metadata_names_and_disclaims`); `-V`, the WSL-launcher skip (FR-004b) and the no-Git CI skip recorded; that step runs `--locked`; contracts aligned
 - [ ] T039 Rerun the four owner-machine cells (plugin and archive, PowerShell 5.1 and 7, Git Bash present) in isolated profiles under `D:\hc-verify`, running the binary by full path instead of changing the user PATH; together with T029 (billed; approved)
-- [ ] T029 Live check: `/hardcopy:now` and `/hardcopy:handoff` (phase with quotes and `$(`) with and without Git Bash (billed; ask the owner)
+- [ ] T029 Live check on the owner's machine with Git Bash present: `/hardcopy:now` and `/hardcopy:handoff` (phase with quotes, `$(` and a leading `/`) (billed; approved)
+- [x] T041 [US1] `install-check.ps1`'s plugin cell runs `/hardcopy:now` and `/hardcopy:handoff` and checks the phase reaches NOW.md exactly, so the CI no-Git cells check the skills under PowerShell
+- [ ] T042 Run the release workflow's install-matrix by manual dispatch on this branch before the PR merges, so the no-Git cells check the skills (billed; approved)
 - [ ] T030 After merge: pre-release test tag through the whole workflow to a draft release, then delete the draft and tag (billed; ask the owner)
 
 ---
@@ -119,7 +121,7 @@ Decisions are recorded in spec.md Clarifications, "Spec audit 2026-11-12". Code 
 - T004 before T009 (the package reports the version); T007 and T009 before T010, T011 and T012.
 - T012 before T013 and T014; T014 before T015.
 - T020 and T021 last.
-- Phase 8: code tasks (T022 to T027, T031 to T034, T037, T038) before T028, T035 and T036; T029 and T039 after the gate passes; T030 after the PR merges.
+- Phase 8: code tasks (T022 to T027, T031 to T034, T037, T038) before T028, T035 and T036; T029, T039 and T042 after the gate passes and before the PR merges; T030 after the PR merges.
 
 ## Implementation Strategy
 

@@ -38,9 +38,11 @@ The handoff prompt goes through stdin: Windows PowerShell 5.1 would drop its dou
 argument to `claude`. Expected: `/hardcopy:now` prints NOW.md; after the handoff, NOW.md's phase
 reads exactly `it's "done" $(whoami) /api`, with nothing expanded, run or rewritten.
 
-Run the same two commands again with Git for Windows hidden (rename `C:\Program Files\Git` away
-for the run, then back), so Claude Code uses PowerShell; the results must be the same (spec
-audit).
+Without Git Bash, Claude Code runs the skills through its PowerShell tool. That half runs in CI,
+not here (renaming `C:\Program Files\Git` would break a running Claude Code session): the
+plugin cell of `scripts/install-check.ps1` runs both commands and checks the phase, and the
+release workflow's install-matrix job runs it with Git renamed away (manual dispatch on the
+branch before merging; spec audit).
 
 ## Scoop and archive install (User Story 3)
 

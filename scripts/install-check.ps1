@@ -75,10 +75,24 @@ if ($exe) {
 }
 
 Set-Location "$root\work"
+# A .git folder is all Hardcopy needs to find the repository; git itself may be hidden.
+New-Item -ItemType Directory -Force "$root\work\.git\info" | Out-Null
+# The handoff phase holds quotes, $( and a leading /, which must reach NOW.md unchanged.
+$phase = '/api it''s "done" $(whoami)'
 if ($sessionKey) { $env:ANTHROPIC_API_KEY = $sessionKey }
 try {
     claude -p "Never add new dependencies. Reply ok." --model haiku
     if ($LASTEXITCODE -ne 0) { throw 'claude session failed' }
+    if ($Path -eq 'plugin') {
+        # The skills run through Claude Code's Bash tool, or its PowerShell tool without Git Bash.
+        $now = claude -p "/hardcopy:now" --model haiku --allowedTools 'Bash,PowerShell' | Out-String
+        if ($LASTEXITCODE -ne 0 -or $now -notmatch 'NOW') { throw "/hardcopy:now failed: $now" }
+        # Through stdin: Windows PowerShell 5.1 would drop the phase's double quotes as an argument.
+        "/hardcopy:handoff $phase" | claude -p --model haiku --allowedTools 'Bash,PowerShell' | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw '/hardcopy:handoff failed' }
+        $nowFile = Get-Content -Raw "$root\work\.hardcopy\NOW.md"
+        if (-not $nowFile.Contains($phase)) { throw "the handoff phase did not reach NOW.md exactly: $nowFile" }
+    }
 } finally {
     Remove-Item Env:ANTHROPIC_API_KEY -ErrorAction SilentlyContinue
 }

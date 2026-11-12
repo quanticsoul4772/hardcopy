@@ -108,6 +108,11 @@ decided by the owner.
   with `--locked`; recorded in FR-010 (92 vs 28).
 - Both plugin description fields start with "Hardcopy for Claude Code:", with a packaging test
   (88 vs 40).
+- The skills are checked without Git Bash in CI, not on the owner's machine: renaming
+  `C:\Program Files\Git` there would fail or break the running session. The plugin cell of
+  `install-check.ps1` runs `/hardcopy:now` and `/hardcopy:handoff` (phase with quotes, `$(` and a
+  leading `/`), and the install-matrix job runs on the branch by manual dispatch before the PR
+  merges; the Git Bash-present half runs on the owner's machine (88 vs 22).
 - Process record: the tests for the `CLAUDE_CODE_PLUGIN_CACHE_DIR` lookup, the non-Unicode phase,
   the skill's `MSYS2_ENV_CONV_EXCL` and the skills' shell forms were written after their code,
   and those behaviors were built before the owner decided them. Each test was then shown to
