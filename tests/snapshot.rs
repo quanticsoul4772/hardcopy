@@ -344,6 +344,25 @@ fn a_marker_fault_is_shown_even_when_the_payload_also_fails() {
 }
 
 #[test]
+fn an_unreadable_trail_file_stops_the_snapshot_write_with_a_fault() {
+    let home = sandbox();
+    worked(&home, "s1");
+    pre_compact(&home, "s1");
+    let before = std::fs::read_to_string(snapshot_path(&home)).expect("snapshot");
+    let rotated = home.join(".hardcopy").join("trail").join("s1.1.jsonl");
+    std::fs::write(&rotated, "{\"event\":\"prompt\"}\n").expect("rotated");
+    icacls(&rotated, &["/deny", "USER:(R)"]);
+    let text = stdout(&pre_compact(&home, "s1"));
+    icacls(&rotated, &["/remove:d", "USER"]);
+    assert!(text.contains("trail not readable"), "{text}");
+    assert_eq!(
+        std::fs::read_to_string(snapshot_path(&home)).expect("snapshot"),
+        before,
+        "snapshot left as it was"
+    );
+}
+
+#[test]
 fn one_lost_pre_compact_counts_once_in_the_error_log() {
     let home = sandbox();
     worked(&home, "s1");
