@@ -59,6 +59,39 @@ drifted. Each was scored with Parallax and decided by the owner.
   also count as unchecked checkboxes, and sentences from one prompt keep their order in the
   prompt (90 vs 62).
 
+### After /speckit-analyze 2026-11-12
+
+Each item was scored with Parallax and decided by the owner. Code changes start with a failing
+test committed on its own.
+
+- The fixes branch from the 001 repair (PR #19) and rebase onto main after it merges (82 vs 58).
+- The real-summary fixture keeps its summary text, which comes from an invented session, as a
+  named exception to constitution VIII; its paths and session id go through the scrub tool
+  (88 vs 45).
+- Merged 002 commits landed tests and code together, so history cannot show test-first for them;
+  this is a known gap, and every fix from now on commits its failing test first (88 vs 55).
+- The budget keeps each non-empty section's newest item even past the 400-token target, up to the
+  800-token cap; past the cap items are cut, never whole sections first (FR-011; 88 vs 55).
+- An option is rejected only when "not" or "rather than" negates the option itself, not when "not"
+  appears elsewhere in the sentence (90 vs 12).
+- Only a snapshot that reads but does not parse is renamed to `.corrupt`; any other read error is
+  a visible fault, the file stays in place and nothing is injected that time (90 vs 15).
+- The snapshot stores every item within its file cap; the budget applies when each variant is
+  rendered, so the compact block can show constraints the full block left out (SC-001; 88 vs 55).
+- `purge --dir` removes the folder's snapshot with its `.corrupt` and `.tmp` files; `purge
+  --session` removes them when that session wrote the folder's snapshot (FR-016; 82 vs 58).
+- PreCompact sets a corrupt snapshot aside as `.corrupt` with a visible fault before writing; every
+  next task, from a prompt or a reply checkbox, is capped at 160 characters; a file counts as kept
+  only on a boundary-checked match, as exact values do (88 vs 80).
+- FR-002 is reworded to the R7 rule: no recorded payload names a parent session, so a fork uses
+  the `/clear` rule, with its documented limit (85 vs 35).
+- A snapshot fault after the entry is recorded says `hardcopy: could not save the snapshot during
+  pre_compact (<error>)`, added to the 001 contract (88 vs 47).
+- The remaining drift is fixed in this PR: FR-001 carries the empty-state exception, the
+  `Proposed: ` prefix and the reason shown inside the kept sentence are recorded, wording
+  ambiguities and stale tasks, contract, data model and plan are aligned, and an SC-001 test
+  checks five constraints with exact values (92 vs 52).
+
 #### Decided behaviors
 
 - A slash-command prompt (first word starts with one `/`) is not taken as the next task.

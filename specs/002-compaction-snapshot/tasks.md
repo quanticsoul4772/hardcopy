@@ -162,4 +162,23 @@ change started with a failing test or changed a test that encoded the replaced r
 - [x] A010 Dropped-item test on a real compaction summary (new fixture, invented content only)
 - [x] A011 Latency: clear and fork cases (T024); README table remeasured with conditions
 - [x] A012 Full gate and the live quickstart on this branch's build (real headless Haiku sessions, Claude Code 2.1.322): install, manual compaction with the plain serde option kept, `/clear` and resume, dropped items, and every repair check pass; the live check found two more issues (failed compaction losing another session's snapshot, list markers in captured text), fixed test first
-- [ ] A013 Fault message for faults that did not stop the entry ("hit a problem during"), after the 001 repair (PR #12) merges
+- [x] A013 Superseded by B010 (wording decided after /speckit-analyze 2026-11-12)
+
+## After /speckit-analyze 2026-11-12
+
+Decisions are in spec.md Clarifications, "After /speckit-analyze 2026-11-12". Each failing test is
+committed on its own before its fix.
+
+- [ ] B001 Scrub the real-summary fixture's paths and session id; record its named exception
+- [ ] B002 Budget keeps each section's newest item past the target, up to the 800-token cap
+- [ ] B003 Rejected only when "not" or "rather than" negates the option
+- [ ] B004 Only an unparsable snapshot is renamed `.corrupt`; other read errors are faults
+- [ ] B005 Snapshot stores every item within its cap; budget at render time
+- [ ] B006 `purge --dir` and `purge --session` remove `.corrupt` and `.tmp` snapshot files
+- [ ] B007 PreCompact sets a corrupt snapshot aside with a fault before writing
+- [ ] B008 Every next task capped at 160 characters
+- [ ] B009 A file is kept only on a boundary-checked match
+- [ ] B010 Snapshot fault wording "could not save the snapshot during pre_compact", in the 001 contract
+- [ ] B011 SC-001 test: five constraints with exact values survive compaction
+- [ ] B012 Docs: FR-001, FR-002, FR-010/SC-003 framing lines, edge case wording, superseded audit item, `Proposed: `, reason, T003, T013, T018, contract, data model, plan
+- [ ] B013 Full gate, independent review, `/speckit-analyze`, live check in `D:\Projects\kurodyne\hc-live`
