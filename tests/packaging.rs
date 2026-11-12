@@ -210,6 +210,26 @@ fn warning_codes_lists_every_validator_warning_code() {
     assert_eq!(warning_codes(text), ["ICON_MISSING", "README_SHORT"]);
 }
 
+/// Spec 005 audit: each skill's command works in bash and PowerShell (the call operator `&`
+/// before the quoted path), and the handoff phase goes in single quotes, never double quotes.
+#[test]
+fn the_skills_give_bash_and_powershell_forms_and_quote_the_phase_safely() {
+    for skill in ["now", "handoff"] {
+        let text =
+            std::fs::read_to_string(root().join(PLUGIN).join(format!("skills/{skill}/SKILL.md")))
+                .expect("skill");
+        let path = "\"${CLAUDE_PLUGIN_ROOT}/scripts/hardcopy.exe\"";
+        assert!(text.contains("Bash"), "{skill}: {text}");
+        assert!(text.contains("PowerShell"), "{skill}: {text}");
+        assert!(text.contains(&format!("& {path} {skill}")), "{skill}: {text}");
+    }
+    let handoff =
+        std::fs::read_to_string(root().join(PLUGIN).join("skills/handoff/SKILL.md")).expect("skill");
+    assert!(!handoff.contains("\"$ARGUMENTS\""), "{handoff}");
+    assert!(handoff.contains("handoff '<phase>'"), "{handoff}");
+    assert!(handoff.contains("'\\''") && handoff.contains("`''`"), "{handoff}");
+}
+
 #[test]
 fn the_scoop_note_says_install_only_without_the_plugin() {
     let manifest = json(&root().join("packaging/scoop/hardcopy.json"));
