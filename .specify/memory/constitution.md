@@ -1,13 +1,16 @@
 <!--
 Sync Impact Report
-- Version: 1.0.1 → 1.1.0 (MINOR: the per-commit gate gains an exception for failing-test commits)
-- Modified sections: Quality Gates (failing-test commit exception; merge gate unchanged)
+- Version: 1.1.0 → 1.2.0 (MINOR: Principle VIII gains a named exception for invented-content
+  fixtures)
+- Modified sections: VIII. Tests on Real Payloads (fixture text exception; paths, ids and secrets
+  still scrubbed)
 - Added sections: none
 - Removed sections: none
 - Templates: .specify/templates/plan-template.md, spec-template.md, tasks-template.md checked;
-  none restates the per-commit gate, no change needed
-- Follow-up: none. Decided by the owner in specs/001-hook-core/spec.md Clarifications
-  ("After /speckit-analyze 2026-11-12": 83 vs 58; wording 88 vs 55 vs 24)
+  none restates the scrubbing rule, no change needed
+- Follow-up: none. Decided by the owner in specs/002-compaction-snapshot/spec.md Clarifications
+  ("After /speckit-analyze 2026-11-12": fixture text kept 88 vs 45; amendment 64 vs 38)
+- Previous: 1.0.1 → 1.1.0 added the failing-test commit exception to Quality Gates
 -->
 # Hardcopy Constitution
 
@@ -101,6 +104,11 @@ those values come from local configuration or a CI secret and MUST NOT be commit
 decision detector's labeled prompts MUST stay local and untracked; only its precision and recall
 are published. Every bug fix and every behavior change MUST start with a failing test.
 
+One exception applies to scrubbing. A fixture recorded from a session whose content was invented
+for the test MAY keep its user and assistant text when a test needs the real wording, if the
+feature's spec names the fixture and the reason. Its paths, session ids and secrets MUST still be
+scrubbed, and the leak check still applies.
+
 **Rationale**: real payloads carry the quirks that break hook tools, and they also carry private
 data that a public repo must never hold.
 
@@ -185,4 +193,4 @@ updates the Sync Impact Report and bumps the version:
 Compliance is checked in every plan's Constitution Check and by `/speckit-analyze`. Complexity
 that breaks Principle X MUST be justified in the plan's Complexity Tracking table or rejected.
 
-**Version**: 1.1.0 | **Ratified**: 2026-11-10 | **Last Amended**: 2026-11-12
+**Version**: 1.2.0 | **Ratified**: 2026-11-10 | **Last Amended**: 2026-11-12
