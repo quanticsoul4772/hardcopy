@@ -889,6 +889,16 @@ mod tests {
     }
 
     #[test]
+    fn a_marked_or_long_constraint_is_never_repeated_as_the_next_task() {
+        let long = format!("The timeout must be 5 seconds {}.", "x".repeat(200));
+        for text in ["- Never add new dependencies.", long.as_str()] {
+            let items = from_entries(&[prompt("t1", text)]);
+            assert_eq!(of(&items, Kind::Constraint).len(), 1, "{items:?}");
+            assert!(of(&items, Kind::Next).is_empty(), "{items:?}");
+        }
+    }
+
+    #[test]
     fn a_next_task_from_a_reply_checkbox_is_capped_at_160_characters() {
         let long = "w".repeat(250);
         let items = from_entries(&[prompt("t1", "Go"), reply("t2", &format!("- [ ] {long}"))]);
