@@ -792,6 +792,18 @@ mod tests {
     }
 
     #[test]
+    fn cues_in_any_reason_clause_do_not_reject_the_option() {
+        let items = from_entries(&[prompt(
+            "t1",
+            "We chose axum because it composes rather than inherits. \
+             Because warp does not scale, we chose axum. \
+             Since redis is used instead of memcached elsewhere, we chose redis.",
+        )]);
+        assert!(texts(&items, Kind::Rejected).is_empty(), "{items:?}");
+        assert_eq!(texts(&items, Kind::Chosen).len(), 3, "{items:?}");
+    }
+
+    #[test]
     fn rejected_options_and_reasons() {
         let items = from_entries(&[prompt(
             "t1",
