@@ -467,39 +467,51 @@ fn repo_ledger() -> Result<(ledger::Repo, Ledger), ExitCode> {
 /// found, or in a folder under it, matched by the stored path (003 analyze decision).
 ///
 /// # Errors
-/// A trail file of that session exists but cannot be read; NOW.md is then left as it is.
+/// A candidate session has a trail file that exists but cannot be read: its first entry is in
+/// the repository, or its oldest file is the unreadable one so its folder cannot be known
+/// (analyze decision). NOW.md is then left as it is.
 fn now_input(repo: &ledger::Repo) -> std::io::Result<NowInput> {
     let at = time::now().unwrap_or_default();
+    let none = || NowInput {
+        at: at.clone(),
+        session: "none".to_string(),
+        next: None,
+        files: Vec::new(),
+    };
+    let Some(trail) = paths::data_dir().map(|d| d.join("trail")) else {
+        return Ok(none());
+    };
     let root = paths::normalize(&repo.root.display().to_string());
     let root_key = paths::cwd_key(&root);
-    let latest = paths::data_dir().and_then(|data| {
-        let trail = data.join("trail");
-        show::sessions(&trail)
-            .into_iter()
-            .filter(|s| {
-                s.first_cwd_key().as_deref() == Some(root_key.as_str())
-                    || s.first_cwd()
-                        .is_some_and(|c| c.starts_with(&format!("{root}\\")))
-            })
-            .filter_map(|s| {
-                let modified = std::fs::metadata(s.files.last()?).ok()?.modified().ok()?;
-                Some((modified, s.id))
-            })
-            .max()
-            .map(|(_, id)| (trail, id))
-    });
-    let Some((trail, session)) = latest else {
-        return Ok(NowInput {
-            at,
-            session: "none".to_string(),
-            next: None,
-            files: Vec::new(),
-        });
-    };
-    if let Some(e) = show::session(&trail, &session).and_then(|s| s.unreadable()) {
-        return Err(e);
+    let mut latest = None;
+    for s in show::sessions(&trail) {
+        let in_repo = s.first_cwd_key().as_deref() == Some(root_key.as_str())
+            || s.first_cwd()
+                .is_some_and(|c| c.starts_with(&format!("{root}\\")));
+        if let Some(e) = s.unreadable() {
+            let oldest_unreadable = s.files.first().is_some_and(|f| {
+                std::fs::File::open(f).is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound)
+            });
+            if in_repo || oldest_unreadable {
+                return Err(e);
+            }
+        }
+        if !in_repo {
+            continue;
+        }
+        let modified = s
+            .files
+            .last()
+            .and_then(|f| std::fs::metadata(f).ok()?.modified().ok());
+        if let Some(m) = modified
+            && latest.as_ref().is_none_or(|(t, _)| m > *t)
+        {
+            latest = Some((m, s.id));
+        }
     }
-    Ok(NowInput::from_trail(&trail, &session, at))
+    Ok(latest.map_or_else(none, |(_, session)| {
+        NowInput::from_trail(&trail, &session, at.clone())
+    }))
 }
 
 /// [`now_input`], or the refusal printed and exit 1 (003 analyze decision).
@@ -550,6 +562,11 @@ fn decide(text: &str, why: Option<&str>, scope: Option<&str>) -> ExitCode {
         scope,
         change: false,
     };
+    // Checked before writing, so a refusal changes nothing (analyze decision).
+    let input = match now_input_or_refuse(&repo) {
+        Ok(i) => i,
+        Err(code) => return code,
+    };
     // Compared as `record` stores it, and the entry in force named (003 analyze decision).
     let decision = entry.text.replace(['\r', '\n'], " ");
     match led.record(&[entry]) {
@@ -567,10 +584,6 @@ fn decide(text: &str, why: Option<&str>, scope: Option<&str>) -> ExitCode {
         Ok(ids) => println!("Recorded {}", ids.join(", ")),
         Err(e) => return ledger_failed(&e),
     }
-    let input = match now_input_or_refuse(&repo) {
-        Ok(i) => i,
-        Err(code) => return code,
-    };
     if let Err(e) = led.write_now(&input) {
         return ledger_failed(&e);
     }
@@ -580,6 +593,11 @@ fn decide(text: &str, why: Option<&str>, scope: Option<&str>) -> ExitCode {
 fn promote(id: &str) -> ExitCode {
     let (repo, led) = match repo_ledger() {
         Ok(v) => v,
+        Err(code) => return code,
+    };
+    // Checked before writing, so a refusal changes nothing (analyze decision).
+    let input = match now_input_or_refuse(&repo) {
+        Ok(i) => i,
         Err(code) => return code,
     };
     match led.promote(id) {
@@ -598,10 +616,6 @@ fn promote(id: &str) -> ExitCode {
         }
         Err(ledger::LedgerError::Io(e)) => return ledger_failed(&e),
     }
-    let input = match now_input_or_refuse(&repo) {
-        Ok(i) => i,
-        Err(code) => return code,
-    };
     if let Err(e) = led.write_now(&input) {
         return ledger_failed(&e);
     }
