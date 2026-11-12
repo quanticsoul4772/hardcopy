@@ -274,4 +274,11 @@ committed on its own before its fix.
 - [x] B005 `show` reports an unreadable current folder and exits 1 (test `show_reports_an_unreadable_current_folder`)
 - [x] B006 Tests for decided behaviors that had none: no-sessions line, control characters as spaces, start-time order, no "Details in" without `USERPROFILE`
 - [x] B007 Spec FR-002, FR-005, FR-011, FR-012, FR-013 and Decided behaviors amended; data model, contract, plan and tasks T017, T049, T051 aligned
-- [ ] B008 Full gate and the live quickstart's affected steps in a profile under the session scratchpad (billed; ask the owner)
+- [x] B009 A cut at a marker's first byte counts the marker as shown (test `a_position_at_a_markers_start_maps_to_the_secret_start_either_way`)
+- [x] B010 The canonical path is redacted too (test `a_junction_to_a_secret_named_folder_stores_the_target_redacted`)
+- [x] B011 Doctor finds Hardcopy in pure or mixed groups for "registered twice" (test `a_mixed_group_with_the_plugin_present_is_registered_twice`)
+- [x] B012 Doctor's shape checks in every layer, whatever the plugin state; `settings::shape` (test `malformed_settings_are_problems_in_every_layer`)
+- [x] B013 `/clear` and fork find the earlier session by `cwd_key` (test `clear_never_injects_another_folders_state_when_both_are_stored_redacted`)
+- [x] B014 Documented values match in any case; `other` adds no redaction count; uninstall refusal prints the data lines (tests `source_matches_in_any_case_and_other_adds_no_redaction_count`, `uninstall_refuses_a_mixed_group_and_changes_nothing`)
+- [x] B015 Contracts cli.md and settings-block.md, data model, FR-003 citations; post-compact added to the source/trigger test; the control-character check shown failing on its own
+- [ ] B008 Full gate and the live quickstart's affected steps in `D:\Projects\kurodyne\hc-live` (billed; approved)

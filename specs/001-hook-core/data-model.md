@@ -14,8 +14,9 @@ file name (spec FR-018).
 One trail per Claude Code session.
 
 - **Active file**: `<data>/trail/<session_id>.jsonl`
-- **Directory**: a session belongs to the normalized `cwd` of its first entry; show and
-  `purge --dir` use that value.
+- **Directory**: a session belongs to the directory of its first entry; show, `purge --dir` and
+  the `/clear` and fork lookup match it by that entry's `cwd_key`, so a `cwd` stored redacted
+  still matches.
 - **Rotated files**: `<data>/trail/<session_id>.1.jsonl` (newest) through `.5.jsonl` (oldest).
   On rotation each file shifts up by one and `.5` is deleted (spec FR-010).
 - **Rotation trigger**: an append that would take the active file past 10 MiB.
@@ -69,7 +70,11 @@ the first 16 bytes, hex. Edit fingerprints come from `old_string` (removed) and 
 
 `cwd` is normalized before use: surrounding quotes and the `\\?\` prefix stripped, Git Bash
 `/d/...` mapped to `D:\...`, forward slashes turned into backslashes, `dunce` canonicalization
-when the path exists, then lowercased. Environment variables are not expanded. `cwd_key` lets later features find sessions for a directory
+when the path exists, then lowercased. Environment variables are not expanded. The stored `cwd`
+is redacted: each component of the raw path is redacted, and when nothing is found the
+canonical path is redacted too (a junction target or a long name can bring in new text); a path
+with a redacted component is stored redacted and lowercased, not canonicalized. `cwd_key` is
+always the hash of the unredacted normalized path. `cwd_key` lets later features find sessions for a directory
 across `/clear` (which issues a new `session_id`).
 
 ## Error log

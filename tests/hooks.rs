@@ -677,6 +677,7 @@ fn an_unknown_source_or_trigger_is_stored_as_other_and_never_as_text() {
     for (sub, name, field) in [
         ("session-start", "session-start-startup", "source"),
         ("pre-compact", "pre-compact-manual", "trigger"),
+        ("post-compact", "post-compact-manual", "trigger"),
     ] {
         let home = sandbox();
         let mut payload = fixture_json(name);

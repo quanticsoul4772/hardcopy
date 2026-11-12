@@ -775,7 +775,8 @@ fn known(raw: &str, allowed: &[&str], redactions: &mut usize) -> String {
 fn store(raw: &str, redactions: &mut usize) -> Text {
     let (redacted, map) = redact::redact_mapped(raw);
     *redactions += redacted.count;
-    // N counts the original bytes not shown (spec FR-010): the cut maps back through redaction.
+    // N counts the original bytes not shown (spec FR-003, Decided behaviors): the cut maps back
+    // through redaction.
     let (text, truncated) = truncate(&redacted.text, raw.len(), |head, tail| {
         map.to_original(tail, true) - map.to_original(head, false)
     });
@@ -836,7 +837,7 @@ mod tests {
         assert!(!Fault::TrailRead(io()).loses_event());
     }
 
-    /// Spec FR-010 (analyze 2026-11-12): N in the truncation marker counts bytes of the original
+    /// Spec FR-003 (analyze 2026-11-12): N in the truncation marker counts bytes of the original
     /// text not shown, not bytes of the redacted text.
     #[test]
     fn the_truncation_marker_counts_original_bytes_not_shown() {

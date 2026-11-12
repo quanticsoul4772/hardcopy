@@ -61,7 +61,9 @@ A matcher group belongs to Hardcopy when every hook in it has `command` equal to
 binary path (file name `hardcopy` or `hardcopy.exe`) and `args[0]` is a Hardcopy subcommand.
 Groups that mix Hardcopy and other commands are never edited; doctor reports them. If a mixed
 group already holds a Hardcopy command for an event, install changes nothing, names the group and
-event, and exits 1.
+event, and exits 1. Uninstall does the same: it never edits a mixed group, so when one holds a
+Hardcopy command it changes nothing, names the group and event, says the hook there would still
+run, and exits 1 (analyze 2026-11-12).
 
 ## Idempotence and removal
 

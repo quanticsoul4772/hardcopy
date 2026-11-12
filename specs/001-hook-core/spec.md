@@ -266,6 +266,25 @@ Each item was scored with Parallax and decided by the owner.
 - Test first is checkable: each failing test is committed on its own before its fix, the message
   naming the test and its failure (88 vs 45).
 
+From the independent review and the second `/speckit-analyze`:
+
+- A cut at a marker's first byte counts the marker as shown (90 vs 12).
+- The canonical path is redacted too: canonicalizing can bring in text never scanned, such as a
+  junction target or a long name for an 8.3 short name (FR-005; 90 vs 55).
+- Doctor finds Hardcopy's commands in pure or mixed groups for the "registered twice" check
+  (82 vs 38).
+- Doctor reports a duplicate key, a non-object root or `hooks`, a non-array event and a non-UTF-8
+  file in every layer it reads, whatever the plugin state (FR-013; 90 vs 40).
+- `/clear` and fork find the earlier session by `cwd_key`, so two folders stored redacted alike
+  never share working state (FR-011; 82 vs 46; 002's lookup, fixed here for the shared cause).
+- Documented `source` and `trigger` values match in any case and are stored lowercase; a value
+  stored as `other` adds no redaction count; uninstall prints the data location and purge
+  command on a refusal too (66 vs 61).
+- Live-check sessions run in `D:\Projects\kurodyne\hc-live`, which no parent CLAUDE.md reaches,
+  emptied after each feature's PR (88 vs 45; folder named by the owner).
+- The constitution's per-commit gate exempts failing-test commits except fmt and clippy; the
+  merge gate is unchanged (83 vs 58; amended in its own PR).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Install and record every session (Priority: P1)
@@ -440,7 +459,8 @@ run uninstall and compare the settings file to its pre-install state.
   MUST NOT delete recorded data, and MUST print the settings file it edited or checked, where the
   recorded data is, and the purge command that deletes it. When Hardcopy's command sits in a group
   that also holds other commands, uninstall MUST NOT edit the file: it names the event and group,
-  says the hook there would still run, and exits 1 (analyze 2026-11-12).
+  says the hook there would still run, prints the data location and purge command, and exits 1
+  (analyze 2026-11-12).
 - **FR-002a**: Install, uninstall and the `hardcopy doctor` command's fix flag MUST write the settings file
   atomically: the new content goes to a temporary file in the same folder, which is then renamed
   over the settings file. Each MUST record the file's content hash when reading it and re-read it
@@ -471,11 +491,13 @@ run uninstall and compare the settings file to its pre-install state.
   Engram's documented set, and is repeated in the README. Redaction scans free-text and path
   fields (prompt, final message and compaction summary text, file paths, `cwd`, and the error
   log's detail); generated fields (`cwd_key`, fingerprints, session id, times, counts) are never
-  scanned. `source` and `trigger` are redacted and kept only when they are a documented value,
-  otherwise stored as `other`. Token characters for the entropy check in free text are letters,
-  digits, `+`, `/`, `=`, `_` and `-`. In a path, separators become backslashes, each component is
-  redacted on its own, and then the path is lowercased; a path with a redacted component is not
-  canonicalized, since that would need the real path; path separators are never part of a token
+  scanned. `source` and `trigger` are redacted and kept, lowercase, only when they are a
+  documented value in any case, otherwise stored as `other` with no redaction counted. Token
+  characters for the entropy check in free text are letters, digits, `+`, `/`, `=`, `_` and `-`.
+  In a path, separators become backslashes, each component is redacted on its own, and then the
+  path is lowercased; a path with a redacted component is not canonicalized, since that would need
+  the real path; otherwise the canonical path is redacted the same way before it is stored, since
+  canonicalizing can bring in text never scanned; path separators are never part of a token
   (Clarifications, spec audit, analyze 2026-11-12).
 - **FR-006**: Every Hardcopy invocation MUST end in a non-blocking success outcome, including on
   malformed input, on Hardcopy's own faults and on a panic, which is caught and handled as a

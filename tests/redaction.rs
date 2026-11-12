@@ -139,7 +139,7 @@ fn identifiers_and_slash_paths_without_mixed_classes_are_left_alone() {
     }
 }
 
-/// Spec FR-010 (analyze 2026-11-12): positions in the redacted text map back to the original
+/// Spec FR-003 (analyze 2026-11-12): positions in the redacted text map back to the original
 /// through both passes, so truncation can count original bytes. A position inside a marker maps
 /// to the start of the original secret when rounding down, and to its end when rounding up.
 #[test]
