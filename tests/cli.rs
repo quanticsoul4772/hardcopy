@@ -1852,6 +1852,22 @@ mod ledger_commands {
     }
 
     #[test]
+    fn now_md_with_a_long_handoff_block_stays_within_60_lines() {
+        let (home, repo) = repo();
+        for n in 0..70 {
+            hc(
+                &home,
+                &repo,
+                &["decide", &format!("Never touch `module_{n:02}`.")],
+            );
+        }
+        hc(&home, &repo, &["handoff", "Wrapping up"]);
+        let now = std::fs::read_to_string(repo.join(".hardcopy").join("NOW.md")).expect("NOW.md");
+        assert!(now.lines().count() <= 60, "{}", now.lines().count());
+        assert!(now.contains("## Handoff"), "{now}");
+    }
+
+    #[test]
     fn the_handoff_block_names_the_next_task_now_md_keeps() {
         let (home, repo) = repo();
         hook(

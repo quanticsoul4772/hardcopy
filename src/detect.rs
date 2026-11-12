@@ -678,6 +678,13 @@ mod tests {
     }
 
     #[test]
+    fn a_sentence_that_is_both_decision_and_constraint_is_a_decision() {
+        let found = detect("Never use `redis`; we'll use `memcached` instead.");
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].kind, Kind::Decision);
+    }
+
+    #[test]
     fn a_determiner_cancels_only_before_a_generic_noun() {
         for kept in [
             "Let's go with this `sqlx` crate.",
