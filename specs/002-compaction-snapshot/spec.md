@@ -6,7 +6,7 @@
 
 **Status**: Implemented (merged); amended by the spec audit 2026-11-12
 
-**Input**: User description: "Compaction snapshot for Hardcopy, per docs/v1-brief.md sections 3 and 4. Before Claude Code compacts, Hardcopy saves the session's constraints, chosen and rejected options, failed attempts, in-flight files and next task, and tells the compactor what to keep verbatim. When the session returns after compaction, /clear or resume, the developer's agent sees that state again within the token budget. Dropped decisions are recorded."
+**Input**: Feature description written by Claude for /speckit-specify: "Compaction snapshot for Hardcopy, per docs/v1-brief.md sections 3 and 4. Before Claude Code compacts, Hardcopy saves the session's constraints, chosen and rejected options, failed attempts, in-flight files and next task, and tells the compactor what to keep verbatim. When the session returns after compaction, /clear or resume, the developer's agent sees that state again within the token budget. Dropped decisions are recorded."
 
 ## Clarifications
 
@@ -73,6 +73,8 @@ drifted. Each was scored with Parallax and decided by the owner.
 - `hardcopy show` prints dropped text without its kind; `purge --session` reads each snapshot to
   match its session; `purge --all` also deletes leftover `.tmp` files.
 - Item lines carry the local `HH:MM`; the framing line carries the date.
+- The Input line names the description as written by Claude for /speckit-specify (decided in the
+  feature 004 audit, Parallax 85 vs 55).
 
 ## User Scenarios & Testing *(mandatory)*
 

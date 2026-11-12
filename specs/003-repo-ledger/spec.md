@@ -6,7 +6,7 @@
 
 **Status**: Implemented (merged); amended by the spec audit 2026-11-12
 
-**Input**: User description: "Repo ledger for Hardcopy, per docs/v1-brief.md sections 4 and 5. Decisions and constraints the developer states are detected and recorded in .hardcopy/DECISIONS.md with supersedes, hedged statements are recorded as proposed, and .hardcopy/NOW.md always shows the next task and work in flight. The developer can add a decision by hand, promote a proposed one, print NOW.md with /now and write a handoff with /handoff. Files are gitignored unless the developer opts in."
+**Input**: Feature description written by Claude for /speckit-specify: "Repo ledger for Hardcopy, per docs/v1-brief.md sections 4 and 5. Decisions and constraints the developer states are detected and recorded in .hardcopy/DECISIONS.md with supersedes, hedged statements are recorded as proposed, and .hardcopy/NOW.md always shows the next task and work in flight. The developer can add a decision by hand, promote a proposed one, print NOW.md with /now and write a handoff with /handoff. Files are gitignored unless the developer opts in."
 
 ## Clarifications
 
@@ -67,6 +67,8 @@ them. Each was scored with Parallax and decided by the owner.
 - The handoff block is cut to fit NOW.md's 60 lines.
 - Detection reads the stored prompt, which feature 001 truncates past 16 KiB.
 - `hardcopy now` matches the repository by its backslash path (Windows only).
+- The Input line names the description as written by Claude for /speckit-specify (decided in the
+  feature 004 audit, Parallax 85 vs 55).
 
 ## User Scenarios & Testing *(mandatory)*
 

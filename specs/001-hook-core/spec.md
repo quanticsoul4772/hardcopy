@@ -6,7 +6,7 @@
 
 **Status**: Implemented (merged); amended by the spec audit 2026-11-12
 
-**Input**: User description: "Hook core for Hardcopy, per docs/v1-brief.md sections 3, 4 and 6. A developer runs one install command and Claude Code starts calling Hardcopy on seven hook events. Every event is appended to a per-session trail with secrets redacted, Hardcopy never blocks anything, its own failures are shown to the developer in the session and logged, and the developer can inspect, purge, check and remove the installation. Out of scope: snapshots, repo files, warnings."
+**Input**: Feature description written by Claude for /speckit-specify: "Hook core for Hardcopy, per docs/v1-brief.md sections 3, 4 and 6. A developer runs one install command and Claude Code starts calling Hardcopy on seven hook events. Every event is appended to a per-session trail with secrets redacted, Hardcopy never blocks anything, its own failures are shown to the developer in the session and logged, and the developer can inspect, purge, check and remove the installation. Out of scope: snapshots, repo files, warnings."
 
 ## Clarifications
 
@@ -239,6 +239,8 @@ Parallax and decided by the owner.
 - From the feature 004 review: a `tool` payload missing `old_string` or `new_string` (Edit) or
   `content` (Write) is a malformed payload, a visible logged fault, and records no edit
   (Parallax 88 vs 55).
+- The Input line names the description as written by Claude for /speckit-specify (decided in the
+  feature 004 audit, Parallax 85 vs 55).
 
 ## User Scenarios & Testing *(mandatory)*
 
