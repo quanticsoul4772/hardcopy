@@ -833,4 +833,13 @@ mod tests {
             assert_eq!(texts(&items, Kind::Next), ["write the tests"], "{list}");
         }
     }
+
+    #[test]
+    fn a_next_task_from_a_reply_checkbox_is_capped_at_160_characters() {
+        let long = "w".repeat(250);
+        let items = from_entries(&[prompt("t1", "Go"), reply("t2", &format!("- [ ] {long}"))]);
+        let next = texts(&items, Kind::Next);
+        assert_eq!(next[0].chars().count(), 160, "{next:?}");
+        assert!(next[0].ends_with('…'));
+    }
 }
