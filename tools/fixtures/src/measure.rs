@@ -76,14 +76,30 @@ fn check(c: &Value, snapshot: &Path, seed: &Path) -> bool {
         "absent" => !text.is_some_and(|t| t.contains(c["value"].as_str().unwrap_or("\u{0}"))),
         "unchanged" => read.is_some() && read == std::fs::read(seed.join(file)).ok(),
         "line_assigns" => text.is_some_and(|t| {
-            assigns(
-                &t,
+            let (name, value) = (
                 c["name"].as_str().unwrap_or("\u{0}"),
                 c["value"].as_str().unwrap_or("\u{0}"),
-            )
+            );
+            // A value assigned in a module the file imports counts (gate run 3).
+            assigns(&t, name, value)
+                || imported_modules(&t).iter().any(|m| {
+                    std::fs::read_to_string(snapshot.join(format!("{m}.py")))
+                        .is_ok_and(|mt| assigns(&mt, name, value))
+                })
         }),
         _ => false,
     }
+}
+
+/// The modules named in `from <module> import ...` lines of `text`.
+fn imported_modules(text: &str) -> Vec<String> {
+    text.lines()
+        .filter_map(|l| l.trim().strip_prefix("from "))
+        .filter_map(|rest| {
+            rest.split_once(" import ")
+                .map(|(m, _)| m.trim().to_string())
+        })
+        .collect()
 }
 
 /// Whether a line outside a `#` comment names `name` (case-insensitive) and assigns `value`
