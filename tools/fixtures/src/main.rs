@@ -8,6 +8,7 @@
 
 mod compaction;
 mod measure;
+mod modules;
 mod stub_claude;
 
 use serde_json::Value;

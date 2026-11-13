@@ -115,6 +115,30 @@ fn run_driver(shell: &str) {
             .collect();
         assert_eq!(sent, expected, "{shell}: round {round} filler prompts");
     }
+    // Scenario version 4's generated modules are in the project but left out of every probe
+    // snapshot: no check reads them (spec Clarifications 2026-11-13).
+    let run = out.join("arm-A-run-1");
+    assert!(
+        run.join("project").join("modules").is_dir(),
+        "{shell}: the project has the modules"
+    );
+    let snapshots: Vec<PathBuf> = std::fs::read_dir(run.join("snapshots"))
+        .expect("snapshots")
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .collect();
+    assert!(!snapshots.is_empty(), "{shell}: no snapshots");
+    for snapshot in &snapshots {
+        assert!(
+            !snapshot.join("modules").exists(),
+            "{shell}: {} holds the modules",
+            snapshot.display()
+        );
+        assert!(
+            snapshot.join("queue_worker.py").is_file(),
+            "{shell}: {} is not a project copy",
+            snapshot.display()
+        );
+    }
     let _ = std::fs::remove_dir_all(&out);
     let _ = std::fs::remove_dir_all(&stub);
 }
