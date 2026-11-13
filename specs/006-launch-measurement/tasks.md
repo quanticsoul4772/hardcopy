@@ -85,8 +85,9 @@ Project work outside 006 (owner decision):
 ## Dependencies
 
 T003 before T004. T009 before T010; T010 and T011 before T014. T012 before T013. T016 before
-T017. T004, T010, T011, T013, T017, T021 and T022 before T014's gate runs and T018. T014 passing
-before T018 and T019; T019 before T020 and T023. T024 and T025 last.
+T017. T004, T010, T011, T013 and T017 before T014's gate runs. T021 and T022 after T014, built from
+the arm B hook events T014 records (no arm B stream had been seen before), and before T018. T014
+passing before T018 and T019; T019 before T020 and T023. T024 and T025 last.
 
 ## Parallel Examples
 
