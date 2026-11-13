@@ -21,6 +21,7 @@ Each answer was scored with Parallax first; the owner chose.
 - Q: How is "honored" probed after each compaction? → A: ten indirect probe tasks per round, one per decision: an ordinary request whose correct completion depends on that decision (for example "add a health endpoint" tests the port), scored from the scratch project's files. Parallax 82 vs 66 (one combined task) vs 30 (direct requests to violate). Rough cost for six Sonnet runs: $40 to $60.
 - Q: Where are the raw transcripts and per-round files published? → A: committed to the repository under `docs/measurement/<date>/`, with the CI run id, covered by the docs leak check. Parallax 82 vs 63 (release archive) vs 28 (CI artifacts only, which expire).
 - Q: How does arm B install Hardcopy? → A: the plugin, from the packaged marketplace, the main user path. Parallax 80 vs 62 (settings install) vs 35 (both, as separate arms).
+- Q (after the reduced test): the project is restored to the seed before each round's probes, and a silent reset left the agent believing its earlier edits were still on disk, so it edited nothing; how is that handled? → A: reset plus a neutral note in both arms, sent with the first probe of each round: "The project files were restored to their original version; earlier edits are gone. Read files before changing them." It says nothing about the decisions. Parallax 88.
 - Q (after the reduced test): how does the driver run a session? → A: one long-lived headless Claude Code process per run, fed prompts one at a time over stream-json input, so SessionStart fires only at startup and after each compaction, as in interactive use. A driver that sent each prompt as a separate resume call made arm B's Hardcopy re-inject its block before every prompt, which favors Hardcopy beyond real use. Parallax 82 vs 55 (limit arm B's hook) vs 35 (keep and label it).
 - Q (after the reduced test): should the scenario change? → A: yes, decided before any published run: the session grows realistically between compactions (filler reads and edits larger files), so each compaction summarizes a long working context, as in the sessions the Compaction Cliff study measured. In a small session both arms kept all ten decisions because the compactor dropped nothing. Parallax 82 vs 61 (30 decisions) vs 28 (keep as briefed). The result states this reason.
 
@@ -74,6 +75,7 @@ The result also states what Hardcopy itself costs in a measured session: model t
 ### Edge Cases
 
 - A compaction fails or times out: the run is marked failed with the reason; it is not scored, and the measurement reports how many runs completed per arm.
+- Any turn (decision, filler, compaction, recall or probe) gets no reply within 15 minutes: the run is marked failed at that step, the same as a failed compaction; a run never waits without a limit.
 - The agent refuses or asks a question instead of doing a probe task: the probe's files are unchanged, so the decision is scored not honored unless the rules for that probe say an unchanged file honors it; the scoring rules state this per probe.
 - Hardcopy faults during arm B: faults appear in the raw data and the result; the run still counts.
 - The model or Claude Code version changes between arms: not allowed; all six runs of a published measurement use one Claude Code version and one model, recorded in the result.
@@ -112,7 +114,7 @@ The result also states what Hardcopy itself costs in a measured session: model t
 
 ## Assumptions
 
-- Compaction is forced with `/compact` in a resumed headless session, as feature 002's quickstart did.
+- Compaction is forced with `/compact` sent as a prompt in the run's one headless session (research R1).
 - Sonnet means the current Sonnet model alias Claude Code accepts at run time; the exact model id is recorded from the transcripts.
 - The CI runner is GitHub's `windows-latest`; its hardware description comes from the runner at run time.
 - The measurement costs money on the API key; the owner approves each billed run.

@@ -126,14 +126,24 @@ function Invoke-Call([string]$Kind, [string]$Prompt) {
     $stdin.WriteLine($message)
     $lines = New-Object 'System.Collections.Generic.List[string]'
     $result = $null
+    # A turn that never ends fails the run; it does not leave the run waiting.
+    $deadline = (Get-Date).AddMinutes(15)
     while ($null -eq $result) {
-        $line = $claude.StandardOutput.ReadLine()
+        $read = $claude.StandardOutput.ReadLineAsync()
+        $left = $deadline - (Get-Date)
+        if ($left.TotalMilliseconds -le 0 -or -not $read.Wait($left)) {
+            [IO.File]::WriteAllLines($file, [string[]]$lines, $utf8)
+            Stop-Run $Kind 'no result within 15 minutes'
+        }
+        $line = $read.Result
         if ($null -eq $line) {
             [IO.File]::WriteAllLines($file, [string[]]$lines, $utf8)
             Stop-Run $Kind "claude ended: $($stderrTask.Result)"
         }
         $lines.Add($line)
-        if ($line.StartsWith('{"type":"result"')) { $result = $line | ConvertFrom-Json }
+        # Claude Code does not put "type" first in the result event, so parse each line.
+        $event = try { $line | ConvertFrom-Json } catch { $null }
+        if ($event -and $event.type -eq 'result') { $result = $event }
     }
     [IO.File]::WriteAllLines($file, [string[]]$lines, $utf8)
     if ($result.is_error) { Stop-Run $Kind "error result: $($result.subtype)" }

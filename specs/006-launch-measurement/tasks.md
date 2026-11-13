@@ -33,8 +33,9 @@ written. Every billed run is asked of the owner first.
 
 - [x] T003 [US1] Unit tests in `tools/fixtures/src/main.rs` for `measure-score`: each check kind on hand-made snapshots; recall from a hand-made `stream-json` result line (case-insensitive); a refused probe (files unchanged) scored by its check; a failed run excluded and listed; summary counts and min–max spread across runs; `result.md` holds the one-lab-setup sentence (contracts/measurement.md)
 - [x] T004 [US1] Implement `measure-score` to pass T003
-- [ ] T005 [US1] Write `scripts/measure-compaction.ps1` per research R1, R3, R4, R6 and contracts/measurement.md: clean profile, seed copy, fixed session id, ten decision prompts, rounds of filler, `/compact`, recall and ten probes, a snapshot after each probe, `environment.json`, `status.json`; arm B installs the plugin from `-Dist`; works in PowerShell 5.1 and 7
-- [ ] T006 [US1] Reduced local run: arm A and arm B, one run each, two rounds, Haiku, then `measure-score`; check every file the contract names exists and the scores match a hand count for one round. Bills the owner's account: ask first
+- [ ] T005 [US1] Write `scripts/measure-compaction.ps1` per research R1, R3, R4, R6 and contracts/measurement.md: clean profile, seed copy, fixed session id, one Claude Code process over stream-json, ten decision prompts, rounds of filler, `/compact`, recall, reset with the neutral note, and ten probes, a snapshot after each probe, `environment.json`, `status.json`; a turn ends at the first stdout line whose JSON `type` is `result`, and a turn with no `result` within 15 minutes, a closed stdout or an error result fails the run at that step; refuses an `-Out` with a `CLAUDE.md` above it; arm B installs the plugin from `-Dist`; works in PowerShell 5.1 and 7. Done when every contract line for the driver is checked against the script
+- [ ] T005b [US1] Driver check before any longer run: arm A, `-Rounds 0`, Haiku, in a fresh folder under `D:\hc-measure`; passes when `calls/` holds ten `decision-*.jsonl` files each ending in a `result` line, `status.json` is `completed` and `environment.json` names the model. Bills the owner's account (a few cents): ask first. T006 does not start until this passes
+- [ ] T006 [US1] Reduced local run: arm A and arm B, one run each, two rounds, Haiku, then `measure-score`; check every file the contract names exists, that each round has a `compact_boundary` event, that arm B's SessionStart hook events appear only at startup and after each compaction, and that the scores match a hand count for one round. Bills the owner's account: ask first
 
 ---
 
@@ -60,5 +61,5 @@ written. Every billed run is asked of the owner first.
 
 ## Dependencies
 
-T001 before T003 to T006. T004 and T005 before T006. T006 before T007 and T008. T008 before T009,
+T001 before T003 to T006. T005 before T005b; T004 and T005b before T006. T006 before T007 and T008. T008 before T009,
 T010's published numbers and T011. T012 and T013 last.

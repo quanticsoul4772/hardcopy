@@ -2,9 +2,16 @@
 
 ## Driver
 
-`scripts/measure-compaction.ps1 -Arm A|B -Run <n> -Out <dir> [-Rounds 5] [-Model sonnet] [-Dist <package output>]`
+`scripts/measure-compaction.ps1 -Arm A|B -Run <n> -Out <dir> [-Rounds 5] [-Model sonnet] [-Dist <package output>] [-Budget 15]`
 
-- Fails before any call when (arm B) `-Dist` is missing. It bills whatever account Claude Code uses: the `ANTHROPIC_API_KEY` in CI, the owner's own login on a local run.
+- Fails before any call when (arm B) `-Dist` is missing, when the run folder is not empty, or when
+  a `CLAUDE.md` or `.claude\CLAUDE.md` sits in any parent folder of `-Out` (it would load into both
+  arms). It bills whatever account Claude Code uses: the `ANTHROPIC_API_KEY` in CI, the owner's own
+  login on a local run. `-Budget` is the spend cap in US dollars for the run's one Claude Code process.
+- One Claude Code process per run (research R1). A turn ends at the first stdout line whose JSON
+  `type` is `result`. The run fails at that step when a turn has no `result` within 15 minutes,
+  stdout closes, or the `result` has `is_error`.
+- `-Rounds 0` states the ten decisions only and runs no rounds: the driver check (T005b).
 - Writes `<Out>/arm-<A|B>-run-<n>/`: `environment.json`, `calls/<nn>-<kind>.jsonl` (kind:
   `decision-<id>`, `r<k>-filler`, `r<k>-compact`, `r<k>-recall`, `r<k>-probe-<id>`),
   `snapshots/r<k>-<id>/`,
@@ -12,6 +19,8 @@
 - Exit 0 when the run completed, 1 when it failed (the folder is still written).
 
 ## Scorer
+
+Check kinds and recall follow research R2; the reset and its note follow research R3.
 
 `fixtures measure-score <runs-dir> <out-dir>`
 

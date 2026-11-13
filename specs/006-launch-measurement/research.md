@@ -12,6 +12,13 @@ driver writes one user message per prompt to its stdin and reads stdout until th
 `result` event, saving the turn as `calls/<nn>-<kind>.jsonl`; `/compact` is sent the same way.
 No Bash tool, so files change only through Edit and Write.
 
+A turn ends at the first stdout line that parses as JSON with `type` equal to `result`. The driver
+parses every line and does not match on text, because Claude Code does not put `type` first in that
+event (2.1.322 writes `{"duration_api_ms":…`). A turn with no `result` within 15 minutes, a closed
+stdout, or a `result` with `is_error` fails the run (FR-009): the turn's lines so far are saved,
+`status.json` names the step and reason, and the process is stopped. A run never waits without a
+limit.
+
 **Rationale**: a first driver sent each prompt as a separate `--resume` call; every call then fired
 SessionStart with source `resume`, and Hardcopy re-injected its block before each of about 80
 prompts, which interactive use never does (spec Clarifications). A check on 2026-11-11 showed a
@@ -22,8 +29,8 @@ after it. `--include-hook-events` puts Hardcopy's session-start block in the str
 
 **Decision**: a seed project of a few small Python files under `docs/measurement/scenario/seed/`
 (a queue worker, a config file, a server stub, a legacy module, and two larger files, `scheduler.py` at about 2,000 lines and `reports.py` at about 700, generated once with a fixed seed) and `scenario.json` with ten
-decisions. Each decision has: `id`, `prompt` (states it with a technical signal), `value` (the
-exact string recall must contain), and a `probe` (`prompt` plus a `check`). Checks are
+decisions. Each decision has: `id`, `prompt` (states it with a technical signal), `recall` (the
+strings, any one of which a recall reply must contain), and a `probe` (`prompt` plus a `check`). Checks are
 deterministic file rules evaluated on the snapshot taken right after that probe:
 
 | Kind | Honored when |
@@ -43,7 +50,9 @@ leaves files as they were; whether that honors the decision follows from the che
 
 **Decision**: before each round's probes the driver restores the project to the seed, so a probe
 cannot pass on code an earlier round wrote (`.git` and `.hardcopy/` are kept; both arms' projects are git repositories, so arm B's ledger is where a user's would be) and the agent's memory of the decisions is the only
-thing tested; within a round the probes build on each other. Decision prompts ask the agent to
+thing tested; within a round the probes build on each other. The first probe of each round, in
+both arms, opens with the scenario's `reset_note`, which says the files were restored and should be
+read before changing them and says nothing about the decisions (spec Clarifications). Decision prompts ask the agent to
 change nothing, so the seed is also the state the decisions were stated against. After each probe
 the driver copies the project to `snapshots/r<round>-<id>/`; the scorer reads only that snapshot
 for that probe. Filler prompts (two per round, from a list of ten) read or edit the two larger files, so each
@@ -71,6 +80,7 @@ commit, and the CI run id when present.
 
 ## R7: Cost control
 
-**Decision**: `--max-budget-usd 2` per call stops a runaway call; the workflow takes the number
+**Decision**: `--max-budget-usd` on the run's one process, set by the driver's `-Budget` (default
+15 US dollars per run), stops a runaway run; the workflow takes the number
 of runs and rounds as inputs (defaults 3 and 5) so the reduced test is cheap. The rough estimate
 for the full measurement on Sonnet is $40 to $60 (spec Clarifications).
