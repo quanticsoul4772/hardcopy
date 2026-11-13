@@ -391,6 +391,24 @@ fn a_payload_missing_its_text_field_is_a_fault_and_never_a_warning() {
     );
 }
 
+/// 004 analyze: the guard writes nothing without a warning, so a malformed payload loses no
+/// event; logging it as lost would add a gap that reads as a turn end.
+#[test]
+fn a_guard_payload_fault_is_not_a_lost_event() {
+    let home = temp();
+    remove_retries_same_turn(&home);
+    let mut p = edit("guard-edit", SESSION, FILE, "x", "    retries = 3");
+    p["tool_input"]
+        .as_object_mut()
+        .expect("object")
+        .remove("new_string");
+    run(&home, "guard", &p);
+    let log = std::fs::read_to_string(home.join(".hardcopy").join("errors.log")).expect("log");
+    let line: Value = serde_json::from_str(log.lines().last().expect("a line")).expect("json");
+    assert_eq!(line["event"], "guard", "{log}");
+    assert_eq!(line["lost"], false, "{log}");
+}
+
 fn context(out: &Output) -> String {
     let v: Value = serde_json::from_slice(&out.stdout).expect("one JSON object");
     assert!(
