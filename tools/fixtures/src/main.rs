@@ -8,6 +8,7 @@
 
 mod compaction;
 mod measure;
+mod stub_claude;
 
 use serde_json::Value;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -30,6 +31,9 @@ const TEXT_KEYS: &[&str] = &[
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    if args.first() == Some(&"stub-claude") {
+        return stub_claude::run(&args[1..]);
+    }
     let result = match args.as_slice() {
         ["record", event, dir] => read_stdin()
             .and_then(|bytes| record(event, Path::new(dir), &bytes))
