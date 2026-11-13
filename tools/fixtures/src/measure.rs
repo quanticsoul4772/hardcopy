@@ -1000,6 +1000,10 @@ mod tests {
         assert_eq!(round["kept"], json!(["port", "frozen"]), "{result}");
     }
 
+    const KEPT_NOTE: &str = "A decision counts as kept only when the summary repeats every \
+                             exact value in its prompt (002's kept rule), so a reworded value \
+                             counts as not kept. This column is not a count of decisions honored.";
+
     /// D2: arm A honoring fewer than all decisions in a round passes the gate, and the markdown
     /// says so with the session sizes.
     #[test]
@@ -1024,6 +1028,10 @@ mod tests {
             "{md}"
         );
         assert!(md.contains("| arm-A-run-1 | 1 | 147377 | 1/3 |"), "{md}");
+        assert!(
+            md.contains(KEPT_NOTE),
+            "the kept column says what it counts: {md}"
+        );
     }
 
     /// D4: when arm A loses nothing the markdown states the null result and makes no comparison.
