@@ -45,6 +45,10 @@ The owner delegated these to Parallax and confirmed its picks.
 
 - Q: How does the launch word the measurement, given the lab null result and the real-size evidence (research, User messages in the compaction summary; R0)? → A: run gate runs at real session sizes before launch, and launch after their result; their cost and budget are proposed and approved before they run. Parallax 78 vs 62 (no measurement claim, launch now) vs 55 (the lab null result with its limits and the real-size figures, launch now); confidence 0.58.
 - Q: Is a `filler_per_round` field added to the scenario, with scenario version 4 (recovery plan steps B1 and B2)? → A: no; the driver's `-Filler` is the setting and the scenario stays version 3 (research R8). Parallax 72 vs 45; confidence 0.64.
+- Q: Does a smaller calibration run come before the real-size gate runs? → A: yes: one arm A run, one round, about 25 filler prompts, Haiku, to measure session growth and cost per repeated filler prompt; the real runs are sized from it (research R9). Parallax 78 vs 34; confidence 0.72.
+- Q: What session size do the real-size gate runs target before each compaction? → A: about 760,000 tokens, near the owner's median automatic compaction (761,786). Parallax 78 vs 62 (about 500,000); confidence 0.58.
+- Q: How many rounds, and which arms? → A: five rounds per run, as in the brief, with arm A and arm B together. Parallax 74 vs 52 (two rounds), confidence 0.61; 82 vs 40 (arm A first), confidence 0.71.
+- Q: What follows if arm A loses a decision at real size? → A: the paid Sonnet runs at real size, three per arm (T019, after T018 merges `measure.yml`), with their budget proposed from the gate's measured cost and approved first. Parallax 82 vs 34 (publish the Haiku gate runs as the result); confidence 0.74.
 
 ## User Scenarios & Testing *(mandatory)*
 

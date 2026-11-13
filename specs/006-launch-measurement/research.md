@@ -250,3 +250,29 @@ compaction summary (all 9 compact calls under `docs/measurement/2026-11-13/`) ha
 messages" section that repeats each decision prompt word for word, so 002's kept rule finds every
 value and the count would show 10 of 10 kept whatever the summary dropped (owner decision,
 2026-11-13).
+
+## R9: Cost of real-size gate runs (estimate, 2026-11-13)
+
+**Estimate**: from gate run 3's call files (`docs/measurement/2026-11-13/gate-3/`, `-Filler 10`,
+$0.491): the 20 filler calls cost $0.385, about $0.019 each. Each filler grew the session by about
+10,000 tokens: round 1 from 24,115 to 124,466 tokens, round 2 from 46,177 to 147,377, so a round
+after a compaction starts at about 46,000. Assuming a filler's cost grows in proportion to the
+session size: about 71 filler prompts per round reach 760,000 tokens, at about $6.4 per round per
+run for the fillers alone; the two compactions cost $0.025 and $0.037, about $1.5 to $1.9 over ten
+compactions at the larger size. Five rounds in each of two arms is about $66 for Haiku. About 45
+filler prompts reach 500,000 tokens, at about $2.8 per round.
+
+**Prices** (the claude-api skill's model table, cached 2026-11-03): Claude Haiku 5.5 is $0.10 input
+and $0.50 output per million tokens for prompts up to 100,000 tokens, and $0.50 and $2.50 beyond;
+Claude Sonnet 5.5 is $2 and $10, with cache reads at $0.10. At real session sizes nearly every call
+is past 100,000 tokens, where Sonnet's input and output prices are four times Haiku's, so the six
+Sonnet runs of T019 at real size would be in the order of $800. That is an order of magnitude, not
+an estimate: no Sonnet run has been made, and Haiku's cache-read price is not in the table.
+
+**Limits**: an extrapolation, not a measurement. Gate run 3 does not follow the proportional
+assumption: round 2's fillers ran at larger sessions than round 1's (about 97,000 against 74,000
+tokens on average) but cost less ($0.166 against $0.219). The scenario has 10 filler prompts, so
+at 71 per round each repeats about seven times within one session. Repeats after a compaction were
+measured (gate run 3's round 2 repeated all ten, about 10,100 tokens each); repeats within one
+session that has not compacted were not. The calibration run (tasks R007) measures growth and cost,
+and the real runs are sized and budgeted from it.
