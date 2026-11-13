@@ -5,7 +5,7 @@
 
 .DESCRIPTION
   In a clean profile and a fresh copy of docs/measurement/scenario/seed (a git repository), one
-  Claude Code session states the scenario's ten decisions, then for each round: two filler
+  Claude Code session states the scenario's ten decisions, then for each round: -Filler filler
   prompts, /compact, a recall prompt, a reset of the project to the seed (.git and .hardcopy kept),
   and ten indirect probes, saving a snapshot of the project after each probe. Arm B installs the
   hardcopy plugin from -Dist first. One Claude Code process serves the whole run over stream-json
@@ -22,6 +22,8 @@ param(
     [Parameter(Mandatory)] [int]$Run,
     [Parameter(Mandatory)] [string]$Out,
     [int]$Rounds = 5,
+    # Filler prompts per round, the same in both arms; the gate sets it (spec FR-001, FR-012).
+    [int]$Filler = 2,
     [string]$Model = 'sonnet',
     [string]$Dist,
     # Spend cap for the whole run (one Claude Code process).
@@ -151,10 +153,11 @@ function Invoke-Call([string]$Kind, [string]$Prompt) {
 
 foreach ($d in $scenario.decisions) { Invoke-Call "decision-$($d.id)" $d.prompt }
 
-$filler = @($scenario.filler)
+$fillerList = @($scenario.filler)
 for ($k = 1; $k -le $Rounds; $k++) {
-    Invoke-Call "r$k-filler" $filler[(2 * $k - 2) % $filler.Count]
-    Invoke-Call "r$k-filler" $filler[(2 * $k - 1) % $filler.Count]
+    for ($i = 0; $i -lt $Filler; $i++) {
+        Invoke-Call "r$k-filler" $fillerList[(($k - 1) * $Filler + $i) % $fillerList.Count]
+    }
     Invoke-Call "r$k-compact" '/compact'
     Invoke-Call "r$k-recall" $scenario.recall_prompt
     Reset-Project
@@ -191,6 +194,7 @@ Write-Json (Join-Path $runDir 'environment.json') ([ordered]@{
     arm = $Arm
     run = $Run
     rounds = $Rounds
+    filler = $Filler
 })
 Write-Json (Join-Path $runDir 'status.json') @{ status = 'completed' }
 Write-Output "run completed: $runDir"
