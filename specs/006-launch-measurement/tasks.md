@@ -59,7 +59,22 @@ written. Every billed run is asked of the owner first.
 - [ ] T012 Independent review of the feature diff by a fresh subagent that traces every caller; fix confirmed findings test first
 - [ ] T013 Full gate (fmt, clippy all + pedantic + nursery, test, `cargo deny check`, leak checks on fixtures and docs)
 
+## Phase 6: Redesign 2026-11-12 (premise first)
+
+Decisions are in spec.md Clarifications, Session 2026-11-12. The redesign follows the owner-approved
+plan (revision 5, after four review rounds); `/speckit-tasks` regenerates T005 onward from it in A3.
+Each code change is test first; each billed run is asked of the owner first.
+
+- [x] R001 Carry the main checkout's uncommitted 006 work into this branch, except the weaker timeout check (ece9d57)
+- [x] R002 Record the redesign decisions in spec.md: FR-000, FR-012, FR-013, SC-001 (975b1a0)
+- [x] R003 Research R0 in `research.md` and `fixtures compaction-loss` in `tools/fixtures/src/compaction.rs`, test first; run on the owner's transcripts; result in R0 (7cd5299). Done: 108 compactions, 7 of 39 scorable decisions kept, weak evidence
+
+Project work outside 006, after the plan's A0 owner decisions (owner decision, Parallax 88):
+
+- [ ] R004 Independent review of `claudedocs/hardcopy-premise-audit-2026-11-12.md`: a fresh subagent given only the brief, specs 001-006, their research files and the audit, not my conclusions, marks each premise tested (with evidence) or untested and lists premises the audit missed. Done when the corrected list is in the audit file and the owner has reviewed it
+- [ ] R005 Constitution amendment, drafted for the owner's approval in its own PR: every spec lists the premises it depends on with their evidence, and no plan starts until each untested premise passes a spike or the owner accepts it as a named risk. Done when the owner approves or rejects the PR
+
 ## Dependencies
 
-T001 before T003 to T006. T005 before T005b; T004 and T005b before T006. T006 before T007 and T008. T008 before T009,
+R001 to R003 done. R004 and R005 follow the plan's A0. T001 before T003 to T006. T005 before T005b; T004 and T005b before T006. T006 before T007 and T008. T008 before T009,
 T010's published numbers and T011. T012 and T013 last.
