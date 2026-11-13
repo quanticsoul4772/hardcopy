@@ -371,9 +371,14 @@ pub fn hardcopy_costs(runs: &Path) -> Value {
     let mut folders: Vec<PathBuf> = std::fs::read_dir(runs)
         .map(|d| d.filter_map(|e| e.ok().map(|e| e.path())).collect())
         .unwrap_or_default();
+    // Completed arm B runs only, the same runs the score tables count.
     folders.retain(|p| {
         p.file_name()
             .is_some_and(|n| n.to_string_lossy().starts_with("arm-B-"))
+            && std::fs::read_to_string(p.join("status.json"))
+                .ok()
+                .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                .is_some_and(|s| s["status"] == "completed")
     });
     folders.sort();
     for folder in folders {
