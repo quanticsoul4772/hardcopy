@@ -479,8 +479,8 @@ fn guard(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
         return Ok(());
     }
     // Read only when a line returns. A file not created yet holds no lines; any other read
-    // error is a fault with no warning.
-    match std::fs::read(raw_path) {
+    // error is a fault with no warning. The path is read as matching normalizes it (004 analyze).
+    match std::fs::read(paths::backslashed(raw_path)) {
         Ok(on_disk) => {
             let held: std::collections::HashSet<String> =
                 crate::fingerprint::lines(&revert::file_text(&on_disk))
