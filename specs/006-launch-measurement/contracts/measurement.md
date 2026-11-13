@@ -2,7 +2,9 @@
 
 ## Driver
 
-`scripts/measure-compaction.ps1 -Arm A|B -Run <n> -Out <dir> [-Rounds 5] [-Model sonnet] [-Dist <package output>] [-Budget 15]`
+`scripts/measure-compaction.ps1 -Arm A|B -Run <n> -Out <dir> [-Rounds 5] [-Filler 2] [-Model sonnet] [-Dist <package output>] [-Budget 15]`
+
+- `-Filler` is the number of filler prompts sent each round before `/compact`, taken in order from the scenario's list and cycling; the same value is used in both arms.
 
 - Fails before any call when (arm B) `-Dist` is missing, when the run folder is not empty, or when
   a `CLAUDE.md` or `.claude\CLAUDE.md` sits in any parent folder of `-Out` (it would load into both

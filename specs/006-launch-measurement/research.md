@@ -49,6 +49,15 @@ did not list (version 3's `line_assigns` catches it). The round-1 `errors` miss 
 was saved, so the earlier statement that both arms kept all ten decisions is not supported by any
 saved run.
 
+## Session sizes at compaction (2026-11-12)
+
+The earlier run re-scored in G1 compacted at 27,087 and 52,000 tokens (its compact call files, old
+per-prompt driver); G2 at 60,196. The owner's own sessions compact far later: 98 automatic
+compactions in the transcripts under `%USERPROFILE%\.claude\projects` (`compactMetadata` with
+trigger `auto`, duplicate entries counted once) at 200,147 to 976,730 tokens, median 761,786. At
+the test runs' size the summary had nothing it had to drop; the filler count per round (FR-001)
+grows the session toward real sizes.
+
 ## G2: Today's driver, first run (plan step G2)
 
 **Result** (2026-11-12, commit c47bfdb, Claude Code 2.1.322, `claude-haiku-5-5`, arm A, one round,
