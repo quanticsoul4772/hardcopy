@@ -39,7 +39,7 @@ Check kinds and recall follow research R2; the reset and its note follow researc
   arm A round (FR-012).
 - `result.md`: the headline (FR-013); the gate, passed or not passed, with the null result stated
   when it did not pass, and each completed run's tokens before every compaction and decisions
-  kept; one table per arm (rounds × runs, honored/10 and recalled/10), the min–max spread, the
+  kept, with a note that a reworded value counts as not kept; one table per arm (rounds × runs, honored/10 and recalled/10), the min–max spread, the
   environment, Hardcopy's costs, and the sentence "One lab setup: … No extrapolation to quota
   or other models."
 - Failed runs are listed and excluded from the tables.

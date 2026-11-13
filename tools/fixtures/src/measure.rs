@@ -384,7 +384,11 @@ fn gate(result: &Value) -> String {
             );
         }
     }
-    md.push('\n');
+    md.push_str(
+        "\nA decision counts as kept only when the summary repeats every exact value in its \
+         prompt (002's kept rule), so a reworded value counts as not kept. This column is not a \
+         count of decisions honored.\n\n",
+    );
     md
 }
 
