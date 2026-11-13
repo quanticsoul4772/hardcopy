@@ -92,6 +92,40 @@ fn the_recorded_prompt_payload_records_a_decision() {
     assert_eq!(all[0].decision, "We'll use redis for the cache.");
 }
 
+fn recorded(name: &str) -> Value {
+    serde_json::from_slice(
+        &std::fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/payloads")
+                .join(format!("{name}.json")),
+        )
+        .expect("fixture"),
+    )
+    .expect("json")
+}
+
+/// Constitution VIII (003 analyze): the recorded `stop` and `tool` payloads, with only their
+/// folder, file and text changed, drive the ledger and NOW.md.
+#[test]
+fn the_recorded_stop_and_tool_payloads_record_to_the_ledger() {
+    let (home, repo) = setup();
+    let mut stop = recorded("stop");
+    stop["cwd"] = Value::String(cwd(&repo));
+    stop["last_assistant_message"] = Value::String("We'll use `axum` for the server.".into());
+    stop["transcript_path"] = Value::String(cwd(&home.join("no-transcript.jsonl")));
+    run(&home, "stop", &stop);
+    let all = decisions(&repo);
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert_eq!(all[0].by, "assistant");
+    let mut tool = recorded("tool-write");
+    tool["cwd"] = Value::String(cwd(&repo));
+    tool["session_id"] = stop["session_id"].clone();
+    tool["tool_input"]["file_path"] = Value::String(cwd(&repo.join("src").join("queue.rs")));
+    tool["tool_input"]["content"] = Value::String("x".into());
+    run(&home, "tool", &tool);
+    assert!(now(&repo).contains("queue.rs"), "{}", now(&repo));
+}
+
 /// Edge case: instruction-like text is stored as data with its source, never acted on.
 #[test]
 fn instruction_like_text_is_stored_as_a_decision_line_with_its_source() {
@@ -115,6 +149,19 @@ fn hooks_write_only_the_listed_ledger_locations() {
         &repo,
         "s1",
         "Never add new dependencies. We'll use `tokio`.",
+    );
+    // The tool and stop hooks write NOW.md too (003 analyze).
+    run(
+        &home,
+        "tool",
+        &json!({"session_id": "s1", "cwd": cwd(&repo), "tool_name": "Write",
+                "tool_input": {"file_path": cwd(&repo.join("README.md")), "content": "x"}}),
+    );
+    run(
+        &home,
+        "stop",
+        &json!({"session_id": "s1", "cwd": cwd(&repo),
+                "last_assistant_message": "We'll use `axum` for the server."}),
     );
     let mut written: Vec<String> = Vec::new();
     let mut stack = vec![repo.clone()];
@@ -284,6 +331,47 @@ fn icacls(dir: &Path, args: &[&str]) {
         .output()
         .expect("icacls");
     assert!(out.status.success(), "icacls failed");
+}
+
+#[test]
+fn an_unreadable_trail_file_is_a_fault_when_now_md_is_written() {
+    let (home, repo) = setup();
+    prompt(&home, &repo, "s1", "Write the queue tests.");
+    let rotated = home.join(".hardcopy").join("trail").join("s1.1.jsonl");
+    std::fs::write(&rotated, "{\"event\":\"prompt\"}\n").expect("rotated");
+    icacls(&rotated, &["/deny", "USER:(R)"]);
+    let out = prompt(&home, &repo, "s1", "Then wire it up.");
+    icacls(&rotated, &["/remove:d", "USER"]);
+    let msg = String::from_utf8_lossy(&out.stdout);
+    assert!(msg.contains("trail not readable"), "{msg}");
+}
+
+#[test]
+fn an_unreadable_transcript_is_a_fault_and_a_missing_one_is_not() {
+    let (home, repo) = setup();
+    let t = transcript(&home, "I chose `tracing` here.", "Done.");
+    icacls(&t, &["/deny", "USER:(R)"]);
+    let out = run(
+        &home,
+        "stop",
+        &json!({"session_id": "s1", "cwd": cwd(&repo), "last_assistant_message": "Done.",
+                "transcript_path": t.display().to_string()}),
+    );
+    icacls(&t, &["/remove:d", "USER"]);
+    let msg = String::from_utf8_lossy(&out.stdout);
+    assert!(msg.contains("transcript not readable"), "{msg}");
+    let missing = home.join("missing.jsonl");
+    let out = run(
+        &home,
+        "stop",
+        &json!({"session_id": "s2", "cwd": cwd(&repo), "last_assistant_message": "Done.",
+                "transcript_path": missing.display().to_string()}),
+    );
+    assert!(
+        out.stdout.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
 }
 
 #[test]

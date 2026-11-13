@@ -1663,6 +1663,177 @@ mod ledger_commands {
     }
 
     #[test]
+    fn decide_without_scope_keeps_paths_and_identifiers_only() {
+        let (home, repo) = repo();
+        hc(
+            &home,
+            &repo,
+            &[
+                "decide",
+                "Use `tokio` in src/q.rs with a 5 s timeout and \"fast\" mode.",
+            ],
+        );
+        let scope = &entries(&repo)[0].scope;
+        assert!(scope.iter().any(|s| s.contains("tokio")), "{scope:?}");
+        assert!(scope.iter().any(|s| s.contains("src/q.rs")), "{scope:?}");
+        assert!(
+            !scope.iter().any(|s| s.contains('5') || s.contains("fast")),
+            "{scope:?}"
+        );
+    }
+
+    #[test]
+    fn already_recorded_names_the_entry_in_force() {
+        let (home, repo) = repo();
+        let led = Ledger::new(&ledger::find_repo(&repo).expect("repo"));
+        let entry = |text: &str, change: bool| NewEntry {
+            kind: Kind::Decision,
+            status: Found::Ratified,
+            at: "2026-11-11T10:00:00.000Z".to_string(),
+            by: "user".to_string(),
+            text: text.to_string(),
+            why: None,
+            scope: vec!["redis".to_string()],
+            change,
+        };
+        let redis = "Use `redis` for the cache.";
+        led.record(&[entry(redis, false)]).expect("D-001");
+        led.record(&[entry("Switch from `redis` to `memcached`.", true)])
+            .expect("D-002 supersedes D-001");
+        led.record(&[entry(redis, false)])
+            .expect("D-003 switches back");
+        let o = hc(&home, &repo, &["decide", redis]);
+        assert!(out(&o).contains("D-003"), "{}", out(&o));
+        let o = hc(&home, &repo, &["decide", "Use `tokio`\nfor the runtime."]);
+        assert!(out(&o).contains("D-004"), "{}", out(&o));
+        let o = hc(&home, &repo, &["decide", "Use `tokio`\nfor the runtime."]);
+        assert!(out(&o).contains("already recorded as D-004"), "{}", out(&o));
+    }
+
+    #[test]
+    fn promoting_an_unknown_id_creates_nothing() {
+        let (home, repo) = repo();
+        let o = hc(&home, &repo, &["promote", "D-001"]);
+        assert_eq!(o.status.code(), Some(1));
+        assert!(!repo.join(".hardcopy").exists(), "no ledger created");
+        let exclude = std::fs::read_to_string(repo.join(".git").join("info").join("exclude"))
+            .unwrap_or_default();
+        assert!(!exclude.contains(".hardcopy"), "{exclude}");
+    }
+
+    #[test]
+    fn decide_scope_values_are_redacted() {
+        let (home, repo) = repo();
+        let key = format!("AKIA{}", "IOSFODNN7EXAMPLE");
+        hc(
+            &home,
+            &repo,
+            &[
+                "decide",
+                "Use `tokio` here.",
+                "--scope",
+                &format!("src/a.rs,{key}"),
+            ],
+        );
+        let ledger =
+            std::fs::read_to_string(repo.join(".hardcopy").join("DECISIONS.md")).expect("ledger");
+        assert!(!ledger.contains(&key), "{ledger}");
+        assert!(ledger.contains("[REDACTED:"), "{ledger}");
+    }
+
+    #[test]
+    fn a_scope_secret_holding_a_comma_is_redacted() {
+        let (home, repo) = repo();
+        // Built at run time so no committed file holds a credential-shaped string.
+        let dsn = ["postgres:", "//admin:", "hunter,two", "@db.local/app"].concat();
+        hc(
+            &home,
+            &repo,
+            &["decide", "Use `sqlx` here.", "--scope", &dsn],
+        );
+        let ledger =
+            std::fs::read_to_string(repo.join(".hardcopy").join("DECISIONS.md")).expect("ledger");
+        assert!(!ledger.contains("hunter"), "{ledger}");
+    }
+
+    #[test]
+    fn ledger_commands_refuse_when_a_trail_file_cannot_be_read() {
+        let (home, repo) = repo();
+        wrote(&home, "s1", &repo, "a.rs");
+        let before = std::fs::read_to_string(repo.join(".hardcopy").join("NOW.md")).expect("NOW");
+        let rotated = home.join(".hardcopy").join("trail").join("s1.1.jsonl");
+        std::fs::write(&rotated, "{\"event\":\"prompt\"}\n").expect("rotated");
+        let user = std::env::var("USERNAME").expect("USERNAME");
+        let deny = |args: &[&str]| {
+            let ok = Command::new("icacls")
+                .arg(&rotated)
+                .args(args)
+                .status()
+                .expect("icacls");
+            assert!(ok.success());
+        };
+        Ledger::new(&ledger::find_repo(&repo).expect("repo"))
+            .record(&[NewEntry {
+                kind: Kind::Decision,
+                status: Found::Proposed,
+                at: "2026-11-11T10:00:00.000Z".to_string(),
+                by: "user".to_string(),
+                text: "Maybe use `redis`.".to_string(),
+                why: None,
+                scope: Vec::new(),
+                change: false,
+            }])
+            .expect("D-001");
+        let file = |name: &str| std::fs::read_to_string(repo.join(".hardcopy").join(name)).ok();
+        let decisions = file("DECISIONS.md");
+        deny(&["/deny", &format!("{user}:(R)")]);
+        let outs: Vec<Output> = [
+            vec!["now"],
+            vec!["decide", "Use `tokio` here."],
+            vec!["promote", "D-001"],
+            vec!["handoff", "Wrapping up"],
+        ]
+        .iter()
+        .map(|args| hc(&home, &repo, args))
+        .collect();
+        deny(&["/remove:d", &user]);
+        for o in &outs {
+            assert_eq!(o.status.code(), Some(1));
+            assert!(
+                String::from_utf8_lossy(&o.stderr).contains("cannot read the trail"),
+                "{}",
+                String::from_utf8_lossy(&o.stderr)
+            );
+        }
+        assert_eq!(file("NOW.md"), Some(before), "NOW.md left as it is");
+        assert_eq!(file("DECISIONS.md"), decisions, "a refusal changes nothing");
+        assert_eq!(file("handoff.json"), None);
+    }
+
+    #[test]
+    fn a_session_whose_only_trail_file_cannot_be_read_makes_now_refuse() {
+        let (home, repo) = repo();
+        wrote(&home, "s1", &repo, "a.rs");
+        let only = home.join(".hardcopy").join("trail").join("s1.jsonl");
+        let user = std::env::var("USERNAME").expect("USERNAME");
+        let icacls = |args: &[&str]| {
+            assert!(
+                Command::new("icacls")
+                    .arg(&only)
+                    .args(args)
+                    .status()
+                    .expect("icacls")
+                    .success()
+            );
+        };
+        icacls(&["/deny", &format!("{user}:(R)")]);
+        let o = hc(&home, &repo, &["now"]);
+        icacls(&["/remove:d", &user]);
+        assert_eq!(o.status.code(), Some(1), "{}", out(&o));
+        assert!(String::from_utf8_lossy(&o.stderr).contains("cannot read the trail"));
+    }
+
+    #[test]
     fn decide_without_text_or_with_a_bad_flag_is_a_usage_error() {
         let (home, repo) = repo();
         assert_eq!(hc(&home, &repo, &["decide"]).status.code(), Some(2));
@@ -1707,6 +1878,102 @@ mod ledger_commands {
             hc(&home, &repo, &["promote", "x"]).status.code(),
             Some(2),
             "malformed"
+        );
+    }
+
+    /// Records a Write by session `session` in folder `cwd` through the `tool` hook.
+    fn wrote(home: &Path, session: &str, cwd: &Path, file: &str) {
+        hook(
+            home,
+            "tool",
+            &serde_json::json!({
+                "session_id": session, "cwd": cwd.display().to_string(),
+                "hook_event_name": "PostToolUse", "tool_name": "Write",
+                "tool_input": {"file_path": cwd.join(file).display().to_string(), "content": "x"}
+            }),
+        );
+    }
+
+    fn hook(home: &Path, sub: &str, payload: &serde_json::Value) {
+        use std::io::Write;
+        let mut child = Command::new(env!("CARGO_BIN_EXE_hardcopy"))
+            .arg(sub)
+            .env("USERPROFILE", home)
+            .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .expect("hook");
+        child
+            .stdin
+            .take()
+            .expect("stdin")
+            .write_all(payload.to_string().as_bytes())
+            .expect("payload");
+        assert!(child.wait().expect("wait").success());
+    }
+
+    #[test]
+    fn ledger_commands_find_the_repositorys_latest_session() {
+        // Root session in a repository whose path is stored redacted.
+        let home = sandbox();
+        let repo = home.join(format!("AKIA{}", "IOSFODNN7EXAMPLE"));
+        std::fs::create_dir_all(&repo).expect("repo");
+        let ok = Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&repo)
+            .status()
+            .expect("git");
+        assert!(ok.success());
+        wrote(&home, "s-root", &repo, "a.rs");
+        let now = out(&hc(&home, &repo, &["now"]));
+        assert!(now.contains("hardcopy show s-root"), "redacted root: {now}");
+        // A session started in a subfolder, newer, wins. Matched by the stored path, so this
+        // needs a repository whose path is not redacted (decided limit).
+        let (home, repo) = super::ledger_commands::repo();
+        wrote(&home, "s-root", &repo, "a.rs");
+        let sub = repo.join("sub");
+        std::fs::create_dir_all(&sub).expect("sub");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        wrote(&home, "s-sub", &sub, "b.rs");
+        let now = out(&hc(&home, &repo, &["now"]));
+        assert!(
+            now.contains("hardcopy show s-sub"),
+            "newest, in a subfolder: {now}"
+        );
+    }
+
+    #[test]
+    fn now_md_with_a_long_handoff_block_stays_within_60_lines() {
+        let (home, repo) = repo();
+        for n in 0..70 {
+            hc(
+                &home,
+                &repo,
+                &["decide", &format!("Never touch `module_{n:02}`.")],
+            );
+        }
+        hc(&home, &repo, &["handoff", "Wrapping up"]);
+        let now = std::fs::read_to_string(repo.join(".hardcopy").join("NOW.md")).expect("NOW.md");
+        assert!(now.lines().count() <= 60, "{}", now.lines().count());
+        assert!(now.contains("## Handoff"), "{now}");
+    }
+
+    #[test]
+    fn the_handoff_block_names_the_next_task_now_md_keeps() {
+        let (home, repo) = repo();
+        hook(
+            &home,
+            "prompt",
+            &serde_json::json!({"session_id": "s1", "cwd": repo.display().to_string(),
+                "hook_event_name": "UserPromptSubmit", "prompt": "Write the queue tests."}),
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        wrote(&home, "s2", &repo, "a.rs");
+        let block = out(&hc(&home, &repo, &["handoff"]));
+        assert!(
+            block.contains("Next task: Write the queue tests."),
+            "{block}"
         );
     }
 

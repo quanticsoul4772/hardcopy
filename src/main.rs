@@ -1,9 +1,7 @@
 //! Argument dispatch to the hook subcommands and the user commands (contracts/cli.md).
 
 use hardcopy::ledger::{self, Handoff, Ledger, NewEntry, NowInput};
-use hardcopy::{
-    detect, doctor, hook, kept, paths, purge, redact, session, settings, show, state, time,
-};
+use hardcopy::{detect, doctor, hook, paths, purge, redact, session, settings, show, state, time};
 use std::io::IsTerminal;
 use std::process::ExitCode;
 
@@ -465,47 +463,63 @@ fn repo_ledger() -> Result<(ledger::Repo, Ledger), ExitCode> {
 }
 
 /// NOW.md input from the repository's latest session: the trail modified most recently whose
-/// first entry's folder is the repository or inside it.
-fn now_input(repo: &ledger::Repo) -> NowInput {
+/// first entry is in the repository root, matched by `cwd_key` so a path stored redacted is
+/// found, or in a folder under it, matched by the stored path (003 analyze decision).
+///
+/// # Errors
+/// A candidate session has a trail file that exists but cannot be read: its first entry is in
+/// the repository, or its oldest file is the unreadable one so its folder cannot be known
+/// (analyze decision). NOW.md is then left as it is.
+fn now_input(repo: &ledger::Repo) -> std::io::Result<NowInput> {
     let at = time::now().unwrap_or_default();
-    let root = paths::normalize(&repo.root.display().to_string());
-    let latest = paths::data_dir().and_then(|data| {
-        let trail = data.join("trail");
-        show::sessions(&trail)
-            .into_iter()
-            .filter(|s| {
-                s.first_cwd()
-                    .is_some_and(|c| c == root || c.starts_with(&format!("{root}\\")))
-            })
-            .filter_map(|s| {
-                let modified = std::fs::metadata(s.files.last()?).ok()?.modified().ok()?;
-                Some((modified, s.id))
-            })
-            .max()
-            .map(|(_, id)| (trail, id))
-    });
-    let Some((trail, session)) = latest else {
-        return NowInput {
-            at,
-            session: "none".to_string(),
-            next: None,
-            files: Vec::new(),
-        };
+    let none = || NowInput {
+        at: at.clone(),
+        session: "none".to_string(),
+        next: None,
+        files: Vec::new(),
     };
-    let items = state::from_entries(&state::session_entries(&trail, &session));
-    NowInput {
-        at,
-        session,
-        next: items
-            .iter()
-            .find(|i| i.kind == state::Kind::Next)
-            .map(hardcopy::budget::describe),
-        files: items
-            .iter()
-            .filter(|i| i.kind == state::Kind::File)
-            .map(|i| i.text.clone())
-            .collect(),
+    let Some(trail) = paths::data_dir().map(|d| d.join("trail")) else {
+        return Ok(none());
+    };
+    let root = paths::normalize(&repo.root.display().to_string());
+    let root_key = paths::cwd_key(&root);
+    let mut latest = None;
+    for s in show::sessions(&trail) {
+        let in_repo = s.first_cwd_key().as_deref() == Some(root_key.as_str())
+            || s.first_cwd()
+                .is_some_and(|c| c.starts_with(&format!("{root}\\")));
+        if let Some(e) = s.unreadable() {
+            let oldest_unreadable = s.files.first().is_some_and(|f| {
+                std::fs::File::open(f).is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound)
+            });
+            if in_repo || oldest_unreadable {
+                return Err(e);
+            }
+        }
+        if !in_repo {
+            continue;
+        }
+        let modified = s
+            .files
+            .last()
+            .and_then(|f| std::fs::metadata(f).ok()?.modified().ok());
+        if let Some(m) = modified
+            && latest.as_ref().is_none_or(|(t, _)| m > *t)
+        {
+            latest = Some((m, s.id));
+        }
     }
+    Ok(latest.map_or_else(none, |(_, session)| {
+        NowInput::from_trail(&trail, &session, at.clone())
+    }))
+}
+
+/// [`now_input`], or the refusal printed and exit 1 (003 analyze decision).
+fn now_input_or_refuse(repo: &ledger::Repo) -> Result<NowInput, ExitCode> {
+    now_input(repo).map_err(|e| {
+        eprintln!("hardcopy: cannot read the trail ({e})");
+        ExitCode::FAILURE
+    })
 }
 
 fn ledger_failed(e: &std::io::Error) -> ExitCode {
@@ -525,9 +539,13 @@ fn decide(text: &str, why: Option<&str>, scope: Option<&str>) -> ExitCode {
     // Without --why, the text's own reason clause (spec FR-008, audit decision).
     let own_why = detect::reason(&text);
     let scope = scope.map_or_else(
-        || kept::exact_values(&text),
+        || detect::scope(&text),
         |s| {
-            s.split(',')
+            // Everything written passes redaction (constitution VI), as one string first, so a
+            // secret holding a comma is found (analyze decisions).
+            redact::redact(s)
+                .text
+                .split(',')
                 .map(str::trim)
                 .filter(|v| !v.is_empty())
                 .map(str::to_string)
@@ -544,20 +562,29 @@ fn decide(text: &str, why: Option<&str>, scope: Option<&str>) -> ExitCode {
         scope,
         change: false,
     };
-    let decision = entry.text.clone();
+    // Checked before writing, so a refusal changes nothing (analyze decision).
+    let input = match now_input_or_refuse(&repo) {
+        Ok(i) => i,
+        Err(code) => return code,
+    };
+    // Compared as `record` stores it, and the entry in force named (003 analyze decision).
+    let decision = entry.text.replace(['\r', '\n'], " ");
     match led.record(&[entry]) {
         Ok(ids) if ids.is_empty() => {
             let id = led
                 .entries()
                 .ok()
-                .and_then(|all| all.into_iter().find(|e| e.decision == decision))
+                .and_then(|all| {
+                    all.into_iter()
+                        .find(|e| e.decision == decision && e.status != ledger::Status::Superseded)
+                })
                 .map_or_else(String::new, |e| format!(" as D-{:03}", e.id));
             println!("This decision is already recorded{id}.");
         }
         Ok(ids) => println!("Recorded {}", ids.join(", ")),
         Err(e) => return ledger_failed(&e),
     }
-    if let Err(e) = led.write_now(&now_input(&repo)) {
+    if let Err(e) = led.write_now(&input) {
         return ledger_failed(&e);
     }
     ExitCode::SUCCESS
@@ -566,6 +593,11 @@ fn decide(text: &str, why: Option<&str>, scope: Option<&str>) -> ExitCode {
 fn promote(id: &str) -> ExitCode {
     let (repo, led) = match repo_ledger() {
         Ok(v) => v,
+        Err(code) => return code,
+    };
+    // Checked before writing, so a refusal changes nothing (analyze decision).
+    let input = match now_input_or_refuse(&repo) {
+        Ok(i) => i,
         Err(code) => return code,
     };
     match led.promote(id) {
@@ -584,7 +616,7 @@ fn promote(id: &str) -> ExitCode {
         }
         Err(ledger::LedgerError::Io(e)) => return ledger_failed(&e),
     }
-    if let Err(e) = led.write_now(&now_input(&repo)) {
+    if let Err(e) = led.write_now(&input) {
         return ledger_failed(&e);
     }
     ExitCode::SUCCESS
@@ -595,7 +627,11 @@ fn now() -> ExitCode {
         Ok(v) => v,
         Err(code) => return code,
     };
-    match led.write_now(&now_input(&repo)) {
+    let input = match now_input_or_refuse(&repo) {
+        Ok(i) => i,
+        Err(code) => return code,
+    };
+    match led.write_now(&input) {
         Ok(text) => {
             print!("{text}");
             ExitCode::SUCCESS
@@ -609,7 +645,10 @@ fn handoff(phase: Option<&str>) -> ExitCode {
         Ok(v) => v,
         Err(code) => return code,
     };
-    let input = now_input(&repo);
+    let input = match now_input_or_refuse(&repo) {
+        Ok(i) => i,
+        Err(code) => return code,
+    };
     let entries = match led.entries() {
         Ok(e) => e,
         Err(e) => return ledger_failed(&e),
@@ -627,9 +666,11 @@ fn handoff(phase: Option<&str>) -> ExitCode {
             lines.join("\n")
         }
     };
+    // The same next task NOW.md shows: this session's, else the one it keeps (analyze decision).
+    let next = input.next.clone().or_else(|| led.kept_next());
     let block = format!(
         "Next task: {}\nIn flight: {}\nOpen proposals:\n{}\nConstraints in force:\n{}",
-        input.next.as_deref().unwrap_or("none recorded"),
+        next.as_deref().unwrap_or("none recorded"),
         if input.files.is_empty() {
             "none".to_string()
         } else {

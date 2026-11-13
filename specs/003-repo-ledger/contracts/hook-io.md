@@ -11,5 +11,7 @@ logged as in 001, and never stops the trail entry.
 | `stop` | Runs the detector on the redacted final message and on the redacted assistant text blocks of the turn just ended (research.md R2); appends entries with `by: assistant`; regenerates NOW.md. A Stop continuation records nothing, as in 001. |
 | others | Unchanged. |
 
-The payload field `transcript_path` is read at Stop; a missing or unreadable transcript skips
-mid-turn text without a fault.
+The payload field `transcript_path` is read at Stop. A missing transcript skips mid-turn text
+without a fault; one that exists but cannot be read skips it with a `transcript not readable`
+fault. A trail file of the session that exists but cannot be read is a `trail not readable`
+fault, and NOW.md is not rewritten that time (analyze 2026-11-12).

@@ -41,7 +41,7 @@ samples stay split so `tests/no_secrets.rs` passes.
 - [x] T007 Implement `src/detect.rs` to pass T003
 - [x] T008 [P] Implement `src/transcript.rs` to pass T004
 - [x] T009 Implement `src/ledger.rs` to pass T005, holding `.hardcopy/.lock` (001's bounded lock) for every write
-- [x] T010 Switch `src/state.rs` from the keyword pass to `src/detect.rs` to pass T006
+- [x] T010 Switch `src/state.rs` from the keyword pass to `src/detect.rs` to pass T006 (amended by 002's spec audit: the keyword pass stays for sentences the detector does not take)
 
 ---
 
@@ -113,3 +113,29 @@ change started with a failing test or changed a test that encoded a replaced rul
   checks a to h pass; the live check found assistant echoes recorded as decisions and unrelated
   sentences corroborating each other, fixed test first with tests from the live sentences (not
   run live again)
+
+## After /speckit-analyze 2026-11-12
+
+Decisions are in spec.md Clarifications, "After /speckit-analyze 2026-11-12". Each failing test is
+committed on its own before its fix. This branch stacks on the 002 repair (PR #21).
+
+- [x] B001 Brief amended: the labeled fixture is about 300 sentences from prompts and replies
+- [x] B002 `decide --scope` values redacted
+- [x] B003 Ledger commands find the session by `cwd_key` of the repository root, prefix rule for subfolders; tests for session selection; one shared NowInput builder reading first lines only
+- [x] B004 The handoff block uses NOW.md's kept next task
+- [x] B005 `decide` without `--scope` uses the detector's scope rule (paths and identifiers)
+- [x] B006 "Already recorded" names the entry in force, comparing normalized text
+- [x] B007 `promote` with an unknown id creates nothing
+- [x] B008 A commitment phrase followed by your, that, this or the is suppressed only before a generic noun
+- [x] B009 "since" before a weekday, month or date word is not a reason
+- [x] B010 An unreadable trail file is a fault for NOW.md writes; an unreadable transcript is a fault, a missing one is not
+- [x] B011 Tests: stop and tool ledger work on recorded payloads; decision-and-constraint sentence; handoff block cut to 60 lines; hook write locations for tool and stop
+- [x] B012 Detector precision and recall rerun with the current rules and republished: 0.70 and 0.10, unchanged (commit 333375c)
+- [x] B013 Docs: FR-012, plan, R5 and T010 cite 002's kept keyword pass; the Assumptions' supersede example matches the Clarifications
+- [x] B015 Ledger commands refuse with exit 1 when a trail file is unreadable
+- [x] B016 "since earlier" and "since last" start a reason
+- [x] B017 `--scope` redacted whole before splitting
+- [x] B018 `decide` and `promote` check the trail before writing; refusal tested for all four commands
+- [x] B019 A candidate session with an unreadable trail file makes the commands refuse
+- [x] B020 Docs: time words in R1; data-model duplicate rule; FR-010 and README refusal and subfolder limit; plan tree; research row
+- [x] B014 Full gate, independent review, `/speckit-analyze`, live check in `D:\Projects\kurodyne\hc-live`

@@ -233,6 +233,36 @@ const TOOLS: &[&str] = &[
 
 /// Words after a commitment phrase that make it casual ("go with your suggestion").
 const AFTER_DETERMINER: &[&str] = &["your", "that", "this", "the"];
+/// Words after "since" that mark a time, not a reason.
+const TIME_WORDS: &[&str] = &[
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+    "yesterday",
+    "today",
+    "then",
+    "morning",
+    "noon",
+    "midnight",
+    "tonight",
+];
+
 const GENERIC_NOUNS: &[&str] = &[
     "flow",
     "idea",
@@ -413,6 +443,13 @@ fn judge(sentence: &str) -> Option<Detected> {
     })
 }
 
+/// The paths and identifiers `sentence` names: the scope a detected entry gets, and the one
+/// `decide` uses without `--scope` (003 analyze decision).
+#[must_use]
+pub fn scope(sentence: &str) -> Vec<String> {
+    signals(sentence).1
+}
+
 /// Whether the sentence holds a technical signal (spec FR-001, audit decision), and its scope:
 /// the paths and identifiers it names, for supersede (spec Clarifications).
 ///
@@ -534,8 +571,8 @@ fn committed(lower: &str, phrase: &str) -> bool {
             .next()
             .unwrap_or_default()
             .trim_matches(|c: char| !c.is_alphanumeric());
-        let casual = AFTER_DETERMINER.contains(&first)
-            && (first != "the" || GENERIC_NOUNS.contains(&second))
+        // A determiner makes it casual only before a generic noun (research R1, analyze decision).
+        let casual = AFTER_DETERMINER.contains(&first) && GENERIC_NOUNS.contains(&second)
             || first == "lunch"
             || first == "dinner";
         !casual
@@ -557,7 +594,14 @@ fn why(sentence: &str) -> Option<String> {
     for marker in ["because", "since", "so that"] {
         for end in word_matches(&lower, marker) {
             let next = lower[end..].trim_start().chars().next();
-            let time = marker == "since" && next.is_some_and(|c| c.is_ascii_digit());
+            let word = lower[end..]
+                .split_whitespace()
+                .next()
+                .unwrap_or_default()
+                .trim_matches(|c: char| !c.is_alphanumeric());
+            // A number, weekday, month or date word after "since" marks a time (analyze decision).
+            let time = marker == "since"
+                && (next.is_some_and(|c| c.is_ascii_digit()) || TIME_WORDS.contains(&word));
             if !time {
                 // The clause begins after the marker word, as before.
                 starts.push(end);
@@ -629,6 +673,30 @@ mod tests {
         );
         assert!(detect("Let's go with lunch.").is_empty());
         assert!(detect("Going with the flow today.").is_empty());
+    }
+
+    #[test]
+    fn a_sentence_that_is_both_decision_and_constraint_is_a_decision() {
+        let found = detect("Never use `redis`; we'll use `memcached` instead.");
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].kind, Kind::Decision);
+    }
+
+    #[test]
+    fn a_determiner_cancels_only_before_a_generic_noun() {
+        for kept in [
+            "Let's go with this `sqlx` crate.",
+            "We'll go with that `tokio` runtime.",
+            "Let's go with your `axum` setup.",
+        ] {
+            assert_eq!(detect(kept).len(), 1, "{kept}");
+        }
+        for casual in [
+            "Let's go with this plan for `x.rs`.",
+            "Let's go with that idea in `y.rs`.",
+        ] {
+            assert!(detect(casual).is_empty(), "{casual}");
+        }
     }
 
     #[test]
@@ -839,6 +907,35 @@ mod tests {
         let d = &detect("We'll use `tokio` since it scales, because it is fast.")[0];
         assert_eq!(d.why.as_deref(), Some("it scales, because it is fast"));
         assert_eq!(detect("We'll use `tokio` since 2020.")[0].why, None);
+    }
+
+    #[test]
+    fn since_a_weekday_month_or_date_word_is_not_a_reason() {
+        for text in [
+            "We'll use `tokio` since Monday.",
+            "We'll use `tokio` since March.",
+            "We'll use `tokio` since yesterday.",
+        ] {
+            assert_eq!(detect(text)[0].why, None, "{text}");
+        }
+        let d = &detect("We'll use `tokio` since it scales.")[0];
+        assert_eq!(d.why.as_deref(), Some("it scales"));
+    }
+
+    #[test]
+    fn since_earlier_or_last_starts_a_reason() {
+        for (text, why) in [
+            (
+                "We'll use `tokio` since earlier builds leaked memory.",
+                "earlier builds leaked memory",
+            ),
+            (
+                "We'll use `tokio` since last quarter's benchmarks were slow.",
+                "last quarter's benchmarks were slow",
+            ),
+        ] {
+            assert_eq!(detect(text)[0].why.as_deref(), Some(why), "{text}");
+        }
     }
 
     #[test]

@@ -144,6 +144,28 @@ pub struct NowInput {
     pub files: Vec<String>,
 }
 
+impl NowInput {
+    /// The next task and in-flight files of `session`'s trail in `trail_dir`; the one builder the
+    /// hooks and the commands share (003 analyze decision).
+    #[must_use]
+    pub fn from_trail(trail_dir: &Path, session: &str, at: String) -> Self {
+        let items = crate::state::from_entries(&crate::state::session_entries(trail_dir, session));
+        Self {
+            at,
+            session: session.to_string(),
+            next: items
+                .iter()
+                .find(|i| i.kind == crate::state::Kind::Next)
+                .map(crate::budget::describe),
+            files: items
+                .iter()
+                .filter(|i| i.kind == crate::state::Kind::File)
+                .map(|i| i.text.clone())
+                .collect(),
+        }
+    }
+}
+
 /// The latest handoff (`handoff.json`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Handoff {
@@ -400,6 +422,10 @@ impl Ledger {
             .strip_prefix("D-")
             .and_then(|d| d.parse().ok())
             .ok_or_else(|| LedgerError::Malformed(id.to_string()))?;
+        // No ledger yet means no such id; refusing creates nothing (003 analyze decision).
+        if !self.dir.exists() {
+            return Err(LedgerError::Unknown(id.to_string()));
+        }
         let mut outcome = Ok(());
         self.locked(|| {
             let path = self.file("DECISIONS.md");
@@ -443,6 +469,12 @@ impl Ledger {
             std::fs::write(self.file("NOW.md"), &text)?;
             Ok(text)
         })
+    }
+
+    /// The next task NOW.md keeps from an earlier session (spec FR-007), for the handoff block.
+    #[must_use]
+    pub fn kept_next(&self) -> Option<String> {
+        previous_next(&read_or_empty(&self.file("NOW.md")).ok()?)
     }
 
     /// The latest handoff, if any.

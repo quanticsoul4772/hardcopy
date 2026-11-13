@@ -54,6 +54,51 @@ them. Each was scored with Parallax and decided by the owner.
   and the brief is amended (82 vs 48); NOW.md's empty sections say "- none", as the handoff block
   does (asked without a Parallax score).
 
+### After /speckit-analyze 2026-11-12
+
+Analyzed again on the 002 repair branch, after the 001 and 002 repairs. Each item was scored with
+Parallax and decided by the owner. Code changes start with a failing test committed on its own.
+
+- The brief is amended: the labeled fixture is about 300 sentences from prompts and assistant
+  replies, since the detector reads both (82 vs 78 for naming the deviation here only).
+- `hardcopy now`, `decide`, `promote` and `handoff` find the session for NOW.md by the `cwd_key`
+  of the repository root, so a repository path stored redacted is found; the stored-path prefix
+  rule stays for sessions started in a subfolder, so a subfolder session in a repository whose
+  path is stored redacted is not found, a recorded limit (85 vs 45).
+- Fixed test first: `decide --scope` values are redacted; the handoff block uses NOW.md's kept
+  next task; `decide` without `--scope` uses the detector's scope rule (paths and identifiers);
+  "already recorded" names the entry in force; `promote` with an unknown id creates nothing; tests
+  cover session selection, stop and tool ledger work on recorded payloads, a sentence that is both
+  decision and constraint, the handoff block's 60-line cut and hook write locations (88 vs 62).
+- Fixed test first: a commitment phrase followed by "your", "that", "this" or "the" is suppressed
+  only before a generic noun, as research R1 says; "since" before a weekday, month or date word is
+  not a reason; an unreadable trail file is a `trail not readable` fault when NOW.md is written;
+  an unreadable transcript is a fault, a missing one is not (90 vs 62).
+- The detector's precision and recall are measured again with the current rules and republished
+  (92 vs 45).
+- FR-012, the plan, research R5 and T010 cite 002's decision to keep the keyword pass; the
+  Assumptions' supersede example matches the Clarifications. The smaller wording items are left
+  (82 vs 55).
+
+From the independent review of these fixes (90 vs 68):
+
+- The ledger commands (`now`, `decide`, `promote`, `handoff`) print `hardcopy: cannot read the
+  trail (<error>)`, leave NOW.md as it is and exit 1 when a trail file of the session they would
+  use exists but cannot be read.
+- "since earlier" and "since last" start a reason; only weekdays, months and the other listed
+  time words mark a time.
+- `decide --scope` is redacted as one string before it is split on commas, so a secret holding a
+  comma is still found.
+
+From the second `/speckit-analyze` on these fixes (90 vs 58):
+
+- `decide` and `promote` check the trail before they write, as `handoff` does, so a refusal
+  changes nothing; the refusal is tested for all four commands.
+- A session whose trail has a file that exists but cannot be read makes the commands refuse
+  when that session is a candidate: its first entry is in the repository, or its oldest file is
+  the unreadable one, so its folder cannot be known.
+- The time words after "since" are listed in research R1.
+
 #### Decided behaviors
 
 - "We'll use ... instead of" counts as two different commitment phrases, so it needs no signal.
@@ -160,9 +205,9 @@ A solo developer's ledger does not show up in `git status`; a team that wants to
 - **FR-007**: NOW.md MUST hold, within 60 lines: a pointer line, constraints in force with exact values, in-flight files, the current phase (the latest phase given to `hardcopy handoff`, with its time, kept by a handoff without a phase), and one next task (the last one recorded, kept until a session records a new one) (brief section 4), rewritten when a prompt, an edit or a turn end is recorded.
 - **FR-008**: `hardcopy decide` MUST append a ratified entry with `by` developer from the developer's text, with optional reason and scope, and print the new id. Without `--why`, the text's own earliest "because" or "since" clause is the reason; the text is capped at 300 characters; a text already recorded prints that entry's id (Clarifications, spec audit).
 - **FR-009**: `hardcopy promote <id>` MUST change that entry's status from proposed to ratified and change nothing else; an unknown or already ratified id exits 1 with a message.
-- **FR-010**: `hardcopy now` MUST print NOW.md, and `hardcopy handoff` MUST write a handoff block (next task, in-flight files, open proposals, constraints in force, and the optional phase text it was given) to NOW.md and print it. The `/now` and `/handoff` slash commands that run them arrive with the plugin in feature 005 (Clarifications).
+- **FR-010**: `hardcopy now` MUST print NOW.md, and `hardcopy handoff` MUST write a handoff block (next task, in-flight files, open proposals, constraints in force, and the optional phase text it was given) to NOW.md and print it. The `/now` and `/handoff` slash commands that run them arrive with the plugin in feature 005 (Clarifications). When a trail file of a candidate session exists but cannot be read, `now`, `handoff`, `decide` and `promote` refuse with exit 1 and change nothing (analyze 2026-11-12).
 - **FR-011**: When Hardcopy first creates `.hardcopy/` in a repository, the folder MUST be ignored by git unless the developer opted in to sharing, by adding one `.hardcopy/` line to the clone's `.git/info/exclude` when it is not already there (Clarifications). `hardcopy share` opts a repository in and `hardcopy unshare` opts it back out (Clarifications).
-- **FR-012**: The compaction snapshot from feature 002 MUST take its constraints and chosen or rejected options from the detector in FR-001 to FR-003 instead of 002's keyword pass.
+- **FR-012**: The compaction snapshot from feature 002 MUST take its constraints and chosen or rejected options from the detector in FR-001 to FR-003, with 002's keyword pass kept for the sentences the detector does not take (002 spec audit, Parallax 82 vs 30).
 - **FR-013**: Every write to the ledger MUST go to locations listed in the README's "What it writes" section (constitution IV), MUST be serialized against other sessions writing the same repository, and every hook MUST exit 0 and show and log its faults (constitution II).
 - **FR-014**: The detector's precision and recall MUST be measured on a fixture of about 300 sentences sampled from the owner's local transcripts and labeled by the coding agent against a written rubric, kept local and untracked; only the numbers are published in the quickstart and the README, with the note that the labels were not independently reviewed (constitution VIII; Clarifications).
 
@@ -189,4 +234,4 @@ A solo developer's ledger does not show up in `git status`; a team that wants to
 - Features 001 and 002 are merged; their trail, redaction, locking, fault handling and snapshot are reused.
 - The repository is the nearest folder at or above the working folder that holds a `.git` entry. A ledger is written only inside a repository.
 - Reading the transcript tail at Stop for assistant text between tool calls was decided by 001's spike 3, which found such decisions in 2.5% of turns; only assistant text blocks are read, never tool results.
-- Supersede detection is limited to clear cases the plan defines (for example the same scope with a new choice); the developer can always record it by hand. `hardcopy decide --supersedes` is part of the paid tier (brief section 5) and is not built here.
+- Supersede detection is limited to clear cases (an explicit change phrase plus a shared path or identifier, per the Clarifications); the developer can always record it by hand. `hardcopy decide --supersedes` is part of the paid tier (brief section 5) and is not built here.

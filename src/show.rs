@@ -45,23 +45,55 @@ impl Session {
         (entries, skipped)
     }
 
-    /// The normalized folder of the session's first entry.
+    /// The error of the first trail file that exists but cannot be opened. A file another hook
+    /// just rotated away is gone, not unreadable.
+    #[must_use]
+    pub fn unreadable(&self) -> Option<std::io::Error> {
+        self.files.iter().find_map(|f| {
+            std::fs::File::open(f)
+                .err()
+                .filter(|e| e.kind() != std::io::ErrorKind::NotFound)
+        })
+    }
+
+    /// The folder of the session's first entry as stored (normalized, then redacted).
     #[must_use]
     pub fn first_cwd(&self) -> Option<String> {
-        let (entries, _) = self.read();
-        entries
-            .first()
-            .and_then(|(_, v)| v["cwd"].as_str().map(str::to_string))
+        self.first_entry()
+            .and_then(|v| v["cwd"].as_str().map(str::to_string))
     }
 
     /// The first entry's `cwd_key`: the hash of the real folder, so a folder stored redacted
     /// still matches (spec FR-011, FR-012).
     #[must_use]
     pub fn first_cwd_key(&self) -> Option<String> {
-        let (entries, _) = self.read();
-        entries
-            .first()
-            .and_then(|(_, v)| v["cwd_key"].as_str().map(str::to_string))
+        self.first_entry()
+            .and_then(|v| v["cwd_key"].as_str().map(str::to_string))
+    }
+
+    /// The first valid entry, reading only as far as it (003 analyze decision): the same entry
+    /// [`Self::read`] would list first.
+    fn first_entry(&self) -> Option<Value> {
+        use std::io::BufRead;
+        for file in &self.files {
+            let Ok(f) = std::fs::File::open(file) else {
+                continue;
+            };
+            for raw in std::io::BufReader::new(f)
+                .split(b'\n')
+                .map_while(Result::ok)
+            {
+                let Ok(line) = std::str::from_utf8(&raw).map(str::trim_end) else {
+                    continue;
+                };
+                if let Ok(v) = serde_json::from_str::<Value>(line)
+                    && v.get("event").is_some()
+                {
+                    return Some(v);
+                }
+            }
+        }
+        None
     }
 }
 
