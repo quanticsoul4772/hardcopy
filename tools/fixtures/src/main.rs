@@ -628,8 +628,10 @@ struct Replay {
 
 /// Replays every transcript's Edit and Write `tool_use` inputs, in order per file, through the
 /// guard's removal, qualifying and move rules; a user message that is not a tool result starts a
-/// new turn. Every call is taken as completed, because tool results are never read. Not
-/// modeled: the on-disk check (files are not read) and the once-per-retry rule.
+/// new turn. Files are matched by `path_key`, as the live guard matches them. Differences from
+/// the live guard: every call is taken as completed, because tool results are never read; a
+/// session is one transcript file; the on-disk check is not applied (files are not read); the
+/// once-per-retry rule is not modeled; and the warning shows the raw path, redacted whole.
 fn replay(projects: &Path, max_samples: usize) -> Replay {
     let mut out = Replay::default();
     let mut warnings = Vec::new();
@@ -720,7 +722,7 @@ fn replay_file(path: &Path, out: &mut Replay, warnings: &mut Vec<String>) {
             }
             let lines = |s: Option<&str>| s.map(hardcopy::fingerprint::lines).unwrap_or_default();
             records.push(serde_json::json!({"event": "tool", "ts": format!("{:08}", calls.len()),
-                "edit": {"tool": name, "path": key, "removed": lines(old), "added": lines(Some(new))}}));
+                "edit": {"tool": name, "path": key, "path_key": path_key, "removed": lines(old), "added": lines(Some(new))}}));
             calls.push(format!(
                 "{name} old={:?} new={:?}",
                 excerpt(old.unwrap_or_default()),

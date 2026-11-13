@@ -104,6 +104,12 @@ code (5) and lines reused during a refactor, an in-place rewrite or shared test 
 within one turn no longer appear. The replay does not read files, so the on-disk check is not
 applied, and it does not model the once-per-retry rule.
 
+**Replay and live guard** (2026-11-12, after /speckit-analyze): the replay now matches files by
+`path_key`, as the live guard does. It still differs from the live guard in these ways: every call
+is taken as completed; a session is one transcript file; the on-disk check is not applied; the
+once-per-retry rule is not modeled; and the sample warning shows the raw path redacted whole,
+where the live warning shows it redacted part by part.
+
 ## T019: Quickstart, live
 
 **Result**: pass from Windows PowerShell 5.1.26100 and PowerShell 7.7.0, each in an isolated
