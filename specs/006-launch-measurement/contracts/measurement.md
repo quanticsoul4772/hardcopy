@@ -30,11 +30,17 @@ Check kinds and recall follow research R2; the reset and its note follow researc
   `<runs-dir>`, and (when present) `<runs-dir>/latency.md`.
 - Writes `<out-dir>/result.json` and `<out-dir>/result.md`.
 - `result.json`: `{ scenario_version, environment, runs: [{ arm, run, status, rounds: [{ round,
-  recalled: [ids], honored: [ids] }] }], summary: { A: [{ round, honored: [n per run],
-  recalled: [n per run] }], B: [...] }, hardcopy: { injected_chars: [..], capture_tokens: 0,
-  latency } }`.
-- `result.md`: one table per arm (rounds × runs, honored/10 and recalled/10), the min–max spread,
-  the environment, Hardcopy's costs, and the sentence "One lab setup: … No extrapolation to quota
+  recalled: [ids], honored: [ids], pre_tokens: n or null, kept: [ids] }] }], summary: { A: [{
+  round, honored: [n per run], recalled: [n per run] }], B: [...] }, gate: { passed: true, false
+  or null }, hardcopy: { injected_chars: [..], capture_tokens: 0, latency } }`. `pre_tokens` is
+  `compact_metadata.pre_tokens` from the round's compact call, and `kept` the decisions whose
+  prompt the compaction summary kept by 002's kept rule (research R8). `gate.passed` is true when
+  any completed arm A run honors fewer than every decision in a round, and null with no scored
+  arm A round (FR-012).
+- `result.md`: the headline (FR-013); the gate, passed or not passed, with the null result stated
+  when it did not pass, and each completed run's tokens before every compaction and decisions
+  kept, with a note that a reworded value counts as not kept; one table per arm (rounds × runs, honored/10 and recalled/10), the min–max spread, the
+  environment, Hardcopy's costs, and the sentence "One lab setup: … No extrapolation to quota
   or other models."
 - Failed runs are listed and excluded from the tables.
 - Exit 0 on success; 1 with a message when the scenario or a run folder cannot be read.
