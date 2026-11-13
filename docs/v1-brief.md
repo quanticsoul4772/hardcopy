@@ -12,7 +12,7 @@ Date: 2026-11-10. Status: decided, ready to build. Source research: `reports/Cla
 | What the tool is | Working state for Claude Code that survives compaction and `/clear`: deterministic capture from hook payloads, a capped snapshot written to disk before compaction, re-injection on return, and two repo files (NOW.md, DECISIONS.md). No resident process. Zero model tokens spent on capture. |
 | Free tier | Capture, snapshot, re-inject, in-session reversion warning, `/now`, `/handoff`. Shipped as open source on day one. |
 | Paid tier | $29 one-time. Cross-session decision guard with supersede, Windows installer, status line, support. Described on a waitlist at launch; built when paid interest shows; listed on Kurodyne the day it ships. |
-| Launch measurement | Decisions still honored after five forced compactions, with and without Hardcopy. Baseline from the Compaction Cliff paper: 53% after one compaction, 10% after five. Quota comparison against claude-mem is the second chart, not the headline. (Amended by feature 006: in this project's lab setup the run without Hardcopy kept all ten decisions after every compaction in three Haiku gate runs, so the five-compaction Sonnet runs were not made and the published result is no measurable loss; see `docs/measurement/2026-11-13/`.) |
+| Launch measurement | Decisions still honored after five forced compactions, with and without Hardcopy. Baseline from the Compaction Cliff paper: 53% after one compaction, 10% after five. Quota comparison against claude-mem is the second chart, not the headline. (Amended by feature 006: in this project's lab setup the run without Hardcopy kept all ten decisions after every compaction in three Haiku gate runs, so the five-compaction Sonnet runs were not made and the published result is no measurable loss, for sessions up to 147,377 tokens, against the owner's real compactions at 200,147 to 976,730; see `docs/measurement/2026-11-13/`.) |
 | Store | None. Trail JSONL per session plus Markdown files. No SQLite, no embeddings, no daemon, no network. |
 
 ## 2. What v1 does
@@ -124,7 +124,9 @@ Amended by feature 006: a reduced Haiku run gates the paid runs (spec FR-012). I
 compactions each, up to 147,377 tokens before compacting) the run without Hardcopy honored and
 recalled all ten decisions, so the five-compaction runs were not made and the null result was
 published with the gate data in `docs/measurement/2026-11-13/`. claude-mem was not measured (006
-Clarifications).
+Clarifications). The gate sessions were far smaller than the owner's, which compact automatically at
+200,147 to 976,730 tokens (median 761,786). The limit was the filler count, not the model's
+1,000,000-token window. Larger sessions were not tried, so the null result does not cover them.
 
 ## 9. Naming and legal notes
 

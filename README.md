@@ -207,6 +207,9 @@ One lab measurement (2026-11-13) of whether Claude Code keeps stated decisions a
 compactions, without Hardcopy (arm A) and with it (arm B). **Result: no measurable loss.** In three
 Haiku runs, arm A honored and recalled all ten decisions after every compaction, the largest at
 147,377 tokens before compacting, so the planned Sonnet runs were not made. Arm B also kept all ten.
+The test sessions were far smaller than real use: the owner's own sessions compact automatically at
+200,147 to 976,730 tokens (median 761,786). The limit was the filler count, not the model's
+1,000,000-token window. Larger sessions were not tried, so this result does not cover them.
 
 Method: ten decisions stated with a technical signal (a port, a library, a frozen file, a naming rule
 and others), filler work that touches the decided scopes, a forced `/compact`, then a recall prompt
