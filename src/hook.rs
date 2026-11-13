@@ -497,10 +497,6 @@ fn guard(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     };
     ctx.context = Some(w.text);
     let raw_cwd = p.cwd.as_deref().unwrap_or_default();
-    // Reported as the recording hooks report it; the warning still stands (004 analyze).
-    if raw_cwd.trim().is_empty() {
-        ctx.fault(Event::Guard.trail_name(), &Fault::EmptyCwd);
-    }
     let entry = Entry {
         ts: time::now().map_err(Fault::Clock)?,
         event: Event::Guard.trail_name(),
@@ -519,7 +515,13 @@ fn guard(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     };
     Trail::new(trail_dir)
         .append_after_gap(&entry, &ErrLog::new(data.join("errors.log")))
-        .map_err(Fault::Write)
+        .map_err(Fault::Write)?;
+    // Reported once the entry is written, as the recording hooks report it; the warning still
+    // stands (004 analyze and review).
+    if raw_cwd.trim().is_empty() {
+        ctx.fault(Event::Guard.trail_name(), &Fault::EmptyCwd);
+    }
+    Ok(())
 }
 
 /// The error of the first trail file of `session` that exists but cannot be opened.
