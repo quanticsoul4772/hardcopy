@@ -1066,4 +1066,34 @@ mod tests {
         let r = replay(&projects, 20);
         assert_eq!((r.calls, r.warned), (2, 0), "{r:?}");
     }
+
+    #[test]
+    fn replay_matches_files_by_path_key_as_the_live_guard_does() {
+        let projects = temp_dir();
+        let p = projects.join("proj");
+        std::fs::create_dir_all(p.join("sub")).expect("dir");
+        // The file exists, so both spellings canonicalize alike, but their path keys differ.
+        std::fs::write(p.join("q.py"), "keep = 1\n").expect("file");
+        let call = |file: String, old: &str, new: &str| {
+            serde_json::json!({"type": "assistant", "message": {"content": [{"type": "tool_use",
+                "name": "Edit", "input": {"file_path": file, "old_string": old, "new_string": new}}]}})
+        };
+        let lines = [
+            call(
+                format!(r"{}\sub\..\q.py", p.display()),
+                "    retries = 3\nkeep = 1",
+                "keep = 1",
+            ),
+            serde_json::json!({"type": "user", "message": {"content": "put it back"}}),
+            call(
+                format!(r"{}\q.py", p.display()),
+                "keep = 1",
+                "keep = 1\n    retries = 3",
+            ),
+        ];
+        let text: String = lines.iter().map(|l| l.to_string() + "\n").collect();
+        std::fs::write(p.join("a.jsonl"), text).expect("write");
+        let r = replay(&projects, 20);
+        assert_eq!((r.calls, r.warned), (2, 0), "{r:?}");
+    }
 }
