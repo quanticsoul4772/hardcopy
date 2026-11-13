@@ -49,6 +49,9 @@ The owner delegated these to Parallax and confirmed its picks.
 - Q: What session size do the real-size gate runs target before each compaction? → A: about 760,000 tokens, near the owner's median automatic compaction (761,786). Parallax 78 vs 62 (about 500,000); confidence 0.58.
 - Q: How many rounds, and which arms? → A: five rounds per run, as in the brief, with arm A and arm B together. Parallax 74 vs 52 (two rounds), confidence 0.61; 82 vs 40 (arm A first), confidence 0.71.
 - Q: What follows if arm A loses a decision at real size? → A: the paid Sonnet runs at real size, three per arm (T019, after T018 merges `measure.yml`), with their budget proposed from the gate's measured cost and approved first. Parallax 82 vs 34 (publish the Haiku gate runs as the result); confidence 0.74.
+- Q (after the calibration run, research R9): the current scenario stops growing once its ten filler prompts repeat and reached 140,596 tokens, so how does the project reach about 760,000 tokens? → A: extend the scenario so filler work keeps growing the session (more distinct filler prompts over more or larger seed files) as scenario version 4, then size the real-size runs from a new calibration run. Parallax 72 vs 55 (stop pursuing real-size runs and revisit the launch wording) vs 34 (run at about 140,000 tokens); confidence 0.59.
+- Q: How does scenario version 4 grow the session? → A: about 90 additional modules of about 800 lines each, generated once with a fixed seed, and about 90 distinct filler prompts that each read or edit one different module. Parallax 85 vs 60 (9 fillers of 10 modules each) vs 55 (one or a few much larger files read by line range); confidence 0.63.
+- Q: Do the ten decisions, probes and checks change in version 4? → A: no; they stay exactly as in version 3, and only the filler prompts and seed files change. Parallax 88 vs 22; confidence 0.83.
 
 ## User Scenarios & Testing *(mandatory)*
 

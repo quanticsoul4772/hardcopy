@@ -276,3 +276,15 @@ at 71 per round each repeats about seven times within one session. Repeats after
 measured (gate run 3's round 2 repeated all ten, about 10,100 tokens each); repeats within one
 session that has not compacted were not. The calibration run (tasks R007) measures growth and cost,
 and the real runs are sized and budgeted from it.
+
+**Calibration** (tasks R007, 2026-11-13, commit 154f9db, Claude Code 2.1.323, `claude-haiku-5-5`, arm
+A, one round, `-Filler 25`, `-Budget 3`; raw output in `D:\Projects\kurodyne\hc-live\r007`,
+outside the repository): completed for $0.40, 140,596 tokens before the compaction. Over the first
+10 fillers, one pass through the scenario's list, the session grew from about 24,000 to 128,000
+tokens, about 10,000 per filler, and the fillers cost $0.17. Growth had nearly stopped by fillers 9
+and 10 (about 1,700 and 1,900 tokens), both still first-pass prompts; filler 10 reads every file in
+the project. Over fillers 11 to 25, which repeat the same prompts in the same session, the session
+grew from 128,000 to 140,000 tokens, about 800 per filler, for $0.18. So once the seed files have
+been read, filler work over them does not grow the session toward 760,000 tokens, and the estimate
+above does not hold for the current scenario. The owner decided to extend the scenario (spec
+Clarifications 2026-11-13).

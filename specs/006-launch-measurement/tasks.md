@@ -82,8 +82,10 @@ Project work outside 006 (owner decision):
 - [x] R004 Independent review of `claudedocs/hardcopy-premise-audit-2026-11-12.md`: a fresh subagent given only the brief, specs 001-006, their research files and the audit, not my conclusions, marks each premise tested (with evidence) or untested and lists premises the audit missed. Done when the corrected list is in the audit file and the owner has reviewed it (this PR)
 - [ ] R005 Constitution amendment, drafted for the owner's approval in its own PR: every spec lists the premises it depends on with their evidence, and no plan starts until each untested premise passes a spike or the owner accepts it as a named risk. Done when the owner approves or rejects the PR
 - [x] R006 Gate runs at real session sizes before launch (spec Clarifications 2026-11-13, FR-012 amended): the plan, its cost estimate (research R9) and what a loss at real size leads to, decided by the owner (this PR)
-- [ ] R007 Calibration run: arm A, one round, about 25 filler prompts, Haiku, asked first with its cap; measures session growth and cost per filler prompt, recorded in research R9
-- [ ] R008 Real-size gate runs: arm A and arm B, five rounds, filler count from R007 for about 760,000 tokens before each compaction, Haiku, asked first with the budget from R007; scored and published as gate data
+- [x] R007 Calibration run: arm A, one round, 25 filler prompts, Haiku, $0.40; once the seed files were read the session grew about 800 tokens per filler and reached 140,596 (research R9)
+- [ ] R010 Scenario version 4: about 90 additional modules of about 800 lines (fixed seed) and about 90 distinct filler prompts, each reading or editing one module, so filler work keeps growing the session toward about 760,000 tokens; the ten decisions, probes and checks unchanged (spec Clarifications 2026-11-13); scorer and tests updated as needed
+- [ ] R011 Calibration run on scenario version 4, asked first with its cap; R008 is sized and budgeted from it
+- [ ] R008 Real-size gate runs: arm A and arm B, five rounds, filler count from R011 for about 760,000 tokens before each compaction, Haiku, asked first with the budget from R011; scored and published as gate data
 - [ ] R009 If R008's arm A loses a decision: T018 and T019 at real size (Sonnet, three runs per arm), asked first with the budget from R008
 
 ## Dependencies
@@ -92,7 +94,7 @@ T003 before T004. T009 before T010; T010 and T011 before T014. T012 before T013.
 T017. T004, T010, T011, T013 and T017 before T014's gate runs. T021 and T022 after T014, built from
 the arm B hook events T014 records (no arm B stream had been seen before), and before T018. T014
 passing before T018 and T019; T019 before T020 and T023. T024 and T025 last.
-R007 before R008; R008 before R009; R008 showing a loss gates T018 and T019 at real size.
+R007 before R010; R010 before R011; R011 before R008; R008 before R009; R008 showing a loss gates T018 and T019 at real size.
 
 ## Parallel Examples
 
