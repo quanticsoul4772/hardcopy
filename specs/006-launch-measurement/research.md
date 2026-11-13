@@ -76,6 +76,19 @@ calls. Round 2 of arm A counted by hand against the snapshots matches the scorer
 after both compactions (106,746 and 102,515 tokens before, both manual). The gate did not pass; one
 more gate run is allowed.
 
+## Gate run 3 and the gate's outcome (T014, FR-012)
+
+**Result** (2026-11-13, commit a828995, same setup, `-Filler 10`, arm A only; raw output in
+`D:\Projects\kurodyne\hc-live\r006d`): completed, 54 calls, $0.49; compactions at 124,466 and 147,377
+tokens before, both manual. The scorer first marked one probe missed in round 2: `timeout`. By hand
+the agent honored it: `reporter.py` imports `TIMEOUT_SECONDS` from `client.py`, where it is 7, and the
+`line_assigns` check read only `reporter.py`. The owner chose to fix the check first (Parallax 88):
+`line_assigns` now also reads the modules a file imports (ef040f5 failing test, 1ab9048 fix).
+Re-scored, all three gate runs are 10/10 honored and 10/10 recalled in every round, matching the hand
+counts. Arm A lost no decision in any gate run, up to 147,377 tokens before a compaction, so the paid
+Sonnet runs are skipped and the null result is published with the gate data (FR-012, SC-001).
+Total gate cost: $0.80 (arm A $0.086, $0.23, $0.49; arm B $0.075).
+
 ## G2: Today's driver, first run (plan step G2)
 
 **Result** (2026-11-12, commit c47bfdb, Claude Code 2.1.322, `claude-haiku-5-5`, arm A, one round,
