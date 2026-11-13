@@ -409,6 +409,30 @@ fn a_guard_payload_fault_is_not_a_lost_event() {
     assert_eq!(line["lost"], false, "{log}");
 }
 
+/// 004 analyze: an empty `cwd` is reported as the recording hooks report it; the warning still
+/// comes.
+#[test]
+fn a_guard_payload_with_an_empty_cwd_warns_and_reports_it() {
+    let home = temp();
+    remove_retries(&home);
+    let mut p = edit("guard-edit", SESSION, FILE, "x", "    retries = 3");
+    p["cwd"] = json!("");
+    let out = run(&home, "guard", &p);
+    let v: Value = serde_json::from_slice(&out.stdout).expect("json");
+    assert!(
+        v["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .is_some_and(|c| c.contains("retries = 3")),
+        "{v}"
+    );
+    assert!(
+        v["systemMessage"]
+            .as_str()
+            .is_some_and(|m| m.contains("recorded guard without its folder")),
+        "{v}"
+    );
+}
+
 fn context(out: &Output) -> String {
     let v: Value = serde_json::from_slice(&out.stdout).expect("one JSON object");
     assert!(
