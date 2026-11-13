@@ -52,9 +52,9 @@ folders into per-round counts.
 - [x] T015 [US2] `.github/workflows/measure.yml`: manual dispatch, key check, package, matrix arm × run, score, latency, one artifact (fbbfa04)
 - [x] T016 [US2] Workflow options, failing test committed on its own in `tools/fixtures/tests/`: `.github/workflows/measure.yml` passes `-Filler` and `-Budget` to the driver
 - [x] T017 [US2] Make T016 pass in `.github/workflows/measure.yml`
-- [ ] T018 [US2] PR of the work so far to the owner, since `measure.yml` is not on main; the owner merges
-- [ ] T019 [US2] Six Sonnet runs in CI, three per arm, at the gate's filler count, asked first with the cost from T014
-- [ ] T020 [US2] Commit the runs under `docs/measurement/<date>/` (runs, `result.json`, `result.md`, CI run id); docs leak check
+- [ ] T018 [US2] PR of the work so far to the owner, since `measure.yml` is not on main; the owner merges. Skipped: the gate did not pass (FR-012), so no CI run is needed
+- [ ] T019 [US2] Six Sonnet runs in CI, three per arm, at the gate's filler count, asked first with the cost from T014. Skipped: the gate did not pass (FR-012)
+- [x] T020 [US2] Commit the runs under `docs/measurement/<date>/` (runs, `result.json`, `result.md`, CI run id); docs leak check. Done as the null result with the gate data, `docs/measurement/2026-11-13/` (05b3ce7, 585b464)
 
 ---
 
@@ -67,7 +67,7 @@ folders into per-round counts.
 
 ## Phase 5: Polish
 
-- [ ] T023 README measurement section (FR-010): the headline, the method in brief, the one-lab-setup caveat, links to the scenario, script, scoring rules and `docs/measurement/<date>/`; where the result contradicts brief section 1 or 8, those sections are amended (constitution I)
+- [x] T023 README measurement section (FR-010): the headline, the method in brief, the one-lab-setup caveat, links to the scenario, script, scoring rules and `docs/measurement/<date>/`; where the result contradicts brief section 1 or 8, those sections are amended (constitution I)
 - [ ] T024 Full gate (fmt, clippy all + pedantic + nursery, test, `cargo deny check`, leak checks)
 - [ ] T025 Converge until it reports Converged; an independent review of the diff by a fresh subagent that traces every caller, confirmed findings fixed test first; the PR; the owner merges
 
