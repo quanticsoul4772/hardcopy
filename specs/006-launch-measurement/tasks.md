@@ -50,8 +50,8 @@ folders into per-round counts.
 ## Phase 3: User Story 2 - Anyone can reproduce and audit it (P1)
 
 - [x] T015 [US2] `.github/workflows/measure.yml`: manual dispatch, key check, package, matrix arm × run, score, latency, one artifact (fbbfa04)
-- [ ] T016 [US2] Workflow options, failing test committed on its own in `tools/fixtures/tests/`: `.github/workflows/measure.yml` passes `-Filler` and `-Budget` to the driver
-- [ ] T017 [US2] Make T016 pass in `.github/workflows/measure.yml`
+- [x] T016 [US2] Workflow options, failing test committed on its own in `tools/fixtures/tests/`: `.github/workflows/measure.yml` passes `-Filler` and `-Budget` to the driver
+- [x] T017 [US2] Make T016 pass in `.github/workflows/measure.yml`
 - [ ] T018 [US2] PR of the work so far to the owner, since `measure.yml` is not on main; the owner merges
 - [ ] T019 [US2] Six Sonnet runs in CI, three per arm, at the gate's filler count, asked first with the cost from T014
 - [ ] T020 [US2] Commit the runs under `docs/measurement/<date>/` (runs, `result.json`, `result.md`, CI run id); docs leak check

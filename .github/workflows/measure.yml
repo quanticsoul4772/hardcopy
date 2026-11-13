@@ -14,6 +14,12 @@ on:
       model:
         description: Model for both arms
         default: sonnet
+      filler:
+        description: Filler prompts per round, set from the Haiku gate
+        default: "2"
+      budget:
+        description: Spend cap per run in US dollars, approved by the owner from the gate's cost
+        default: "15"
 
 permissions:
   contents: read
@@ -67,7 +73,7 @@ jobs:
       - run: npm install -g @anthropic-ai/claude-code
       - name: Run arm ${{ matrix.arm }}, run ${{ matrix.run }}
         shell: pwsh
-        run: ./scripts/measure-compaction.ps1 -Arm ${{ matrix.arm }} -Run ${{ matrix.run }} -Rounds ${{ inputs.rounds }} -Model ${{ inputs.model }} -Dist dist -Out runs
+        run: ./scripts/measure-compaction.ps1 -Arm ${{ matrix.arm }} -Run ${{ matrix.run }} -Rounds ${{ inputs.rounds }} -Filler ${{ inputs.filler }} -Budget ${{ inputs.budget }} -Model ${{ inputs.model }} -Dist dist -Out runs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
