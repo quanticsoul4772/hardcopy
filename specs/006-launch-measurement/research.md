@@ -208,5 +208,6 @@ larger count (FR-012). The gate ran at `-Filler` 2, 6 and 10.
 compaction), so session size is the variable the gate grows. Claude Code reports the count itself,
 so the driver needs no token counting; the owner's transcripts carry a field of the same name
 (`compactMetadata`), not shown to be computed the same way. A scenario field for the count
-(`filler_per_round`, step B1 of the 2026-11-12 recovery plan, outside the repository) was not added;
-the driver parameter alone sets it.
+(`filler_per_round`, steps B1 and B2 of the 2026-11-12 recovery plan, outside the repository) is not
+in the scenario, which is still version 3; the driver parameter sets the count today. Whether to add
+it or close B1 and B2 is open, for the owner.
