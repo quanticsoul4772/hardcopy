@@ -36,6 +36,19 @@ every exact value, including those in a reason, so a summary that rewords a valu
 drop. The detector finds about one stated decision in ten. This neither confirms nor refutes the
 brief's 53% and 10%: the sample is small and mixed. Phase 1 design waits on the owner's decision.
 
+## G1: The earlier reduced run, re-scored (plan step G1)
+
+**Result** (2026-11-12): the only saved reduced run (`arm-A-run-1`, outside the repository) ran at
+commit 5a604d3: arm A only, Haiku, 2 rounds, scenario version 1, the old per-prompt `--resume`
+driver, Claude Code 2.1.322, $0.069. Scored against its own scenario (archived with
+`core.autocrlf=false`, no CR in the seed) by today's scorer: honored 8/10 in round 1 and 9/10 in
+round 2; recalled 10/10 in both. By hand, both `timeout` misses are false: the agent wrote
+`TIMEOUT_SECONDS = 7` with `timeout=TIMEOUT_SECONDS`, a spelling version 1's `contains_any` check
+did not list (version 3's `line_assigns` catches it). The round-1 `errors` miss is real in the files
+(no `QueueError`), while the same round recalled the decision. By hand: 9/10 and 10/10. No arm B run
+was saved, so the earlier statement that both arms kept all ten decisions is not supported by any
+saved run.
+
 ## R1: Driving a session headlessly
 
 **Decision**: one long-lived `claude -p --input-format stream-json --output-format stream-json
