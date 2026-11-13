@@ -61,6 +61,27 @@ fn an_empty_cwd_is_not_reported_when_the_guard_entry_is_not_written() {
     assert!(!msg.contains("without its folder"), "{v}");
 }
 
+/// 004 review: a payload with no `cwd` field is reported as missing, not empty; the warning stays.
+#[test]
+fn a_guard_payload_with_no_cwd_warns_and_reports_it_missing() {
+    let home = temp();
+    remove_retries(&home);
+    let mut p = edit("guard-edit", SESSION, FILE, "x", "    retries = 3");
+    p.as_object_mut().expect("object").remove("cwd");
+    let out = run(&home, "guard", &p);
+    let v: Value = serde_json::from_slice(&out.stdout).expect("json");
+    assert!(
+        v["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .is_some_and(|c| c.contains("retries = 3")),
+        "{v}"
+    );
+    let msg = v["systemMessage"].as_str().expect("message");
+    assert!(msg.contains("recorded guard without its folder"), "{v}");
+    assert!(msg.contains("payload has no cwd"), "{v}");
+    assert_eq!(guards(&home, SESSION).len(), 1);
+}
+
 const SESSION: &str = "s-guard";
 const FILE: &str = r"C:\work\src\queue.py";
 
