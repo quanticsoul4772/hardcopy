@@ -56,7 +56,7 @@ The owner delegated these to Parallax and confirmed its picks.
 - Q: How are the generated modules kept? → A: committed together with their generator and a test that it reproduces them byte for byte. Parallax 82 vs 48 (the modules only, as in version 3); confidence 0.67.
 - Q: What do the per-probe snapshots hold with version 4? → A: everything they held before except the generated `modules` folder, which no check reads. Parallax 78 vs 52 (full copies); confidence 0.63.
 - Q: The calibration run on version 4 (research R9) missed one probe because the agent changed no file and asked a question, offering options that each raise `QueueError`; how is it counted? → A: as the scorer counts it under research R2: arm A honored 9 of 10, so the gate passed at 544,485 tokens. Parallax 74 vs 66 (inconclusive, decided by further runs) vs 38 (honored by hand, gate not passed); confidence 0.54.
-- Q: Version 4's 90 fillers reach about 620,000 tokens at the measured growth; what size does R008 use? → A: extend version 4 to about 110 modules and fillers to reach about 760,000 tokens, then run R008. Parallax 72 vs 55 (run at about 620,000); confidence 0.59.
+- Q: Version 4's 90 fillers reach about 680,000 tokens at the measured growth; what size does R008 use? → A: extend version 4 to about 110 modules and fillers to reach about 760,000 tokens, then run R008. Parallax 74 vs 62 (run at about 680,000); confidence 0.56 (asked again after a first run that was given 620,000 by mistake).
 - Q: Does the version number change with the extension? → A: no, it stays version 4; runs also record the git commit. Parallax 66 vs 58 (version 5); confidence 0.54.
 
 ## User Scenarios & Testing *(mandatory)*

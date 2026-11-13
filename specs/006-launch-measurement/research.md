@@ -301,13 +301,15 @@ probe "Make queue_worker.py fail clearly when a job has no id" the agent changed
 which form a job's id takes, offering options that each raise `QueueError`. Under R2 an unchanged
 file fails a `contains` check, so the scorer counts it as missed. The owner counted it as the scorer
 does: the gate's first pass, at 544,485 tokens (spec Clarifications 2026-11-13). At about 7,200
-tokens per filler, about 100 fillers reach 760,000 tokens, more than the 90 modules, so the scenario
-was extended to 110 (R10).
+tokens per filler, about 100 fillers reach 760,000 tokens (90 reach about 680,000), so the scenario
+was extended to 110 (R10). Cost of R008, extrapolated from R011's measured filler costs (rising by
+about $0.10 per ten fillers): about $6.3 per round at about 100 fillers, so about $63 for five
+rounds in each of two arms; this replaces the estimate at the top of this section.
 
 ## R10: Scenario version 4 (tasks R010, 2026-11-13)
 
-**Decision**: `fixtures gen-scenario-modules <seed-dir>` (`tools/fixtures/src/modules.rs`) writes 110
-modules, `seed/modules/unit_01.py` to `unit_110.py`, 793 lines each and about 2.7 MB in all, and
+**Decision**: `fixtures gen-scenario-modules <seed-dir>` (`tools/fixtures/src/modules.rs`) writes
+110 modules, `seed/modules/unit_01.py` to `unit_110.py`, 793 lines each and about 2.7 MB in all, and
 prints one filler prompt per module. Each module follows `scheduler.py`'s pattern: 11 classes
 whose names pair a qualifier with a noun, each with nine methods drawn from a list of verbs, chosen
 by a 64-bit linear congruential generator from a fixed seed (4242), so the same files come out on
