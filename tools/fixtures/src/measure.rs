@@ -271,8 +271,13 @@ pub fn summarize(scenario: &Value, runs: &[RunScore], environment: &Value) -> Va
     for key in ["arm", "run", "started"] {
         shared.remove(key);
     }
+    // The version the runs used, when they recorded it; else the current scenario's.
+    let version = shared
+        .remove("scenario_version")
+        .filter(|v| !v.is_null())
+        .unwrap_or_else(|| scenario["version"].clone());
     json!({
-        "scenario_version": scenario["version"],
+        "scenario_version": version,
         "decisions": decisions(scenario).len(),
         "environment": shared,
         "runs": runs.iter().map(|r| json!({
