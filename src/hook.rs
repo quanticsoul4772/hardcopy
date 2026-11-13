@@ -321,14 +321,7 @@ fn invoke(
         Err(_) => Some(Fault::Panic),
     };
     if let Some(f) = fault {
-        // The guard writes nothing without a warning, so a payload it cannot read loses no
-        // event (004 analyze decision); only a failed warning entry does.
-        let payload_fault = matches!(
-            f,
-            Fault::ReadStdin(_) | Fault::Malformed(_) | Fault::Missing(_) | Fault::BadSessionId
-        );
-        let lost = f.loses_event() && !(event == Event::Guard && payload_fault);
-        ctx.fault_counted(event.trail_name(), &f, lost);
+        ctx.fault_counted(event.trail_name(), &f, counts_lost(event, &f));
     }
     crate::errlog::clear_deadline();
     // PreCompact stdout is the compactor's instruction channel, JSON included (research.md R2):
@@ -528,6 +521,17 @@ fn guard(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
         ctx.fault(Event::Guard.trail_name(), &Fault::EmptyCwd);
     }
     Ok(())
+}
+
+/// Whether `fault` during `event` lost a trail entry, logged so the gap reads as a turn end.
+fn counts_lost(event: Event, fault: &Fault) -> bool {
+    // The guard writes nothing without a warning, so a payload it cannot read loses no
+    // event (004 analyze decision); only a failed warning entry does.
+    let payload_fault = matches!(
+        fault,
+        Fault::ReadStdin(_) | Fault::Malformed(_) | Fault::Missing(_) | Fault::BadSessionId
+    );
+    fault.loses_event() && !(event == Event::Guard && payload_fault)
 }
 
 /// The error of the first trail file of `session` that exists but cannot be opened.
