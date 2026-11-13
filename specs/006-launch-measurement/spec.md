@@ -37,6 +37,7 @@ owner chose.
 - Q: What is the paid run's cost ceiling? → A: none set in advance; the gate measures the real cost, a total and per-run budget are proposed from it, and the owner approves them before the paid run. Parallax 88 vs 68 (keep $15 per run) vs 42 (hard $60) vs 35 (shrink to $30).
 - Q: What does the published result lead with? → A: decisions honored after the fifth compaction, arm A against arm B, with the min-max spread across runs; the per-round table and raw data follow. Parallax 88 vs 67 (per-round curve) vs 58 (honored and recalled) vs 30 (Hardcopy's costs first).
 - Q: How is the premise tested before the design is rebuilt? → A: first, in plan Phase 0, on the owner's own transcripts at no cost: for each real compaction, the decisions the user stated since the previous compaction (003's detector) that carry an exact value are checked against the compaction summary with 002's kept rule; decisions without an exact value are reported separately. Parallax 82 vs 70 (older turns only) vs 62 (all detected) vs 30 (hand-labeled sample).
+- Q: Do the nine answers recorded from plan revision 5 stand? → A: no; the owner directed that everything not from the brief or the owner's decisions be removed, and those answers rested on requirements the agent invented, so they were reverted. 006 follows the brief's protocol and the decisions above.
 
 ## User Scenarios & Testing *(mandatory)*
 
