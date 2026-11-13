@@ -243,7 +243,8 @@ so the driver needs no token counting; the owner's transcripts carry a field of 
 (`filler_per_round`, steps B1 and B2 of the 2026-11-12 recovery plan, outside the repository) is not
 in the scenario, which is still version 3; the driver parameter sets the count. B1 and B2
 are closed: the driver parameter is the setting and the scenario stays version 3 (owner, 2026-11-13;
-Parallax 72 vs 45, confidence 0.64).
+Parallax 72 vs 45, confidence 0.64). Scenario version 4, made later for a different reason (R10), has no
+`filler_per_round` field either.
 
 Which decisions the compaction summary kept (recovery plan step D1) is not recorded. Every published
 compaction summary (all 9 compact calls under `docs/measurement/2026-11-13/`) has an "All user
@@ -288,3 +289,28 @@ grew from 128,000 to 140,000 tokens, about 800 per filler, for $0.18. So once th
 been read, filler work over them does not grow the session toward 760,000 tokens, and the estimate
 above does not hold for the current scenario. The owner decided to extend the scenario (spec
 Clarifications 2026-11-13).
+
+## R10: Scenario version 4 (tasks R010, 2026-11-13)
+
+**Decision**: `fixtures gen-scenario-modules <seed-dir>` (`tools/fixtures/src/modules.rs`) writes 90
+modules, `seed/modules/unit_01.py` to `unit_90.py`, 793 lines each and about 2.2 MB in all, and
+prints one filler prompt per module. Each module follows `scheduler.py`'s pattern: 11 classes
+whose names pair a qualifier with a noun, each with nine methods drawn from a list of verbs, chosen
+by a 64-bit linear congruential generator from a fixed seed (4242), so the same files come out on
+every machine. Each filler prompt reads or edits one module, cycling through six tasks (list the
+classes, add method docstrings, count methods, add `__repr__`, point out duplicated logic, rename a
+parameter). `scenario.json` is version 4: the ten decisions, probes, checks, recall prompt and reset
+note are unchanged, and the filler list is the 90 generated prompts. The driver leaves the
+`modules` folder out of the per-probe snapshots.
+
+**Tests**: the generator's output equals the committed modules byte for byte, and the folder holds
+nothing else; there are 90 modules of 700 to 900 lines with LF line endings; no module holds a
+recall string or probe value; `scenario.json` is version 4 and its filler list equals the generated
+prompts; the driver's run copies the modules into the project but into no snapshot.
+
+**Rationale**: the calibration run (R9) showed filler work over files already read adds about 800
+tokens each, so each filler reads a module not read before in the round. The owner's decisions are
+in spec Clarifications 2026-11-13. The fillers no longer touch the decided files, a departure from
+the brief's "filler work that touches the decided scopes" and from R3, which the owner chose (module
+fillers only, Parallax 82). The calibration run on version 4 (tasks R011) measures how far the
+session grows.

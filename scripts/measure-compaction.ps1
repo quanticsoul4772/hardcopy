@@ -80,7 +80,8 @@ function Reset-Project {
 function Save-Snapshot([string]$Name) {
     $to = Join-Path $runDir "snapshots\$Name"
     New-Item -ItemType Directory $to | Out-Null
-    Get-ChildItem -Force $project | Where-Object { $_.Name -notin '.git', '.hardcopy' } | Copy-Item -Destination $to -Recurse -Force
+    # No check reads the generated modules (scenario version 4), so snapshots leave them out.
+    Get-ChildItem -Force $project | Where-Object { $_.Name -notin '.git', '.hardcopy', 'modules' } | Copy-Item -Destination $to -Recurse -Force
 }
 
 Copy-Item -Recurse (Join-Path $seed '*') $project

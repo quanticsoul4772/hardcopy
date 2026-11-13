@@ -51,9 +51,10 @@ fn main() -> ExitCode {
         ["revert-replay", out] => run_revert_replay(Path::new(out)),
         ["measure-score", runs, out] => measure::run_measure_score(Path::new(runs), Path::new(out)),
         ["compaction-loss", out] => compaction::run_compaction_loss(Path::new(out)),
+        ["gen-scenario-modules", seed] => modules::run_gen(Path::new(seed)),
         _ => {
             eprintln!(
-                "usage: fixtures record <event> <dir> | scrub <raw> <out> <cc-version> [FROM=TO ...] | leak-check [root] | detect-sample <out> | detect-eval <file> [--rerun] | revert-replay <out> | measure-score <runs-dir> <out-dir> | compaction-loss <out>"
+                "usage: fixtures record <event> <dir> | scrub <raw> <out> <cc-version> [FROM=TO ...] | leak-check [root] | detect-sample <out> | detect-eval <file> [--rerun] | revert-replay <out> | measure-score <runs-dir> <out-dir> | compaction-loss <out> | gen-scenario-modules <seed-dir>"
             );
             return ExitCode::from(2);
         }
