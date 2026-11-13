@@ -1,7 +1,7 @@
 //! The measurement driver, run against a stub `claude` (`fixtures stub-claude`) under Windows
 //! PowerShell 5.1 and PowerShell 7 (constitution VII). The run folder needs no `CLAUDE.md` above it,
-//! which the driver refuses, so it lives under `RUNNER_TEMP` in CI or under
-//! `HARDCOPY_MEASURE_TEST_DIR` locally.
+//! which the driver refuses: `HARDCOPY_MEASURE_TEST_DIR` when set, else `RUNNER_TEMP` in CI, else
+//! the system temp folder when nothing above it holds a `CLAUDE.md` (owner decision).
 
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -11,11 +11,25 @@ fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+/// Whether `dir` or a folder above it holds `CLAUDE.md` or `.claude\CLAUDE.md`, as the driver checks.
+fn claude_md_above(dir: &Path) -> bool {
+    dir.ancestors()
+        .any(|d| d.join("CLAUDE.md").exists() || d.join(".claude").join("CLAUDE.md").exists())
+}
+
 fn run_root() -> PathBuf {
-    let root = std::env::var_os("HARDCOPY_MEASURE_TEST_DIR")
-        .or_else(|| std::env::var_os("RUNNER_TEMP"))
-        .expect("set HARDCOPY_MEASURE_TEST_DIR to a folder with no CLAUDE.md above it (CI sets RUNNER_TEMP)");
-    PathBuf::from(root)
+    if let Some(root) =
+        std::env::var_os("HARDCOPY_MEASURE_TEST_DIR").or_else(|| std::env::var_os("RUNNER_TEMP"))
+    {
+        return PathBuf::from(root);
+    }
+    let temp = std::env::temp_dir();
+    assert!(
+        !claude_md_above(&temp),
+        "{} has a CLAUDE.md above it, which the driver refuses; set HARDCOPY_MEASURE_TEST_DIR to a folder with none",
+        temp.display()
+    );
+    temp
 }
 
 /// A folder holding `claude.cmd`, which starts the stub with the driver's arguments.
