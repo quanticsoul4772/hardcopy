@@ -60,8 +60,8 @@ folders into per-round counts.
 
 ## Phase 4: User Story 3 - Hardcopy's own costs (P2)
 
-- [ ] T021 [US3] T010 of the earlier list, failing test committed on its own in `tools/fixtures/src/measure.rs`: zero capture tokens stated, characters injected at each SessionStart in arm B, and the hook latency from `latency.md`, in `result.json` and `result.md` (FR-007, research R5)
-- [ ] T022 [US3] Make T021 pass in `tools/fixtures/src/measure.rs`
+- [x] T021 [US3] T010 of the earlier list, failing test committed on its own in `tools/fixtures/src/measure.rs`: zero capture tokens stated, characters injected at each SessionStart in arm B, and the hook latency from `latency.md`, in `result.json` and `result.md` (FR-007, research R5)
+- [x] T022 [US3] Make T021 pass in `tools/fixtures/src/measure.rs`
 
 ---
 

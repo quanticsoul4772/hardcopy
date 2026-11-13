@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 use std::fmt::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// One round's scores: the decisions recalled and the decisions honored, in scenario order.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -367,8 +367,61 @@ pub fn render(result: &Value) -> String {
 /// Hardcopy's own costs in arm B (FR-007, research R5).
 #[must_use]
 pub fn hardcopy_costs(runs: &Path) -> Value {
-    let _ = runs;
-    json!({})
+    let mut injected = Vec::new();
+    let mut folders: Vec<PathBuf> = std::fs::read_dir(runs)
+        .map(|d| d.filter_map(|e| e.ok().map(|e| e.path())).collect())
+        .unwrap_or_default();
+    folders.retain(|p| {
+        p.file_name()
+            .is_some_and(|n| n.to_string_lossy().starts_with("arm-B-"))
+    });
+    folders.sort();
+    for folder in folders {
+        let mut calls: Vec<PathBuf> = std::fs::read_dir(folder.join("calls"))
+            .map(|d| d.filter_map(|e| e.ok().map(|e| e.path())).collect())
+            .unwrap_or_default();
+        calls.sort();
+        for call in calls {
+            let text = std::fs::read_to_string(&call).unwrap_or_default();
+            for event in text
+                .lines()
+                .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            {
+                if event["subtype"] != "hook_response" || event["hook_event"] != "SessionStart" {
+                    continue;
+                }
+                let context = event["stdout"]
+                    .as_str()
+                    .and_then(|s| serde_json::from_str::<Value>(s).ok())
+                    .and_then(|o| {
+                        o["hookSpecificOutput"]["additionalContext"]
+                            .as_str()
+                            .map(str::to_string)
+                    });
+                if let Some(c) = context.filter(|c| !c.is_empty()) {
+                    injected.push(c.chars().count());
+                }
+            }
+        }
+    }
+    let latency = std::fs::read_to_string(runs.join("latency.md")).ok();
+    let chars: Vec<String> = injected.iter().map(usize::to_string).collect();
+    let mut text =
+        String::from("Capture spends zero model tokens: no Hardcopy hook calls a model.\n");
+    let _ = writeln!(
+        text,
+        "Characters injected at each session start that carried Hardcopy's block: {}.",
+        if chars.is_empty() {
+            "none".to_string()
+        } else {
+            chars.join(", ")
+        }
+    );
+    text.push_str(latency.as_deref().map_or(
+        "Hook latency: not measured in this run (no latency.md).\n",
+        |l| l,
+    ));
+    json!({"capture_tokens": 0, "injected_chars": injected, "latency": latency, "text": text})
 }
 
 pub fn run_measure_score(runs: &Path, out: &Path) -> Result<(), String> {
