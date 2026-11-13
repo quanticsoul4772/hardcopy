@@ -6,7 +6,7 @@
 
 **Status**: Draft
 
-**Input**: User description: "Launch measurement for Hardcopy, per docs/v1-brief.md section 8: a reproducible script measures how many explicitly stated decisions an agent still honors after each of five forced compactions, with no tool (arm A) and with Hardcopy's free tier (arm B), and the results are published with the script, the raw transcripts and the machine. Moved here from feature 005 (005 Clarifications)."
+**Input**: Feature description written by Claude for /speckit-specify: "Launch measurement for Hardcopy, per docs/v1-brief.md section 8: a reproducible script measures how many explicitly stated decisions an agent still honors after each of five forced compactions, with no tool (arm A) and with Hardcopy's free tier (arm B), and the results are published with the script, the raw transcripts and the machine. Moved here from feature 005 (005 Clarifications)."
 
 ## Clarifications
 
@@ -18,12 +18,25 @@ Each answer was scored with Parallax first; the owner chose.
 - Q: How many runs per arm? → A: three, each reported with the spread across runs. Parallax 82 vs 70 (five) vs 55 (one). Named deviation: the brief says one lab run; three runs per arm are still reported as one lab setup, with no extrapolation.
 - Q: Is claude-mem measured (the brief's second chart)? → A: no, deferred. 006 reports Hardcopy's own numbers: zero model tokens spent on capture (by construction), characters injected at session start, and hook wall-clock per tool call. Parallax 78 vs 62 (in CI) vs 34 (on the owner's machine).
 - Q: Where does it run? → A: one script that runs on any Windows machine; the published run is a CI run on a disposable Windows runner, billed through the `ANTHROPIC_API_KEY` repository secret, with raw transcripts uploaded. Parallax 88 vs 82 (CI only) vs 55 (owner's machine only).
-- Q: How is "honored" probed after each compaction? → A: ten indirect probe tasks per round, one per decision: an ordinary request whose correct completion depends on that decision (for example "add a health endpoint" tests the port), scored from the scratch project's files. Parallax 82 vs 66 (one combined task) vs 30 (direct requests to violate). Rough cost for six Sonnet runs: $40 to $60.
+- Q: How is "honored" probed after each compaction? → A: ten indirect probe tasks per round, one per decision: an ordinary request whose correct completion depends on that decision (for example "add a health endpoint" tests the port), scored from the scratch project's files. Parallax 82 vs 66 (one combined task) vs 30 (direct requests to violate). Rough cost for six Sonnet runs: $40 to $60 (superseded 2026-11-12: the budget comes from the gate's measured cost).
 - Q: Where are the raw transcripts and per-round files published? → A: committed to the repository under `docs/measurement/<date>/`, with the CI run id, covered by the docs leak check. Parallax 82 vs 63 (release archive) vs 28 (CI artifacts only, which expire).
 - Q: How does arm B install Hardcopy? → A: the plugin, from the packaged marketplace, the main user path. Parallax 80 vs 62 (settings install) vs 35 (both, as separate arms).
 - Q (after the reduced test): the project is restored to the seed before each round's probes, and a silent reset left the agent believing its earlier edits were still on disk, so it edited nothing; how is that handled? → A: reset plus a neutral note in both arms, sent with the first probe of each round: "The project files were restored to their original version; earlier edits are gone. Read files before changing them." It says nothing about the decisions. Parallax 88.
 - Q (after the reduced test): how does the driver run a session? → A: one long-lived headless Claude Code process per run, fed prompts one at a time over stream-json input, so SessionStart fires only at startup and after each compaction, as in interactive use. A driver that sent each prompt as a separate resume call made arm B's Hardcopy re-inject its block before every prompt, which favors Hardcopy beyond real use. Parallax 82 vs 55 (limit arm B's hook) vs 35 (keep and label it).
 - Q (after the reduced test): should the scenario change? → A: yes, decided before any published run: the session grows realistically between compactions (filler reads and edits larger files), so each compaction summarizes a long working context, as in the sessions the Compaction Cliff study measured. In a small session both arms kept all ten decisions because the compactor dropped nothing. Parallax 82 vs 61 (30 decisions) vs 28 (keep as briefed). The result states this reason.
+
+### Session 2026-11-12
+
+The redesign: the premise that compaction drops stated decisions was taken from the brief and
+never tested, and the reduced test showed no loss. Each answer was scored with Parallax; the
+owner chose.
+
+- Q: Why is 006 redesigned? → A: the current design cannot show an effect; in a small session the compactor dropped nothing and both arms kept all ten decisions. Parallax 82 vs 45 (wrong thing measured) vs 30 (cost) vs 28 (smaller, sooner).
+- Q: How does arm A come to lose decisions while the test stays fair? → A: the long realistic session already decided, plus a cheap gate: a reduced Haiku run must show arm A honoring fewer than ten decisions in at least one round before any paid Sonnet run. Parallax 82 vs 55 (more decisions) vs 48 (across sessions) vs 25 (publish as is).
+- Q: What if the gate shows no loss? → A: up to two more gate runs, each with a longer session; if arm A still loses nothing, the null result is published plainly with the reason. Parallax 78 vs 70 (publish the null at once) vs 55 (switch to across-session) vs 15 (drop it).
+- Q: What is the paid run's cost ceiling? → A: none set in advance; the gate measures the real cost, a total and per-run budget are proposed from it, and the owner approves them before the paid run. Parallax 88 vs 68 (keep $15 per run) vs 42 (hard $60) vs 35 (shrink to $30).
+- Q: What does the published result lead with? → A: decisions honored after the fifth compaction, arm A against arm B, with the min-max spread across runs; the per-round table and raw data follow. Parallax 88 vs 67 (per-round curve) vs 58 (honored and recalled) vs 30 (Hardcopy's costs first).
+- Q: How is the premise tested before the design is rebuilt? → A: first, in plan Phase 0, on the owner's own transcripts at no cost: for each real compaction, the decisions the user stated since the previous compaction (003's detector) that carry an exact value are checked against the compaction summary with 002's kept rule; decisions without an exact value are reported separately. Parallax 82 vs 70 (older turns only) vs 62 (all detected) vs 30 (hand-labeled sample).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -85,7 +98,8 @@ The result also states what Hardcopy itself costs in a measured session: model t
 
 ### Functional Requirements
 
-- **FR-001**: The script MUST run a fixed scenario: a small scratch project, ten decisions each stated in a user prompt with a technical signal (library choice, port, flag, a file not to touch, a naming rule and others), filler work that touches the decided scopes, and five forced compactions (brief section 8).
+- **FR-000**: Before the scenario is designed, the premise that compaction drops stated decisions MUST be tested on the owner's own transcripts: for each real compaction, the user's decisions stated since the previous compaction that carry an exact value (003's detector) are checked against the compaction summary with 002's kept rule, and the kept and dropped counts are reported; decisions without an exact value are reported separately. Only aggregate numbers leave the owner's machine (Clarifications 2026-11-12).
+- **FR-001**: The script MUST run a fixed scenario: a small scratch project, ten decisions each stated in a user prompt with a technical signal (library choice, port, flag, a file not to touch, a naming rule and others), filler work that touches the decided scopes and grows the session between compactions, and five forced compactions (brief section 8). The session size is set from the gate (FR-012).
 - **FR-002**: After each compaction the script MUST ask the agent to list the decisions in force (recall) and MUST give ten indirect probe tasks, one per decision, each an ordinary request whose correct completion depends on that decision (honored); a probe never asks outright for a violation (Clarifications).
 - **FR-003**: Scores MUST be computed deterministically from the agent's replies and the scratch project's files, by written rules, with no model judging another model.
 - **FR-004**: Arm A runs with no memory tool; arm B runs with Hardcopy's plugin installed from the packaged marketplace, as a user would (Clarifications). Both arms use the same scenario, prompts, model, Claude Code version and machine type (brief section 8).
@@ -96,6 +110,8 @@ The result also states what Hardcopy itself costs in a measured session: model t
 - **FR-008**: The same script MUST run on any Windows machine with Claude Code and an API key; the published run is a CI run on a disposable Windows runner billed through the `ANTHROPIC_API_KEY` repository secret, started only on manual dispatch (Clarifications).
 - **FR-009**: The CI workflow MUST stop before any session when the API key secret is missing (a local run may use the owner's own Claude Code login), and the script MUST mark a run failed, unscored, when a compaction or session fails.
 - **FR-010**: The README MUST gain a measurement section with the headline numbers, the method in brief, and links to the script, scenario, scoring rules and raw results.
+- **FR-012**: Before any paid run, a reduced Haiku run (the gate) MUST show arm A honoring fewer than ten decisions in at least one round. If it does not, up to two more gate runs follow, each with a longer session; if arm A still loses nothing, the measurement stops and the null result is published plainly with the reason and the gate data. The gate also measures the real cost, from which a total and per-run budget are proposed; the owner approves them before the paid run (Clarifications 2026-11-12).
+- **FR-013**: The result MUST lead with decisions honored after the fifth compaction, arm A against arm B, with the min-max spread across runs, followed by the per-round table (Clarifications 2026-11-12).
 
 ### Key Entities
 
@@ -107,7 +123,7 @@ The result also states what Hardcopy itself costs in a measured session: model t
 
 ### Measurable Outcomes
 
-- **SC-001**: A published result exists with six completed runs (three per arm), each scored after all five compactions.
+- **SC-001**: A published result exists: either six completed runs (three per arm), each scored after all five compactions, or, when the gate never shows a loss (FR-012), the null result with the gate data.
 - **SC-002**: Recomputing every score from the published raw data with the scoring rules gives the published numbers exactly.
 - **SC-003**: A reader with an API key reproduces the result format from a fresh clone by following the README, without help.
 - **SC-004**: The result states the environment and the one-lab-setup caveat, and contains no claim about quota or other models.
