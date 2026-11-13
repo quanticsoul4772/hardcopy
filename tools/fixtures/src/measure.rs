@@ -742,6 +742,20 @@ mod tests {
             &calls("A").join("13-compact.jsonl"),
             &(response("SessionStart:compact", "other") + "\n"),
         );
+        write(
+            &dir.join("arm-B-run-1").join("status.json"),
+            r#"{"status":"completed"}"#,
+        );
+        // A failed run is left out of the scores, so its injections are left out too (006 review).
+        let failed = dir.join("arm-B-run-2");
+        write(
+            &failed.join("status.json"),
+            r#"{"status":"failed","step":"r3-compact","reason":"timeout"}"#,
+        );
+        write(
+            &failed.join("calls").join("13-compact.jsonl"),
+            &(response("SessionStart:compact", "failed run's block") + "\n"),
+        );
         write(&dir.join("latency.md"), "| guard | 12 ms | 20 ms |\n");
         let h = hardcopy_costs(&dir);
         assert_eq!(h["capture_tokens"], 0, "{h}");
