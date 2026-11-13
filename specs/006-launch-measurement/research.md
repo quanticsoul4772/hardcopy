@@ -3,6 +3,29 @@
 Sources: `docs/v1-brief.md` section 8; feature 002's quickstart (headless `/compact`); Claude Code
 CLI `--help` (2.1.322, read 2026-11-11).
 
+## R0: Do real compactions drop stated decisions? (premise, FR-000)
+
+**Decision**: `fixtures compaction-loss <out-file>` reads the owner's transcripts under
+`%USERPROFILE%\.claude\projects`. A compaction is a `system` line with subtype
+`compact_boundary`, followed by a `user` line with `isCompactSummary: true` whose content is the
+summary. For each compaction it takes the user's prompts since the previous compaction or the
+start of the file (string content or text blocks; never tool results or the summary itself),
+runs 003's detector on them, and keeps the decisions that carry an exact value
+(`kept::exact_values`). Each is checked against the summary with 002's `kept::is_kept`. It writes
+the number of compactions, decisions with an exact value, kept and dropped counts overall and by
+the compaction's number within its session, the decisions without an exact value (reported
+separately, not scored), and up to 20 redacted dropped samples, to a file outside the repository.
+Only the aggregate numbers are published here.
+
+**Rationale**: the brief's figures (53% kept after one compaction, 10% after five) come from an
+outside paper and were never measured on this setup; the reduced test lost nothing. The owner's
+real sessions are the strongest available evidence and cost nothing to read (spec Clarifications
+2026-11-12, method "exact values only", Parallax 82). The detector finds about one stated decision
+in ten (003 R6), so the count is a sample of decisions, not all of them; a dropped decision is a
+real loss, but a low drop rate is weaker evidence than a high one.
+
+**Result**: pending; Phase 1 design waits on it (owner decision).
+
 ## R1: Driving a session headlessly
 
 **Decision**: one long-lived `claude -p --input-format stream-json --output-format stream-json
