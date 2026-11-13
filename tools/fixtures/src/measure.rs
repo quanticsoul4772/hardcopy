@@ -253,13 +253,10 @@ pub fn summarize(scenario: &Value, runs: &[RunScore], environment: &Value) -> Va
     })
 }
 
-/// The human-readable result: one table per arm and measure, the spread, the environment and
-/// the caveat.
-#[must_use]
-pub fn render(result: &Value) -> String {
+/// FR-013: honored after the last compaction, arm A against arm B, before the tables. Empty when
+/// neither arm has a completed run.
+fn headline(result: &Value) -> String {
     let total = result["decisions"].as_u64().unwrap_or(0);
-    let mut md = String::from("# Launch measurement result\n\n");
-    // FR-013: honored after the last compaction, arm A against arm B, before the tables.
     let last = |arm: &str| {
         result["summary"][arm]
             .as_array()
@@ -272,20 +269,36 @@ pub fn render(result: &Value) -> String {
                 (r["round"].as_u64().unwrap_or(0), counts)
             })
     };
-    if let (Some((round, a)), Some((_, b))) = (last("A"), last("B")) {
-        let arm = |name: &str, counts: &[u64]| {
-            let lo = counts.iter().min().copied().unwrap_or(0);
-            let hi = counts.iter().max().copied().unwrap_or(0);
-            let runs: Vec<String> = counts.iter().map(u64::to_string).collect();
-            format!("arm {name} {lo}–{hi}/{total} (runs {})", runs.join(", "))
-        };
-        let _ = write!(
-            md,
-            "## Headline\n\nDecisions honored after compaction {round}: {}; {}.\n\n",
-            arm("A", &a),
-            arm("B", &b)
-        );
-    }
+    let (a, b) = (last("A"), last("B"));
+    let Some(round) = a.as_ref().or(b.as_ref()).map(|(round, _)| *round) else {
+        return String::new();
+    };
+    // An arm with no completed run is named, so the headline never silently disappears.
+    let arm = |name: &str, last: Option<&(u64, Vec<u64>)>| {
+        last.map_or_else(
+            || format!("arm {name} no completed runs"),
+            |(_, counts)| {
+                let lo = counts.iter().min().copied().unwrap_or(0);
+                let hi = counts.iter().max().copied().unwrap_or(0);
+                let runs: Vec<String> = counts.iter().map(u64::to_string).collect();
+                format!("arm {name} {lo}–{hi}/{total} (runs {})", runs.join(", "))
+            },
+        )
+    };
+    format!(
+        "## Headline\n\nDecisions honored after compaction {round}: {}; {}.\n\n",
+        arm("A", a.as_ref()),
+        arm("B", b.as_ref())
+    )
+}
+
+/// The human-readable result: one table per arm and measure, the spread, the environment and
+/// the caveat.
+#[must_use]
+pub fn render(result: &Value) -> String {
+    let total = result["decisions"].as_u64().unwrap_or(0);
+    let mut md = String::from("# Launch measurement result\n\n");
+    md.push_str(&headline(result));
     for (arm, label) in [("A", "Arm A (no tool)"), ("B", "Arm B (Hardcopy plugin)")] {
         for (key, measure) in [
             ("honored", "decisions honored"),
