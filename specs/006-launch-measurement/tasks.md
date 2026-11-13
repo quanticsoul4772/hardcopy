@@ -69,7 +69,7 @@ folders into per-round counts.
 
 - [x] T023 README measurement section (FR-010): the headline, the method in brief, the one-lab-setup caveat, links to the scenario, script, scoring rules and `docs/measurement/<date>/`; where the result contradicts brief section 1 or 8, those sections are amended (constitution I)
 - [x] T024 Full gate (fmt, clippy all + pedantic + nursery, test, `cargo deny check`, leak checks)
-- [ ] T025 Converge until it reports Converged; an independent review of the diff by a fresh subagent that traces every caller, confirmed findings fixed test first; the PR; the owner merges
+- [x] T025 Converge until it reports Converged; an independent review of the diff by a fresh subagent that traces every caller, confirmed findings fixed test first; the PR; the owner merges (#24, #26, #25)
 
 ## Done earlier in this redesign
 
@@ -79,7 +79,7 @@ folders into per-round counts.
 
 Project work outside 006 (owner decision):
 
-- [ ] R004 Independent review of `claudedocs/hardcopy-premise-audit-2026-11-12.md`: a fresh subagent given only the brief, specs 001-006, their research files and the audit, not my conclusions, marks each premise tested (with evidence) or untested and lists premises the audit missed. Done when the corrected list is in the audit file and the owner has reviewed it
+- [x] R004 Independent review of `claudedocs/hardcopy-premise-audit-2026-11-12.md`: a fresh subagent given only the brief, specs 001-006, their research files and the audit, not my conclusions, marks each premise tested (with evidence) or untested and lists premises the audit missed. Done when the corrected list is in the audit file and the owner has reviewed it (this PR)
 - [ ] R005 Constitution amendment, drafted for the owner's approval in its own PR: every spec lists the premises it depends on with their evidence, and no plan starts until each untested premise passes a spike or the owner accepts it as a named risk. Done when the owner approves or rejects the PR
 
 ## Dependencies
