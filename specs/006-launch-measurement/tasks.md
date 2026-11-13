@@ -52,8 +52,8 @@ folders into per-round counts.
 - [x] T015 [US2] `.github/workflows/measure.yml`: manual dispatch, key check, package, matrix arm × run, score, latency, one artifact (fbbfa04)
 - [x] T016 [US2] Workflow options, failing test committed on its own in `tools/fixtures/tests/`: `.github/workflows/measure.yml` passes `-Filler` and `-Budget` to the driver
 - [x] T017 [US2] Make T016 pass in `.github/workflows/measure.yml`
-- [ ] T018 [US2] PR of the work so far to the owner, since `measure.yml` is not on main; the owner merges. Skipped: the gate did not pass (FR-012), so no CI run is needed
-- [ ] T019 [US2] Six Sonnet runs in CI, three per arm, at the gate's filler count, asked first with the cost from T014. Skipped: the gate did not pass (FR-012)
+- [ ] T018 [US2] PR of the work so far to the owner, since `measure.yml` is not on main; the owner merges. Skipped: the gate did not pass (FR-012), so no CI run is needed. Reopened by R009 if R008 shows a loss
+- [ ] T019 [US2] Six Sonnet runs in CI, three per arm, at the gate's filler count, asked first with the cost from T014. Skipped: the gate did not pass (FR-012). Reopened by R009 at real size if R008 shows a loss, with R008's filler count and the budget from R008
 - [x] T020 [US2] Commit the runs under `docs/measurement/<date>/` (runs, `result.json`, `result.md`, CI run id); docs leak check. Done as the null result with the gate data, `docs/measurement/2026-11-13/` (05b3ce7, 585b464)
 
 ---
@@ -81,7 +81,10 @@ Project work outside 006 (owner decision):
 
 - [x] R004 Independent review of `claudedocs/hardcopy-premise-audit-2026-11-12.md`: a fresh subagent given only the brief, specs 001-006, their research files and the audit, not my conclusions, marks each premise tested (with evidence) or untested and lists premises the audit missed. Done when the corrected list is in the audit file and the owner has reviewed it (this PR)
 - [ ] R005 Constitution amendment, drafted for the owner's approval in its own PR: every spec lists the premises it depends on with their evidence, and no plan starts until each untested premise passes a spike or the owner accepts it as a named risk. Done when the owner approves or rejects the PR
-- [ ] R006 Gate runs at real session sizes before launch (spec Clarifications 2026-11-13, FR-012 amended): a costed plan with the budget, and what a loss at real size leads to, decided and approved by the owner before any run
+- [x] R006 Gate runs at real session sizes before launch (spec Clarifications 2026-11-13, FR-012 amended): the plan, its cost estimate (research R9) and what a loss at real size leads to, decided by the owner (this PR)
+- [ ] R007 Calibration run: arm A, one round, about 25 filler prompts, Haiku, asked first with its cap; measures session growth and cost per filler prompt, recorded in research R9
+- [ ] R008 Real-size gate runs: arm A and arm B, five rounds, filler count from R007 for about 760,000 tokens before each compaction, Haiku, asked first with the budget from R007; scored and published as gate data
+- [ ] R009 If R008's arm A loses a decision: T018 and T019 at real size (Sonnet, three runs per arm), asked first with the budget from R008
 
 ## Dependencies
 
@@ -89,6 +92,7 @@ T003 before T004. T009 before T010; T010 and T011 before T014. T012 before T013.
 T017. T004, T010, T011, T013 and T017 before T014's gate runs. T021 and T022 after T014, built from
 the arm B hook events T014 records (no arm B stream had been seen before), and before T018. T014
 passing before T018 and T019; T019 before T020 and T023. T024 and T025 last.
+R007 before R008; R008 before R009; R008 showing a loss gates T018 and T019 at real size.
 
 ## Parallel Examples
 
