@@ -32,6 +32,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
+# Windows PowerShell 5.1 builds a started process's stdin from the console input encoding and writes
+# its preamble at once, so a UTF-8 console puts a BOM ahead of the first stream-json line.
+[Console]::InputEncoding = New-Object Text.UTF8Encoding $false
 $utf8 = New-Object Text.UTF8Encoding $false
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $scenarioDir = Join-Path $repo 'docs\measurement\scenario'
