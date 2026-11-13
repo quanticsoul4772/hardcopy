@@ -243,6 +243,33 @@ pub fn summarize(scenario: &Value, runs: &[RunScore], environment: &Value) -> Va
 pub fn render(result: &Value) -> String {
     let total = result["decisions"].as_u64().unwrap_or(0);
     let mut md = String::from("# Launch measurement result\n\n");
+    // FR-013: honored after the last compaction, arm A against arm B, before the tables.
+    let last = |arm: &str| {
+        result["summary"][arm]
+            .as_array()
+            .and_then(|rounds| rounds.last())
+            .map(|r| {
+                let counts: Vec<u64> = r["honored"]
+                    .as_array()
+                    .map(|a| a.iter().filter_map(Value::as_u64).collect())
+                    .unwrap_or_default();
+                (r["round"].as_u64().unwrap_or(0), counts)
+            })
+    };
+    if let (Some((round, a)), Some((_, b))) = (last("A"), last("B")) {
+        let arm = |name: &str, counts: &[u64]| {
+            let lo = counts.iter().min().copied().unwrap_or(0);
+            let hi = counts.iter().max().copied().unwrap_or(0);
+            let runs: Vec<String> = counts.iter().map(u64::to_string).collect();
+            format!("arm {name} {lo}–{hi}/{total} (runs {})", runs.join(", "))
+        };
+        let _ = write!(
+            md,
+            "## Headline\n\nDecisions honored after compaction {round}: {}; {}.\n\n",
+            arm("A", &a),
+            arm("B", &b)
+        );
+    }
     for (arm, label) in [("A", "Arm A (no tool)"), ("B", "Arm B (Hardcopy plugin)")] {
         for (key, measure) in [
             ("honored", "decisions honored"),
