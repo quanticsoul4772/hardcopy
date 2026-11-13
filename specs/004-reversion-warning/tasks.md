@@ -114,7 +114,7 @@ committed on its own before its fix. This branch stacks on the 003 repair (PR #2
 - [x] B003 A guard payload fault is not a lost event
 - [x] B004 The guard reports an empty `cwd`
 - [x] B005 The on-disk check reads the path as matching normalizes it
-- [ ] B006 The warning shows the path redacted part by part
+- [x] B006 The warning shows the path redacted part by part
 - [ ] B007 `revert-replay` records `path_key` and lists its differences from the live guard
 - [ ] B008 Docs: the two cuts in FR-004 and the contract; FR-004 once per removal; SC-001 exceptions; plan summary and Constitution Check rows
 - [ ] B009 Full gate, independent review, `/speckit-analyze`, then T030

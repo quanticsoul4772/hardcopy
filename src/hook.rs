@@ -491,8 +491,8 @@ fn guard(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         Err(e) => return Err(Fault::EditedFileRead(e)),
     }
-    let shown = redact::redact(raw_path).text;
-    let Some(w) = revert::warning(&shown, &returning, &jiff::tz::TimeZone::system()) else {
+    // Shown as the trail stores it, redacted part by part (004 analyze).
+    let Some(w) = revert::warning(&path, &returning, &jiff::tz::TimeZone::system()) else {
         return Ok(());
     };
     ctx.context = Some(w.text);
