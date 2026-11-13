@@ -194,3 +194,17 @@ commit, and the CI run id when present.
 of runs and rounds as inputs (defaults 3 and 5) so the reduced test is cheap. The budget for the
 Sonnet runs comes from the gate's measured cost and is approved by the owner (FR-012); the earlier
 $40 to $60 estimate is superseded.
+
+## R8: Session size
+
+**Decision**: the session size before a compaction is `compact_metadata.pre_tokens` in the
+`compact_boundary` event that Claude Code writes into that round's compact call file
+(`calls/<nn>-r<k>-compact.jsonl`); the driver adds no code for it (G2 found the field). The session
+grows between compactions through the driver's `-Filler` count of filler prompts per round, the
+same in both arms (FR-001), cycled through the scenario's filler list; each further gate run uses a
+larger count (FR-012). The gate ran at `-Filler` 2, 6 and 10.
+
+**Rationale**: the test sessions compacted far smaller than the owner's (Session sizes at
+compaction), so session size is the variable the gate grows. Reading Claude Code's own count keeps
+the number the same one the owner's transcripts report. A scenario field for the count
+(`filler_per_round`, plan step B1) was not added; the driver parameter alone sets it.

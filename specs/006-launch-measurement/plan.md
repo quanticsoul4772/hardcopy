@@ -16,8 +16,9 @@ turn's `stream-json` output (with hook events) and a snapshot of the project's f
 probe. A turn with no result within 15 minutes fails the run. A deterministic scorer
 (`fixtures measure-score`, Rust, unit-tested) reads the scenario's rules, the transcripts and the
 snapshots and writes `result.json` and `result.md`. A reduced Haiku run is the gate (FR-012) and
-measures the cost per run, from which the owner approves the budget. A manual-dispatch workflow
-(`measure.yml`) runs three runs per arm in parallel on `windows-latest` with Sonnet, scores them,
+measures the cost per run, from which the owner approves the budget. The session size before
+each compaction is read from Claude Code's own `compact_boundary` event (research R8). A
+manual-dispatch workflow (`measure.yml`) runs three runs per arm in parallel on `windows-latest` with Sonnet, scores them,
 and uploads everything; the owner's approved run is then committed under
 `docs/measurement/<date>/` and summarized in the README.
 
@@ -50,7 +51,7 @@ indirect probes only; manual dispatch only; raw data committed and leak-checked.
 
 | Principle | How this plan complies |
 |---|---|
-| I. Brief Fidelity | Brief section 8 steps 1 to 5 and step 6 minus claude-mem; named deviations in the spec's Clarifications (three runs, claude-mem deferred). |
+| I. Brief Fidelity | Brief section 8 steps 1 to 5 and step 6 minus claude-mem; named deviations in the spec's Clarifications (three runs, claude-mem deferred). The 2026-11-12 redesign is a further deviation from brief section 8: a reduced Haiku gate of two compactions per run comes before any five-compaction run, and when the gate shows no loss the five-compaction runs are not made and the null result is published instead (FR-012). |
 | II, III, V, VI, IX, XI | No change to the binary. |
 | IV. Declared Write Locations | Measurement writes only in its own run folders, never through the binary's locations except arm B's normal plugin use. |
 | VII. Windows First | Runs on Windows runners and machines. |
