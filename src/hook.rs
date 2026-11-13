@@ -317,7 +317,14 @@ fn invoke(
         Err(_) => Some(Fault::Panic),
     };
     if let Some(f) = fault {
-        ctx.fault(event.trail_name(), &f);
+        // The guard writes nothing without a warning, so a payload it cannot read loses no
+        // event (004 analyze decision); only a failed warning entry does.
+        let payload_fault = matches!(
+            f,
+            Fault::ReadStdin(_) | Fault::Malformed(_) | Fault::Missing(_) | Fault::BadSessionId
+        );
+        let lost = f.loses_event() && !(event == Event::Guard && payload_fault);
+        ctx.fault_counted(event.trail_name(), &f, lost);
     }
     crate::errlog::clear_deadline();
     // PreCompact stdout is the compactor's instruction channel, JSON included (research.md R2):
