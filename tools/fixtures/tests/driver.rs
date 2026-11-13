@@ -115,6 +115,16 @@ fn run_driver(shell: &str) {
             .collect();
         assert_eq!(sent, expected, "{shell}: round {round} filler prompts");
     }
+    // The run records the scenario version it used, so re-scoring it later reports that version.
+    let environment: Value = serde_json::from_str(
+        &std::fs::read_to_string(out.join("arm-A-run-1").join("environment.json"))
+            .expect("environment.json"),
+    )
+    .expect("environment json");
+    assert_eq!(
+        environment["scenario_version"], scenario["version"],
+        "{shell}: environment.json records the scenario version"
+    );
     // Scenario version 4's generated modules are in the project but left out of every probe
     // snapshot: no check reads them (spec Clarifications 2026-11-13).
     let run = out.join("arm-A-run-1");
