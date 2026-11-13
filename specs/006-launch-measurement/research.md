@@ -205,6 +205,8 @@ same in both arms (FR-001), cycled through the scenario's filler list; each furt
 larger count (FR-012). The gate ran at `-Filler` 2, 6 and 10.
 
 **Rationale**: the test sessions compacted far smaller than the owner's (Session sizes at
-compaction), so session size is the variable the gate grows. Reading Claude Code's own count keeps
-the number the same one the owner's transcripts report. A scenario field for the count
-(`filler_per_round`, plan step B1) was not added; the driver parameter alone sets it.
+compaction), so session size is the variable the gate grows. Claude Code reports the count itself,
+so the driver needs no token counting; the owner's transcripts carry a field of the same name
+(`compactMetadata`), not shown to be computed the same way. A scenario field for the count
+(`filler_per_round`, step B1 of the 2026-11-12 recovery plan, outside the repository) was not added;
+the driver parameter alone sets it.

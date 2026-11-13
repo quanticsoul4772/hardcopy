@@ -51,7 +51,7 @@ indirect probes only; manual dispatch only; raw data committed and leak-checked.
 
 | Principle | How this plan complies |
 |---|---|
-| I. Brief Fidelity | Brief section 8 steps 1 to 5 and step 6 minus claude-mem; named deviations in the spec's Clarifications (three runs, claude-mem deferred). The 2026-11-12 redesign is a further deviation from brief section 8: a reduced Haiku gate of two compactions per run comes before any five-compaction run, and when the gate shows no loss the five-compaction runs are not made and the null result is published instead (FR-012). |
+| I. Brief Fidelity | Brief section 8 steps 1 to 5 and step 6 minus claude-mem; named deviations in the spec's Clarifications (three runs, claude-mem deferred). The 2026-11-12 redesign is a further deviation from brief section 8: a reduced Haiku gate (two rounds per run, research gate run 1) comes before any five-compaction run, and when it and up to two longer gate runs show no loss, the five-compaction runs are not made and the null result is published instead (FR-012). |
 | II, III, V, VI, IX, XI | No change to the binary. |
 | IV. Declared Write Locations | Measurement writes only in its own run folders, never through the binary's locations except arm B's normal plugin use. |
 | VII. Windows First | Runs on Windows runners and machines. |
