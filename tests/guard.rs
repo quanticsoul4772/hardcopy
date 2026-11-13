@@ -276,6 +276,25 @@ fn a_move_within_the_same_turn_does_not_warn() {
     );
 }
 
+/// FR-006 (004 analyze): a removal that rotation moved into `<id>.1.jsonl` still counts.
+#[test]
+fn a_removal_in_a_rotated_trail_file_still_warns() {
+    let home = temp();
+    remove_retries(&home);
+    let trail = home.join(".hardcopy").join("trail");
+    std::fs::rename(
+        trail.join(format!("{SESSION}.jsonl")),
+        trail.join(format!("{SESSION}.1.jsonl")),
+    )
+    .expect("rotate");
+    let out = run(
+        &home,
+        "guard",
+        &edit("guard-edit", SESSION, FILE, "x", "    retries = 3"),
+    );
+    assert!(context(&out).contains("retries = 3"));
+}
+
 #[test]
 fn a_failed_edit_retried_warns_only_once() {
     let home = temp();

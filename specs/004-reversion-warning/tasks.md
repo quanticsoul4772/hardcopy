@@ -109,8 +109,8 @@ Decisions are recorded in spec.md Clarifications, "Spec audit 2026-11-12". Each 
 Decisions are in spec.md Clarifications, "After /speckit-analyze 2026-11-12". Each failing test is
 committed on its own before its fix. This branch stacks on the 003 repair (PR #22).
 
-- [ ] B001 Test: an `edited file not readable` fault is not a lost event
-- [ ] B002 Test: a removal in a rotated trail file still warns
+- [x] B001 Test: an `edited file not readable` fault is not a lost event
+- [x] B002 Test: a removal in a rotated trail file still warns
 - [ ] B003 A guard payload fault is not a lost event
 - [ ] B004 The guard reports an empty `cwd`
 - [ ] B005 The on-disk check reads the path as matching normalizes it

@@ -923,6 +923,9 @@ mod tests {
         assert!(!Fault::SnapshotWrite(io()).loses_event());
         assert!(!Fault::Ledger(io()).loses_event());
         assert!(!Fault::TrailRead(io()).loses_event());
+        // 004 spec audit: the edited file is read beside a recorded or unrecorded guard.
+        assert!(!Fault::EditedFileRead(io()).loses_event());
+        assert!(!Fault::TranscriptRead(io()).loses_event());
     }
 
     /// Spec FR-003 (analyze 2026-11-12): N in the truncation marker counts bytes of the original
