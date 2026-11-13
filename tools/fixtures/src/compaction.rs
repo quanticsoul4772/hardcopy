@@ -243,6 +243,28 @@ mod tests {
     }
 
     #[test]
+    fn injected_text_is_not_the_users_decisions() {
+        let dir = temp();
+        let reminder = "<system-reminder>Never use `foo` in hooks.</system-reminder>";
+        let notice =
+            "<task-notification><result>We'll use `bar` for it.</result></task-notification>";
+        write(
+            &dir,
+            &[
+                // Skill and command text Claude Code writes as a user line.
+                json!({"type": "user", "isMeta": true,
+                    "message": {"role": "user", "content": "Let's go with `baz` for the cache."}}),
+                prompt(&format!("{reminder}{SQLX}{notice}")),
+                boundary(),
+                summary("Work continued."),
+            ],
+        );
+        let r = scan(&dir, 20);
+        assert_eq!((r.kept, r.dropped), (0, 1), "{r:?}");
+        assert!(r.samples[0].contains("sqlx"), "{r:?}");
+    }
+
+    #[test]
     fn each_compaction_scores_only_the_prompts_since_the_previous_one() {
         let dir = temp();
         write(
