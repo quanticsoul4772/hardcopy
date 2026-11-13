@@ -29,7 +29,8 @@ Check kinds and recall follow research R2; the reset and its note follow researc
 - Reads `docs/measurement/scenario/scenario.json`, every `arm-*-run-*` folder under
   `<runs-dir>`, and (when present) `<runs-dir>/latency.md`.
 - Writes `<out-dir>/result.json` and `<out-dir>/result.md`.
-- `result.json`: `{ scenario_version, environment, runs: [{ arm, run, status, rounds: [{ round,
+- `result.json` (`scenario_version` is the one recorded in the first completed run's
+  `environment.json`, else the current scenario's): `{ scenario_version, environment, runs: [{ arm, run, status, rounds: [{ round,
   recalled: [ids], honored: [ids], pre_tokens: n or null }] }], summary: { A: [{ round,
   honored: [n per run], recalled: [n per run] }], B: [...] }, gate: { passed: true, false or
   null }, hardcopy: { injected_chars: [..], capture_tokens: 0, latency } }`. `pre_tokens` is

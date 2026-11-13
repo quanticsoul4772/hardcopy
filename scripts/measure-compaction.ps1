@@ -195,6 +195,7 @@ Write-Json (Join-Path $runDir 'environment.json') ([ordered]@{
     ram_gb = [math]::Round($os.TotalVisibleMemorySize / 1MB, 1)
     started = $started
     commit = (git -C $repo rev-parse HEAD)
+    scenario_version = $scenario.version
     ci_run = $env:GITHUB_RUN_ID
     arm = $Arm
     run = $Run

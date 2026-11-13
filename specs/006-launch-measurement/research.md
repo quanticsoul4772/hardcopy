@@ -217,7 +217,8 @@ zero by construction, stated, not measured.
 
 **Decision**: each run writes `environment.json`: `claude --version`, the model id from the
 stream's init event, the OS version, CPU name and core count, RAM, the run's start time, the git
-commit, and the CI run id when present.
+commit, the CI run id when present, and the scenario version (added 2026-11-13, so a run scored
+later reports the version it used).
 
 ## R7: Cost control
 

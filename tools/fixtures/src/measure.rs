@@ -271,8 +271,13 @@ pub fn summarize(scenario: &Value, runs: &[RunScore], environment: &Value) -> Va
     for key in ["arm", "run", "started"] {
         shared.remove(key);
     }
+    // The version the runs used, when they recorded it; else the current scenario's.
+    let version = shared
+        .remove("scenario_version")
+        .filter(|v| !v.is_null())
+        .unwrap_or_else(|| scenario["version"].clone());
     json!({
-        "scenario_version": scenario["version"],
+        "scenario_version": version,
         "decisions": decisions(scenario).len(),
         "environment": shared,
         "runs": runs.iter().map(|r| json!({
@@ -930,6 +935,28 @@ mod tests {
         let e = result["environment"].as_object().expect("object");
         assert!(e.contains_key("model") && e.contains_key("claude_code"));
         assert!(!e.contains_key("arm") && !e.contains_key("run") && !e.contains_key("started"));
+    }
+
+    /// A run's own scenario version wins over the current scenario's, so re-scoring an older run
+    /// keeps its version (006 review of scenario version 4).
+    #[test]
+    fn the_result_reports_the_scenario_version_the_runs_used() {
+        let scenario = json!({"version": 4, "decisions": []});
+        let recorded = summarize(
+            &scenario,
+            &[],
+            &json!({"scenario_version": 3, "model": "m"}),
+        );
+        assert_eq!(recorded["scenario_version"], 3, "{recorded}");
+        assert!(
+            !recorded["environment"]
+                .as_object()
+                .expect("object")
+                .contains_key("scenario_version"),
+            "{recorded}"
+        );
+        let unrecorded = summarize(&scenario, &[], &json!({"model": "m"}));
+        assert_eq!(unrecorded["scenario_version"], 4, "{unrecorded}");
     }
 
     /// Round 1's compact call: Claude Code's `compact_boundary` with the size before compacting,
