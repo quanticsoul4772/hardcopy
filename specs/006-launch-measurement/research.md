@@ -241,8 +241,9 @@ compaction), so session size is the variable the gate grows. Claude Code reports
 so the driver needs no token counting; the owner's transcripts carry a field of the same name
 (`compactMetadata`), not shown to be computed the same way. A scenario field for the count
 (`filler_per_round`, steps B1 and B2 of the 2026-11-12 recovery plan, outside the repository) is not
-in the scenario, which is still version 3; the driver parameter sets the count today. Whether to add
-it or close B1 and B2 is open, for the owner.
+in the scenario, which is still version 3; the driver parameter sets the count. B1 and B2
+are closed: the driver parameter is the setting and the scenario stays version 3 (owner, 2026-11-13;
+Parallax 72 vs 45, confidence 0.64).
 
 Which decisions the compaction summary kept (recovery plan step D1) is not recorded. Every published
 compaction summary (all 9 compact calls under `docs/measurement/2026-11-13/`) has an "All user

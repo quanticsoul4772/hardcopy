@@ -39,6 +39,13 @@ owner chose.
 - Q: How is the premise tested before the design is rebuilt? → A: first, in plan Phase 0, on the owner's own transcripts at no cost: for each real compaction, the decisions the user stated since the previous compaction (003's detector) that carry an exact value are checked against the compaction summary with 002's kept rule; decisions without an exact value are reported separately. Parallax 82 vs 70 (older turns only) vs 62 (all detected) vs 30 (hand-labeled sample).
 - Q: Do the nine answers recorded from plan revision 5 stand? → A: no; the owner directed that everything not from the brief or the owner's decisions be removed, and those answers rested on requirements the agent invented, so they were reverted. 006 follows the brief's protocol and the decisions above.
 
+### Session 2026-11-13
+
+The owner delegated these to Parallax and confirmed its picks.
+
+- Q: How does the launch word the measurement, given the lab null result and the real-size evidence (research, User messages in the compaction summary; R0)? → A: run gate runs at real session sizes before launch, and launch after their result; their cost and budget are proposed and approved before they run. Parallax 78 vs 62 (no measurement claim, launch now) vs 55 (the lab null result with its limits and the real-size figures, launch now); confidence 0.58.
+- Q: Is a `filler_per_round` field added to the scenario, with scenario version 4 (recovery plan steps B1 and B2)? → A: no; the driver's `-Filler` is the setting and the scenario stays version 3 (research R8). Parallax 72 vs 45; confidence 0.64.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - The owner publishes a fair before-and-after number (Priority: P1)
@@ -113,7 +120,7 @@ The result also states what Hardcopy itself costs in a measured session: model t
 - **FR-008**: The same script MUST run on any Windows machine with Claude Code and an API key; the published run is a CI run on a disposable Windows runner billed through the `ANTHROPIC_API_KEY` repository secret, started only on manual dispatch (Clarifications).
 - **FR-009**: The CI workflow MUST stop before any session when the API key secret is missing (a local run may use the owner's own Claude Code login), and the script MUST mark a run failed, unscored, when a compaction or session fails.
 - **FR-010**: The README MUST gain a measurement section with the headline numbers, the method in brief, and links to the script, scenario, scoring rules and raw results.
-- **FR-012**: Before any paid run, a reduced Haiku run (the gate) MUST show arm A honoring fewer than ten decisions in at least one round. If it does not, up to two more gate runs follow, each with a longer session; if arm A still loses nothing, the measurement stops and the null result is published plainly with the reason and the gate data. The gate also measures the real cost, from which a total and per-run budget are proposed; the owner approves them before the paid run (Clarifications 2026-11-12).
+- **FR-012**: Before any paid run, a reduced Haiku run (the gate) MUST show arm A honoring fewer than ten decisions in at least one round. If it does not, up to two more gate runs follow, each with a longer session; if arm A still loses nothing, the measurement stops and the null result is published plainly with the reason and the gate data. The gate also measures the real cost, from which a total and per-run budget are proposed; the owner approves them before the paid run (Clarifications 2026-11-12). Amended 2026-11-13: before launch, further gate runs follow at real session sizes, with their budget approved first (Clarifications 2026-11-13).
 - **FR-013**: The result MUST lead with decisions honored after the fifth compaction, arm A against arm B, with the min-max spread across runs, followed by the per-round table (Clarifications 2026-11-12).
 
 ### Key Entities
