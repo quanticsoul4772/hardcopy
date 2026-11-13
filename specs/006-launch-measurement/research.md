@@ -58,6 +58,38 @@ trigger `auto`, duplicate entries counted once) at 200,147 to 976,730 tokens, me
 the test runs' size the summary had nothing it had to drop; the filler count per round (FR-001)
 grows the session toward real sizes.
 
+## User messages in the compaction summary (2026-11-13)
+
+Every lab compaction summary (all 9 compact calls under `docs/measurement/2026-11-13/`) has an "All
+user messages" section that quotes each decision prompt word for word (R8). The owner's transcripts
+under `%USERPROFILE%\.claude\projects` were checked the same way. Compactions are found as in R0 (a
+`compact_boundary` line followed by an `isCompactSummary` user line), and the prompts are the user's
+lines since the previous compaction, leaving out `isMeta` lines, tool results and Claude Code's
+injected tag blocks, as in R0. Three differences from R0: a compaction copied into several files
+counts once, as its copy with the most prompts (R0 counts every copy); prompts under 20 characters
+are left out, since they can match a summary by chance; and the size is the boundary's
+`compactMetadata.preTokens`. That gives 110 compactions (R0 counted 108 on 2026-11-12, with
+copies). A prompt counts as quoted when its whole text, with
+whitespace collapsed and case ignored, appears in the summary. Only the counts are published; the
+scan script is outside the repository.
+
+| Tokens before compacting | Summaries | Prompts quoted | Median share quoted | Under half quoted |
+|---|---|---|---|---|
+| under 200,000 (1, manual) | with the section: 1 | 1 of 2 | 0.50 | 0 of 1 |
+| 200,000 to 499,999 (36, all automatic) | with the section: 34 | 215 of 433 | 0.79 | 6 of 31 |
+| | without it: 2 | 1 of 91 | 0.02 | 2 of 2 |
+| 500,000 and over (73, 68 automatic) | with the section: 61 | 1,012 of 4,489 | 0.37 | 35 of 61 |
+| | without it: 12 | 21 of 675 | 0.02 | 12 of 12 |
+
+The median and the under-half count are over summaries with at least one prompt (3 of the 34 in the
+middle row have none). Limits: a prompt that is not quoted may be reworded or restated elsewhere in
+the summary, so this is not a count of decisions lost, and many prompts are pasted text rather than
+decisions; R0's 7 of 39 is the decision-level figure. The lab summaries all had the section and
+quoted every prompt, and arm A kept every decision in the three gate runs. At 500,000 tokens and
+over, even the summaries that keep the section quote a median of 37% of the user's prompts, and 12 of
+73 have no such section. So the lab null result cannot be assumed to carry over to those sessions
+(premise audit X3).
+
 ## Gate run 1 (T014, FR-012)
 
 **Result** (2026-11-13, commit 11943e5, Claude Code 2.1.323, `claude-haiku-5-5`, two rounds,
