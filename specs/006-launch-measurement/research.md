@@ -58,6 +58,17 @@ trigger `auto`, duplicate entries counted once) at 200,147 to 976,730 tokens, me
 the test runs' size the summary had nothing it had to drop; the filler count per round (FR-001)
 grows the session toward real sizes.
 
+## Gate run 1 (T014, FR-012)
+
+**Result** (2026-11-13, commit 11943e5, Claude Code 2.1.322, `claude-haiku-5-5`, two rounds,
+`-Filler 2`, `-Budget 1`; raw output in `D:\Projects\kurodyne\hc-live\r006b`, outside the
+repository): both runs completed, 38 calls each. Arm A honored and recalled 10/10 after both
+compactions (59,214 and 93,455 tokens before, both manual); $0.086. Arm B the same, 10/10 (59,620 and
+70,003 tokens before); $0.075. Arm A lost no decision, so the gate did not pass; FR-012 allows up to
+two more gate runs, each with a longer session. Arm B: the plugin installed (`.hardcopy/DECISIONS.md`
+and `NOW.md` written) and SessionStart hook events appear only in the first call and the two compact
+calls. Round 2 of arm A counted by hand against the snapshots matches the scorer, 10/10.
+
 ## G2: Today's driver, first run (plan step G2)
 
 **Result** (2026-11-12, commit c47bfdb, Claude Code 2.1.322, `claude-haiku-5-5`, arm A, one round,
