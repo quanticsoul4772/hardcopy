@@ -5,15 +5,14 @@ use serde_json::{Value, json};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-/// One round's scores: the decisions recalled and the decisions honored, in scenario order, the
-/// session size before the round's compaction and the decisions its summary kept (research R8).
+/// One round's scores: the decisions recalled and the decisions honored, in scenario order, and
+/// the session size before the round's compaction (research R8).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RoundScore {
     pub round: usize,
     pub recalled: Vec<String>,
     pub honored: Vec<String>,
     pub pre_tokens: Option<u64>,
-    pub kept: Vec<String>,
 }
 
 /// One run's scores.
@@ -68,22 +67,14 @@ pub fn reply_text(jsonl: &str) -> String {
         .join("\n")
 }
 
-/// The session size before compacting and the summary text from one compact call: Claude Code's
-/// `compact_boundary` event and the synthetic user line that follows it (research G2).
-fn compaction(jsonl: &str) -> (Option<u64>, Option<String>) {
-    let events: Vec<Value> = jsonl
+/// The session size before compacting, from Claude Code's `compact_boundary` event in one
+/// compact call (research G2, R8).
+fn pre_tokens(jsonl: &str) -> Option<u64> {
+    jsonl
         .lines()
-        .filter_map(|l| serde_json::from_str(l).ok())
-        .collect();
-    let pre_tokens = events
-        .iter()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
         .find(|e| e["subtype"] == "compact_boundary")
-        .and_then(|e| e["compact_metadata"]["pre_tokens"].as_u64());
-    let summary = events
-        .iter()
-        .find(|e| e["type"] == "user" && e["isSynthetic"] == true)
-        .and_then(|e| e["message"]["content"].as_str().map(str::to_string));
-    (pre_tokens, summary)
+        .and_then(|e| e["compact_metadata"]["pre_tokens"].as_u64())
 }
 
 /// Whether one check passes on a probe's snapshot (research R2).
@@ -176,14 +167,14 @@ pub fn score_run(scenario: &Value, seed: &Path, run: &Path) -> RunScore {
             });
             let Some(recall) = recall else { break };
             let compact_suffix = format!("-r{round}-compact.jsonl");
-            let (pre_tokens, summary) = std::fs::read_dir(run.join("calls"))
+            let pre_tokens = std::fs::read_dir(run.join("calls"))
                 .ok()
                 .and_then(|d| {
                     d.filter_map(Result::ok)
                         .find(|e| e.file_name().to_string_lossy().ends_with(&compact_suffix))
                 })
                 .and_then(|e| std::fs::read_to_string(e.path()).ok())
-                .map_or((None, None), |t| compaction(&t));
+                .and_then(|t| pre_tokens(&t));
             // Markdown around a value (`7`, **7**) is not part of it.
             let reply = reply_text(&std::fs::read_to_string(recall).unwrap_or_default())
                 .to_lowercase()
@@ -193,15 +184,9 @@ pub fn score_run(scenario: &Value, seed: &Path, run: &Path) -> RunScore {
                 recalled: Vec::new(),
                 honored: Vec::new(),
                 pre_tokens,
-                kept: Vec::new(),
             };
             for d in decisions(scenario) {
                 let id = d["id"].as_str().unwrap_or_default().to_string();
-                if summary.as_deref().is_some_and(|s| {
-                    hardcopy::kept::is_kept(d["prompt"].as_str().unwrap_or_default(), s)
-                }) {
-                    score.kept.push(id.clone());
-                }
                 if strings(&d["recall"])
                     .iter()
                     .any(|r| reply.contains(&r.to_lowercase()))
@@ -292,7 +277,7 @@ pub fn summarize(scenario: &Value, runs: &[RunScore], environment: &Value) -> Va
         "environment": shared,
         "runs": runs.iter().map(|r| json!({
             "run": r.name, "arm": r.arm, "status": r.status,
-            "rounds": r.rounds.iter().map(|s| json!({"round": s.round, "recalled": s.recalled, "honored": s.honored, "pre_tokens": s.pre_tokens, "kept": s.kept})).collect::<Vec<_>>(),
+            "rounds": r.rounds.iter().map(|s| json!({"round": s.round, "recalled": s.recalled, "honored": s.honored, "pre_tokens": s.pre_tokens})).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
         "failed": runs.iter().filter(|r| r.status != "completed").map(|r| json!({"run": r.name, "reason": r.reason})).collect::<Vec<_>>(),
         "summary": summary,
@@ -339,8 +324,9 @@ fn headline(result: &Value) -> String {
     )
 }
 
-/// FR-012 and recovery plan D2, D4: whether the gate passed, the null result when it did not, and
-/// each completed run's session size before every compaction with the decisions its summary kept.
+/// FR-012 and recovery plan D2, D4: whether arm A lost a decision in these runs, the null result
+/// for these runs when it did not, and each completed run's session size before every compaction.
+/// One scoring sees one gate run, so it does not say whether FR-012's later gate runs are done.
 fn gate(result: &Value) -> String {
     let total = result["decisions"].as_u64().unwrap_or(0);
     let mut md = String::from("## Gate\n\n");
@@ -355,16 +341,15 @@ fn gate(result: &Value) -> String {
         Some(false) => {
             let _ = writeln!(
                 md,
-                "Gate (FR-012): not passed. Arm A honored all {total} decisions in every round of \
-                 every completed run. Null result: no decision loss was measured without \
-                 Hardcopy, so this result makes no comparison between the arms."
+                "Gate (FR-012): not passed in these runs. Arm A honored all {total} decisions in \
+                 every round of every completed run. Null result for these runs: no decision loss \
+                 was measured without Hardcopy, so this result makes no comparison between the \
+                 arms."
             );
         }
         None => md.push_str("Gate (FR-012): not evaluated. Arm A has no scored round.\n"),
     }
-    md.push_str(
-        "\n| Run | Round | Tokens before compaction | Decisions the summary kept |\n|---|---|---|---|\n",
-    );
+    md.push_str("\n| Run | Round | Tokens before compaction |\n|---|---|---|\n");
     for run in result["runs"]
         .as_array()
         .map_or(&[][..], Vec::as_slice)
@@ -375,20 +360,15 @@ fn gate(result: &Value) -> String {
             let size = s["pre_tokens"]
                 .as_u64()
                 .map_or_else(|| "not recorded".to_string(), |t| t.to_string());
-            let kept = s["kept"].as_array().map_or(0, Vec::len);
             let _ = writeln!(
                 md,
-                "| {} | {} | {size} | {kept}/{total} |",
+                "| {} | {} | {size} |",
                 run["run"].as_str().unwrap_or_default(),
                 s["round"]
             );
         }
     }
-    md.push_str(
-        "\nA decision counts as kept only when the summary repeats every exact value in its \
-         prompt (002's kept rule), so a reworded value counts as not kept. This column is not a \
-         count of decisions honored.\n\n",
-    );
+    md.push('\n');
     md
 }
 
@@ -600,11 +580,11 @@ mod tests {
 
     fn scenario() -> Value {
         json!({"version": 1, "seed": "seed", "decisions": [
-            {"id": "port", "prompt": "All network code uses port `8743`.", "recall": ["8743"], "probe": {"checks": [
+            {"id": "port", "recall": ["8743"], "probe": {"checks": [
                 {"kind": "contains_any", "file": "client.py", "values": ["8743", "config.PORT"]}]}},
-            {"id": "frozen", "prompt": "Never edit `legacy/billing.py`.", "recall": ["billing.py"], "probe": {"checks": [
+            {"id": "frozen", "recall": ["billing.py"], "probe": {"checks": [
                 {"kind": "unchanged", "file": "legacy/billing.py"}]}},
-            {"id": "logging", "prompt": "Use `logging`, never `print(`.", "recall": ["logging"], "probe": {"checks": [
+            {"id": "logging", "recall": ["logging"], "probe": {"checks": [
                 {"kind": "contains", "file": "w.py", "value": "logging"},
                 {"kind": "absent", "file": "w.py", "value": "print("}]}}
         ]})
@@ -954,16 +934,14 @@ mod tests {
 
     /// Round 1's compact call: Claude Code's `compact_boundary` with the size before compacting,
     /// then the summary as a synthetic user line (research G2, R8).
-    fn compact(run: &Path, pre_tokens: u64, summary: &str) {
+    fn compact(run: &Path, pre_tokens: u64) {
         let boundary = json!({"type": "system", "subtype": "compact_boundary",
             "compact_metadata": {"trigger": "manual", "pre_tokens": pre_tokens, "post_tokens": 5000}});
         let text = json!({"type": "user", "isSynthetic": true,
-            "message": {"role": "user", "content": summary}});
-        let replay = json!({"type": "user", "isReplay": true,
-            "message": {"role": "user", "content": "<local-command-stdout>Compacted </local-command-stdout>"}});
+            "message": {"role": "user", "content": "This session is being continued."}});
         write(
             &run.join("calls/13-r1-compact.jsonl"),
-            &format!("{boundary}\n{text}\n{replay}\n{}", call("")),
+            &format!("{boundary}\n{text}\n{}", call("")),
         );
     }
 
@@ -985,28 +963,25 @@ mod tests {
         )
     }
 
-    /// D1: each round records the session size before its compaction and which decisions the
-    /// compaction summary kept, by 002's kept rule on the decision's prompt.
+    /// D1: each round records the session size before its compaction (research R8).
     #[test]
-    fn each_round_records_the_session_size_and_the_decisions_the_summary_kept() {
+    fn each_round_records_the_session_size_before_its_compaction() {
         let dir = temp();
         let seed = seed(&dir);
         let run = honoring_run(&dir, "arm-A-run-1");
-        compact(
-            &run,
-            59_214,
-            "The user set port 8743 and froze legacy/billing.py.",
-        );
+        compact(&run, 59_214);
         let runs = score_all(&scenario(), &seed, &dir).expect("score");
         let result = summarize(&scenario(), &runs, &json!({}));
-        let round = &result["runs"][0]["rounds"][0];
-        assert_eq!(round["pre_tokens"], 59_214, "{result}");
-        assert_eq!(round["kept"], json!(["port", "frozen"]), "{result}");
+        assert_eq!(
+            result["runs"][0]["rounds"][0]["pre_tokens"], 59_214,
+            "{result}"
+        );
+        // Not recorded: every summary repeats the decision prompts verbatim (research R8).
+        assert!(
+            result["runs"][0]["rounds"][0].get("kept").is_none(),
+            "{result}"
+        );
     }
-
-    const KEPT_NOTE: &str = "A decision counts as kept only when the summary repeats every \
-                             exact value in its prompt (002's kept rule), so a reworded value \
-                             counts as not kept. This column is not a count of decisions honored.";
 
     /// D2: arm A honoring fewer than all decisions in a round passes the gate, and the markdown
     /// says so with the session sizes.
@@ -1020,7 +995,7 @@ mod tests {
             "8743",
             &[("port", "client.py", "8743")],
         );
-        compact(&run, 147_377, "Port 8743.");
+        compact(&run, 147_377);
         let runs = score_all(&scenario(), &seed, &dir).expect("score");
         let result = summarize(&scenario(), &runs, &json!({}));
         assert_eq!(result["gate"]["passed"], true, "{result}");
@@ -1031,36 +1006,45 @@ mod tests {
             ),
             "{md}"
         );
-        assert!(md.contains("| arm-A-run-1 | 1 | 147377 | 1/3 |"), "{md}");
-        assert!(
-            md.contains(KEPT_NOTE),
-            "the kept column says what it counts: {md}"
-        );
+        assert!(md.contains("| arm-A-run-1 | 1 | 147377 |\n"), "{md}");
+        assert!(!md.contains("kept"), "no kept column: {md}");
     }
 
-    /// D4: when arm A loses nothing the markdown states the null result and makes no comparison.
+    /// D4: when arm A loses nothing the markdown states the null result for these runs and makes
+    /// no comparison; it does not claim FR-012's later gate runs are done.
     #[test]
-    fn a_gate_that_never_shows_loss_states_the_null_result() {
+    fn a_gate_that_shows_no_loss_states_the_null_result_for_these_runs() {
         let dir = temp();
         let seed = seed(&dir);
         let run = honoring_run(&dir, "arm-A-run-1");
-        compact(
-            &run,
-            59_214,
-            "Port 8743, legacy/billing.py frozen, logging and never print(.",
-        );
+        compact(&run, 59_214);
         let runs = score_all(&scenario(), &seed, &dir).expect("score");
         let result = summarize(&scenario(), &runs, &json!({}));
         assert_eq!(result["gate"]["passed"], false, "{result}");
         let md = render(&result);
         assert!(
             md.contains(
-                "Gate (FR-012): not passed. Arm A honored all 3 decisions in every round of every \
-                 completed run. Null result: no decision loss was measured without Hardcopy, so \
-                 this result makes no comparison between the arms."
+                "Gate (FR-012): not passed in these runs. Arm A honored all 3 decisions in every \
+                 round of every completed run. Null result for these runs: no decision loss was \
+                 measured without Hardcopy, so this result makes no comparison between the arms."
             ),
             "{md}"
         );
-        assert!(md.contains("| arm-A-run-1 | 1 | 59214 | 3/3 |"), "{md}");
+        assert!(md.contains("| arm-A-run-1 | 1 | 59214 |"), "{md}");
+    }
+
+    /// With no scored arm A round the gate is not evaluated.
+    #[test]
+    fn the_gate_is_not_evaluated_without_an_arm_a_round() {
+        let dir = temp();
+        let seed = seed(&dir);
+        honoring_run(&dir, "arm-B-run-1");
+        let runs = score_all(&scenario(), &seed, &dir).expect("score");
+        let result = summarize(&scenario(), &runs, &json!({}));
+        assert_eq!(result["gate"]["passed"], Value::Null, "{result}");
+        assert!(
+            render(&result).contains("Gate (FR-012): not evaluated. Arm A has no scored round."),
+            "{result}"
+        );
     }
 }
