@@ -69,6 +69,13 @@ two more gate runs, each with a longer session. Arm B: the plugin installed (`.h
 and `NOW.md` written) and SessionStart hook events appear only in the first call and the two compact
 calls. Round 2 of arm A counted by hand against the snapshots matches the scorer, 10/10.
 
+## Gate run 2 (T014, FR-012)
+
+**Result** (2026-11-13, commit f42210a, same setup, `-Filler 6`, arm A only; raw output in
+`D:\Projects\kurodyne\hc-live\r006c`): completed, 46 calls, $0.23. Arm A honored and recalled 10/10
+after both compactions (106,746 and 102,515 tokens before, both manual). The gate did not pass; one
+more gate run is allowed.
+
 ## G2: Today's driver, first run (plan step G2)
 
 **Result** (2026-11-12, commit c47bfdb, Claude Code 2.1.322, `claude-haiku-5-5`, arm A, one round,
