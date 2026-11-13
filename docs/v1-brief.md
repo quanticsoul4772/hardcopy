@@ -163,6 +163,13 @@ New code with no existing source: removed-line reversion check, NOW.md maintaine
 - Whether Anthropic's flag-gated Session Memory (`tengu_session_memory`) ships broadly before launch. Mitigation is already in the design: repo-resident files and deterministic capture that a built-in summary does not replace.
 - Pricing evidence for one-time dev tools at $19 to $49 is thin. The waitlist exists to produce that evidence before the guard is built.
 
+Amended by feature 006: the compaction loss in section 1 (53% of decisions kept after one
+compaction, 10% after five, from the Compaction Cliff paper) was also unverified on this setup. It
+stays unverified. In three Haiku gate runs the run without Hardcopy lost no decision, at sessions up
+to 147,377 tokens before compacting (`docs/measurement/2026-11-13/`). The owner's transcripts kept
+7 of 39 detected decisions with an exact value, a small and mixed sample (006 research R0). Sessions
+at the owner's sizes (200,147 to 976,730 tokens) were not tried.
+
 ## 12. Success threshold, set now
 
 GitHub Trending appearance in launch week. Ten paid waitlist sign-ups in thirty days triggers the week-four build. Ten Kurodyne sales in ninety days from listing keeps the paid tier; fewer folds it into the free core and redirects effort to the MCP readiness product ranked second in the product research.
