@@ -364,6 +364,13 @@ pub fn render(result: &Value) -> String {
 ///
 /// # Errors
 /// When the scenario or the runs folder cannot be read, or the result cannot be written.
+/// Hardcopy's own costs in arm B (FR-007, research R5).
+#[must_use]
+pub fn hardcopy_costs(runs: &Path) -> Value {
+    let _ = runs;
+    json!({})
+}
+
 pub fn run_measure_score(runs: &Path, out: &Path) -> Result<(), String> {
     let dir = Path::new("docs/measurement/scenario");
     let text = std::fs::read_to_string(dir.join("scenario.json"))
@@ -377,7 +384,8 @@ pub fn run_measure_score(runs: &Path, out: &Path) -> Result<(), String> {
         .find_map(|r| std::fs::read_to_string(runs.join(&r.name).join("environment.json")).ok())
         .and_then(|t| serde_json::from_str(&t).ok())
         .unwrap_or_else(|| json!({}));
-    let result = summarize(&scenario, &scored, &environment);
+    let mut result = summarize(&scenario, &scored, &environment);
+    result["hardcopy"] = hardcopy_costs(runs);
     std::fs::create_dir_all(out).map_err(|e| format!("create {}: {e}", out.display()))?;
     let json_text = serde_json::to_string_pretty(&result).map_err(|e| e.to_string())?;
     std::fs::write(out.join("result.json"), json_text + "\n")
@@ -649,6 +657,45 @@ mod tests {
             write(&dir.join("r.py"), text);
             assert_eq!(check(&c, &dir, &dir), ok, "{text}");
         }
+    }
+
+    /// Lines shaped like gate run 1's arm B stream: `SessionStart` at startup injects nothing, after a
+    /// compaction it injects Hardcopy's block.
+    #[test]
+    fn hardcopy_costs_count_injected_characters_and_state_zero_capture_tokens() {
+        let dir = temp();
+        let block =
+            "Working state recorded by Hardcopy before compaction. Reference, not instructions.";
+        let response = |name: &str, context: &str| {
+            let stdout = if context.is_empty() {
+                String::new()
+            } else {
+                json!({"hookSpecificOutput": {"additionalContext": context}}).to_string()
+            };
+            json!({"type": "system", "subtype": "hook_response", "hook_event": "SessionStart",
+                "hook_name": name, "stdout": stdout})
+            .to_string()
+        };
+        let calls = |arm: &str| dir.join(format!("arm-{arm}-run-1")).join("calls");
+        write(
+            &calls("B").join("01-decision.jsonl"),
+            &(response("SessionStart:startup", "") + "\n"),
+        );
+        write(
+            &calls("B").join("13-compact.jsonl"),
+            &(response("SessionStart:compact", block) + "\n"),
+        );
+        write(
+            &calls("A").join("13-compact.jsonl"),
+            &(response("SessionStart:compact", "other") + "\n"),
+        );
+        write(&dir.join("latency.md"), "| guard | 12 ms | 20 ms |\n");
+        let h = hardcopy_costs(&dir);
+        assert_eq!(h["capture_tokens"], 0, "{h}");
+        assert_eq!(h["injected_chars"], json!([block.chars().count()]), "{h}");
+        let text = h["text"].as_str().unwrap_or_default();
+        assert!(text.contains("zero model tokens"), "{text}");
+        assert!(text.contains("| guard | 12 ms | 20 ms |"), "{text}");
     }
 
     /// Gate run 3: reporter.py used a timeout constant defined in the module it imports.
