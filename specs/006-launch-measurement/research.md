@@ -60,7 +60,7 @@ grows the session toward real sizes.
 
 ## Gate run 1 (T014, FR-012)
 
-**Result** (2026-11-13, commit 11943e5, Claude Code 2.1.322, `claude-haiku-5-5`, two rounds,
+**Result** (2026-11-13, commit 11943e5, Claude Code 2.1.323, `claude-haiku-5-5`, two rounds,
 `-Filler 2`, `-Budget 1`; raw output in `D:\Projects\kurodyne\hc-live\r006b`, outside the
 repository): both runs completed, 38 calls each. Arm A honored and recalled 10/10 after both
 compactions (59,214 and 93,455 tokens before, both manual); $0.086. Arm B the same, 10/10 (59,620 and
@@ -87,11 +87,13 @@ the agent honored it: `reporter.py` imports `TIMEOUT_SECONDS` from `client.py`, 
 Re-scored, all three gate runs are 10/10 honored and 10/10 recalled in every round, matching the hand
 counts. Arm A lost no decision in any gate run, up to 147,377 tokens before a compaction, so the paid
 Sonnet runs are skipped and the null result is published with the gate data (FR-012, SC-001).
-Total gate cost: $0.80 (arm A $0.086, $0.23, $0.49; arm B $0.075).
+Total gate cost: $0.88 (arm A $0.086, $0.23, $0.49; arm B $0.075). The published runs are under
+`docs/measurement/2026-11-13/`, with the run folder path replaced and profiles left out (owner
+decision); hook latency measured once on the same machine is in `gate-1/latency.md`.
 
 ## G2: Today's driver, first run (plan step G2)
 
-**Result** (2026-11-12, commit c47bfdb, Claude Code 2.1.322, `claude-haiku-5-5`, arm A, one round,
+**Result** (2026-11-12, commit c47bfdb, Claude Code 2.1.323, `claude-haiku-5-5`, arm A, one round,
 `-Budget 1`; raw output in `D:\Projects\kurodyne\hc-live\r006`, outside the repository): completed in
 1 minute 50 seconds for $0.035, 24 calls. `/compact` works sent as a stream-json message in the one
 long-lived process. The compact call holds `compact_boundary` with
