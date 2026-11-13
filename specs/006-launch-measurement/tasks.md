@@ -22,8 +22,8 @@ its own, its message naming the test and its failure; every billed run is asked 
 
 - [x] T001 [P] Seed project under `docs/measurement/scenario/seed/` and `docs/measurement/scenario/scenario.json` with ten decisions, filler prompts and one indirect probe per decision (research R2)
 - [x] T002 [P] Contract fix: the key check lives in the workflow; `contracts/measurement.md` and spec FR-009
-- [ ] T003 Line endings, failing test committed on its own: a test in `tools/fixtures/tests/` that no checked-out file under `docs/measurement/scenario/seed/` holds a CR byte
-- [ ] T004 Make T003 pass: `.gitattributes` with `docs/measurement/scenario/seed/** text eol=lf`; delete the seed folder and `git checkout -- docs/measurement/scenario/seed` in each existing checkout
+- [x] T003 Line endings, failing test committed on its own: a test in `tools/fixtures/tests/` that no checked-out file under `docs/measurement/scenario/seed/` holds a CR byte
+- [x] T004 Make T003 pass: `.gitattributes` with `docs/measurement/scenario/seed/** text eol=lf`; delete the seed folder and `git checkout -- docs/measurement/scenario/seed` in each existing checkout
 
 ---
 
