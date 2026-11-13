@@ -78,10 +78,40 @@ fn scan_text(text: &str, out: &mut Loss, dropped: &mut Vec<String>) {
                 );
             }
             after_boundary = false;
-        } else if let Some(t) = prompt_text(content) {
-            prompts.push(t);
+        } else if v["isMeta"] != true
+            && let Some(t) = prompt_text(content)
+        {
+            // Skill and command text arrives as `isMeta` lines; reminders and notices are
+            // tagged blocks inside the user's own line. Neither is what the user stated.
+            prompts.push(strip_injected(&t));
         }
     }
+}
+
+/// Blocks Claude Code adds inside a user line.
+const INJECTED: &[&str] = &[
+    "system-reminder",
+    "task-notification",
+    "command-name",
+    "command-message",
+    "command-args",
+    "local-command-stdout",
+    "local-command-caveat",
+];
+
+/// `text` without the injected blocks, each replaced by a line break so sentences stay apart.
+fn strip_injected(text: &str) -> String {
+    let mut out = text.to_string();
+    for tag in INJECTED {
+        let (open, close) = (format!("<{tag}>"), format!("</{tag}>"));
+        while let Some(start) = out.find(&open) {
+            let end = out[start..]
+                .find(&close)
+                .map_or(out.len(), |i| start + i + close.len());
+            out.replace_range(start..end, "\n");
+        }
+    }
+    out
 }
 
 /// The text of a user message, or `None` for a tool result.
