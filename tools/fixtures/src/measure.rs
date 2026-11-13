@@ -645,6 +645,28 @@ mod tests {
         );
     }
 
+    /// An arm with no completed run still gets a headline line saying so (006 review).
+    #[test]
+    fn the_headline_names_an_arm_with_no_completed_runs() {
+        let result = json!({
+            "decisions": 10,
+            "summary": {
+                "A": [{"round": 2, "honored": [10], "recalled": [10]}],
+                "B": []
+            },
+            "runs": [],
+            "environment": {}
+        });
+        let md = render(&result);
+        assert!(md.contains("## Headline"), "{md}");
+        assert!(
+            md.contains(
+                "Decisions honored after compaction 2: arm A 10–10/10 (runs 10); arm B no completed runs."
+            ),
+            "{md}"
+        );
+    }
+
     #[test]
     fn the_markdown_carries_tables_spread_and_the_caveat() {
         let dir = temp();
