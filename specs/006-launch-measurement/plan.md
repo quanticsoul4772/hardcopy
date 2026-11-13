@@ -20,7 +20,8 @@ measures the cost per run, from which the owner approves the budget. The session
 each compaction is read from Claude Code's own `compact_boundary` event (research R8). A
 manual-dispatch workflow (`measure.yml`) runs three runs per arm in parallel on `windows-latest` with Sonnet, scores them,
 and uploads everything; the owner's approved run is then committed under
-`docs/measurement/<date>/` and summarized in the README.
+`docs/measurement/<date>/` and summarized in the README. Before launch, further gate runs
+follow at real session sizes (spec Clarifications 2026-11-13).
 
 ## Technical Context
 
