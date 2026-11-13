@@ -937,6 +937,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn in_the_guard_only_a_failed_warning_entry_counts_as_lost() {
+        let io = || io::Error::other("x");
+        assert!(counts_lost(Event::Guard, &Fault::Write(io())));
+        let clock = jiff::Timestamp::new(i64::MAX, 0).expect_err("out of range");
+        assert!(counts_lost(Event::Guard, &Fault::Clock(clock)));
+        assert!(!counts_lost(Event::Guard, &Fault::Panic));
+        assert!(!counts_lost(Event::Guard, &Fault::NoDataDir));
+        assert!(counts_lost(Event::Tool, &Fault::Panic));
+    }
+
+    #[test]
     fn only_faults_that_stop_the_entry_count_as_lost() {
         let io = || io::Error::other("x");
         assert!(Fault::Write(io()).loses_event());
