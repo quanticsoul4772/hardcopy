@@ -86,6 +86,8 @@ pub enum Fault {
     TrailRead(io::Error),
     /// The payload's `cwd` is empty; the entry is still recorded (spec FR-007a).
     EmptyCwd,
+    /// A guard payload has no `cwd`; the warning and its entry still stand (004 review).
+    NoCwd,
     EditedFileRead(io::Error),
     /// The transcript exists but cannot be read; mid-turn text is skipped (003 analyze decision).
     TranscriptRead(io::Error),
@@ -104,6 +106,7 @@ impl Fault {
                 | Self::EditedFileRead(_)
                 | Self::TranscriptRead(_)
                 | Self::EmptyCwd
+                | Self::NoCwd
         )
     }
 
@@ -117,7 +120,7 @@ impl Fault {
             Self::TrailRead(_) => format!("could not read the trail during {event}"),
             Self::EditedFileRead(_) => format!("could not read the edited file during {event}"),
             Self::TranscriptRead(_) => format!("could not read the transcript during {event}"),
-            Self::EmptyCwd => format!("recorded {event} without its folder"),
+            Self::EmptyCwd | Self::NoCwd => format!("recorded {event} without its folder"),
             _ => format!("could not record {event}"),
         }
     }
@@ -141,6 +144,7 @@ impl Fault {
             Self::Ledger(_) => "ledger not writable".into(),
             Self::TrailRead(_) => "trail not readable".into(),
             Self::EmptyCwd => "payload has an empty cwd".into(),
+            Self::NoCwd => "payload has no cwd".into(),
             Self::EditedFileRead(_) => "edited file not readable".into(),
             Self::TranscriptRead(_) => "transcript not readable".into(),
         }
@@ -518,7 +522,9 @@ fn guard(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
         .map_err(Fault::Write)?;
     // Reported once the entry is written, as the recording hooks report it; the warning still
     // stands (004 analyze and review).
-    if raw_cwd.trim().is_empty() {
+    if p.cwd.is_none() {
+        ctx.fault(Event::Guard.trail_name(), &Fault::NoCwd);
+    } else if raw_cwd.trim().is_empty() {
         ctx.fault(Event::Guard.trail_name(), &Fault::EmptyCwd);
     }
     Ok(())
