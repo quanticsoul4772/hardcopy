@@ -68,7 +68,7 @@ folders into per-round counts.
 ## Phase 5: Polish
 
 - [x] T023 README measurement section (FR-010): the headline, the method in brief, the one-lab-setup caveat, links to the scenario, script, scoring rules and `docs/measurement/<date>/`; where the result contradicts brief section 1 or 8, those sections are amended (constitution I)
-- [ ] T024 Full gate (fmt, clippy all + pedantic + nursery, test, `cargo deny check`, leak checks)
+- [x] T024 Full gate (fmt, clippy all + pedantic + nursery, test, `cargo deny check`, leak checks)
 - [ ] T025 Converge until it reports Converged; an independent review of the diff by a fresh subagent that traces every caller, confirmed findings fixed test first; the PR; the owner merges
 
 ## Done earlier in this redesign
