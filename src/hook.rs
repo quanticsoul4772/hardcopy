@@ -86,6 +86,8 @@ pub enum Fault {
     TrailRead(io::Error),
     /// The payload's `cwd` is empty; the entry is still recorded (spec FR-007a).
     EmptyCwd,
+    /// A guard payload has no `cwd`; the warning and its entry still stand (004 review).
+    NoCwd,
     EditedFileRead(io::Error),
     /// The transcript exists but cannot be read; mid-turn text is skipped (003 analyze decision).
     TranscriptRead(io::Error),
@@ -104,6 +106,7 @@ impl Fault {
                 | Self::EditedFileRead(_)
                 | Self::TranscriptRead(_)
                 | Self::EmptyCwd
+                | Self::NoCwd
         )
     }
 
@@ -117,7 +120,7 @@ impl Fault {
             Self::TrailRead(_) => format!("could not read the trail during {event}"),
             Self::EditedFileRead(_) => format!("could not read the edited file during {event}"),
             Self::TranscriptRead(_) => format!("could not read the transcript during {event}"),
-            Self::EmptyCwd => format!("recorded {event} without its folder"),
+            Self::EmptyCwd | Self::NoCwd => format!("recorded {event} without its folder"),
             _ => format!("could not record {event}"),
         }
     }
@@ -141,6 +144,7 @@ impl Fault {
             Self::Ledger(_) => "ledger not writable".into(),
             Self::TrailRead(_) => "trail not readable".into(),
             Self::EmptyCwd => "payload has an empty cwd".into(),
+            Self::NoCwd => "payload has no cwd".into(),
             Self::EditedFileRead(_) => "edited file not readable".into(),
             Self::TranscriptRead(_) => "transcript not readable".into(),
         }
@@ -317,7 +321,7 @@ fn invoke(
         Err(_) => Some(Fault::Panic),
     };
     if let Some(f) = fault {
-        ctx.fault(event.trail_name(), &f);
+        ctx.fault_counted(event.trail_name(), &f, counts_lost(event, &f));
     }
     crate::errlog::clear_deadline();
     // PreCompact stdout is the compactor's instruction channel, JSON included (research.md R2):
@@ -472,8 +476,8 @@ fn guard(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
         return Ok(());
     }
     // Read only when a line returns. A file not created yet holds no lines; any other read
-    // error is a fault with no warning.
-    match std::fs::read(raw_path) {
+    // error is a fault with no warning. The path is read as matching normalizes it (004 analyze).
+    match std::fs::read(paths::backslashed(raw_path)) {
         Ok(on_disk) => {
             let held: std::collections::HashSet<String> =
                 crate::fingerprint::lines(&revert::file_text(&on_disk))
@@ -484,8 +488,8 @@ fn guard(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         Err(e) => return Err(Fault::EditedFileRead(e)),
     }
-    let shown = redact::redact(raw_path).text;
-    let Some(w) = revert::warning(&shown, &returning, &jiff::tz::TimeZone::system()) else {
+    // Shown as the trail stores it, redacted part by part (004 analyze).
+    let Some(w) = revert::warning(&path, &returning, &jiff::tz::TimeZone::system()) else {
         return Ok(());
     };
     ctx.context = Some(w.text);
@@ -508,7 +512,25 @@ fn guard(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     };
     Trail::new(trail_dir)
         .append_after_gap(&entry, &ErrLog::new(data.join("errors.log")))
-        .map_err(Fault::Write)
+        .map_err(Fault::Write)?;
+    // Reported once the entry is written, as the recording hooks report it; the warning still
+    // stands (004 analyze and review).
+    if p.cwd.is_none() {
+        ctx.fault(Event::Guard.trail_name(), &Fault::NoCwd);
+    } else if raw_cwd.trim().is_empty() {
+        ctx.fault(Event::Guard.trail_name(), &Fault::EmptyCwd);
+    }
+    Ok(())
+}
+
+/// Whether `fault` during `event` lost a trail entry, logged so the gap reads as a turn end.
+fn counts_lost(event: Event, fault: &Fault) -> bool {
+    // The guard writes nothing without a warning, so only a failed warning entry is lost (004
+    // analyze and review decisions); a payload fault or a panic adds no false turn end.
+    if event == Event::Guard {
+        return matches!(fault, Fault::Clock(_) | Fault::Write(_));
+    }
+    fault.loses_event()
 }
 
 /// The error of the first trail file of `session` that exists but cannot be opened.
@@ -914,6 +936,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn in_the_guard_only_a_failed_warning_entry_counts_as_lost() {
+        let io = || io::Error::other("x");
+        assert!(counts_lost(Event::Guard, &Fault::Write(io())));
+        let clock = jiff::Timestamp::new(i64::MAX, 0).expect_err("out of range");
+        assert!(counts_lost(Event::Guard, &Fault::Clock(clock)));
+        assert!(!counts_lost(Event::Guard, &Fault::Panic));
+        assert!(!counts_lost(Event::Guard, &Fault::NoDataDir));
+        assert!(counts_lost(Event::Tool, &Fault::Panic));
+    }
+
+    #[test]
     fn only_faults_that_stop_the_entry_count_as_lost() {
         let io = || io::Error::other("x");
         assert!(Fault::Write(io()).loses_event());
@@ -923,6 +956,9 @@ mod tests {
         assert!(!Fault::SnapshotWrite(io()).loses_event());
         assert!(!Fault::Ledger(io()).loses_event());
         assert!(!Fault::TrailRead(io()).loses_event());
+        // 004 spec audit: the edited file is read beside a recorded or unrecorded guard.
+        assert!(!Fault::EditedFileRead(io()).loses_event());
+        assert!(!Fault::TranscriptRead(io()).loses_event());
     }
 
     /// Spec FR-003 (analyze 2026-11-12): N in the truncation marker counts bytes of the original

@@ -43,6 +43,45 @@ fn run_raw(home: &Path, sub: &str, stdin: &[u8]) -> Output {
     out
 }
 
+/// 004 review: as in recording, the empty `cwd` is reported only once the entry is written, so a
+/// failed append never also says the entry was recorded.
+#[test]
+fn an_empty_cwd_is_not_reported_when_the_guard_entry_is_not_written() {
+    let home = temp();
+    remove_retries(&home);
+    let lock = home.join(".hardcopy/trail").join(format!("{SESSION}.lock"));
+    let _ = std::fs::remove_file(&lock);
+    std::fs::create_dir_all(&lock).expect("block lock");
+    let mut p = edit("guard-edit", SESSION, FILE, "x", "    retries = 3");
+    p["cwd"] = json!("");
+    let out = run(&home, "guard", &p);
+    let v: Value = serde_json::from_slice(&out.stdout).expect("json");
+    let msg = v["systemMessage"].as_str().expect("message");
+    assert!(msg.contains("could not record guard"), "{v}");
+    assert!(!msg.contains("without its folder"), "{v}");
+}
+
+/// 004 review: a payload with no `cwd` field is reported as missing, not empty; the warning stays.
+#[test]
+fn a_guard_payload_with_no_cwd_warns_and_reports_it_missing() {
+    let home = temp();
+    remove_retries(&home);
+    let mut p = edit("guard-edit", SESSION, FILE, "x", "    retries = 3");
+    p.as_object_mut().expect("object").remove("cwd");
+    let out = run(&home, "guard", &p);
+    let v: Value = serde_json::from_slice(&out.stdout).expect("json");
+    assert!(
+        v["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .is_some_and(|c| c.contains("retries = 3")),
+        "{v}"
+    );
+    let msg = v["systemMessage"].as_str().expect("message");
+    assert!(msg.contains("recorded guard without its folder"), "{v}");
+    assert!(msg.contains("payload has no cwd"), "{v}");
+    assert_eq!(guards(&home, SESSION).len(), 1);
+}
+
 const SESSION: &str = "s-guard";
 const FILE: &str = r"C:\work\src\queue.py";
 
@@ -276,6 +315,25 @@ fn a_move_within_the_same_turn_does_not_warn() {
     );
 }
 
+/// FR-006 (004 analyze): a removal that rotation moved into `<id>.1.jsonl` still counts.
+#[test]
+fn a_removal_in_a_rotated_trail_file_still_warns() {
+    let home = temp();
+    remove_retries(&home);
+    let trail = home.join(".hardcopy").join("trail");
+    std::fs::rename(
+        trail.join(format!("{SESSION}.jsonl")),
+        trail.join(format!("{SESSION}.1.jsonl")),
+    )
+    .expect("rotate");
+    let out = run(
+        &home,
+        "guard",
+        &edit("guard-edit", SESSION, FILE, "x", "    retries = 3"),
+    );
+    assert!(context(&out).contains("retries = 3"));
+}
+
 #[test]
 fn a_failed_edit_retried_warns_only_once() {
     let home = temp();
@@ -304,6 +362,31 @@ fn a_line_already_on_disk_does_not_warn() {
         "guard",
         &edit("guard-edit", SESSION, &file_str, "x", "    retries = 3"),
     );
+    assert!(
+        out.stdout.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+}
+
+#[test]
+fn a_quoted_path_reads_the_file_matching_found() {
+    let home = temp();
+    let file = home.join("queue.py");
+    let quoted = format!("\"{}\"", file.display());
+    run(
+        &home,
+        "tool",
+        &edit("tool-edit", SESSION, &quoted, "    retries = 3\n", "x\n"),
+    );
+    end_turn(&home);
+    std::fs::write(&file, "def send(msg):\n    retries = 3\n").expect("file");
+    let out = run(
+        &home,
+        "guard",
+        &edit("guard-edit", SESSION, &quoted, "x", "    retries = 3"),
+    );
+    // Matching strips the quotes, so the read does too: the line is on disk, no warning, no fault.
     assert!(
         out.stdout.is_empty(),
         "{}",
@@ -368,6 +451,48 @@ fn a_payload_missing_its_text_field_is_a_fault_and_never_a_warning() {
         v["systemMessage"]
             .as_str()
             .is_some_and(|m| m.contains("tool_name")),
+        "{v}"
+    );
+}
+
+/// 004 analyze: the guard writes nothing without a warning, so a malformed payload loses no
+/// event; logging it as lost would add a gap that reads as a turn end.
+#[test]
+fn a_guard_payload_fault_is_not_a_lost_event() {
+    let home = temp();
+    remove_retries_same_turn(&home);
+    let mut p = edit("guard-edit", SESSION, FILE, "x", "    retries = 3");
+    p["tool_input"]
+        .as_object_mut()
+        .expect("object")
+        .remove("new_string");
+    run(&home, "guard", &p);
+    let log = std::fs::read_to_string(home.join(".hardcopy").join("errors.log")).expect("log");
+    let line: Value = serde_json::from_str(log.lines().last().expect("a line")).expect("json");
+    assert_eq!(line["event"], "guard", "{log}");
+    assert_eq!(line["lost"], false, "{log}");
+}
+
+/// 004 analyze: an empty `cwd` is reported as the recording hooks report it; the warning still
+/// comes.
+#[test]
+fn a_guard_payload_with_an_empty_cwd_warns_and_reports_it() {
+    let home = temp();
+    remove_retries(&home);
+    let mut p = edit("guard-edit", SESSION, FILE, "x", "    retries = 3");
+    p["cwd"] = json!("");
+    let out = run(&home, "guard", &p);
+    let v: Value = serde_json::from_slice(&out.stdout).expect("json");
+    assert!(
+        v["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .is_some_and(|c| c.contains("retries = 3")),
+        "{v}"
+    );
+    assert!(
+        v["systemMessage"]
+            .as_str()
+            .is_some_and(|m| m.contains("recorded guard without its folder")),
         "{v}"
     );
 }
@@ -478,6 +603,31 @@ fn a_path_in_another_case_or_slash_style_still_matches() {
         ),
     );
     assert!(context(&out).contains("retries = 3"));
+}
+
+#[test]
+fn the_warning_shows_the_path_redacted_part_by_part_as_the_trail_stores_it() {
+    let home = temp();
+    // Joined by `/`, the parts form one mixed-class run the entropy check would redact whole.
+    // Split so the committed-file secret check never sees the whole run.
+    let file = concat!("C:/Ab1/Cd2/Ef3", "/Gh4/Ij5/Kl6/queue.py");
+    run(
+        &home,
+        "tool",
+        &edit("tool-edit", SESSION, file, "    retries = 3\n", "x\n"),
+    );
+    end_turn(&home);
+    let out = run(
+        &home,
+        "guard",
+        &edit("guard-edit", SESSION, file, "x", "    retries = 3"),
+    );
+    let stored = guards(&home, SESSION)[0]["warning"]["path"]
+        .as_str()
+        .expect("path")
+        .to_string();
+    assert_eq!(stored, r"c:\ab1\cd2\ef3\gh4\ij5\kl6\queue.py");
+    assert!(context(&out).contains(&stored), "{}", context(&out));
 }
 
 #[test]

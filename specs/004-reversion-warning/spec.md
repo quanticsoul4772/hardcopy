@@ -64,6 +64,35 @@ with Parallax and decided by the owner.
   failed-edit edge case is checked against a recorded payload or stated as an assumption
   (88 vs 42).
 
+### After /speckit-analyze 2026-11-12
+
+Analyzed again on the 003 repair branch, after the 001–003 repairs. Each item was scored with
+Parallax and decided by the owner. Code changes start with a failing test committed on its own.
+
+- Fixed test first (88 vs 55): a test checks that an `edited file not readable` fault is not a
+  lost event, and one that a removal in a rotated trail file still warns; a guard payload fault
+  (a missing text or file field) is not a lost event either, since the guard writes nothing then;
+  the guard reports an empty `cwd` as recording does; the on-disk check reads the path as
+  matching normalizes it (quotes, `\\?\` and the Git Bash form handled); the warning shows the
+  path redacted part by part, as the trail stores it; the 300-character path cut and the
+  200-character line cut are recorded in FR-004 and the contract; `revert-replay` records
+  `path_key` and lists how it differs from the live guard.
+- T030 runs live in `D:\Projects\kurodyne\hc-live` with the hooks under PowerShell 5.1 and 7,
+  after these fixes, and its result goes into research.md (92 vs 38).
+- FR-004, SC-001 and the plan's summary and Constitution Check rows are aligned with the code and
+  decisions; the smaller wording items are left (88 vs 62).
+- Independent review of the repair (95 vs 45), each fix test first: a `\\?\UNC\` path maps to
+  `\\server\share`, so it is read and matched as the network path, not a relative one; the guard
+  reports an empty `cwd` only after its entry is written, as recording does; a missing `cwd` is
+  reported as missing, not empty, and the warning and entry stay (relabel only, 82 vs 46); in the
+  guard only a fault while writing the warning entry (clock or trail write) counts as a lost
+  event, so a panic adds no false turn end. The warning's path is lowercased and canonical, as
+  the trail stores it; this is kept as decided.
+- Analyzed again after the review fixes (88 vs 66): SC-001's fault exception names only faults
+  before a warning; FR-007 and the contract state the `cwd` and lost-event rules; the `path_key`
+  description names the `\\?\UNC\` mapping. The replay rate's timing and the stale assumption
+  wording are left.
+
 #### Decided behaviors
 
 - The guard reads the whole session record on every guarded call, so its time grows with the
@@ -128,7 +157,7 @@ If Hardcopy cannot read the session's record or the payload is malformed, the ed
 - Many lines come back at once: the warning names how many and quotes a capped number of them, staying far below the 10,000-character hook limit.
 - A returning line contains a secret: the quoted text is redacted like everything else Hardcopy shows.
 - Whitespace differences: trailing whitespace and line-ending differences do not prevent a match (feature 001's fingerprint); a change of indentation does.
-- The edit is in a file path with spaces, non-ASCII characters or a different case or slash style: files are matched by feature 001's `path_key`, the path as given with quotes, the `\\?\` prefix and the Git Bash drive form handled, backslashed and lowercased, never resolved on disk. A short (8.3) name and its long name, or a path with `.` or `..` segments, therefore count as different files. Entries written before `path_key` existed match by their stored path.
+- The edit is in a file path with spaces, non-ASCII characters or a different case or slash style: files are matched by feature 001's `path_key`, the path as given with quotes, the `\\?\` prefix (`\\?\UNC\` mapped to `\\server\share`) and the Git Bash drive form handled, backslashed and lowercased, never resolved on disk. A short (8.3) name and its long name, or a path with `.` or `..` segments, therefore count as different files. Entries written before `path_key` existed match by their stored path.
 - Edits that failed are not in the record, because only completed Edit and Write calls are recorded.
 
 ## Requirements *(mandatory)*
@@ -138,10 +167,10 @@ If Hardcopy cannot read the session's record or the payload is malformed, the ed
 - **FR-001**: Before an Edit or Write runs, the guard MUST compare the lines it adds against the lines that completed Edit calls removed from the same file earlier in the same session, and when any match MUST give the agent a warning as reference text. It MUST NOT block the call, ask for permission, or return any permission decision (brief section 3; constitution II).
 - **FR-002**: A line counts as removed by an Edit only when it occurs more times in the Edit's old text than in its new text; a line counts as added only when it occurs more times in the new text than in the old text. A Write's lines all count as added and it removes none. Across calls, a removal is tracked per distinct line: a line added back twice counts once.
 - **FR-003**: Only an added line with at least 8 non-space characters, including at least one letter or digit, MAY trigger a warning (Clarifications).
-- **FR-004**: The warning MUST name the file, the time of the most recent matching removal, the number of returning lines, and quote up to five of them, redacted, from the current call's own text; it MUST open with a dated factual framing line marking it as Hardcopy's reference, not an instruction (constitution V), give each quoted line its own removal date and time, keep the quoted lines' indentation, and stay under 2,000 characters (Clarifications, spec audit). Lines removed and added back by the next Edit or Write on the same file within the same turn are a move and do not warn; a removed line warns at most once per session.
+- **FR-004**: The warning MUST name the file, the time of the most recent matching removal, the number of returning lines, and quote up to five of them, redacted, from the current call's own text; it MUST open with a dated factual framing line marking it as Hardcopy's reference, not an instruction (constitution V), give each quoted line its own removal date and time, keep the quoted lines' indentation, and stay under 2,000 characters (Clarifications, spec audit). The path is shown redacted part by part, as the trail stores it, and cut to its first 300 characters; each quoted line is redacted whole, then cut to its first 200 characters. Lines removed and added back by the next Edit or Write on the same file within the same turn are a move and do not warn; a removal warns at most once, and only a later removal of the same line can warn again.
 - **FR-005**: Lines are compared by fingerprint only; Hardcopy MUST NOT read tool output (constitution VI) and MUST NOT store the text of removed lines. Before warning it reads the file the call edits, hashed and never stored, and warns only for returning lines the file does not already hold (Clarifications, spec audit; amends the original "file on disk" exclusion).
 - **FR-006**: The guard MUST read the session's whole record, the current trail file and every rotated file. Only the current session's record counts: removals from other sessions, including the session before a `/clear`, do not trigger a warning; the session kept through a compaction does.
-- **FR-007**: Every fault in the guard (malformed payload, unreadable record, an edited file that exists but cannot be read) MUST leave the call allowed, exit 0, and be shown and logged as in feature 001 (constitution II). A missing `tool_name`, or a missing `old_string`, `new_string` or `content` for its tool, is a malformed payload; no warning is computed from it (Clarifications, spec audit).
+- **FR-007**: Every fault in the guard (malformed payload, unreadable record, an edited file that exists but cannot be read) MUST leave the call allowed, exit 0, and be shown and logged as in feature 001 (constitution II). A missing `tool_name`, or a missing `old_string`, `new_string` or `content` for its tool, is a malformed payload; no warning is computed from it (Clarifications, spec audit). A missing or empty `cwd` is reported as such once the warning entry is written, and the warning and entry stand. In the guard only a fault while writing the warning entry (clock or trail write) is logged as a lost event (Clarifications, after /speckit-analyze).
 - **FR-008**: Each warning MUST be recorded as one entry in the session's trail naming the file, the number of returning lines and the removal time, with no line text; the guard adds no write location (constitution IV). A call with no warning writes nothing.
 - **FR-009**: The guard's overhead per call MUST be measured on Windows 11 and published in the README's hook overhead table.
 - **FR-010**: A removal stops counting once a later completed Edit or Write in the session adds that line back to the same file, and counts again when a later Edit removes it again (Clarifications).
@@ -155,7 +184,7 @@ If Hardcopy cannot read the session's record or the payload is malformed, the ed
 
 ### Measurable Outcomes
 
-- **SC-001**: In tests built from recorded payloads, every re-addition of a removed qualifying line to the same file in the same session produces a warning, and no edit is ever blocked.
+- **SC-001**: In tests built from recorded payloads, every re-addition of a removed qualifying line to the same file in the same session produces a warning, except a move within the same turn, a line the file on disk already holds, a removal already warned once, and a call with a fault before the warning (a malformed payload, an unreadable trail or edited file); no edit is ever blocked.
 - **SC-002**: Replaying the owner's own recent sessions' Edit and Write calls through the guard, the share of calls that receive a warning is measured and published with a sample of warnings judged real or noise; no pass or fail target is set.
 - **SC-003**: Context lines shared by an Edit's old and new text never cause a warning.
 - **SC-004**: Guard overhead per call is measured on Windows 11 under PowerShell 5.1 and 7 and published.

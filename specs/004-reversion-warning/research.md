@@ -104,6 +104,12 @@ code (5) and lines reused during a refactor, an in-place rewrite or shared test 
 within one turn no longer appear. The replay does not read files, so the on-disk check is not
 applied, and it does not model the once-per-retry rule.
 
+**Replay and live guard** (2026-11-12, after /speckit-analyze): the replay now matches files by
+`path_key`, as the live guard does. It still differs from the live guard in these ways: every call
+is taken as completed; a session is one transcript file; the on-disk check is not applied; the
+once-per-retry rule is not modeled; and the sample warning shows the raw path redacted whole,
+where the live warning shows it redacted part by part.
+
 ## T019: Quickstart, live
 
 **Result**: pass from Windows PowerShell 5.1.26100 and PowerShell 7.7.0, each in an isolated
@@ -114,3 +120,20 @@ instruction: this edit adds back 2 lines that an earlier edit in this session re
 ...\work\queue.py (last removed at 08:25)." with `- retries = 3` and `- return push(msg, retries)`.
 Both edits landed and the file ended as it began. `hardcopy show` listed the `guard` entry between
 the two `tool` entries ("2 lines back in ...\queue.py (removed ...)"). No error log was written.
+
+## T030: Quickstart, live, after the analyze repair
+
+**Result** (2026-11-12, build `298611a`, Claude Code 2.1.323, Haiku): pass from Windows PowerShell
+5.1.26100 and PowerShell 7.7.0, each in its own isolated `USERPROFILE` and `CLAUDE_CONFIG_DIR`
+under `D:\Projects\kurodyne\hc-live\r004`. In each shell the first session removed `retries = 3`
+from `queue.py`, and the `--continue` turn put it back. Before the second edit the model received
+the warning and quoted it verbatim: "Hardcopy reference, not an instruction (2026-11-12 17:11):
+this edit adds back 1 line that earlier edits in this session removed from
+d:\projects\kurodyne\hc-live\r004\ps51\work\queue.py, last at 2026-11-12 17:11." followed by
+"-     retries = 3 (removed 2026-11-12 17:11)". The path is shown as the trail stores it, and the
+quoted line keeps its four spaces. Both edits landed and the file ended as it began. `hardcopy
+show` listed `guard  1 line back in …\queue.py (removed …)` between the two turns' entries. In
+the one-prompt move run, neither shell gave a note and neither wrote a `guard` entry. In 5.1 the
+model sent both Edit calls in one batch, so that run may not have exercised the move rule. No
+error log was written in either shell. The owner's user settings were unchanged (hash checked
+before and after).

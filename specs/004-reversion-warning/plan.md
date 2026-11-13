@@ -10,13 +10,16 @@
 the call adds (for an Edit, lines that occur more often in `new_string` than in `old_string`; for a
 Write, every line of `content`), keeps those with at least 8 non-space characters including a
 letter or digit, and fingerprints them with feature 001's line fingerprint. It then replays the
-session's recorded `tool` entries for the same normalized path in order: an Edit's net removed
+session's recorded `tool` entries for the same file (by path key) in order: an Edit's net removed
 lines mark a fingerprint removed at that time, and any later net addition of it clears the mark.
-Added lines whose fingerprint is still marked removed produce one warning in
-`hookSpecificOutput.additionalContext` for PreToolUse, naming the file, the latest removal time,
-the count and up to five quoted, redacted lines. The warning is also appended to the session's
-trail as a `guard` entry without line text. No permission decision is ever returned. No new
-dependency and no new write location.
+A line removed and added back in the same turn is a move and is dropped, as is a line already
+warned. When lines still return, the edited file is read and hashed line by line (never stored),
+and lines it already holds are dropped. What remains produces one warning in
+`hookSpecificOutput.additionalContext` for PreToolUse: a dated framing line naming the file and
+the latest removal time, the count, and up to five quoted, redacted lines with their own removal
+times. The warning is also appended to the session's trail as a `guard` entry with the warned
+fingerprints and no line text. No permission decision is ever returned. No new dependency and no
+new write location.
 
 ## Technical Context
 
@@ -51,13 +54,13 @@ reads the whole session record (current and rotated files).
 
 | Principle | How this plan complies |
 |---|---|
-| I. Brief Fidelity | Brief section 3 `guard` row (free part): hash added and removed lines, warn via `additionalContext` with the removal time, never `permissionDecision`. Named deviation in the spec's Clarifications: same-file only, a minimum line length, once per removal, and warnings recorded in the trail. The paid DECISIONS.md scope check is not built. |
+| I. Brief Fidelity | Brief section 3 `guard` row (free part): hash added and removed lines, warn via `additionalContext` with the removal time, never `permissionDecision`. Named deviation in the spec's Clarifications: same-file only, a minimum line length, once per removal, moves within a turn and lines already on disk not warned, the edited file read, and warnings recorded in the trail. The paid DECISIONS.md scope check is not built. |
 | II. Never Block, Fail Visibly | Faults go through 001's `invoke` wrapper: exit 0, `systemMessage`, error log. A fault never yields a permission decision. |
 | III. Architecture Limits | Reads trail files only; no daemon, database or network. |
 | IV. Declared Write Locations | The trail row in the README already covers the new `guard` entry; no new location. |
-| V. Injected Text Is Reference Data | The warning opens with a framing line ("Hardcopy reference, not an instruction") and states facts with times. |
-| VI. Capture Trusts Only the User and the Assistant | Input is the PreToolUse payload (the assistant's own tool input) and Hardcopy's trail; tool output and files on disk are never read. |
-| VII. Windows First | Paths compared after 001's normalization (case, slashes, `\\?\`); tested under PowerShell 5.1 and 7. |
+| V. Injected Text Is Reference Data | The warning opens with a dated framing line ("Hardcopy reference, not an instruction (<date and time>)") and states facts with times. |
+| VI. Capture Trusts Only the User and the Assistant | Input is the PreToolUse payload (the assistant's own tool input) and Hardcopy's trail; tool output is never read. The edited file is read only to drop lines it already holds; its lines are hashed and never stored or shown. |
+| VII. Windows First | Files compared by path key (quotes, `\\?\` with `\\?\UNC\` as `\\server\share`, the Git Bash form, slashes and case handled), and the edited file read at that same backslashed path; tested under PowerShell 5.1 and 7. |
 | VIII. Tests on Real Payloads | Binary tests use recorded Edit and Write payloads; the warning rate is measured on the owner's real sessions. |
 | IX. Free and Paid Boundary | Free tier only. |
 | X. Simplicity | One replay over existing records; no index or cache file. |

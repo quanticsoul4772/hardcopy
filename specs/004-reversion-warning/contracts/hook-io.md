@@ -17,6 +17,9 @@ Only `guard` changes; every other subcommand keeps feature 001 to 003's contract
 - A missing `tool_name`, or a missing `old_string`, `new_string` (Edit) or `content` (Write), is
   a malformed payload: a fault, never a warning.
 - A `tool_name` other than Edit or Write: no output, nothing written, exit 0.
+- A missing or empty `cwd` does not stop a warning: once the `guard` entry is written, the fault
+  is reported as `Hardcopy recorded guard without its folder: payload has no cwd.` (or `has an
+  empty cwd`).
 
 ## Output
 
@@ -30,11 +33,15 @@ Only `guard` changes; every other subcommand keeps feature 001 to 003's contract
 - `additionalContext` text: a framing line `Hardcopy reference, not an instruction (<local
   date and time>): this edit adds back <n> line(s) that earlier edits in this session removed
   from <path>, last at <latest removal, local date and time>.`, then up to five lines `- <line, redacted, indentation kept> (removed <local date
-  and time>)`, then `(and <k> more)` when more lines return; under 2,000 characters.
+  and time>)`, then `(and <k> more)` when more lines return; under 2,000 characters. `<path>` is
+  redacted part by part, as the trail stores it, and cut to 300 characters; each quoted line is
+  redacted whole, then cut to 200 characters.
 
 - Never `permissionDecision`, `permissionDecisionReason`, `updatedInput` or exit 2.
 - Fault: `{"systemMessage": "Hardcopy: …"}` plus an error log line, exit 0, as feature 001. A
   warning computed before a later fault (for example the trail append) is still returned in the
-  same object.
+  same object. The error log marks a `guard` fault as a lost event only when the warning entry
+  could not be written (a clock or trail-write fault); a payload fault or an internal error is
+  not lost, since the guard writes nothing without a warning.
 - `guard` creates no in-progress marker (feature 001 exemption kept); a warning append takes the
   session lock like every trail write.

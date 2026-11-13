@@ -102,7 +102,26 @@ Decisions are recorded in spec.md Clarifications, "Spec audit 2026-11-12". Each 
 - [x] T034 Review findings: latest removal time in the framing line; read the file only when a line returns; BOM and UTF-16 decoding; a gap ends a turn (tests first, `src/revert.rs`, `src/hook.rs`, `tests/guard.rs`)
 - [x] T035 `revert-replay` applies the move rule (test first); re-run, 20 samples re-judged; README, quickstart and research.md updated (SC-002)
 - [x] T036 `scripts/measure-latency.ps1` re-seeds a removal and a turn end before each warning run; `guard` rows re-measured in PowerShell 5.1 and 7 (FR-009)
-- [ ] T030 Full gate, then `quickstart.md` live in an isolated profile under `D:\hc-verify\r004` (bills the owner's login; approved)
+- [x] T030 Full gate, then `quickstart.md` live in an isolated profile under `D:\Projects\kurodyne\hc-live\r004` (moved from `D:\hc-verify`), with the hooks under PowerShell 5.1 and 7; result recorded in research.md (billed; approved)
+
+## After /speckit-analyze 2026-11-12
+
+Decisions are in spec.md Clarifications, "After /speckit-analyze 2026-11-12". Each failing test is
+committed on its own before its fix. This branch stacks on the 003 repair (PR #22).
+
+- [x] B001 Test: an `edited file not readable` fault is not a lost event
+- [x] B002 Test: a removal in a rotated trail file still warns
+- [x] B003 A guard payload fault is not a lost event
+- [x] B004 The guard reports an empty `cwd`
+- [x] B005 The on-disk check reads the path as matching normalizes it
+- [x] B006 The warning shows the path redacted part by part
+- [x] B007 `revert-replay` records `path_key` and lists its differences from the live guard
+- [x] B008 Docs: the two cuts in FR-004 and the contract; FR-004 once per removal; SC-001 exceptions; plan summary and Constitution Check rows
+- [x] B009 Full gate, independent review, `/speckit-analyze`, then T030
+- [x] B010 Review: `\\?\UNC\` maps to `\\server\share` in `paths::backslashed`
+- [x] B011 Review: the guard reports an empty `cwd` after its entry is written
+- [x] B012 Review: a missing `cwd` in a guard payload is reported as missing; the warning and entry stay
+- [x] B013 Review: in the guard only a clock or trail-write fault counts as a lost event
 
 ---
 
