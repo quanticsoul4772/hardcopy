@@ -60,7 +60,7 @@ reads the whole session record (current and rotated files).
 | IV. Declared Write Locations | The trail row in the README already covers the new `guard` entry; no new location. |
 | V. Injected Text Is Reference Data | The warning opens with a dated framing line ("Hardcopy reference, not an instruction (<date and time>)") and states facts with times. |
 | VI. Capture Trusts Only the User and the Assistant | Input is the PreToolUse payload (the assistant's own tool input) and Hardcopy's trail; tool output is never read. The edited file is read only to drop lines it already holds; its lines are hashed and never stored or shown. |
-| VII. Windows First | Files compared by path key (quotes, `\\?\`, the Git Bash form, slashes and case handled), and the edited file read at that same backslashed path; tested under PowerShell 5.1 and 7. |
+| VII. Windows First | Files compared by path key (quotes, `\\?\` with `\\?\UNC\` as `\\server\share`, the Git Bash form, slashes and case handled), and the edited file read at that same backslashed path; tested under PowerShell 5.1 and 7. |
 | VIII. Tests on Real Payloads | Binary tests use recorded Edit and Write payloads; the warning rate is measured on the owner's real sessions. |
 | IX. Free and Paid Boundary | Free tier only. |
 | X. Simplicity | One replay over existing records; no index or cache file. |
