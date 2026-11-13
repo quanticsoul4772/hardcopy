@@ -525,13 +525,12 @@ fn guard(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
 
 /// Whether `fault` during `event` lost a trail entry, logged so the gap reads as a turn end.
 fn counts_lost(event: Event, fault: &Fault) -> bool {
-    // The guard writes nothing without a warning, so a payload it cannot read loses no
-    // event (004 analyze decision); only a failed warning entry does.
-    let payload_fault = matches!(
-        fault,
-        Fault::ReadStdin(_) | Fault::Malformed(_) | Fault::Missing(_) | Fault::BadSessionId
-    );
-    fault.loses_event() && !(event == Event::Guard && payload_fault)
+    // The guard writes nothing without a warning, so only a failed warning entry is lost (004
+    // analyze and review decisions); a payload fault or a panic adds no false turn end.
+    if event == Event::Guard {
+        return matches!(fault, Fault::Clock(_) | Fault::Write(_));
+    }
+    fault.loses_event()
 }
 
 /// The error of the first trail file of `session` that exists but cannot be opened.
