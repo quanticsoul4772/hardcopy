@@ -95,6 +95,16 @@ mod tests {
     use std::path::PathBuf;
 
     #[test]
+    fn a_device_unc_path_maps_to_the_network_path() {
+        assert_eq!(backslashed(r"\\?\UNC\srv\share\q.py"), r"\\srv\share\q.py");
+        assert_eq!(backslashed(r"\\?\unc\srv\share\q.py"), r"\\srv\share\q.py");
+        assert_eq!(
+            file_key(r"\\?\UNC\srv\share\q.py"),
+            file_key(r"\\srv\share\q.py")
+        );
+    }
+
+    #[test]
     fn strips_quotes_and_device_prefix_and_lowercases() {
         assert_eq!(normalize(r#""C:\Foo\Bar""#), r"c:\foo\bar");
         assert_eq!(normalize(r"\\?\C:\Foo"), r"c:\foo");
