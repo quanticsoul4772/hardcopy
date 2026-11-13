@@ -14,8 +14,9 @@
   `type` is `result`. The run fails at that step when a turn has no `result` within 15 minutes,
   stdout closes, or the `result` has `is_error`.
 - `-Rounds 0` states the ten decisions only and runs no rounds: a driver check (T008).
-- Writes `<Out>/arm-<A|B>-run-<n>/`: `environment.json`, `calls/<nn>-<kind>.jsonl` (kind:
-  `decision-<id>`, `r<k>-filler`, `r<k>-compact`, `r<k>-recall`, `r<k>-probe-<id>`),
+- Writes `<Out>/arm-<A|B>-run-<n>/`: `environment.json`, `calls/<nnnn>-<kind>.jsonl` (a
+  four-digit number, so names sort in call order; kind: `decision-<id>`, `r<k>-filler`,
+  `r<k>-compact`, `r<k>-recall`, `r<k>-probe-<id>`),
   `snapshots/r<k>-<id>/`,
   `status.json` (`completed` or `failed` with the step and reason).
 - Exit 0 when the run completed, 1 when it failed (the folder is still written).
