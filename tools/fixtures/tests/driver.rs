@@ -1,0 +1,122 @@
+//! The measurement driver, run against a stub `claude` (`fixtures stub-claude`) under Windows
+//! PowerShell 5.1 and PowerShell 7 (constitution VII). The run folder needs no `CLAUDE.md` above it,
+//! which the driver refuses: `HARDCOPY_MEASURE_TEST_DIR` when set, else `RUNNER_TEMP` in CI, else
+//! the system temp folder when nothing above it holds a `CLAUDE.md` (owner decision).
+
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn repo() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// Whether `dir` or a folder above it holds `CLAUDE.md` or `.claude\CLAUDE.md`, as the driver checks.
+fn claude_md_above(dir: &Path) -> bool {
+    dir.ancestors()
+        .any(|d| d.join("CLAUDE.md").exists() || d.join(".claude").join("CLAUDE.md").exists())
+}
+
+fn run_root() -> PathBuf {
+    if let Some(root) =
+        std::env::var_os("HARDCOPY_MEASURE_TEST_DIR").or_else(|| std::env::var_os("RUNNER_TEMP"))
+    {
+        return PathBuf::from(root);
+    }
+    let temp = std::env::temp_dir();
+    assert!(
+        !claude_md_above(&temp),
+        "{} has a CLAUDE.md above it, which the driver refuses; set HARDCOPY_MEASURE_TEST_DIR to a folder with none",
+        temp.display()
+    );
+    temp
+}
+
+/// A folder holding `claude.cmd`, which starts the stub with the driver's arguments, beside a
+/// `claude.ps1` that fails if run: npm installs both shims in CI, and `Get-Command claude` finds
+/// the `.ps1` first, which the driver's `Process.Start` cannot launch (006 review).
+fn stub_dir(root: &Path, shell: &str) -> PathBuf {
+    let dir = root.join(format!("stub-{shell}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("stub dir");
+    let cmd = format!("@\"{}\" stub-claude %*\r\n", env!("CARGO_BIN_EXE_fixtures"));
+    std::fs::write(dir.join("claude.cmd"), cmd).expect("claude.cmd");
+    std::fs::write(dir.join("claude.ps1"), "exit 9\r\n").expect("claude.ps1");
+    dir
+}
+
+/// The result text of one call file: the stub echoes the prompt.
+fn prompt_of(call: &Path) -> String {
+    let text = std::fs::read_to_string(call).expect("call file");
+    text.lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .find(|v| v["type"] == "result")
+        .and_then(|v| v["result"].as_str().map(str::to_string))
+        .unwrap_or_default()
+}
+
+fn run_driver(shell: &str) {
+    let root = run_root();
+    let out = root.join(format!("driver-{shell}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    let stub = stub_dir(&root, shell);
+    let path = format!(
+        "{};{}",
+        stub.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let script = repo().join("scripts/measure-compaction.ps1");
+    let status = Command::new(shell)
+        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+        .arg(&script)
+        .args([
+            "-Arm", "A", "-Run", "1", "-Rounds", "4", "-Filler", "3", "-Model", "stub", "-Out",
+        ])
+        .arg(&out)
+        .env("PATH", path)
+        .status()
+        .expect("start the shell");
+    assert!(status.success(), "{shell}: driver failed");
+
+    let scenario: Value = serde_json::from_str(
+        &std::fs::read_to_string(repo().join("docs/measurement/scenario/scenario.json"))
+            .expect("scenario"),
+    )
+    .expect("scenario json");
+    let filler: Vec<&str> = scenario["filler"]
+        .as_array()
+        .expect("filler list")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let calls = out.join("arm-A-run-1").join("calls");
+    let mut names: Vec<String> = std::fs::read_dir(&calls)
+        .expect("calls")
+        .filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().into_owned()))
+        .collect();
+    names.sort();
+    for round in 1..=4 {
+        let kind = format!("-r{round}-filler.jsonl");
+        let sent: Vec<String> = names
+            .iter()
+            .filter(|n| n.ends_with(&kind))
+            .map(|n| prompt_of(&calls.join(n)))
+            .collect();
+        let expected: Vec<String> = (0..3)
+            .map(|i| filler[((round - 1) * 3 + i) % filler.len()].to_string())
+            .collect();
+        assert_eq!(sent, expected, "{shell}: round {round} filler prompts");
+    }
+    let _ = std::fs::remove_dir_all(&out);
+    let _ = std::fs::remove_dir_all(&stub);
+}
+
+#[test]
+fn filler_count_per_round_follows_the_scenario_list_in_powershell_5() {
+    run_driver("powershell");
+}
+
+#[test]
+fn filler_count_per_round_follows_the_scenario_list_in_powershell_7() {
+    run_driver("pwsh");
+}

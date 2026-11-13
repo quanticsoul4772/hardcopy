@@ -1,0 +1,107 @@
+# Feature 006 (specs/006-launch-measurement): the launch measurement. Manual dispatch only; every
+# run bills the ANTHROPIC_API_KEY secret.
+name: Measure
+
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: Runs per arm
+        default: "3"
+      rounds:
+        description: Compactions per run
+        default: "5"
+      model:
+        description: Model for both arms
+        default: sonnet
+      filler:
+        description: Filler prompts per round, set from the Haiku gate
+        default: "2"
+      budget:
+        description: Spend cap per run in US dollars, approved by the owner from the gate's cost
+        default: "15"
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - name: Require the API key
+        shell: pwsh
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: if (-not $env:ANTHROPIC_API_KEY) { throw 'ANTHROPIC_API_KEY secret is not set' }
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97"
+      - run: cargo build --release --locked -p hardcopy
+      - name: Package the plugin
+        shell: pwsh
+        run: ./scripts/package.ps1 -Exe target/release/hardcopy.exe -Version 0.0.0 -ZipUrl http://localhost/unused.zip -Out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: Run matrix
+        id: matrix
+        shell: pwsh
+        run: |
+          $runs = 1..[int]'${{ inputs.runs }}'
+          $m = @{ include = @(foreach ($arm in 'A', 'B') { foreach ($r in $runs) { @{ arm = $arm; run = $r } } }) }
+          "matrix=$($m | ConvertTo-Json -Compress -Depth 4)" >> $env:GITHUB_OUTPUT
+
+  run:
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.package.outputs.matrix) }}
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - run: npm install -g @anthropic-ai/claude-code
+      - name: Run arm ${{ matrix.arm }}, run ${{ matrix.run }}
+        shell: pwsh
+        run: ./scripts/measure-compaction.ps1 -Arm ${{ matrix.arm }} -Run ${{ matrix.run }} -Rounds ${{ inputs.rounds }} -Filler ${{ inputs.filler }} -Budget ${{ inputs.budget }} -Model ${{ inputs.model }} -Dist dist -Out runs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: run-${{ matrix.arm }}-${{ matrix.run }}
+          path: |
+            runs
+            !runs/**/profile/**
+
+  score:
+    needs: run
+    if: always()
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: run-*
+          path: measurement/runs
+          merge-multiple: true
+      - run: cargo build --release --locked -p hardcopy
+      - name: Hook latency on this runner
+        shell: pwsh
+        run: ./scripts/measure-latency.ps1 -Runs 200 | Set-Content measurement/runs/latency.md
+      - run: cargo run --release -p fixtures -- measure-score measurement/runs measurement
+      - uses: actions/upload-artifact@v4
+        with:
+          name: measurement
+          path: measurement

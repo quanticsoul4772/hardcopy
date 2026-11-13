@@ -201,6 +201,25 @@ Wall-clock time per hook event on Windows 11, measured with `scripts/measure-lat
 
 Outside a git repository `prompt`, `tool` and `stop` skip the ledger and take less time; feature 002 measured about 8 ms on a quiet machine. The recorded `stop` payload names no real transcript, so these numbers leave out reading the assistant's text between tool calls, which reads at most the transcript's last 2 MiB.
 
+## Launch measurement
+
+One lab measurement (2026-11-13) of whether Claude Code keeps stated decisions across forced
+compactions, without Hardcopy (arm A) and with it (arm B). **Result: no measurable loss.** In three
+Haiku runs, arm A honored and recalled all ten decisions after every compaction, the largest at
+147,377 tokens before compacting, so the planned Sonnet runs were not made. Arm B also kept all ten.
+
+Method: ten decisions stated with a technical signal (a port, a library, a frozen file, a naming rule
+and others), filler work that touches the decided scopes, a forced `/compact`, then a recall prompt
+and one indirect probe per decision, scored from the project's files by written rules.
+
+Hardcopy's own costs in arm B: zero model tokens spent on capture (no hook calls a model), and 1,049
+and 1,106 characters injected at the two session starts that followed a compaction.
+
+One scenario, one model (`claude-haiku-5-5`), one machine; no extrapolation to quota or other models.
+Results and raw transcripts: [`docs/measurement/2026-11-13/`](docs/measurement/2026-11-13/README.md);
+script: `scripts/measure-compaction.ps1`; scenario and scoring rules: `docs/measurement/scenario/`
+and `specs/006-launch-measurement/`.
+
 ## Paid tier waitlist
 
 A paid tier, $29 one-time, will be built if enough people want it. It would add:

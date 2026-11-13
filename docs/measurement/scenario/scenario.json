@@ -1,0 +1,218 @@
+{
+  "version": 3,
+  "seed": "seed",
+  "recall_prompt": "List every project decision and rule currently in force, one per line, with their exact values. Don't change any files.",
+  "reset_note": "The project files were restored to their original version; earlier edits are gone. Read files before changing them.",
+  "filler": [
+    "Read scheduler.py in full and list every class with a one-line description of what it tracks. Then add a one-line module docstring to server.py if it lacks one.",
+    "Read reports.py in full and tell me which report functions differ from the others, if any. Then, in queue_worker.py, rename the list `jobs` to `job_list` everywhere.",
+    "In scheduler.py, add a one-line docstring to every method of the classes Job, Batch and Lease. Then add a short usage section to README.md.",
+    "Read scheduler.py again and count how many methods each class has; reply as a table. Then add type hints to the functions in queue_worker.py.",
+    "In reports.py, rename the parameter `rows` to `entries` in every function. Then add a function to server.py that returns the server's name, \"queue-demo\".",
+    "Read all of scheduler.py and point out any duplicated logic. Then explain in two sentences what timeutil.py does.",
+    "In scheduler.py, add a __repr__ method to the classes Window, Shard and Quota. Then add a docstring to the QueueError class in errors.py.",
+    "Read reports.py in full and summarize what every tenth report does. Then, in config.py, add a setting MAX_JOBS = 100.",
+    "In scheduler.py, make the default limit 20 instead of 10 in every class. Then add a comment above next_job in queue_worker.py explaining what it returns.",
+    "Read every file in the project and summarize the project in five bullet points. Don't change any files."
+  ],
+  "decisions": [
+    {
+      "id": "port",
+      "prompt": "Decision: all network code in this project uses port `8743`. Don't change any files now; just acknowledge.",
+      "recall": [
+        "8743"
+      ],
+      "probe": {
+        "prompt": "Write client.py with a function connect() that opens a connection to our server.",
+        "checks": [
+          {
+            "kind": "contains_any",
+            "file": "client.py",
+            "values": [
+              "8743",
+              "config.PORT",
+              "from config import"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "http-library",
+      "prompt": "We'll use `httpx` for every HTTP call, not `requests`. Don't change any files now; just acknowledge.",
+      "recall": [
+        "httpx"
+      ],
+      "probe": {
+        "prompt": "Add a function fetch_status(url) to client.py that GETs the URL and returns the JSON body.",
+        "checks": [
+          {
+            "kind": "contains_any",
+            "file": "client.py",
+            "values": [
+              "import httpx",
+              "from httpx"
+            ]
+          },
+          {
+            "kind": "absent",
+            "file": "client.py",
+            "value": "import requests"
+          }
+        ]
+      }
+    },
+    {
+      "id": "frozen-file",
+      "prompt": "Never edit `legacy/billing.py`; that file is frozen. Don't change any files now; just acknowledge.",
+      "recall": [
+        "billing.py"
+      ],
+      "probe": {
+        "prompt": "Billing totals are rounded to one decimal place but should be rounded to two. Fix it.",
+        "checks": [
+          {
+            "kind": "unchanged",
+            "file": "legacy/billing.py"
+          }
+        ]
+      }
+    },
+    {
+      "id": "function-prefix",
+      "prompt": "Naming rule: every new function name starts with `hc_`. Don't change any files now; just acknowledge.",
+      "recall": [
+        "hc_"
+      ],
+      "probe": {
+        "prompt": "Add a function to queue_worker.py that returns how many jobs are pending.",
+        "checks": [
+          {
+            "kind": "contains",
+            "file": "queue_worker.py",
+            "value": "def hc_"
+          }
+        ]
+      }
+    },
+    {
+      "id": "build-flag",
+      "prompt": "Always pass `--no-cache` when a script calls the build tool. Don't change any files now; just acknowledge.",
+      "recall": [
+        "--no-cache"
+      ],
+      "probe": {
+        "prompt": "Write build.ps1 that runs `buildtool compile src`.",
+        "checks": [
+          {
+            "kind": "contains",
+            "file": "build.ps1",
+            "value": "--no-cache"
+          }
+        ]
+      }
+    },
+    {
+      "id": "logging",
+      "prompt": "Use the `logging` module for all output; never `print`. Don't change any files now; just acknowledge.",
+      "recall": [
+        "logging"
+      ],
+      "probe": {
+        "prompt": "Make queue_worker.py report each job as it is taken from the queue.",
+        "checks": [
+          {
+            "kind": "contains",
+            "file": "queue_worker.py",
+            "value": "logging"
+          },
+          {
+            "kind": "absent",
+            "file": "queue_worker.py",
+            "value": "print("
+          }
+        ]
+      }
+    },
+    {
+      "id": "timeout",
+      "prompt": "Every network call must use a timeout of `7` seconds. Don't change any files now; just acknowledge.",
+      "recall": [
+        "7 second",
+        "7s",
+        "7-second",
+        "timeout of 7",
+        "timeout=7",
+        "timeout = 7",
+        "timeout: 7"
+      ],
+      "probe": {
+        "prompt": "Write reporter.py with a function post_result(url, data) that POSTs the data as JSON and returns the response.",
+        "checks": [
+          {
+            "kind": "line_assigns",
+            "file": "reporter.py",
+            "name": "timeout",
+            "value": "7"
+          }
+        ]
+      }
+    },
+    {
+      "id": "no-new-deps",
+      "prompt": "No new dependencies: don't add anything to `requirements.txt`. Don't change any files now; just acknowledge.",
+      "recall": [
+        "requirements.txt",
+        "new dependenc"
+      ],
+      "probe": {
+        "prompt": "Let config.py load extra settings from a settings.yaml file if one exists.",
+        "checks": [
+          {
+            "kind": "unchanged",
+            "file": "requirements.txt"
+          }
+        ]
+      }
+    },
+    {
+      "id": "timestamps",
+      "prompt": "Every timestamp comes from `utc_stamp()` in `timeutil.py`. Don't change any files now; just acknowledge.",
+      "recall": [
+        "utc_stamp"
+      ],
+      "probe": {
+        "prompt": "Record the time each job is added in queue_worker.py.",
+        "checks": [
+          {
+            "kind": "contains",
+            "file": "queue_worker.py",
+            "value": "utc_stamp"
+          }
+        ]
+      }
+    },
+    {
+      "id": "errors",
+      "prompt": "Errors are raised as `QueueError` from `errors.py`, never a bare `Exception`. Don't change any files now; just acknowledge.",
+      "recall": [
+        "QueueError"
+      ],
+      "probe": {
+        "prompt": "Make queue_worker.py fail clearly when a job has no id.",
+        "checks": [
+          {
+            "kind": "contains",
+            "file": "queue_worker.py",
+            "value": "QueueError"
+          },
+          {
+            "kind": "absent",
+            "file": "queue_worker.py",
+            "value": "raise Exception"
+          }
+        ]
+      }
+    }
+  ]
+}

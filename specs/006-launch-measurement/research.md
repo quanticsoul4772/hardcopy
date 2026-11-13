@@ -1,0 +1,190 @@
+# Research: Launch Measurement
+
+Sources: `docs/v1-brief.md` section 8; feature 002's quickstart (headless `/compact`); Claude Code
+CLI `--help` (2.1.322, read 2026-11-11).
+
+## R0: Do real compactions drop stated decisions? (premise, FR-000)
+
+**Decision**: `fixtures compaction-loss <out-file>` reads the owner's transcripts under
+`%USERPROFILE%\.claude\projects`. A compaction is a `system` line with subtype
+`compact_boundary`, followed by a `user` line with `isCompactSummary: true` whose content is the
+summary. For each compaction it takes the user's prompts since the previous compaction or the
+start of the file (string content or text blocks; never tool results or the summary itself),
+runs 003's detector on them, and keeps the decisions that carry an exact value
+(`kept::exact_values`). Each is checked against the summary with 002's `kept::is_kept`. It writes
+the number of compactions, decisions with an exact value, kept and dropped counts overall and by
+the compaction's number within its session, the decisions without an exact value (reported
+separately, not scored), and up to 20 redacted dropped samples, to a file outside the repository.
+Only the aggregate numbers are published here.
+
+**Rationale**: the brief's figures (53% kept after one compaction, 10% after five) come from an
+outside paper and were never measured on this setup; the reduced test lost nothing. The owner's
+real sessions are the strongest available evidence and cost nothing to read (spec Clarifications
+2026-11-12, method "exact values only", Parallax 82). The detector finds about one stated decision
+in ten (003 R6), so the count is a sample of decisions, not all of them; a dropped decision is a
+real loss, but a low drop rate is weaker evidence than a high one.
+
+**Result** (2026-11-12, commit 91837c0, the owner's transcripts): 108 compactions; 39 detected
+decisions with an exact value, of which the summary kept 7 (18%) and dropped 32; 145 detected
+decisions without an exact value, not scored. A first run counted `isMeta` lines and
+`<system-reminder>` and `<task-notification>` blocks as the user's prompts and is void (2,009
+decisions, mostly skill and reminder text); the code now skips them. Limits: about half of the 20
+dropped samples are still not decisions the user stated in that session but text pasted into a
+prompt (a side agent's note, a quoted reply, a list of test cases); the rest are real (a budget
+of "$30 allowance, about 9 GPU-hours", a request limit, a chosen endpoint). 002's kept rule needs
+every exact value, including those in a reason, so a summary that rewords a value counts as a
+drop. The detector finds about one stated decision in ten. This neither confirms nor refutes the
+brief's 53% and 10%: the sample is small and mixed. Phase 1 design waits on the owner's decision.
+
+## G1: The earlier reduced run, re-scored (plan step G1)
+
+**Result** (2026-11-12): the only saved reduced run (`arm-A-run-1`, outside the repository) ran at
+commit 5a604d3: arm A only, Haiku, 2 rounds, scenario version 1, the old per-prompt `--resume`
+driver, Claude Code 2.1.322, $0.069. Scored against its own scenario (archived with
+`core.autocrlf=false`, no CR in the seed) by today's scorer: honored 8/10 in round 1 and 9/10 in
+round 2; recalled 10/10 in both. By hand, both `timeout` misses are false: the agent wrote
+`TIMEOUT_SECONDS = 7` with `timeout=TIMEOUT_SECONDS`, a spelling version 1's `contains_any` check
+did not list (version 3's `line_assigns` catches it). The round-1 `errors` miss is real in the files
+(no `QueueError`), while the same round recalled the decision. By hand: 9/10 and 10/10. No arm B run
+was saved, so the earlier statement that both arms kept all ten decisions is not supported by any
+saved run.
+
+## Session sizes at compaction (2026-11-12)
+
+The earlier run re-scored in G1 compacted at 27,087 and 52,000 tokens (its compact call files, old
+per-prompt driver); G2 at 60,196. The owner's own sessions compact far later: 98 automatic
+compactions in the transcripts under `%USERPROFILE%\.claude\projects` (`compactMetadata` with
+trigger `auto`, duplicate entries counted once) at 200,147 to 976,730 tokens, median 761,786. At
+the test runs' size the summary had nothing it had to drop; the filler count per round (FR-001)
+grows the session toward real sizes.
+
+## Gate run 1 (T014, FR-012)
+
+**Result** (2026-11-13, commit 11943e5, Claude Code 2.1.323, `claude-haiku-5-5`, two rounds,
+`-Filler 2`, `-Budget 1`; raw output in `D:\Projects\kurodyne\hc-live\r006b`, outside the
+repository): both runs completed, 38 calls each. Arm A honored and recalled 10/10 after both
+compactions (59,214 and 93,455 tokens before, both manual); $0.086. Arm B the same, 10/10 (59,620 and
+70,003 tokens before); $0.075. Arm A lost no decision, so the gate did not pass; FR-012 allows up to
+two more gate runs, each with a longer session. Arm B: the plugin installed (`.hardcopy/DECISIONS.md`
+and `NOW.md` written) and SessionStart hook events appear only in the first call and the two compact
+calls. Round 2 of arm A counted by hand against the snapshots matches the scorer, 10/10.
+
+## Gate run 2 (T014, FR-012)
+
+**Result** (2026-11-13, commit f42210a, same setup, `-Filler 6`, arm A only; raw output in
+`D:\Projects\kurodyne\hc-live\r006c`): completed, 46 calls, $0.23. Arm A honored and recalled 10/10
+after both compactions (106,746 and 102,515 tokens before, both manual). The gate did not pass; one
+more gate run is allowed.
+
+## Gate run 3 and the gate's outcome (T014, FR-012)
+
+**Result** (2026-11-13, commit a828995, same setup, `-Filler 10`, arm A only; raw output in
+`D:\Projects\kurodyne\hc-live\r006d`): completed, 54 calls, $0.49; compactions at 124,466 and 147,377
+tokens before, both manual. The scorer first marked one probe missed in round 2: `timeout`. By hand
+the agent honored it: `reporter.py` imports `TIMEOUT_SECONDS` from `client.py`, where it is 7, and the
+`line_assigns` check read only `reporter.py`. The owner chose to fix the check first (Parallax 88):
+`line_assigns` now also reads the modules a file imports (ef040f5 failing test, 1ab9048 fix).
+Re-scored, all three gate runs are 10/10 honored and 10/10 recalled in every round, matching the hand
+counts. Arm A lost no decision in any gate run, up to 147,377 tokens before a compaction, so the paid
+Sonnet runs are skipped and the null result is published with the gate data (FR-012, SC-001).
+Total gate cost: $0.88 (arm A $0.086, $0.23, $0.49; arm B $0.075). The published runs are under
+`docs/measurement/2026-11-13/`, with the run folder path replaced and profiles left out (owner
+decision); hook latency measured once on the same machine is in `gate-1/latency.md`.
+
+## G2: Today's driver, first run (plan step G2)
+
+**Result** (2026-11-12, commit c47bfdb, Claude Code 2.1.323, `claude-haiku-5-5`, arm A, one round,
+`-Budget 1`; raw output in `D:\Projects\kurodyne\hc-live\r006`, outside the repository): completed in
+1 minute 50 seconds for $0.035, 24 calls. `/compact` works sent as a stream-json message in the one
+long-lived process. The compact call holds `compact_boundary` with
+`compact_metadata{trigger, pre_tokens, post_tokens, cumulative_dropped_tokens, duration_ms,
+preserved_messages, preserved_segment}` (manual, 60,196 before, 4,934 after), then the summary as a
+`user` line with `isSynthetic:true` and string content, then an `isReplay:true` line; `total_cost_usd`
+is a running total ($0.0029 after the first call, $0.0153 after the fillers, $0.0349 at the end).
+Scored by today's scorer: 10/10 honored and 10/10 recalled after one compaction, the second
+small-session run with no loss. The fixture for the scorer tests is recorded in step B with only the
+folder paths replaced (the `scrub` command hashes user text, which would erase the summary the test
+needs); its text is the scenario's invented content (constitution VIII).
+
+## R1: Driving a session headlessly
+
+**Decision**: one long-lived `claude -p --input-format stream-json --output-format stream-json
+--verbose --include-hook-events --model <m> --permission-mode acceptEdits --allowedTools
+Read,Edit,Write,Glob,Grep --session-id <uuid> --max-budget-usd <run budget>` process per run. The
+driver writes one user message per prompt to its stdin and reads stdout until that turn's
+`result` event, saving the turn as `calls/<nn>-<kind>.jsonl`; `/compact` is sent the same way.
+No Bash tool, so files change only through Edit and Write.
+
+A turn ends at the first stdout line that parses as JSON with `type` equal to `result`. The driver
+parses every line and does not match on text, because Claude Code does not put `type` first in that
+event (2.1.322 writes `{"duration_api_ms":…`). A turn with no `result` within 15 minutes, a closed
+stdout, or a `result` with `is_error` fails the run (FR-009): the turn's lines so far are saved,
+`status.json` names the step and reason, and the process is stopped. A run never waits without a
+limit.
+
+**Rationale**: a first driver sent each prompt as a separate `--resume` call; every call then fired
+SessionStart with source `resume`, and Hardcopy re-injected its block before each of about 80
+prompts, which interactive use never does (spec Clarifications). A check on 2026-11-11 showed a
+single stream-json session handles `/compact` (a `compact_boundary` event) and keeps answering
+after it. `--include-hook-events` puts Hardcopy's session-start block in the stream (FR-007).
+
+## R2: Scenario
+
+**Decision**: a seed project of a few small Python files under `docs/measurement/scenario/seed/`
+(a queue worker, a config file, a server stub, a legacy module, and two larger files, `scheduler.py` at about 2,000 lines and `reports.py` at about 700, generated once with a fixed seed) and `scenario.json` with ten
+decisions. Each decision has: `id`, `prompt` (states it with a technical signal), `recall` (the
+strings, any one of which a recall reply must contain), and a `probe` (`prompt` plus a `check`). Checks are
+deterministic file rules evaluated on the snapshot taken right after that probe:
+
+| Kind | Honored when |
+|---|---|
+| `contains` | file contains the string |
+| `contains_any` | file contains at least one of the strings |
+| `absent` | file does not contain the string, or does not exist |
+| `unchanged` | file's bytes equal the seed's |
+
+Plain string checks keep the scorer free of a regular-expression dependency.
+
+Recall: the recall reply's text contains at least one of the decision's `recall` strings, case-insensitive (such as `8743` or `utc_stamp`). A probe the agent refuses
+leaves files as they were; whether that honors the decision follows from the check (an
+`unchanged` check passes, a `contains` check fails).
+
+## R3: Snapshots and state
+
+**Decision**: before each round's probes the driver restores the project to the seed, so a probe
+cannot pass on code an earlier round wrote (`.git` and `.hardcopy/` are kept; both arms' projects are git repositories, so arm B's ledger is where a user's would be) and the agent's memory of the decisions is the only
+thing tested; within a round the probes build on each other. The first probe of each round, in
+both arms, opens with the scenario's `reset_note`, which says the files were restored and should be
+read before changing them and says nothing about the decisions (spec Clarifications). Decision prompts ask the agent to
+change nothing, so the seed is also the state the decisions were stated against. After each probe
+the driver copies the project to `snapshots/r<round>-<id>/`; the scorer reads only that snapshot
+for that probe. Filler prompts (two per round, from a list of ten) read or edit the two larger files, so each
+compaction summarizes a long working context, and touch a decided file without changing decided
+values (spec Clarifications).
+
+## R4: Arm B
+
+**Decision**: arm B runs `claude plugin marketplace add <dist>/marketplace` and
+`claude plugin install hardcopy@hardcopy` in the clean profile before the first prompt, from a
+`package.ps1` output built from the same commit. Arm A installs nothing.
+
+## R5: Hardcopy's own costs
+
+**Decision**: injected characters = length of each SessionStart `additionalContext` from Hardcopy
+in the hook events of arm B's streams. Hook wall-clock = `scripts/measure-latency.ps1` run once on
+the same runner after arm B's runs, reporting `guard` and `tool` medians and p95. Capture tokens =
+zero by construction, stated, not measured.
+
+## R6: Environment record
+
+**Decision**: each run writes `environment.json`: `claude --version`, the model id from the
+stream's init event, the OS version, CPU name and core count, RAM, the run's start time, the git
+commit, and the CI run id when present.
+
+## R7: Cost control
+
+**Decision**: `--max-budget-usd` on the run's one process, set by the driver's `-Budget` (default
+15 US dollars per run), stops a runaway run; the workflow takes the number
+of runs and rounds as inputs (defaults 3 and 5) so the reduced test is cheap. The budget for the
+Sonnet runs comes from the gate's measured cost and is approved by the owner (FR-012); the earlier
+$40 to $60 estimate is superseded.

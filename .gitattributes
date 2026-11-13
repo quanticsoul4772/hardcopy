@@ -1,0 +1,4 @@
+# The measurement seed is compared byte for byte with run snapshots, so it is LF on every machine.
+docs/measurement/scenario/seed/** text eol=lf
+# Published runs keep their recorded bytes, so a recomputed score compares what the run did.
+docs/measurement/20*/** -text

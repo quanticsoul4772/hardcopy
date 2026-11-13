@@ -6,6 +6,10 @@
 //! - `fixtures leak-check [root]`: fails when any value in `HARDCOPY_LEAK_VALUES`
 //!   (comma separated) appears under `root` (default `tests/fixtures`).
 
+mod compaction;
+mod measure;
+mod stub_claude;
+
 use serde_json::Value;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::Read;
@@ -27,6 +31,9 @@ const TEXT_KEYS: &[&str] = &[
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    if args.first() == Some(&"stub-claude") {
+        return stub_claude::run(&args[1..]);
+    }
     let result = match args.as_slice() {
         ["record", event, dir] => read_stdin()
             .and_then(|bytes| record(event, Path::new(dir), &bytes))
@@ -41,9 +48,11 @@ fn main() -> ExitCode {
         ["detect-eval", file] => run_detect_eval(Path::new(file)),
         ["detect-eval", file, "--rerun"] => run_detect_eval_rerun(Path::new(file)),
         ["revert-replay", out] => run_revert_replay(Path::new(out)),
+        ["measure-score", runs, out] => measure::run_measure_score(Path::new(runs), Path::new(out)),
+        ["compaction-loss", out] => compaction::run_compaction_loss(Path::new(out)),
         _ => {
             eprintln!(
-                "usage: fixtures record <event> <dir> | scrub <raw> <out> <cc-version> [FROM=TO ...] | leak-check [root] | detect-sample <out> | detect-eval <file> [--rerun] | revert-replay <out>"
+                "usage: fixtures record <event> <dir> | scrub <raw> <out> <cc-version> [FROM=TO ...] | leak-check [root] | detect-sample <out> | detect-eval <file> [--rerun] | revert-replay <out> | measure-score <runs-dir> <out-dir> | compaction-loss <out>"
             );
             return ExitCode::from(2);
         }
