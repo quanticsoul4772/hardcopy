@@ -24,7 +24,17 @@ real sessions are the strongest available evidence and cost nothing to read (spe
 in ten (003 R6), so the count is a sample of decisions, not all of them; a dropped decision is a
 real loss, but a low drop rate is weaker evidence than a high one.
 
-**Result**: pending; Phase 1 design waits on it (owner decision).
+**Result** (2026-11-12, commit 91837c0, the owner's transcripts): 108 compactions; 39 detected
+decisions with an exact value, of which the summary kept 7 (18%) and dropped 32; 145 detected
+decisions without an exact value, not scored. A first run counted `isMeta` lines and
+`<system-reminder>` and `<task-notification>` blocks as the user's prompts and is void (2,009
+decisions, mostly skill and reminder text); the code now skips them. Limits: about half of the 20
+dropped samples are still not decisions the user stated in that session but text pasted into a
+prompt (a side agent's note, a quoted reply, a list of test cases); the rest are real (a budget
+of "$30 allowance, about 9 GPU-hours", a request limit, a chosen endpoint). 002's kept rule needs
+every exact value, including those in a reason, so a summary that rewords a value counts as a
+drop. The detector finds about one stated decision in ten. This neither confirms nor refutes the
+brief's 53% and 10%: the sample is small and mixed. Phase 1 design waits on the owner's decision.
 
 ## R1: Driving a session headlessly
 
