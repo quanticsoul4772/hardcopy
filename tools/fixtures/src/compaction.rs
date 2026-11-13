@@ -1,6 +1,7 @@
 //! Research R0 (spec FR-000): whether the real compactions in the owner's transcripts kept the
 //! decisions the user stated before them.
 
+use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
@@ -24,8 +25,104 @@ pub struct Loss {
 /// Scans every `.jsonl` transcript under `projects`.
 #[must_use]
 pub fn scan(projects: &Path, max_samples: usize) -> Loss {
-    let _ = (projects, max_samples);
-    Loss::default()
+    let mut out = Loss::default();
+    let mut dropped = Vec::new();
+    let mut stack = vec![projects.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for path in entries.filter_map(|e| e.ok().map(|e| e.path())) {
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().is_some_and(|x| x == "jsonl")
+                && let Ok(text) = std::fs::read_to_string(&path)
+            {
+                scan_text(&text, &mut out, &mut dropped);
+            }
+        }
+    }
+    dropped.sort();
+    out.samples = crate::pick(dropped, max_samples);
+    out
+}
+
+/// One transcript: a `compact_boundary` line followed by an `isCompactSummary` user line is a
+/// compaction, scored against the user's prompts since the previous one.
+fn scan_text(text: &str, out: &mut Loss, dropped: &mut Vec<String>) {
+    let mut prompts: Vec<String> = Vec::new();
+    let mut number = 0;
+    let mut after_boundary = false;
+    for line in text.lines() {
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        if v["type"] == "system" && v["subtype"] == "compact_boundary" {
+            after_boundary = true;
+            continue;
+        }
+        if v["type"] != "user" {
+            continue;
+        }
+        let content = &v["message"]["content"];
+        if v["isCompactSummary"] == true {
+            if after_boundary {
+                number += 1;
+                let summary = prompt_text(content).unwrap_or_default();
+                score(
+                    number,
+                    &summary,
+                    &std::mem::take(&mut prompts),
+                    out,
+                    dropped,
+                );
+            }
+            after_boundary = false;
+        } else if let Some(t) = prompt_text(content) {
+            prompts.push(t);
+        }
+    }
+}
+
+/// The text of a user message, or `None` for a tool result.
+fn prompt_text(content: &Value) -> Option<String> {
+    if let Some(s) = content.as_str() {
+        return Some(s.to_string());
+    }
+    let blocks = content.as_array()?;
+    if blocks.iter().any(|b| b["type"] == "tool_result") {
+        return None;
+    }
+    let texts: Vec<&str> = blocks.iter().filter_map(|b| b["text"].as_str()).collect();
+    (!texts.is_empty()).then(|| texts.join("\n"))
+}
+
+/// Scores the decisions stated in `prompts` against compaction `number`'s `summary`.
+fn score(
+    number: usize,
+    summary: &str,
+    prompts: &[String],
+    out: &mut Loss,
+    dropped: &mut Vec<String>,
+) {
+    out.compactions += 1;
+    let counts = out.by_number.entry(number).or_default();
+    for d in prompts.iter().flat_map(|p| hardcopy::detect::detect(p)) {
+        if hardcopy::kept::exact_values(&d.text).is_empty() {
+            out.no_exact += 1;
+        } else if hardcopy::kept::is_kept(&d.text, summary) {
+            out.kept += 1;
+            counts.0 += 1;
+        } else {
+            out.dropped += 1;
+            counts.1 += 1;
+            let text: String = d.text.chars().take(300).collect();
+            dropped.push(format!(
+                "compaction {number}: {}",
+                hardcopy::redact::redact(&text).text
+            ));
+        }
+    }
 }
 
 /// Writes R0's counts and samples to `out`, a file outside the repository.
@@ -116,7 +213,8 @@ mod tests {
             &[
                 prompt(&format!("{SQLX} {NO_DEPS}")),
                 boundary(),
-                summary("The user chose sqlx for the queue."),
+                // 002's rule needs every exact value, the reason's `SQLite` included.
+                summary("The user chose sqlx for the queue because SQLite locks under load."),
             ],
         );
         let r = scan(&dir, 20);
@@ -153,7 +251,7 @@ mod tests {
                 prompt(SQLX),
                 boundary(),
                 // Neither the summary nor a tool result is a prompt.
-                summary("Let's go with `sqlx` for the queue."),
+                summary("Let's go with `sqlx` for the queue because SQLite locks."),
                 prompt("We'll use `tokio` for the runtime."),
                 tool_result("Let's go with `postgres` for storage."),
                 boundary(),
