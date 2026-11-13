@@ -118,7 +118,7 @@ committed on its own before its fix. This branch stacks on the 003 repair (PR #2
 - [x] B007 `revert-replay` records `path_key` and lists its differences from the live guard
 - [x] B008 Docs: the two cuts in FR-004 and the contract; FR-004 once per removal; SC-001 exceptions; plan summary and Constitution Check rows
 - [ ] B009 Full gate, independent review, `/speckit-analyze`, then T030
-- [ ] B010 Review: `\\?\UNC\` maps to `\\server\share` in `paths::backslashed`
+- [x] B010 Review: `\\?\UNC\` maps to `\\server\share` in `paths::backslashed`
 - [ ] B011 Review: the guard reports an empty `cwd` after its entry is written
 - [ ] B012 Review: a missing `cwd` in a guard payload is a fault and never a warning
 - [ ] B013 Review: in the guard only a clock or trail-write fault counts as a lost event

@@ -61,7 +61,12 @@ pub fn canonical(raw: &str) -> String {
 #[must_use]
 pub fn backslashed(raw: &str) -> String {
     let mut s = raw.trim().trim_matches('"').to_string();
-    if let Some(rest) = s.strip_prefix(r"\\?\") {
+    // `\\?\UNC\server\share` is the network path `\\server\share`, not a relative one.
+    if s.get(..8)
+        .is_some_and(|p| p.eq_ignore_ascii_case(r"\\?\UNC\"))
+    {
+        s = format!(r"\\{}", &s[8..]);
+    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
         s = rest.to_string();
     }
     let bytes = s.as_bytes();
