@@ -49,6 +49,21 @@ did not list (version 3's `line_assigns` catches it). The round-1 `errors` miss 
 was saved, so the earlier statement that both arms kept all ten decisions is not supported by any
 saved run.
 
+## G2: Today's driver, first run (plan step G2)
+
+**Result** (2026-11-12, commit c47bfdb, Claude Code 2.1.322, `claude-haiku-5-5`, arm A, one round,
+`-Budget 1`; raw output in `D:\Projects\kurodyne\hc-live\r006`, outside the repository): completed in
+1 minute 50 seconds for $0.035, 24 calls. `/compact` works sent as a stream-json message in the one
+long-lived process. The compact call holds `compact_boundary` with
+`compact_metadata{trigger, pre_tokens, post_tokens, cumulative_dropped_tokens, duration_ms,
+preserved_messages, preserved_segment}` (manual, 60,196 before, 4,934 after), then the summary as a
+`user` line with `isSynthetic:true` and string content, then an `isReplay:true` line; `total_cost_usd`
+is a running total ($0.0029 after the first call, $0.0153 after the fillers, $0.0349 at the end).
+Scored by today's scorer: 10/10 honored and 10/10 recalled after one compaction, the second
+small-session run with no loss. The fixture for the scorer tests is recorded in step B with only the
+folder paths replaced (the `scrub` command hashes user text, which would erase the summary the test
+needs); its text is the scenario's invented content (constitution VIII).
+
 ## R1: Driving a session headlessly
 
 **Decision**: one long-lived `claude -p --input-format stream-json --output-format stream-json
