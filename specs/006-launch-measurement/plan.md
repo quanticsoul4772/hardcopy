@@ -32,8 +32,8 @@ and uploads everything; the owner's approved run is then committed under
 **Storage**: run folders (transcripts, snapshots, scores) as CI artifacts, then committed.
 
 **Testing**: scorer unit tests on hand-written transcripts and snapshots; a decisions-only driver
-check (`-Rounds 0`, Haiku, T005b) that must pass first; then a reduced local run
-(Haiku, one run per arm, two rounds) to prove the driver end to end, billed and asked first.
+check (Haiku, T008, done) first; then the reduced Haiku run that is the gate, with arm B's run
+(T014), billed and asked first.
 
 **Target Platform**: Windows 11 / `windows-latest`.
 

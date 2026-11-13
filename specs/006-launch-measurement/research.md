@@ -152,5 +152,6 @@ commit, and the CI run id when present.
 
 **Decision**: `--max-budget-usd` on the run's one process, set by the driver's `-Budget` (default
 15 US dollars per run), stops a runaway run; the workflow takes the number
-of runs and rounds as inputs (defaults 3 and 5) so the reduced test is cheap. The rough estimate
-for the full measurement on Sonnet is $40 to $60 (spec Clarifications).
+of runs and rounds as inputs (defaults 3 and 5) so the reduced test is cheap. The budget for the
+Sonnet runs comes from the gate's measured cost and is approved by the owner (FR-012); the earlier
+$40 to $60 estimate is superseded.

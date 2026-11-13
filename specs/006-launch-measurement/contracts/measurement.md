@@ -13,7 +13,7 @@
 - One Claude Code process per run (research R1). A turn ends at the first stdout line whose JSON
   `type` is `result`. The run fails at that step when a turn has no `result` within 15 minutes,
   stdout closes, or the `result` has `is_error`.
-- `-Rounds 0` states the ten decisions only and runs no rounds: the driver check (T005b).
+- `-Rounds 0` states the ten decisions only and runs no rounds: a driver check (T008).
 - Writes `<Out>/arm-<A|B>-run-<n>/`: `environment.json`, `calls/<nn>-<kind>.jsonl` (kind:
   `decision-<id>`, `r<k>-filler`, `r<k>-compact`, `r<k>-recall`, `r<k>-probe-<id>`),
   `snapshots/r<k>-<id>/`,

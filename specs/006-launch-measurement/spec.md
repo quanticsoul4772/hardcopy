@@ -54,6 +54,8 @@ The owner runs the measurement and gets, for each arm and each of three runs, ho
 1. **Given** a clean profile per run, **When** the script runs arm A and arm B, **Then** each run states the same ten decisions, does the same filler work, forces five compactions, and after each compaction records which decisions the agent recalls and which it honors.
 2. **Given** a finished measurement, **When** the result is read, **Then** it shows, per arm, per run and per compaction round, the number of decisions honored and recalled out of ten, and the spread across the three runs.
 3. **Given** arm B, **When** it runs, **Then** Hardcopy is installed exactly as a user would install it, and nothing else differs from arm A.
+4. **Given** the owner's transcripts, **When** the premise test runs, **Then** it reports, for the real compactions found, how many stated decisions with an exact value the summary kept and dropped, with the others reported separately (FR-000).
+5. **Given** no paid run yet, **When** the reduced Haiku run (the gate) shows arm A losing a decision, **Then** the paid runs may be proposed with a budget from its measured cost; **When** it and up to two longer runs show no loss, **Then** the null result is published with the gate data (FR-012, SC-001).
 
 ---
 

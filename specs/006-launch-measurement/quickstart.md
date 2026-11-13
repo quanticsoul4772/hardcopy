@@ -4,7 +4,7 @@ Every run bills the account Claude Code uses (the API key in CI, the owner's log
 owner first. Set `$out` to a folder with no `CLAUDE.md` above it; the
 driver refuses otherwise (contracts/measurement.md).
 
-## Driver check (T005b)
+## Driver check (T008)
 
 ```powershell
 .\scripts\measure-compaction.ps1 -Arm A -Run 1 -Rounds 0 -Model haiku -Out $out\check
@@ -13,7 +13,7 @@ driver refuses otherwise (contracts/measurement.md).
 Passes when `calls\` holds ten `decision-*.jsonl` files each ending in a `result` line,
 `status.json` is `completed` and `environment.json` names the model.
 
-## Reduced local run (T006)
+## Reduced local run, the gate (T014)
 
 ```powershell
 cargo build --release
