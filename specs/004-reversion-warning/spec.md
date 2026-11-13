@@ -84,9 +84,9 @@ Parallax and decided by the owner. Code changes start with a failing test commit
 - Independent review of the repair (95 vs 45), each fix test first: a `\\?\UNC\` path maps to
   `\\server\share`, so it is read and matched as the network path, not a relative one; the guard
   reports an empty `cwd` only after its entry is written, as recording does; a missing `cwd` is
-  a malformed payload, a fault and never a warning, as recording requires it; in the guard only a
-  fault while writing the warning entry (clock or trail write) counts as a lost event, so a panic
-  adds no false turn end. The warning's path is lowercased and canonical, as the trail stores it;
+  reported as missing, not empty, and the warning and entry stay (relabel only, 82 vs 46); in the
+  guard only a fault while writing the warning entry (clock or trail write) counts as a lost
+  event, so a panic adds no false turn end. The warning's path is lowercased and canonical, as the trail stores it;
   this is kept as decided.
 
 #### Decided behaviors
