@@ -9,12 +9,14 @@
 A PowerShell driver (`scripts/measure-compaction.ps1`) runs one arm's run in a clean profile
 through one long-lived Claude Code process fed over stream-json (research R1): it creates the
 scratch project from `docs/measurement/scenario/`, fixes the session id, states the ten decisions
-in ten prompts, then five rounds of filler prompts, `/compact`, one recall prompt, a reset of the
+in ten prompts, then five rounds of `-Filler` filler prompts (the same count in both arms, set from
+the Haiku gate, FR-001 and FR-012), `/compact`, one recall prompt, a reset of the
 project to the seed with a neutral note (research R3) and ten indirect probe prompts, saving every
 turn's `stream-json` output (with hook events) and a snapshot of the project's files after each
 probe. A turn with no result within 15 minutes fails the run. A deterministic scorer
 (`fixtures measure-score`, Rust, unit-tested) reads the scenario's rules, the transcripts and the
-snapshots and writes `result.json` and `result.md`. A manual-dispatch workflow
+snapshots and writes `result.json` and `result.md`. A reduced Haiku run is the gate (FR-012) and
+measures the cost per run, from which the owner approves the budget. A manual-dispatch workflow
 (`measure.yml`) runs three runs per arm in parallel on `windows-latest` with Sonnet, scores them,
 and uploads everything; the owner's approved run is then committed under
 `docs/measurement/<date>/` and summarized in the README.
