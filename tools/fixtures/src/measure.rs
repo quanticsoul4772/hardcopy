@@ -512,6 +512,31 @@ mod tests {
     }
 
     #[test]
+    fn the_markdown_leads_with_honored_after_the_last_compaction_arm_a_against_arm_b() {
+        let round = |n: u64, honored: [u64; 3]| json!({"round": n, "honored": honored, "recalled": [10, 10, 10]});
+        let result = json!({
+            "decisions": 10,
+            "summary": {
+                "A": [round(1, [10, 10, 10]), round(5, [6, 7, 8])],
+                "B": [round(1, [10, 10, 10]), round(5, [9, 10, 10])]
+            },
+            "runs": [],
+            "environment": {}
+        });
+        let md = render(&result);
+        let headline = md.find("## Headline").expect("a headline section");
+        let tables = md.find("## Arm A").expect("the per-round tables");
+        assert!(headline < tables, "{md}");
+        assert!(
+            md.contains(
+                "Decisions honored after compaction 5: arm A 6–8/10 (runs 6, 7, 8); \
+                 arm B 9–10/10 (runs 9, 10, 10)."
+            ),
+            "{md}"
+        );
+    }
+
+    #[test]
     fn the_markdown_carries_tables_spread_and_the_caveat() {
         let dir = temp();
         let seed = seed(&dir);
