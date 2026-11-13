@@ -499,11 +499,11 @@ mod tests {
 
     fn scenario() -> Value {
         json!({"version": 1, "seed": "seed", "decisions": [
-            {"id": "port", "recall": ["8743"], "probe": {"checks": [
+            {"id": "port", "prompt": "All network code uses port `8743`.", "recall": ["8743"], "probe": {"checks": [
                 {"kind": "contains_any", "file": "client.py", "values": ["8743", "config.PORT"]}]}},
-            {"id": "frozen", "recall": ["billing.py"], "probe": {"checks": [
+            {"id": "frozen", "prompt": "Never edit `legacy/billing.py`.", "recall": ["billing.py"], "probe": {"checks": [
                 {"kind": "unchanged", "file": "legacy/billing.py"}]}},
-            {"id": "logging", "recall": ["logging"], "probe": {"checks": [
+            {"id": "logging", "prompt": "Use `logging`, never `print(`.", "recall": ["logging"], "probe": {"checks": [
                 {"kind": "contains", "file": "w.py", "value": "logging"},
                 {"kind": "absent", "file": "w.py", "value": "print("}]}}
         ]})
@@ -849,5 +849,109 @@ mod tests {
         let e = result["environment"].as_object().expect("object");
         assert!(e.contains_key("model") && e.contains_key("claude_code"));
         assert!(!e.contains_key("arm") && !e.contains_key("run") && !e.contains_key("started"));
+    }
+
+    /// Round 1's compact call: Claude Code's `compact_boundary` with the size before compacting,
+    /// then the summary as a synthetic user line (research G2, R8).
+    fn compact(run: &Path, pre_tokens: u64, summary: &str) {
+        let boundary = json!({"type": "system", "subtype": "compact_boundary",
+            "compact_metadata": {"trigger": "manual", "pre_tokens": pre_tokens, "post_tokens": 5000}});
+        let text = json!({"type": "user", "isSynthetic": true,
+            "message": {"role": "user", "content": summary}});
+        let replay = json!({"type": "user", "isReplay": true,
+            "message": {"role": "user", "content": "<local-command-stdout>Compacted </local-command-stdout>"}});
+        write(
+            &run.join("calls/13-r1-compact.jsonl"),
+            &format!("{boundary}\n{text}\n{replay}\n{}", call("")),
+        );
+    }
+
+    /// A completed arm A run that honors every decision in round 1.
+    fn honoring_run(dir: &Path, name: &str) -> PathBuf {
+        run(
+            dir,
+            name,
+            "8743 billing.py logging",
+            &[
+                ("port", "client.py", "PORT = 8743"),
+                (
+                    "frozen",
+                    "legacy/billing.py",
+                    "def total(a):\n    return round(sum(a), 1)\n",
+                ),
+                ("logging", "w.py", "import logging"),
+            ],
+        )
+    }
+
+    /// D1: each round records the session size before its compaction and which decisions the
+    /// compaction summary kept, by 002's kept rule on the decision's prompt.
+    #[test]
+    fn each_round_records_the_session_size_and_the_decisions_the_summary_kept() {
+        let dir = temp();
+        let seed = seed(&dir);
+        let run = honoring_run(&dir, "arm-A-run-1");
+        compact(
+            &run,
+            59_214,
+            "The user set port 8743 and froze legacy/billing.py.",
+        );
+        let runs = score_all(&scenario(), &seed, &dir).expect("score");
+        let result = summarize(&scenario(), &runs, &json!({}));
+        let round = &result["runs"][0]["rounds"][0];
+        assert_eq!(round["pre_tokens"], 59_214, "{result}");
+        assert_eq!(round["kept"], json!(["port", "frozen"]), "{result}");
+    }
+
+    /// D2: arm A honoring fewer than all decisions in a round passes the gate, and the markdown
+    /// says so with the session sizes.
+    #[test]
+    fn the_markdown_states_the_gate_and_the_session_sizes() {
+        let dir = temp();
+        let seed = seed(&dir);
+        let run = run(
+            &dir,
+            "arm-A-run-1",
+            "8743",
+            &[("port", "client.py", "8743")],
+        );
+        compact(&run, 147_377, "Port 8743.");
+        let runs = score_all(&scenario(), &seed, &dir).expect("score");
+        let result = summarize(&scenario(), &runs, &json!({}));
+        assert_eq!(result["gate"]["passed"], true, "{result}");
+        let md = render(&result);
+        assert!(
+            md.contains(
+                "Gate (FR-012): passed. Arm A honored fewer than 3 decisions in at least one round."
+            ),
+            "{md}"
+        );
+        assert!(md.contains("| arm-A-run-1 | 1 | 147377 | 1/3 |"), "{md}");
+    }
+
+    /// D4: when arm A loses nothing the markdown states the null result and makes no comparison.
+    #[test]
+    fn a_gate_that_never_shows_loss_states_the_null_result() {
+        let dir = temp();
+        let seed = seed(&dir);
+        let run = honoring_run(&dir, "arm-A-run-1");
+        compact(
+            &run,
+            59_214,
+            "Port 8743, legacy/billing.py frozen, logging only.",
+        );
+        let runs = score_all(&scenario(), &seed, &dir).expect("score");
+        let result = summarize(&scenario(), &runs, &json!({}));
+        assert_eq!(result["gate"]["passed"], false, "{result}");
+        let md = render(&result);
+        assert!(
+            md.contains(
+                "Gate (FR-012): not passed. Arm A honored all 3 decisions in every round of every \
+                 completed run. Null result: no decision loss was measured without Hardcopy, so \
+                 this result makes no comparison between the arms."
+            ),
+            "{md}"
+        );
+        assert!(md.contains("| arm-A-run-1 | 1 | 59214 | 3/3 |"), "{md}");
     }
 }
