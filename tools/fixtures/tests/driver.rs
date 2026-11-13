@@ -66,13 +66,21 @@ fn run_driver(shell: &str) {
         std::env::var("PATH").unwrap_or_default()
     );
     let script = repo().join("scripts/measure-compaction.ps1");
+    // A UTF-8 console, as on the CI runner: Windows PowerShell 5.1 then writes a BOM ahead of the
+    // first line sent to a started process's stdin, unless the driver prevents it (006 CI failure).
+    let command = format!(
+        "[Console]::InputEncoding = [Text.Encoding]::UTF8; & '{}' -Arm A -Run 1 -Rounds 4 -Filler 3 -Model stub -Out '{}'; exit $LASTEXITCODE",
+        script.display(),
+        out.display()
+    );
     let status = Command::new(shell)
-        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
-        .arg(&script)
         .args([
-            "-Arm", "A", "-Run", "1", "-Rounds", "4", "-Filler", "3", "-Model", "stub", "-Out",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            &command,
         ])
-        .arg(&out)
         .env("PATH", path)
         .status()
         .expect("start the shell");
