@@ -128,7 +128,7 @@ $stderrTask = $claude.StandardError.ReadToEndAsync()
 $script:n = 0
 function Invoke-Call([string]$Kind, [string]$Prompt) {
     $script:n++
-    $file = Join-Path $runDir ("calls\{0:D2}-{1}.jsonl" -f $script:n, $Kind)
+    $file = Join-Path $runDir ("calls\{0:D4}-{1}.jsonl" -f $script:n, $Kind)
     $message = @{ type = 'user'; message = @{ role = 'user'; content = $Prompt } } | ConvertTo-Json -Compress -Depth 5
     $stdin.WriteLine($message)
     $lines = New-Object 'System.Collections.Generic.List[string]'

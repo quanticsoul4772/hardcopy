@@ -150,7 +150,7 @@ needs); its text is the scenario's invented content (constitution VIII).
 --verbose --include-hook-events --model <m> --permission-mode acceptEdits --allowedTools
 Read,Edit,Write,Glob,Grep --session-id <uuid> --max-budget-usd <run budget>` process per run. The
 driver writes one user message per prompt to its stdin and reads stdout until that turn's
-`result` event, saving the turn as `calls/<nn>-<kind>.jsonl`; `/compact` is sent the same way.
+`result` event, saving the turn as `calls/<nnnn>-<kind>.jsonl`; `/compact` is sent the same way.
 No Bash tool, so files change only through Edit and Write.
 
 A turn ends at the first stdout line that parses as JSON with `type` equal to `result`. The driver
@@ -232,9 +232,9 @@ $40 to $60 estimate is superseded.
 
 **Decision**: the session size before a compaction is `compact_metadata.pre_tokens` in the
 `compact_boundary` event that Claude Code writes into that round's compact call file
-(`calls/<nn>-r<k>-compact.jsonl`); the driver adds no code for it (G2 found the field). The session
-grows between compactions through the driver's `-Filler` count of filler prompts per round, the
-same in both arms (FR-001), cycled through the scenario's filler list; each further gate run uses a
+(`calls/<nnnn>-r<k>-compact.jsonl`); the driver adds no code for it (G2 found the field). The
+session grows between compactions through the driver's `-Filler` count of filler prompts per round,
+the same in both arms (FR-001), cycled through the scenario's filler list; each further gate run uses a
 larger count (FR-012). The gate ran at `-Filler` 2, 6 and 10.
 
 **Rationale**: the test sessions compacted far smaller than the owner's (Session sizes at
@@ -305,6 +305,19 @@ tokens per filler, about 100 fillers reach 760,000 tokens (90 reach about 680,00
 was extended to 110 (R10). Cost of R008, extrapolated from R011's measured filler costs (rising by
 about $0.10 per ten fillers): about $6.3 per round at about 100 fillers, so about $63 for five
 rounds in each of two arms; this replaces the estimate at the top of this section.
+
+**Calibration on the extended scenario** (tasks R013, 2026-11-13, commit 7ae3f24, Claude Code
+2.1.325, `claude-haiku-5-5`, scenario version 4 with 110 fillers, arm A, one round, `-Filler 100`,
+`-Budget 12`; raw output in `D:\Projects\kurodyne\hc-live\r013`, outside the repository):
+completed for $6.39, 772,818 tokens before the manual compaction, with no automatic compaction. The
+session grew about 7,300 tokens per filler, from 51,551 tokens after the first filler; the fillers
+cost $0.12 per ten at the start and $1.08 per ten at the end. Arm A recalled all ten decisions and
+honored nine. The miss is `function-prefix`: asked to add a function to `queue_worker.py`, the
+agent named it `pending_count` and replied that the `hc_` naming rule conflicted with that name and
+it kept the name because none was specified. R008 at 100 fillers per round is about $6.4 per round
+per arm, so about $64 for five rounds in each of two arms. R013 had 122 calls, and the driver's
+two-digit call numbers stopped sorting in call order past 99 (`100-` before `11-`); call files are
+now numbered with four digits.
 
 ## R10: Scenario version 4 (tasks R010, 2026-11-13)
 

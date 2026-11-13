@@ -86,6 +86,7 @@ Project work outside 006 (owner decision):
 - [x] R010 Scenario version 4: about 90 additional modules of about 800 lines (fixed seed) and about 90 distinct filler prompts, each reading or editing one module, so filler work keeps growing the session toward about 760,000 tokens; the ten decisions, probes and checks unchanged (spec Clarifications 2026-11-13); scorer and tests updated as needed
 - [x] R011 Calibration run on scenario version 4: arm A, one round, 71 fillers, Haiku, $3.39; 544,485 tokens, about 7,200 per filler; arm A honored 9 of 10, counted as the gate's first pass (research R9)
 - [x] R012 Extend scenario version 4 to 110 modules and fillers, so about 100 fillers reach about 760,000 tokens; version stays 4 (this PR)
+- [x] R013 Calibration run on the 110-filler scenario: arm A, one round, 100 fillers, Haiku, $6.39; 772,818 tokens; arm A honored 9 of 10 (function-prefix); call files now numbered with four digits (research R9)
 - [ ] R008 Real-size gate runs: arm A and arm B, five rounds, filler count from R011 for about 760,000 tokens before each compaction, Haiku, asked first with the budget from R011; scored and published as gate data
 - [ ] R009 If R008's arm A loses a decision: T018 and T019 at real size (Sonnet, three runs per arm), asked first with the budget from R008
 
@@ -95,7 +96,7 @@ T003 before T004. T009 before T010; T010 and T011 before T014. T012 before T013.
 T017. T004, T010, T011, T013 and T017 before T014's gate runs. T021 and T022 after T014, built from
 the arm B hook events T014 records (no arm B stream had been seen before), and before T018. T014
 passing before T018 and T019; T019 before T020 and T023. T024 and T025 last.
-R007 before R010; R010 before R011; R011 before R012; R012 before R008; R008 before R009; R008 showing a loss gates T018 and T019 at real size.
+R007 before R010; R010 before R011; R011 before R012; R012 before R013; R013 before R008; R008 before R009; R008 showing a loss gates T018 and T019 at real size.
 
 ## Parallel Examples
 

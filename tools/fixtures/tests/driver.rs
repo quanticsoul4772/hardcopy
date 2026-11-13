@@ -103,6 +103,14 @@ fn run_driver(shell: &str) {
         .filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().into_owned()))
         .collect();
     names.sort();
+    // Fixed-width numbers keep name order equal to call order past 99 calls (an R008 run has
+    // about 560; R013's 122 sorted 100- before 11-).
+    assert!(
+        names.iter().all(|n| n.len() > 5
+            && n.as_bytes()[..4].iter().all(u8::is_ascii_digit)
+            && n.as_bytes()[4] == b'-'),
+        "{shell}: call files are numbered with four digits: {names:?}"
+    );
     for round in 1..=4 {
         let kind = format!("-r{round}-filler.jsonl");
         let sent: Vec<String> = names
