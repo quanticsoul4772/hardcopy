@@ -1,4 +1,4 @@
-"""Warehouse primitives, part 70 of 90. Generated for the measurement."""
+"""Warehouse primitives, part 70 of 110. Generated for the measurement."""
 
 class LocalDepot:
     """Tracks one local depot for the warehouse."""

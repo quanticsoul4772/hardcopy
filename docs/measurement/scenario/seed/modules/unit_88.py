@@ -1,4 +1,4 @@
-"""Warehouse primitives, part 88 of 90. Generated for the measurement."""
+"""Warehouse primitives, part 88 of 110. Generated for the measurement."""
 
 class LocalSack:
     """Tracks one local sack for the warehouse."""

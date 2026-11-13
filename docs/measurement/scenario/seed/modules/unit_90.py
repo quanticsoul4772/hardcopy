@@ -1,4 +1,4 @@
-"""Warehouse primitives, part 90 of 90. Generated for the measurement."""
+"""Warehouse primitives, part 90 of 110. Generated for the measurement."""
 
 class BulkAisle:
     """Tracks one bulk aisle for the warehouse."""

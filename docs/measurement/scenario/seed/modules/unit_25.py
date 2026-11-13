@@ -1,4 +1,4 @@
-"""Warehouse primitives, part 25 of 90. Generated for the measurement."""
+"""Warehouse primitives, part 25 of 110. Generated for the measurement."""
 
 class BulkWave:
     """Tracks one bulk wave for the warehouse."""

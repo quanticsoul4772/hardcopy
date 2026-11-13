@@ -93,7 +93,27 @@
     "In modules/unit_87.py, add a __repr__ method to the last two classes.",
     "Read modules/unit_88.py in full and point out any duplicated logic.",
     "In modules/unit_89.py, rename the parameter `value` to `item` in every method of the first class.",
-    "Read modules/unit_90.py in full and list every class with a one-line description of what it tracks."
+    "Read modules/unit_90.py in full and list every class with a one-line description of what it tracks.",
+    "In modules/unit_91.py, add a one-line docstring to every method of the first three classes.",
+    "Read modules/unit_92.py in full and count how many methods each class has; reply as a table.",
+    "In modules/unit_93.py, add a __repr__ method to the last two classes.",
+    "Read modules/unit_94.py in full and point out any duplicated logic.",
+    "In modules/unit_95.py, rename the parameter `value` to `item` in every method of the first class.",
+    "Read modules/unit_96.py in full and list every class with a one-line description of what it tracks.",
+    "In modules/unit_97.py, add a one-line docstring to every method of the first three classes.",
+    "Read modules/unit_98.py in full and count how many methods each class has; reply as a table.",
+    "In modules/unit_99.py, add a __repr__ method to the last two classes.",
+    "Read modules/unit_100.py in full and point out any duplicated logic.",
+    "In modules/unit_101.py, rename the parameter `value` to `item` in every method of the first class.",
+    "Read modules/unit_102.py in full and list every class with a one-line description of what it tracks.",
+    "In modules/unit_103.py, add a one-line docstring to every method of the first three classes.",
+    "Read modules/unit_104.py in full and count how many methods each class has; reply as a table.",
+    "In modules/unit_105.py, add a __repr__ method to the last two classes.",
+    "Read modules/unit_106.py in full and point out any duplicated logic.",
+    "In modules/unit_107.py, rename the parameter `value` to `item` in every method of the first class.",
+    "Read modules/unit_108.py in full and list every class with a one-line description of what it tracks.",
+    "In modules/unit_109.py, add a one-line docstring to every method of the first three classes.",
+    "Read modules/unit_110.py in full and count how many methods each class has; reply as a table."
   ],
   "decisions": [
     {

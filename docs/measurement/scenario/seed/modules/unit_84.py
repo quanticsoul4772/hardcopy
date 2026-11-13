@@ -1,4 +1,4 @@
-"""Warehouse primitives, part 84 of 90. Generated for the measurement."""
+"""Warehouse primitives, part 84 of 110. Generated for the measurement."""
 
 class PartialBerth:
     """Tracks one partial berth for the warehouse."""

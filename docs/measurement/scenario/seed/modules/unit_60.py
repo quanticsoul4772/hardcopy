@@ -1,4 +1,4 @@
-"""Warehouse primitives, part 60 of 90. Generated for the measurement."""
+"""Warehouse primitives, part 60 of 110. Generated for the measurement."""
 
 class NightSpool:
     """Tracks one night spool for the warehouse."""

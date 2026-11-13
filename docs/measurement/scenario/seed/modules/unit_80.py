@@ -1,4 +1,4 @@
-"""Warehouse primitives, part 80 of 90. Generated for the measurement."""
+"""Warehouse primitives, part 80 of 110. Generated for the measurement."""
 
 class InboundBin:
     """Tracks one inbound bin for the warehouse."""

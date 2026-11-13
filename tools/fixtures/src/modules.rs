@@ -1,5 +1,5 @@
 //! Scenario version 4's generated modules and filler prompts (006 tasks R010, spec Clarifications
-//! 2026-11-13): about 90 modules of about 800 lines, generated with a fixed seed, and one filler
+//! 2026-11-13): about 110 modules of about 800 lines, generated with a fixed seed, and one filler
 //! prompt per module, so filler work keeps growing the session.
 
 use std::fmt::Write as _;
@@ -7,7 +7,7 @@ use std::path::Path;
 
 /// The modules' folder inside the seed project.
 pub const MODULE_DIR: &str = "modules";
-const COUNT: u64 = 90;
+const COUNT: u64 = 110;
 const CLASSES: usize = 11;
 const METHODS: usize = 9;
 const SEED: u64 = 4242;
@@ -151,7 +151,9 @@ mod tests {
             })
             .collect();
         committed.sort();
-        let generated: Vec<String> = modules.iter().map(|(p, _)| p.clone()).collect();
+        // Compared as sets: past 99 the names do not sort in module order (unit_100 < unit_11).
+        let mut generated: Vec<String> = modules.iter().map(|(p, _)| p.clone()).collect();
+        generated.sort();
         assert_eq!(
             committed, generated,
             "the modules folder holds exactly the generated files"
@@ -159,9 +161,9 @@ mod tests {
     }
 
     #[test]
-    fn there_are_ninety_modules_of_about_eight_hundred_lines() {
+    fn there_are_110_modules_of_about_eight_hundred_lines() {
         let modules = generate();
-        assert_eq!(modules.len(), 90);
+        assert_eq!(modules.len(), 110);
         for (path, text) in &modules {
             let lines = text.lines().count();
             assert!((700..=900).contains(&lines), "{path}: {lines} lines");
