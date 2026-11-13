@@ -211,3 +211,9 @@ so the driver needs no token counting; the owner's transcripts carry a field of 
 (`filler_per_round`, steps B1 and B2 of the 2026-11-12 recovery plan, outside the repository) is not
 in the scenario, which is still version 3; the driver parameter sets the count today. Whether to add
 it or close B1 and B2 is open, for the owner.
+
+Which decisions the compaction summary kept (recovery plan step D1) is not recorded. Every published
+compaction summary (all 9 compact calls under `docs/measurement/2026-11-13/`) has an "All user
+messages" section that repeats each decision prompt word for word, so 002's kept rule finds every
+value and the count would show 10 of 10 kept whatever the summary dropped (owner decision,
+2026-11-13).
