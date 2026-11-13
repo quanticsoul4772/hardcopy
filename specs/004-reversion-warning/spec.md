@@ -64,6 +64,24 @@ with Parallax and decided by the owner.
   failed-edit edge case is checked against a recorded payload or stated as an assumption
   (88 vs 42).
 
+### After /speckit-analyze 2026-11-12
+
+Analyzed again on the 003 repair branch, after the 001–003 repairs. Each item was scored with
+Parallax and decided by the owner. Code changes start with a failing test committed on its own.
+
+- Fixed test first (88 vs 55): a test checks that an `edited file not readable` fault is not a
+  lost event, and one that a removal in a rotated trail file still warns; a guard payload fault
+  (a missing text or file field) is not a lost event either, since the guard writes nothing then;
+  the guard reports an empty `cwd` as recording does; the on-disk check reads the path as
+  matching normalizes it (quotes, `\\?\` and the Git Bash form handled); the warning shows the
+  path redacted part by part, as the trail stores it; the 300-character path cut and the
+  200-character line cut are recorded in FR-004 and the contract; `revert-replay` records
+  `path_key` and lists how it differs from the live guard.
+- T030 runs live in `D:\Projects\kurodyne\hc-live` with the hooks under PowerShell 5.1 and 7,
+  after these fixes, and its result goes into research.md (92 vs 38).
+- FR-004, SC-001 and the plan's summary and Constitution Check rows are aligned with the code and
+  decisions; the smaller wording items are left (88 vs 62).
+
 #### Decided behaviors
 
 - The guard reads the whole session record on every guarded call, so its time grows with the
