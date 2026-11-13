@@ -32,13 +32,16 @@ fn run_root() -> PathBuf {
     temp
 }
 
-/// A folder holding `claude.cmd`, which starts the stub with the driver's arguments.
+/// A folder holding `claude.cmd`, which starts the stub with the driver's arguments, beside a
+/// `claude.ps1` that fails if run: npm installs both shims in CI, and `Get-Command claude` finds
+/// the `.ps1` first, which the driver's `Process.Start` cannot launch (006 review).
 fn stub_dir(root: &Path, shell: &str) -> PathBuf {
     let dir = root.join(format!("stub-{shell}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("stub dir");
     let cmd = format!("@\"{}\" stub-claude %*\r\n", env!("CARGO_BIN_EXE_fixtures"));
     std::fs::write(dir.join("claude.cmd"), cmd).expect("claude.cmd");
+    std::fs::write(dir.join("claude.ps1"), "exit 9\r\n").expect("claude.ps1");
     dir
 }
 
