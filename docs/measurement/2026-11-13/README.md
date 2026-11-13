@@ -25,6 +25,11 @@ not made. Gate 3's scorer first marked one probe missed; by hand the agent had u
 timeout through a constant imported from another file, the check was fixed to read imported modules,
 and every gate run was re-scored with it. The scores here come from that scorer.
 
+Session size: the largest session reached 147,377 tokens before a forced compaction. The owner's own
+sessions compact automatically at 200,147 to 976,730 tokens (median 761,786). The limit was the
+filler count, not the model: `claude-haiku-5-5` reports a 1,000,000-token context window in every
+result event. Larger sessions were not tried, so this result does not cover sessions of that size.
+
 Arm B (with Hardcopy, `gate-1/arm-B-run-1`) also honored and recalled 10/10 after both compactions.
 Its plugin installed, and SessionStart fired only at startup and after each compaction.
 

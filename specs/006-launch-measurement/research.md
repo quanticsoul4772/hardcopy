@@ -87,6 +87,12 @@ the agent honored it: `reporter.py` imports `TIMEOUT_SECONDS` from `client.py`, 
 Re-scored, all three gate runs are 10/10 honored and 10/10 recalled in every round, matching the hand
 counts. Arm A lost no decision in any gate run, up to 147,377 tokens before a compaction, so the paid
 Sonnet runs are skipped and the null result is published with the gate data (FR-012, SC-001).
+Session size (2026-11-13): the gate sessions stayed far below the owner's. Every gate compaction
+was forced (`trigger: manual`) at 59,214 to 147,377 tokens, while the owner's compactions are
+automatic at 200,147 to 976,730 tokens (median 761,786). The gap comes from the filler count, not
+from the model: every result event in the published runs reports `claude-haiku-5-5` with
+`contextWindow` 1,000,000. Sessions larger than 147,377 tokens were not tried, so the null result
+does not cover the owner's session sizes.
 Total gate cost: $0.88 (arm A $0.086, $0.23, $0.49; arm B $0.075). The published runs are under
 `docs/measurement/2026-11-13/`, with the run folder path replaced and profiles left out (owner
 decision); hook latency measured once on the same machine is in `gate-1/latency.md`.
