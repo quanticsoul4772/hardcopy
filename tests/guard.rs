@@ -331,6 +331,31 @@ fn a_line_already_on_disk_does_not_warn() {
 }
 
 #[test]
+fn a_quoted_path_reads_the_file_matching_found() {
+    let home = temp();
+    let file = home.join("queue.py");
+    let quoted = format!("\"{}\"", file.display());
+    run(
+        &home,
+        "tool",
+        &edit("tool-edit", SESSION, &quoted, "    retries = 3\n", "x\n"),
+    );
+    end_turn(&home);
+    std::fs::write(&file, "def send(msg):\n    retries = 3\n").expect("file");
+    let out = run(
+        &home,
+        "guard",
+        &edit("guard-edit", SESSION, &quoted, "x", "    retries = 3"),
+    );
+    // Matching strips the quotes, so the read does too: the line is on disk, no warning, no fault.
+    assert!(
+        out.stdout.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+}
+
+#[test]
 fn the_warning_is_dated_and_each_line_carries_its_removal_time_and_indentation() {
     let home = temp();
     remove_retries(&home);
