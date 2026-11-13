@@ -1,4 +1,4 @@
-"""Warehouse primitives, part 52 of 90. Generated for the measurement."""
+"""Warehouse primitives, part 52 of 110. Generated for the measurement."""
 
 class NightZone:
     """Tracks one night zone for the warehouse."""

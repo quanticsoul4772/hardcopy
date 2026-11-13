@@ -1,4 +1,4 @@
-"""Warehouse primitives, part 33 of 90. Generated for the measurement."""
+"""Warehouse primitives, part 33 of 110. Generated for the measurement."""
 
 class NightPicker:
     """Tracks one night picker for the warehouse."""

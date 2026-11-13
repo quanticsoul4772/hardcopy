@@ -40,7 +40,7 @@ folders into per-round counts.
 - [x] T008 [US1] Driver check under today's driver, arm A, Haiku, one round: completed, 24 calls, `/compact` works as a stream-json message (research G2, 5edaf41)
 - [x] T009 [US1] `-Filler`, failing test committed on its own: a driver test in `tools/fixtures/tests/` runs `scripts/measure-compaction.ps1` against a stub `claude` (a `fixtures` subcommand answering stream-json line by line, `--version` and the `plugin` commands, started through a `claude.cmd` shim), under `powershell` and `pwsh`, with `-Out` under `RUNNER_TEMP` in CI or a folder under `D:\Projects\kurodyne\hc-live` locally, and checks that `-Filler 3` sends three filler calls per round in order, cycling the scenario's list
 - [x] T010 [US1] Make T009 pass: the two fixed filler calls in `scripts/measure-compaction.ps1` (lines 155-157) become `-Filler <n>`, default 2, the same in both arms (FR-001, FR-004)
-- [x] T011 [US1] Filler prompts in `docs/measurement/scenario/scenario.json` that read and edit the decided scopes in the seed files (2026-11-11 decision), enough for the longer gate runs: met by the existing ten, which read `scheduler.py` and `reports.py` and edit `queue_worker.py`, `server.py`, `config.py` and `errors.py`; the driver cycles them for any `-Filler` Scenario version 4 replaces these filler prompts with 90 module fillers (R010).
+- [x] T011 [US1] Filler prompts in `docs/measurement/scenario/scenario.json` that read and edit the decided scopes in the seed files (2026-11-11 decision), enough for the longer gate runs: met by the existing ten, which read `scheduler.py` and `reports.py` and edit `queue_worker.py`, `server.py`, `config.py` and `errors.py`; the driver cycles them for any `-Filler` Scenario version 4 replaces these filler prompts with module fillers (R010, 110 after R012).
 - [x] T012 [US1] FR-013 headline, failing test committed on its own in `tools/fixtures/src/measure.rs`: `result.md` leads with honored after compaction 5, arm A against arm B, with the min-max spread, followed by the per-round table
 - [x] T013 [US1] Make T012 pass in `tools/fixtures/src/measure.rs`
 - [x] T014 [US1] The Haiku gate (FR-012) with arm B's run, asked first with the cost: a reduced Haiku run at two fillers per round; if arm A loses a decision the gate passes; if not, up to two more runs each with a longer session, its filler count stated when asked; if still none, the null result is published with the gate data (SC-001) and T018-T020 are skipped. Arm B's run checks the plugin install, that SessionStart fires only at startup and after each compaction, and that its scores match a hand count for one round. Results in `research.md`
@@ -84,7 +84,8 @@ Project work outside 006 (owner decision):
 - [x] R006 Gate runs at real session sizes before launch (spec Clarifications 2026-11-13, FR-012 amended): the plan, its cost estimate (research R9) and what a loss at real size leads to, decided by the owner (this PR)
 - [x] R007 Calibration run: arm A, one round, 25 filler prompts, Haiku, $0.40; once the seed files were read the session grew about 800 tokens per filler and reached 140,596 (research R9)
 - [x] R010 Scenario version 4: about 90 additional modules of about 800 lines (fixed seed) and about 90 distinct filler prompts, each reading or editing one module, so filler work keeps growing the session toward about 760,000 tokens; the ten decisions, probes and checks unchanged (spec Clarifications 2026-11-13); scorer and tests updated as needed
-- [ ] R011 Calibration run on scenario version 4, asked first with its cap; R008 is sized and budgeted from it
+- [x] R011 Calibration run on scenario version 4: arm A, one round, 71 fillers, Haiku, $3.39; 544,485 tokens, about 7,200 per filler; arm A honored 9 of 10, counted as the gate's first pass (research R9)
+- [x] R012 Extend scenario version 4 to 110 modules and fillers, so about 100 fillers reach about 760,000 tokens; version stays 4 (this PR)
 - [ ] R008 Real-size gate runs: arm A and arm B, five rounds, filler count from R011 for about 760,000 tokens before each compaction, Haiku, asked first with the budget from R011; scored and published as gate data
 - [ ] R009 If R008's arm A loses a decision: T018 and T019 at real size (Sonnet, three runs per arm), asked first with the budget from R008
 
@@ -94,7 +95,7 @@ T003 before T004. T009 before T010; T010 and T011 before T014. T012 before T013.
 T017. T004, T010, T011, T013 and T017 before T014's gate runs. T021 and T022 after T014, built from
 the arm B hook events T014 records (no arm B stream had been seen before), and before T018. T014
 passing before T018 and T019; T019 before T020 and T023. T024 and T025 last.
-R007 before R010; R010 before R011; R011 before R008; R008 before R009; R008 showing a loss gates T018 and T019 at real size.
+R007 before R010; R010 before R011; R011 before R012; R012 before R008; R008 before R009; R008 showing a loss gates T018 and T019 at real size.
 
 ## Parallel Examples
 

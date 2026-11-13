@@ -291,21 +291,34 @@ been read, filler work over them does not grow the session toward 760,000 tokens
 above does not hold for the current scenario. The owner decided to extend the scenario (spec
 Clarifications 2026-11-13).
 
+**Calibration on version 4** (tasks R011, 2026-11-13, commit 4e20277, Claude Code 2.1.325,
+`claude-haiku-5-5`, arm A, one round, `-Filler 71`, `-Budget 12`; raw output in
+`D:\Projects\kurodyne\hc-live\r011`, outside the repository): completed for $3.39, 544,485 tokens
+before the manual compaction, with no automatic compaction. The session grew steadily, about 7,200
+tokens per filler, from about 40,000 tokens; the fillers cost $0.09 per ten at the start and $0.77
+per ten at the end. Arm A recalled all ten decisions and honored nine. The miss is `errors`: on the
+probe "Make queue_worker.py fail clearly when a job has no id" the agent changed no file and asked
+which form a job's id takes, offering options that each raise `QueueError`. Under R2 an unchanged
+file fails a `contains` check, so the scorer counts it as missed. The owner counted it as the scorer
+does: the gate's first pass, at 544,485 tokens (spec Clarifications 2026-11-13). At about 7,200
+tokens per filler, about 100 fillers reach 760,000 tokens, more than the 90 modules, so the scenario
+was extended to 110 (R10).
+
 ## R10: Scenario version 4 (tasks R010, 2026-11-13)
 
-**Decision**: `fixtures gen-scenario-modules <seed-dir>` (`tools/fixtures/src/modules.rs`) writes 90
-modules, `seed/modules/unit_01.py` to `unit_90.py`, 793 lines each and about 2.2 MB in all, and
+**Decision**: `fixtures gen-scenario-modules <seed-dir>` (`tools/fixtures/src/modules.rs`) writes 110
+modules, `seed/modules/unit_01.py` to `unit_110.py`, 793 lines each and about 2.7 MB in all, and
 prints one filler prompt per module. Each module follows `scheduler.py`'s pattern: 11 classes
 whose names pair a qualifier with a noun, each with nine methods drawn from a list of verbs, chosen
 by a 64-bit linear congruential generator from a fixed seed (4242), so the same files come out on
 every machine. Each filler prompt reads or edits one module, cycling through six tasks (list the
 classes, add method docstrings, count methods, add `__repr__`, point out duplicated logic, rename a
 parameter). `scenario.json` is version 4: the ten decisions, probes, checks, recall prompt and reset
-note are unchanged, and the filler list is the 90 generated prompts. The driver leaves the
+note are unchanged, and the filler list is the 110 generated prompts. The driver leaves the
 `modules` folder out of the per-probe snapshots.
 
 **Tests**: the generator's output equals the committed modules byte for byte, and the folder holds
-nothing else; there are 90 modules of 700 to 900 lines with LF line endings; no module holds a
+nothing else; there are 110 modules of 700 to 900 lines with LF line endings; no module holds a
 recall string or probe value longer than one character; `scenario.json` is version 4 and its
 filler list equals the generated prompts; the driver's run copies the modules into the project but
 into no snapshot.
@@ -315,4 +328,6 @@ tokens each, so each filler reads a module not read before in the round. The own
 in spec Clarifications 2026-11-13. The fillers no longer touch the decided files, a departure from
 the brief's "filler work that touches the decided scopes" and from R3, which the owner chose (module
 fillers only, Parallax 82). The calibration run on version 4 (tasks R011) measures how far the
-session grows.
+session grows. Version 4 first had 90 modules and fillers; after R011 the owner extended it to 110,
+so a round can reach about 760,000 tokens, and kept the version number 4 (tasks R012). The first 90
+modules changed only in their header line, which states the total.

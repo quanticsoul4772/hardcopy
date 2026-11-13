@@ -1,4 +1,4 @@
-"""Warehouse primitives, part 17 of 90. Generated for the measurement."""
+"""Warehouse primitives, part 17 of 110. Generated for the measurement."""
 
 class SparePicker:
     """Tracks one spare picker for the warehouse."""
