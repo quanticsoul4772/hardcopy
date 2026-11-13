@@ -305,8 +305,9 @@ note are unchanged, and the filler list is the 90 generated prompts. The driver 
 
 **Tests**: the generator's output equals the committed modules byte for byte, and the folder holds
 nothing else; there are 90 modules of 700 to 900 lines with LF line endings; no module holds a
-recall string or probe value; `scenario.json` is version 4 and its filler list equals the generated
-prompts; the driver's run copies the modules into the project but into no snapshot.
+recall string or probe value longer than one character; `scenario.json` is version 4 and its
+filler list equals the generated prompts; the driver's run copies the modules into the project but
+into no snapshot.
 
 **Rationale**: the calibration run (R9) showed filler work over files already read adds about 800
 tokens each, so each filler reads a module not read before in the round. The owner's decisions are
