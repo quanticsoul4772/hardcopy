@@ -43,6 +43,24 @@ fn run_raw(home: &Path, sub: &str, stdin: &[u8]) -> Output {
     out
 }
 
+/// 004 review: as in recording, the empty `cwd` is reported only once the entry is written, so a
+/// failed append never also says the entry was recorded.
+#[test]
+fn an_empty_cwd_is_not_reported_when_the_guard_entry_is_not_written() {
+    let home = temp();
+    remove_retries(&home);
+    let lock = home.join(".hardcopy/trail").join(format!("{SESSION}.lock"));
+    let _ = std::fs::remove_file(&lock);
+    std::fs::create_dir_all(&lock).expect("block lock");
+    let mut p = edit("guard-edit", SESSION, FILE, "x", "    retries = 3");
+    p["cwd"] = json!("");
+    let out = run(&home, "guard", &p);
+    let v: Value = serde_json::from_slice(&out.stdout).expect("json");
+    let msg = v["systemMessage"].as_str().expect("message");
+    assert!(msg.contains("could not record guard"), "{v}");
+    assert!(!msg.contains("without its folder"), "{v}");
+}
+
 const SESSION: &str = "s-guard";
 const FILE: &str = r"C:\work\src\queue.py";
 
