@@ -159,9 +159,9 @@ mod tests {
     }
 
     #[test]
-    fn there_are_ninety_modules_of_about_eight_hundred_lines() {
+    fn there_are_110_modules_of_about_eight_hundred_lines() {
         let modules = generate();
-        assert_eq!(modules.len(), 90);
+        assert_eq!(modules.len(), 110);
         for (path, text) in &modules {
             let lines = text.lines().count();
             assert!((700..=900).contains(&lines), "{path}: {lines} lines");
