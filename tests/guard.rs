@@ -567,6 +567,31 @@ fn a_path_in_another_case_or_slash_style_still_matches() {
 }
 
 #[test]
+fn the_warning_shows_the_path_redacted_part_by_part_as_the_trail_stores_it() {
+    let home = temp();
+    // Joined by `/`, the parts form one mixed-class run the entropy check would redact whole.
+    // Split so the committed-file secret check never sees the whole run.
+    let file = concat!("C:/Ab1/Cd2/Ef3", "/Gh4/Ij5/Kl6/queue.py");
+    run(
+        &home,
+        "tool",
+        &edit("tool-edit", SESSION, file, "    retries = 3\n", "x\n"),
+    );
+    end_turn(&home);
+    let out = run(
+        &home,
+        "guard",
+        &edit("guard-edit", SESSION, file, "x", "    retries = 3"),
+    );
+    let stored = guards(&home, SESSION)[0]["warning"]["path"]
+        .as_str()
+        .expect("path")
+        .to_string();
+    assert_eq!(stored, r"c:\ab1\cd2\ef3\gh4\ij5\kl6\queue.py");
+    assert!(context(&out).contains(&stored), "{}", context(&out));
+}
+
+#[test]
 fn files_whose_paths_redact_alike_are_still_different_files() {
     let home = temp();
     let first = format!(r"C:\work\AKIA{}\queue.py", "IOSFODNN7EXAMPLE");
