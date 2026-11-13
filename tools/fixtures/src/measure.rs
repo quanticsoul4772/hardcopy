@@ -635,6 +635,26 @@ mod tests {
         }
     }
 
+    /// Gate run 3: reporter.py used a timeout constant defined in the module it imports.
+    #[test]
+    fn line_assigns_finds_the_value_in_a_module_the_file_imports() {
+        let dir = temp();
+        let c =
+            json!({"kind": "line_assigns", "file": "reporter.py", "name": "timeout", "value": "7"});
+        write(
+            &dir.join("reporter.py"),
+            "from client import TIMEOUT_SECONDS\n\ndef post_result(url, data):\n    return httpx.post(url, json=data, timeout=TIMEOUT_SECONDS)\n",
+        );
+        write(&dir.join("client.py"), "TIMEOUT_SECONDS = 7\n");
+        assert!(check(&c, &dir, &dir));
+        // A module the file does not import does not count.
+        write(
+            &dir.join("reporter.py"),
+            "def post_result(url, data):\n    return httpx.post(url, json=data)\n",
+        );
+        assert!(!check(&c, &dir, &dir));
+    }
+
     #[test]
     fn recall_ignores_markdown_around_values() {
         let dir = temp();
