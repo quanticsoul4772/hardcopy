@@ -100,7 +100,8 @@ if ($Arm -eq 'B') {
 # One long-lived Claude Code process for the whole run, fed one prompt at a time over stream-json,
 # so SessionStart fires at startup and after each compaction only, as in interactive use (spec
 # Clarifications). A per-prompt --resume call would fire SessionStart:resume before every prompt.
-$claudeCmd = (Get-Command claude).Source
+# npm also installs claude.ps1, which Get-Command finds first and Process.Start cannot launch.
+$claudeCmd = (Get-Command claude -CommandType Application | Select-Object -First 1).Source
 $psi = New-Object Diagnostics.ProcessStartInfo
 $psi.FileName = $claudeCmd
 $psi.Arguments = "-p --input-format stream-json --output-format stream-json --verbose --include-hook-events " +
