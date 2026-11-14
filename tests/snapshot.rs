@@ -259,6 +259,28 @@ fn a_picked_option_shows_as_a_choice_after_compaction() {
 }
 
 #[test]
+fn a_picked_option_leaves_no_next_task_from_the_earlier_prompt() {
+    let home = sandbox();
+    prompt(&home, "s1", "Fix the parser.");
+    run(
+        &home,
+        "tool",
+        &json!({"session_id": "s1", "cwd": CWD, "hook_event_name": "PostToolUse",
+            "tool_name": "AskUserQuestion",
+            "tool_input": {"questions": [{"question": "Which store? Context.", "header": "h",
+                "options": [{"label": "Use sqlite", "description": "d"}, {"label": "Use redis", "description": "d"}],
+                "multiSelect": false}]},
+            "tool_response": {"answers": {"Which store? Context.": "Use sqlite"}}}),
+    );
+    pre_compact(&home, "s1");
+    let block = context(&session_start(&home, "s1", "compact")).expect("block");
+    // The pick is the latest thing the user said, so the earlier prompt is not the next task
+    // (002 FR-006).
+    assert!(block.contains("- Chosen: Use sqlite"), "{block}");
+    assert!(!block.contains("Fix the parser."), "{block}");
+}
+
+#[test]
 fn a_side_agent_notes_choice_is_attributed_to_the_side_agent_and_its_rule_is_left_out() {
     let home = sandbox();
     prompt(&home, "s1", "The timeout must be 5 seconds.");
