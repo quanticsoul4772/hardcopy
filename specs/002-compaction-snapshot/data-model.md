@@ -11,7 +11,7 @@ Locations are the ones in the README's "What it writes" section; `<data>` is
 | `kind` | string | `constraint`, `chosen`, `rejected`, `reverted`, `file` or `next` (snapshots written before the spec audit say `option`, read as `chosen`) |
 | `reason` | string, optional | For `chosen` and `rejected`: the text after " because " or " since " in the sentence, or a leading "Because …," / "Since …," clause up to its comma, when it has one; shown only inside the kept sentence |
 | `text` | string | The item as shown: a whole sentence (up to 300 characters), an edit description, a path, or the next task |
-| `source` | string | `prompt`, `reply` (final assistant message), `edit`, `notice` (a side agent's note or a background task's notification, delivered as a prompt), or `answer` (the user's AskUserQuestion answer) |
+| `source` | string | `prompt`, `reply` (final assistant message), `edit`, `notice` (a side agent's note, delivered as a prompt; a background task's notification gives no item), or `answer` (the user's AskUserQuestion answer) |
 | `ts` | string | RFC 3339 UTC time of the trail entry it came from |
 
 Built from one session's trail (research.md R4 to R7). Text comes from already-redacted trail

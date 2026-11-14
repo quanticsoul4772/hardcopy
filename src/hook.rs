@@ -580,8 +580,10 @@ fn update_ledger(
             found.push(NewEntry::from_detected(d, &entry.ts, by));
         }
     };
-    if let Some(t) = &entry.prompt {
-        let by = if crate::state::is_notice(&t.text) {
+    if let Some(t) = &entry.prompt
+        && !crate::state::is_task_notification(&t.text)
+    {
+        let by = if crate::state::is_side_note(&t.text) {
             "side agent"
         } else {
             "user"

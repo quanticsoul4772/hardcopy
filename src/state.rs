@@ -45,21 +45,30 @@ pub enum Source {
     Prompt,
     Reply,
     Edit,
-    /// A side agent's note or a background task's notification, delivered as a prompt.
+    /// A side agent's note, delivered as a prompt (constitution VI exception).
     Notice,
     /// The user's answer to an `AskUserQuestion` call (constitution VI exception).
     Answer,
 }
 
-/// Whether a prompt is a notice from Claude Code rather than text the user typed.
-///
-/// A side agent's note or a background task's completion arrives through the prompt hook. The
-/// check reads the first non-empty line, as the next task does.
+/// The first non-empty line of a prompt, which is where Claude Code marks text the user did not
+/// type and where the next task is read.
+fn head(text: &str) -> Option<&str> {
+    text.lines().map(str::trim).find(|l| !l.is_empty())
+}
+
+/// Whether a prompt is a side agent's note, which arrives through the prompt hook.
 #[must_use]
-pub fn is_notice(text: &str) -> bool {
-    let head = text.lines().map(str::trim).find(|l| !l.is_empty());
-    head == Some("Here is a note offered by a side agent:")
-        || head.is_some_and(|l| l.starts_with("<task-notification>"))
+pub fn is_side_note(text: &str) -> bool {
+    head(text) == Some("Here is a note offered by a side agent:")
+}
+
+/// Whether a prompt is a background task's notification, which arrives through the prompt hook.
+/// It can carry a subagent's or a command's output, so nothing is captured from it
+/// (constitution VI).
+#[must_use]
+pub fn is_task_notification(text: &str) -> bool {
+    head(text).is_some_and(|l| l.starts_with("<task-notification>"))
 }
 
 /// One working-state item: its text, where it came from and when.
@@ -172,7 +181,10 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
         match e["event"].as_str().unwrap_or_default() {
             "prompt" => {
                 let text = e["prompt"]["text"].as_str().unwrap_or_default();
-                let notice = is_notice(text);
+                if is_task_notification(text) {
+                    continue;
+                }
+                let notice = is_side_note(text);
                 let source = if notice {
                     Source::Notice
                 } else {
@@ -1351,6 +1363,36 @@ mod tests {
         let n = of(&items, Kind::Next);
         assert_eq!(n.len(), 1);
         assert_eq!(n[0].text, "Fix the parser");
+    }
+
+    #[test]
+    fn a_task_notification_gives_no_items_and_a_side_agent_note_still_does() {
+        // A notification can carry a subagent's or a command's output (constitution VI).
+        let body = "We chose `sqlx` for the queue.";
+        let note = format!("Here is a note offered by a side agent:\n\n{body}");
+        assert_eq!(decisions(&[prompt("t1", &note)]).len(), 1);
+        let task =
+            format!("<task-notification>\n<result>\n{body}\n</result>\n</task-notification>");
+        let items = from_entries(&[prompt("t1", &task)]);
+        assert!(items.is_empty(), "{items:?}");
+    }
+
+    #[test]
+    fn a_task_notification_is_known_by_its_first_non_empty_line() {
+        for text in [
+            "<task-notification>\n<status>completed</status>",
+            "\n\n  <task-notification>\r\n<status>completed</status>\r\n",
+            "<task-notification> <task-id>a1</task-id>",
+        ] {
+            assert!(is_task_notification(text), "{text:?}");
+            assert!(!is_side_note(text), "{text:?}");
+        }
+        // The user's own prompt may mention the tag below its first line.
+        let quoted = "Why did this arrive?\n<task-notification>\n<status>completed</status>";
+        assert!(!is_task_notification(quoted));
+        assert!(!is_task_notification(
+            "Here is a note offered by a side agent:\n\n<task-notification>"
+        ));
     }
 
     #[test]
