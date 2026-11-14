@@ -9,7 +9,7 @@ Sync Impact Report
 - Removed sections: none
 - Templates: .specify/templates/plan-template.md, spec-template.md, tasks-template.md checked;
   none restates the capture rule, no change needed
-- Follow-up: none for this version; the brief, specs 001-003 and the README are amended in the
+- Follow-up: none for this version; the brief, specs 002-003 and the README are amended in the
   same PR. Still open from 1.4.0: the specs and README are amended in the feature PR that records
   shell edits
 - Previous: 1.3.0 → 1.4.0 gave Principle VI a named exception for files changed by Bash and
