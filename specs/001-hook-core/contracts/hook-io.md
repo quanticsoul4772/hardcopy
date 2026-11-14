@@ -33,7 +33,7 @@ argument and the event payload as JSON on stdin.
   creates none.
 - Of `tool_response`, only `answers` is read, and only on AskUserQuestion: a JSON object from each
   question's text to the user's answer, recorded in question order as an `answer` entry. A missing
-  `answers` on AskUserQuestion is a malformed payload. No other part of any `tool_response` is read
+  `answers` on AskUserQuestion is a malformed payload. Of AskUserQuestion's `tool_input`, the assistant's own call, each question's `question` text and its options' `label`s are read, only to mark an answer as picked (owner decision 2026-11-14 after the first real session, Parallax decide 80 vs 74 vs 42). No other part of any `tool_response` is read
   (spec FR-004, owner decision 2026-11-13, constitution 1.3.0).
 - Stop with `stop_hook_active` true records nothing and exits.
 

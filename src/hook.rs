@@ -548,6 +548,26 @@ fn update_ledger(
     trail_dir: &Path,
     led: &Ledger,
 ) {
+    // A picked option is the user's decision as it stands (002 FR-003, 003 FR-005).
+    let picked: Vec<NewEntry> = entry
+        .answers
+        .iter()
+        .flatten()
+        .filter(|a| a.picked)
+        .map(|a| {
+            let text = crate::state::picked_choice(&a.answer.text, &a.question.text);
+            NewEntry {
+                kind: detect::Kind::Decision,
+                status: detect::Status::Ratified,
+                at: entry.ts.clone(),
+                by: "user".to_string(),
+                scope: detect::scope(&a.answer.text),
+                why: None,
+                change: false,
+                text,
+            }
+        })
+        .collect();
     let mut found: Vec<NewEntry> = Vec::new();
     let mut add = |text: &str, by: &str| {
         let detected = if by == "assistant" {
@@ -567,8 +587,9 @@ fn update_ledger(
         };
         add(&t.text, by);
     }
-    // Only the user's answer is captured from; the question is the model's text.
-    for a in entry.answers.iter().flatten() {
+    // Only the user's answer is captured from; the question is the model's text. Typed text is
+    // handled like a prompt.
+    for a in entry.answers.iter().flatten().filter(|a| !a.picked) {
         add(&a.answer.text, "user");
     }
     if event == Event::Stop {
@@ -589,6 +610,7 @@ fn update_ledger(
             add(&t.text, "assistant");
         }
     }
+    found.extend(picked);
     let name = event.trail_name();
     if !found.is_empty()
         && let Err(e) = led.record(&found)
@@ -810,13 +832,39 @@ fn answers(p: &Payload, redactions: &mut usize) -> Result<Vec<crate::trail::Answ
         .as_ref()
         .and_then(|r| r.answers.as_ref())
         .ok_or(Fault::Missing("tool_response.answers"))?;
+    let offered = p.tool_input.as_ref().and_then(|i| i.questions.as_ref());
     Ok(pairs
         .iter()
-        .map(|(q, a)| crate::trail::Answer {
-            question: store(q, redactions),
-            answer: store(a, redactions),
+        .map(|(q, a)| {
+            let labels: Vec<&str> = offered
+                .into_iter()
+                .flatten()
+                .filter(|o| o.question.as_deref() == Some(q.as_str()))
+                .flat_map(|o| o.options.iter().flatten())
+                .filter_map(|o| o.label.as_deref())
+                .collect();
+            crate::trail::Answer {
+                question: store(q, redactions),
+                answer: store(a, redactions),
+                picked: is_pick(a, &labels),
+            }
         })
         .collect())
+}
+
+/// Whether `answer` is one offered label, or several joined by commas (a multi-select answer).
+fn is_pick(answer: &str, labels: &[&str]) -> bool {
+    let rest = answer.trim();
+    !rest.is_empty()
+        && labels.iter().any(|l| {
+            !l.is_empty()
+                && rest.strip_prefix(l).is_some_and(|after| {
+                    after.is_empty()
+                        || after
+                            .strip_prefix(',')
+                            .is_some_and(|more| is_pick(more, labels))
+                })
+        })
 }
 
 /// The Edit or Write record: the path redacted as [`redacted_path`] does, its unredacted
