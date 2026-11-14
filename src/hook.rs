@@ -548,6 +548,26 @@ fn update_ledger(
     trail_dir: &Path,
     led: &Ledger,
 ) {
+    // A picked option is the user's decision as it stands (002 FR-003, 003 FR-005).
+    let picked: Vec<NewEntry> = entry
+        .answers
+        .iter()
+        .flatten()
+        .filter(|a| a.picked)
+        .map(|a| {
+            let text = crate::state::picked_choice(&a.answer.text, &a.question.text);
+            NewEntry {
+                kind: detect::Kind::Decision,
+                status: detect::Status::Ratified,
+                at: entry.ts.clone(),
+                by: "user".to_string(),
+                scope: detect::scope(&a.answer.text),
+                why: None,
+                change: false,
+                text,
+            }
+        })
+        .collect();
     let mut found: Vec<NewEntry> = Vec::new();
     let mut add = |text: &str, by: &str| {
         // Quoted text never counts in the assistant's or a side agent's text (002 FR-003).
@@ -568,8 +588,9 @@ fn update_ledger(
         };
         add(&t.text, by);
     }
-    // Only the user's answer is captured from; the question is the model's text.
-    for a in entry.answers.iter().flatten() {
+    // Only the user's answer is captured from; the question is the model's text. Typed text is
+    // handled like a prompt.
+    for a in entry.answers.iter().flatten().filter(|a| !a.picked) {
         add(&a.answer.text, "user");
     }
     if event == Event::Stop {
@@ -590,6 +611,7 @@ fn update_ledger(
             add(&t.text, "assistant");
         }
     }
+    found.extend(picked);
     let name = event.trail_name();
     if !found.is_empty()
         && let Err(e) = led.record(&found)
@@ -811,13 +833,56 @@ fn answers(p: &Payload, redactions: &mut usize) -> Result<Vec<crate::trail::Answ
         .as_ref()
         .and_then(|r| r.answers.as_ref())
         .ok_or(Fault::Missing("tool_response.answers"))?;
+    let offered = p.tool_input.as_ref().and_then(|i| i.questions.as_ref());
     Ok(pairs
         .iter()
-        .map(|(q, a)| crate::trail::Answer {
-            question: store(q, redactions),
-            answer: store(a, redactions),
+        .map(|(q, a)| {
+            let labels: Vec<&str> = offered
+                .into_iter()
+                .flatten()
+                .filter(|o| o.question.as_deref() == Some(q.as_str()))
+                .flat_map(|o| o.options.iter().flatten())
+                .filter_map(|o| o.label.as_deref())
+                .collect();
+            crate::trail::Answer {
+                question: store(q, redactions),
+                answer: store(a, redactions),
+                picked: is_pick(a, &labels),
+            }
         })
         .collect())
+}
+
+/// Whether `answer` is one offered label, or several joined by commas (a multi-select answer).
+/// One pass over the positions a label can start at, each tried once, so a long answer cannot
+/// exhaust the stack or the hook's time.
+fn is_pick(answer: &str, labels: &[&str]) -> bool {
+    let text = answer.trim();
+    if text.is_empty() {
+        return false;
+    }
+    // reachable[i]: a run of labels and commas ends just before byte i.
+    let mut reachable = vec![false; text.len() + 1];
+    reachable[0] = true;
+    for start in 0..text.len() {
+        if !reachable[start] || !text.is_char_boundary(start) {
+            continue;
+        }
+        for label in labels.iter().filter(|l| !l.is_empty()) {
+            if !text[start..].starts_with(label) {
+                continue;
+            }
+            let end = start + label.len();
+            if end == text.len() {
+                return true;
+            }
+            if let Some(more) = text[end..].strip_prefix(',') {
+                // A space after the comma belongs to neither label.
+                reachable[text.len() - more.trim_start().len()] = true;
+            }
+        }
+    }
+    false
 }
 
 /// The Edit or Write record: the path redacted as [`redacted_path`] does, its unredacted
@@ -965,6 +1030,26 @@ fn truncate(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn is_pick_handles_many_parts_and_nested_labels_quickly() {
+        // From the review of bd74f3a: 10,000 parts overflowed the stack, and nested labels
+        // with a failing tail took about 17 seconds.
+        let many = vec!["a"; 10_000].join(",");
+        assert!(is_pick(&many, &["a"]));
+        let tail = format!("{},b", vec!["a"; 34].join(","));
+        let started = std::time::Instant::now();
+        assert!(!is_pick(&tail, &["a", "a,a", "a,a,a"]));
+        assert!(started.elapsed().as_secs() < 1, "{:?}", started.elapsed());
+        // The cases that already worked.
+        assert!(is_pick("Yes, but", &["Yes", "Yes, but"]));
+        assert!(is_pick(
+            "(1) Shell edits, (2) Task notes",
+            &["(1) Shell edits", "(2) Task notes"]
+        ));
+        assert!(!is_pick("Yes please", &["Yes"]));
+        assert!(!is_pick("", &[""]));
+    }
 
     #[test]
     fn in_the_guard_only_a_failed_warning_entry_counts_as_lost() {

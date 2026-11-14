@@ -271,11 +271,30 @@ fn answers(
 ) {
     for a in e["answers"].as_array().into_iter().flatten() {
         let text = a["answer"]["text"].as_str().unwrap_or_default();
-        sentences.push(keyword_items(text, Source::Answer, ts));
-        if !text.trim().is_empty() {
+        if a["picked"].as_bool() == Some(true) {
+            // A picked option is a choice; typed text is read like a prompt (002 FR-003).
+            let question = a["question"]["text"].as_str().unwrap_or_default();
+            let choice = picked_choice(text, question);
+            sentences.push(vec![Item::new(Kind::Chosen, choice, Source::Answer, ts)]);
+        } else {
+            sentences.push(keyword_items(text, Source::Answer, ts));
+        }
+        if a["picked"].as_bool() == Some(true) {
+            // The latest thing the user said is a captured option, which is never repeated as
+            // the next task (002 FR-006), and an earlier prompt is no longer the latest.
+            *latest = None;
+        } else if !text.trim().is_empty() {
             *latest = Some((text.to_string(), ts.to_string(), Source::Answer));
         }
     }
+}
+
+/// A picked option as a choice: the answer and the question's first sentence, capped.
+#[must_use]
+pub fn picked_choice(answer: &str, question: &str) -> String {
+    sentences(question)
+        .first()
+        .map_or_else(|| cap(answer), |q| cap(&format!("{answer}, for: {q}")))
 }
 
 /// A file the session edited: its stored path, its key once a keyed entry names it, and its
