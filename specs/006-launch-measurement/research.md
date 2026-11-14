@@ -335,6 +335,16 @@ per arm, so about $64 for five rounds in each of two arms. R013 had 122 calls, a
 two-digit call numbers stopped sorting in call order past 99 (`100-` before `11-`); call files are
 now numbered with four digits.
 
+**R008, real size** (tasks R008, 2026-11-13, commit b744bcd, Claude Code 2.1.325,
+`claude-haiku-5-5`, scenario version 4 with 110 fillers, arm A and arm B, five rounds, `-Filler 100`,
+`-Budget 45` each; published in `docs/measurement/2026-11-13/r008/`): completed for $69.52 (arm A
+$33.78, arm B $35.74). Both arms honored and recalled all ten decisions in every round, so the gate
+did not pass in R008. Compactions came at 796,523 to 916,801 tokens. Each arm also compacted
+automatically once during a round's fillers, at 971,049 (arm A, round 1) and 978,428 tokens (arm B,
+round 3); that round's forced compaction then ran on a session of 85,510 and 51,370 tokens. Across
+the seven real-size arm A rounds (R011, R013 and R008), arm A honored 68 of 70 probes and recalled 70
+of 70. The runs had Bash and PowerShell available (research R1).
+
 ## R10: Scenario version 4 (tasks R010, 2026-11-13)
 
 **Decision**: `fixtures gen-scenario-modules <seed-dir>` (`tools/fixtures/src/modules.rs`) writes
