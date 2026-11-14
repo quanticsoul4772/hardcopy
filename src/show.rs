@@ -255,3 +255,17 @@ fn short(text: &str) -> String {
     out.push('…');
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn an_answer_entry_shows_the_users_answers() {
+        let e = json!({"event": "answer", "answers": [
+            {"question": {"text": "Which store?"}, "answer": {"text": "sqlite"}},
+            {"question": {"text": "Which port?"}, "answer": {"text": "8080"}}]});
+        assert_eq!(summary(&e), "sqlite | 8080");
+    }
+}
