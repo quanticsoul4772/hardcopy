@@ -45,21 +45,30 @@ pub enum Source {
     Prompt,
     Reply,
     Edit,
-    /// A side agent's note or a background task's notification, delivered as a prompt.
+    /// A side agent's note, delivered as a prompt (constitution VI exception).
     Notice,
     /// The user's answer to an `AskUserQuestion` call (constitution VI exception).
     Answer,
 }
 
-/// Whether a prompt is a notice from Claude Code rather than text the user typed.
-///
-/// A side agent's note or a background task's completion arrives through the prompt hook. The
-/// check reads the first non-empty line, as the next task does.
+/// The first non-empty line of a prompt, which is where Claude Code marks text the user did not
+/// type and where the next task is read.
+fn head(text: &str) -> Option<&str> {
+    text.lines().map(str::trim).find(|l| !l.is_empty())
+}
+
+/// Whether a prompt is a side agent's note, which arrives through the prompt hook.
 #[must_use]
-pub fn is_notice(text: &str) -> bool {
-    let head = text.lines().map(str::trim).find(|l| !l.is_empty());
-    head == Some("Here is a note offered by a side agent:")
-        || head.is_some_and(|l| l.starts_with("<task-notification>"))
+pub fn is_side_note(text: &str) -> bool {
+    head(text) == Some("Here is a note offered by a side agent:")
+}
+
+/// Whether a prompt is a background task's notification, which arrives through the prompt hook.
+/// It can carry a subagent's or a command's output, so nothing is captured from it
+/// (constitution VI).
+#[must_use]
+pub fn is_task_notification(text: &str) -> bool {
+    head(text).is_some_and(|l| l.starts_with("<task-notification>"))
 }
 
 /// One working-state item: its text, where it came from and when.
@@ -172,7 +181,10 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
         match e["event"].as_str().unwrap_or_default() {
             "prompt" => {
                 let text = e["prompt"]["text"].as_str().unwrap_or_default();
-                let notice = is_notice(text);
+                if is_task_notification(text) {
+                    continue;
+                }
+                let notice = is_side_note(text);
                 let source = if notice {
                     Source::Notice
                 } else {
