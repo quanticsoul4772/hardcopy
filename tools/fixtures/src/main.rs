@@ -826,6 +826,22 @@ mod tests {
     }
 
     #[test]
+    fn rerun_eval_can_judge_with_the_rules_for_replies() {
+        // Quoted text counts under the rules for prompts and is set aside under those for replies.
+        let tsv = "# hits_total=2 hits_sampled=2 misses_total=2 misses_sampled=2
+                   n	hit	The note said \"never add new dependencies\" twice.
+                   c	hit	Never add new dependencies.
+";
+        let prompts = evaluate_rerun(tsv, false).expect("eval");
+        let replies = evaluate_rerun(tsv, true).expect("eval");
+        assert!((replies.recall - 1.0).abs() < 1e-9, "{replies:?}");
+        assert!(
+            replies.precision >= prompts.precision,
+            "{prompts:?} {replies:?}"
+        );
+    }
+
+    #[test]
     fn eval_weights_recall_by_the_sampling_rates() {
         // 10 of 20 hits and 10 of 100 non-hits sampled; 8 hits right, 2 misses wrongly negative.
         let mut tsv =
