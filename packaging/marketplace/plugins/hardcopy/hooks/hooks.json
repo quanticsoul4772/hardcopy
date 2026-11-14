@@ -46,7 +46,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "Edit|Write",
+        "matcher": "Edit|Write|AskUserQuestion",
         "hooks": [
           {
             "type": "command",

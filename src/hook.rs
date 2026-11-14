@@ -567,6 +567,10 @@ fn update_ledger(
         };
         add(&t.text, by);
     }
+    // Only the user's answer is captured from; the question is the model's text.
+    for a in entry.answers.iter().flatten() {
+        add(&a.answer.text, "user");
+    }
     if event == Event::Stop {
         // Text between tool calls this turn, redacted like everything else that is stored.
         if let Some(path) = &p.transcript_path {
@@ -768,6 +772,10 @@ fn build(event: Event, p: &Payload, session: &str) -> Result<Option<Entry>, Faul
                 &mut redactions,
             ));
         }
+        Event::Tool if p.tool_name.as_deref() == Some("AskUserQuestion") => {
+            entry.event = "answer";
+            entry.answers = Some(answers(p, &mut redactions)?);
+        }
         Event::Tool => {
             let Some(edit) = edit(p, &mut redactions)? else {
                 return Ok(None);
@@ -792,6 +800,23 @@ fn build(event: Event, p: &Payload, session: &str) -> Result<Option<Entry>, Faul
     }
     entry.redactions = redactions;
     Ok(Some(entry))
+}
+
+/// The user's answers to an `AskUserQuestion` call, each stored and redacted with its question.
+/// A missing answers map is a malformed payload, never an empty answer (constitution II).
+fn answers(p: &Payload, redactions: &mut usize) -> Result<Vec<crate::trail::Answer>, Fault> {
+    let pairs = p
+        .tool_response
+        .as_ref()
+        .and_then(|r| r.answers.as_ref())
+        .ok_or(Fault::Missing("tool_response.answers"))?;
+    Ok(pairs
+        .iter()
+        .map(|(q, a)| crate::trail::Answer {
+            question: store(q, redactions),
+            answer: store(a, redactions),
+        })
+        .collect())
 }
 
 /// The Edit or Write record: the path redacted as [`redacted_path`] does, its unredacted

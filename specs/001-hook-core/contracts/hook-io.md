@@ -31,7 +31,10 @@ argument and the event payload as JSON on stdin.
   fault and nothing is written.
 - Recording subcommands with a valid session id create their in-progress marker first; `guard`
   creates none.
-- `tool_response` is never read (spec FR-004).
+- Of `tool_response`, only `answers` is read, and only on AskUserQuestion: a JSON object from each
+  question's text to the user's answer, recorded in question order as an `answer` entry. A missing
+  `answers` on AskUserQuestion is a malformed payload. No other part of any `tool_response` is read
+  (spec FR-004, owner decision 2026-11-13, constitution 1.3.0).
 - Stop with `stop_hook_active` true records nothing and exits.
 
 ## Output

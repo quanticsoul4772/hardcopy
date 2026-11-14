@@ -209,6 +209,15 @@ fn summary(e: &Value) -> String {
         "session_start" => s(&e["source"]),
         "prompt" => short(&s(&e["prompt"]["text"])),
         "stop" => short(&s(&e["message"]["text"])),
+        "answer" => short(
+            &e["answers"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|a| s(&a["answer"]["text"]))
+                .collect::<Vec<_>>()
+                .join(" | "),
+        ),
         "tool" => {
             let count = |k: &str| e["edit"][k].as_array().map_or(0, Vec::len);
             format!(
@@ -254,4 +263,18 @@ fn short(text: &str) -> String {
     let mut out: String = flat.chars().take(SUMMARY - 1).collect();
     out.push('…');
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn an_answer_entry_shows_the_users_answers() {
+        let e = json!({"event": "answer", "answers": [
+            {"question": {"text": "Which store?"}, "answer": {"text": "sqlite"}},
+            {"question": {"text": "Which port?"}, "answer": {"text": "8080"}}]});
+        assert_eq!(summary(&e), "sqlite | 8080");
+    }
 }

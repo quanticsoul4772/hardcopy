@@ -471,7 +471,7 @@ run uninstall and compare the settings file to its pre-install state.
 ### Functional Requirements
 
 - **FR-001**: The install command MUST add Hardcopy's own marked hooks block for the seven events
-  (SessionStart, UserPromptSubmit, PreToolUse on Edit and Write, PostToolUse on Edit and Write,
+  (SessionStart, UserPromptSubmit, PreToolUse on Edit and Write, PostToolUse on Edit, Write and AskUserQuestion,
   Stop, PreCompact, PostCompact) to the user's Claude Code settings, preserving all other content,
   and MUST be safe to run more than once. A missing or empty settings file MUST be treated as
   empty settings. If the settings file exists but is not valid JSON, install MUST change nothing
@@ -512,7 +512,7 @@ run uninstall and compare the settings file to its pre-install state.
   the payload faults above do not apply to it until feature 004. (On main, feature 004 replaces
   this: `guard` reads its payload and may give the reversion warning; see
   `specs/004-reversion-warning/`.)
-- **FR-004**: Hardcopy MUST NOT record tool output (results of reads, commands or web fetches).
+- **FR-004**: Hardcopy MUST NOT record tool output (results of reads, commands or web fetches). One exception: the `answers` in AskUserQuestion's `tool_response`, the user's replies, are recorded as an `answer` entry, each with its question; nothing else in any `tool_response` is read (owner decision 2026-11-13, constitution 1.3.0).
 - **FR-005**: Before anything is written to the trail or the error log, Hardcopy MUST redact
   known secret patterns and high-entropy strings; the README MUST state that redaction is
   best-effort. The known pattern set is the list recorded in `plan.md` ("Redaction"), which covers

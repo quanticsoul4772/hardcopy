@@ -1,6 +1,10 @@
-//! Hook payloads (contracts/hook-io.md). `tool_response` is deliberately not a field, so it is
-//! never read (spec FR-004).
+//! Hook payloads (contracts/hook-io.md).
+//!
+//! Of `tool_response`, only `answers` is a field: the user's replies to an `AskUserQuestion` call
+//! (constitution VI exception, 1.3.0). Every other part of any tool's output is never read (spec
+//! FR-004).
 
+use serde::de::{MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use std::io::Read;
 
@@ -21,6 +25,37 @@ pub struct Payload {
     pub compact_summary: Option<String>,
     /// The session transcript, read at Stop for the assistant's mid-turn text (feature 003).
     pub transcript_path: Option<String>,
+    pub tool_response: Option<ToolResponse>,
+}
+
+/// The one part of a tool's output Hardcopy reads.
+#[derive(Debug, Default, Deserialize)]
+pub struct ToolResponse {
+    /// Each question with the user's answer, in the order the questions were asked.
+    #[serde(default, deserialize_with = "pairs")]
+    pub answers: Option<Vec<(String, String)>>,
+}
+
+/// A JSON object of strings as its pairs in document order; a non-string answer is an error.
+fn pairs<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<(String, String)>>, D::Error> {
+    struct Pairs;
+    impl<'de> Visitor<'de> for Pairs {
+        type Value = Option<Vec<(String, String)>>;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("an object of question and answer strings")
+        }
+        fn visit_unit<E>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_map<M: MapAccess<'de>>(self, mut m: M) -> Result<Self::Value, M::Error> {
+            let mut out = Vec::new();
+            while let Some(pair) = m.next_entry::<String, String>()? {
+                out.push(pair);
+            }
+            Ok(Some(out))
+        }
+    }
+    d.deserialize_any(Pairs)
 }
 
 /// Edit and Write tool input.
@@ -68,6 +103,21 @@ pub fn read_stdin() -> std::io::Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn of_tool_response_only_the_answers_are_read_in_order() {
+        let p = parse(
+            br#"{"tool_response": {"questions": [{"question": "B?"}], "answers": {"B?": "two", "A?": "one"}, "filePath": "x"}}"#,
+        )
+        .expect("parse");
+        let answers = p.tool_response.and_then(|r| r.answers).expect("answers");
+        assert_eq!(
+            answers,
+            [("B?".into(), "two".into()), ("A?".into(), "one".into())]
+        );
+        let none = parse(br#"{"tool_response": {"content": "file text"}}"#).expect("parse");
+        assert!(none.tool_response.and_then(|r| r.answers).is_none());
+    }
 
     #[test]
     fn replaces_invalid_utf8_instead_of_failing() {

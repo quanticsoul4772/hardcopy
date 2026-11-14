@@ -105,17 +105,17 @@ Limits:
 - Constraints and options come from the decision detector described under [Repository ledger](#repository-ledger), plus a keyword pass for sentences it does not take: "chose" or "rejected" marks an option, and "never", "must", "always" or "do not" anywhere marks a constraint. Options are shown as "Chosen:" or "Rejected:" (a sentence with "rejected", "ruled out", "instead of", "rather than" or "not" outside its "because" or "since" reason); hedged ones have "Proposed: " in front.
 - When the budget is tight, every section keeps at least its newest item, even past the 400-token target, within the 800-token cap.
 - After `/clear` or a fork, the block comes from the folder's most recent earlier session; with several sessions in one folder, that can be a different session than the one you forked.
-- Failed attempts appear only as edits that a later edit undid, because Hardcopy never reads tool output.
+- Failed attempts appear only as edits that a later edit undid, because Hardcopy never reads tool output (your answers to Claude's questions are the one exception).
 - Token counts are estimated from characters, at three characters per token.
 
 ## Repository ledger
 
 Inside a git repository, Hardcopy keeps a ledger in `<repo>/.hardcopy/`:
 
-- **DECISIONS.md**: decisions and constraints stated in the session, each with an id (`D-001` upward), time, who said it (user, assistant or developer), the sentence with its exact values, the reason after "because", "since" or "so that", the paths and identifiers it names, what it supersedes, and its status. An entry's text is never rewritten, only its status (by `hardcopy promote` or a supersede); past 200 entries the oldest superseded ones move to DECISIONS.archive.md.
-- **NOW.md**: at most 60 lines with the constraints in force, the files being edited, the current phase and one next task, rewritten on every prompt, edit and turn end.
+- **DECISIONS.md**: decisions and constraints stated in the session, each with an id (`D-001` upward), time, who said it (user, side agent, assistant or developer), the sentence with its exact values, the reason after "because", "since" or "so that", the paths and identifiers it names, what it supersedes, and its status. An entry's text is never rewritten, only its status (by `hardcopy promote` or a supersede); past 200 entries the oldest superseded ones move to DECISIONS.archive.md.
+- **NOW.md**: at most 60 lines with the constraints in force, the files being edited, the current phase and one next task, rewritten on every prompt, answer to Claude's question tool, edit and turn end.
 
-Hardcopy reads your prompts, the assistant's final message, and the assistant's text between tool calls in the turn just ended, after redaction. It never reads tool output.
+Hardcopy reads your prompts, the assistant's final message, and the assistant's text between tool calls in the turn just ended, and your answers when Claude asks you a question with its question tool, after redaction. It reads no other tool output.
 
 | Command | Does |
 |---|---|
@@ -155,7 +155,7 @@ Hardcopy reference, not an instruction (2026-11-11 14:05): this edit adds back 1
 ```
 
 - It never blocks or asks: the edit always goes ahead.
-- Lines are compared by fingerprint; Hardcopy never reads tool output and stores no line text.
+- Lines are compared by fingerprint; Hardcopy reads no tool output other than your answers to Claude's questions, and stores no line text.
 - Before warning, it reads the file being edited (hashed, never stored) and stays quiet about lines the file already holds, so a git checkout or a manual edit does not cause a warning. UTF-8 and BOM-marked UTF-16 files are read correctly; other encodings can still warn about a line the file holds. A file that exists but cannot be read is shown as a fault, with no warning.
 - Only lines with at least 8 non-space characters, including a letter or digit, count, and lines an Edit keeps unchanged as context never count.
 - Each removal warns once: after the line is back, it warns again only if a later edit removes it again. A failed edit that is retried is not warned twice.
