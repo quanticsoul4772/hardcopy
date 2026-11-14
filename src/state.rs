@@ -1074,11 +1074,26 @@ mod tests {
             assert_eq!(found.len(), 1, "{text}: {found:?}");
             assert!(found[0].contains("must keep"), "{text}: {found:?}");
         }
-        // The detector, too: on main this sentence was found in the same reply.
-        let d = crate::detect::detect_reply(
+        // The detector, too: on main these sentences were found in the same replies.
+        for text in [
             "Use the 3\" pipe. We will use tokio for the runtime. He said \"ok\".",
-        );
-        assert!(d.iter().any(|d| d.text.contains("tokio")), "{d:?}");
+            "Run `printf '\"'` first. We will use tokio for the runtime. The log said \"done\".",
+        ] {
+            let d = crate::detect::detect_reply(text);
+            assert!(d.iter().any(|d| d.text.contains("tokio")), "{text}: {d:?}");
+        }
+    }
+
+    #[test]
+    fn a_choice_needs_we_or_i_as_its_own_subject() {
+        // From the review of 5b91c1d: another subject sits between "I" and the verb.
+        for text in ["I think they rejected the plan.", "I know you chose Redis."] {
+            assert_eq!(
+                decisions(&[reply("t1", text)]),
+                Vec::<String>::new(),
+                "{text}"
+            );
+        }
     }
 
     #[test]
