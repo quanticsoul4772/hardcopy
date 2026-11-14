@@ -184,6 +184,11 @@ fn a_picked_option_shows_as_a_choice_after_compaction() {
         block.contains("- Chosen: Use sqlite, for: Which store? (from your answer at"),
         "{block}"
     );
+    // Not repeated as the next task: it is the same as the captured option (002 FR-006).
+    assert!(
+        !block.contains("- Use sqlite (from your answer at"),
+        "{block}"
+    );
 }
 
 #[test]

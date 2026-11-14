@@ -1015,6 +1015,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn is_pick_handles_many_parts_and_nested_labels_quickly() {
+        // From the review of bd74f3a: 10,000 parts overflowed the stack, and nested labels
+        // with a failing tail took about 17 seconds.
+        let many = vec!["a"; 10_000].join(",");
+        assert!(is_pick(&many, &["a"]));
+        let tail = format!("{},b", vec!["a"; 34].join(","));
+        let started = std::time::Instant::now();
+        assert!(!is_pick(&tail, &["a", "a,a", "a,a,a"]));
+        assert!(started.elapsed().as_secs() < 1, "{:?}", started.elapsed());
+        // The cases that already worked.
+        assert!(is_pick("Yes, but", &["Yes", "Yes, but"]));
+        assert!(is_pick(
+            "(1) Shell edits, (2) Task notes",
+            &["(1) Shell edits", "(2) Task notes"]
+        ));
+        assert!(!is_pick("Yes please", &["Yes"]));
+        assert!(!is_pick("", &[""]));
+    }
+
+    #[test]
     fn in_the_guard_only_a_failed_warning_entry_counts_as_lost() {
         let io = || io::Error::other("x");
         assert!(counts_lost(Event::Guard, &Fault::Write(io())));
