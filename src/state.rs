@@ -1279,6 +1279,35 @@ mod tests {
     }
 
     #[test]
+    fn a_constraint_from_a_reply_or_a_note_is_left_out_of_the_snapshot() {
+        // Found by the detector or only by the word match: either way it is proposed in the
+        // ledger and not shown after compaction (003 FR-003).
+        for text in [
+            "You must keep the timeout at 5 seconds.",
+            "Never add new dependencies.",
+            "- [ ] Never push to main.",
+            "(Never push to main.)",
+            "Never edit the file D-014 names.",
+        ] {
+            let as_note = format!("Here is a note offered by a side agent:\n\n{text}");
+            for entry in [reply("t1", text), prompt("t1", &as_note)] {
+                let items = from_entries(&[entry]);
+                assert!(of(&items, Kind::Constraint).is_empty(), "{text}: {items:?}");
+            }
+        }
+        // A reply's choice is still shown, and the user's own constraint beside a reply's echo.
+        assert_eq!(
+            decisions(&[reply("t1", "We chose `sqlx` for the queue.")]).len(),
+            1
+        );
+        let rule = "Never deploy on Fridays.";
+        let items = from_entries(&[prompt("t1", rule), reply("t2", rule)]);
+        let c = of(&items, Kind::Constraint);
+        assert_eq!(c.len(), 1, "{items:?}");
+        assert_eq!((c[0].text.as_str(), c[0].source), (rule, Source::Prompt));
+    }
+
+    #[test]
     fn a_side_agent_note_is_not_the_next_task() {
         // Claude Code delivers a side agent's note as a prompt under this first line.
         let items = from_entries(&[

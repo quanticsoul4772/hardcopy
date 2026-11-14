@@ -231,6 +231,27 @@ fn a_side_agent_note_whose_trigger_words_are_quoted_records_nothing() {
 }
 
 #[test]
+fn the_users_own_statement_puts_a_proposed_entry_in_force() {
+    let (home, repo) = setup();
+    run(
+        &home,
+        "stop",
+        &json!({"session_id": "s1", "cwd": cwd(&repo), "hook_event_name": "Stop",
+            "stop_hook_active": false,
+            "last_assistant_message": "Never add new dependencies."}),
+    );
+    assert_eq!(
+        decisions(&repo)[0].status,
+        hardcopy::ledger::Status::Proposed
+    );
+    prompt(&home, &repo, "s1", "Never add new dependencies.");
+    let all = decisions(&repo);
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert_eq!(all[0].status, hardcopy::ledger::Status::Ratified);
+    assert!(now(&repo).contains("Never add new dependencies."));
+}
+
+#[test]
 fn a_constraint_from_a_side_agent_note_is_proposed_not_in_force() {
     let (home, repo) = setup();
     prompt(
