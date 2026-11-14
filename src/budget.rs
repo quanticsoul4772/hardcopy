@@ -206,6 +206,7 @@ fn line(item: &Item, tz: &TimeZone) -> String {
         Source::Reply => "Claude's reply",
         Source::Edit => "an edit",
         Source::Notice => "a side agent's note",
+        Source::Answer => "your answer",
     };
     let label = match item.kind {
         Kind::Chosen => "Chosen: ",

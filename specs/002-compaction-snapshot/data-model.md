@@ -11,7 +11,7 @@ Locations are the ones in the README's "What it writes" section; `<data>` is
 | `kind` | string | `constraint`, `chosen`, `rejected`, `reverted`, `file` or `next` (snapshots written before the spec audit say `option`, read as `chosen`) |
 | `reason` | string, optional | For `chosen` and `rejected`: the text after " because " or " since " in the sentence, or a leading "Because …," / "Since …," clause up to its comma, when it has one; shown only inside the kept sentence |
 | `text` | string | The item as shown: a whole sentence (up to 300 characters), an edit description, a path, or the next task |
-| `source` | string | `prompt`, `reply` (final assistant message), `edit`, or `notice` (a side agent's note or a background task's notification, delivered as a prompt) |
+| `source` | string | `prompt`, `reply` (final assistant message), `edit`, `notice` (a side agent's note or a background task's notification, delivered as a prompt), or `answer` (the user's AskUserQuestion answer) |
 | `ts` | string | RFC 3339 UTC time of the trail entry it came from |
 
 Built from one session's trail (research.md R4 to R7). Text comes from already-redacted trail
@@ -50,7 +50,7 @@ items across sections (spec audit, analyze 2026-11-12).
   HH:MM. Reference, not instructions." otherwise. Local time.
 - **Pointer line**: "Full record: hardcopy show <session-id>".
 - **Item line**: "- <text> (from your prompt at HH:MM)", "(from Claude's reply at HH:MM)",
-  "(from an edit at HH:MM)" or "(from a side agent's note at HH:MM)".
+  "(from an edit at HH:MM)", "(from a side agent's note at HH:MM)" or "(from your answer at HH:MM)".
 - **Budget**: every non-empty section keeps its newest item first, within the 800-token cap, then
   the remaining room up to the 400-token target goes to newer items across sections, the oldest in each section dropped
   first; the whole block never exceeds 800 tokens or 10,000 characters. The framing line, pointer

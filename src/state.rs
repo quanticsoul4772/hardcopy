@@ -47,6 +47,8 @@ pub enum Source {
     Edit,
     /// A side agent's note or a background task's notification, delivered as a prompt.
     Notice,
+    /// The user's answer to an `AskUserQuestion` call (constitution VI exception).
+    Answer,
 }
 
 /// Whether a prompt is a notice from Claude Code rather than text the user typed.
@@ -154,7 +156,8 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
     let mut reverted: Vec<Item> = Vec::new();
     let mut edited: Vec<EditedFile> = Vec::new();
     let trivial = trivial_lines();
-    let mut latest_prompt: Option<(String, String)> = None;
+    // The latest prompt or answer the next task may come from, with its source.
+    let mut latest_prompt: Option<(String, String, Source)> = None;
     let mut latest_reply: Option<(String, String)> = None;
 
     for e in entries {
@@ -174,9 +177,10 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
                 let first = text.split_whitespace().next().unwrap_or_default();
                 let slash_command = first.starts_with('/') && first.matches('/').count() == 1;
                 if !slash_command && !notice {
-                    latest_prompt = Some((text.to_string(), ts.to_string()));
+                    latest_prompt = Some((text.to_string(), ts.to_string(), Source::Prompt));
                 }
             }
+            "answer" => answers(e, ts, &mut sentences, &mut latest_prompt),
             "stop" => {
                 let text = e["message"]["text"].as_str().unwrap_or_default();
                 sentences.push(keyword_items(text, Source::Reply, ts));
@@ -255,6 +259,23 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
         out.push(next);
     }
     out
+}
+
+/// The items of an `answer` entry. Only the user's answers are captured from, never the model's
+/// questions; the last non-empty answer is where a next task may come from.
+fn answers(
+    e: &Value,
+    ts: &str,
+    sentences: &mut Vec<Vec<Item>>,
+    latest: &mut Option<(String, String, Source)>,
+) {
+    for a in e["answers"].as_array().into_iter().flatten() {
+        let text = a["answer"]["text"].as_str().unwrap_or_default();
+        sentences.push(keyword_items(text, Source::Answer, ts));
+        if !text.trim().is_empty() {
+            *latest = Some((text.to_string(), ts.to_string(), Source::Answer));
+        }
+    }
 }
 
 /// A file the session edited: its stored path, its key once a keyed entry names it, and its
@@ -336,7 +357,7 @@ fn open_checkbox(line: &str) -> Option<&str> {
 /// repeat check (analyze decision).
 fn next_task(
     reply: Option<&(String, String)>,
-    prompt: Option<&(String, String)>,
+    prompt: Option<&(String, String, Source)>,
 ) -> Option<(Item, String)> {
     if let Some((text, ts)) = reply {
         let open = text.lines().rev().find_map(open_checkbox);
@@ -345,10 +366,10 @@ fn next_task(
             return Some((item, task.to_string()));
         }
     }
-    let (text, ts) = prompt?;
+    let (text, ts, source) = prompt?;
     let first = text.lines().map(str::trim).find(|l| !l.is_empty())?;
     let sentence = sentences(first).into_iter().next()?;
-    let item = Item::new(Kind::Next, cap_next(&sentence), Source::Prompt, ts);
+    let item = Item::new(Kind::Next, cap_next(&sentence), *source, ts);
     Some((item, sentence))
 }
 

@@ -41,20 +41,21 @@ One JSON object per line, UTF-8, written in a single write call under the lock.
 |---|---|---|---|
 | `v` | integer | always | Entry schema version, starting at 1 |
 | `ts` | string | always | UTC time, RFC 3339 with milliseconds |
-| `event` | string | always | `session_start`, `prompt`, `tool`, `stop`, `pre_compact`, `post_compact`, `gap` (PreToolUse records nothing in 001; on main, feature 004 adds `guard` entries with a `warning` field, and feature 002 adds `dropped` to `post_compact` entries; see those features' data models) |
+| `event` | string | always | `session_start`, `prompt`, `tool`, `answer`, `stop`, `pre_compact`, `post_compact`, `gap` (PreToolUse records nothing in 001; on main, feature 004 adds `guard` entries with a `warning` field, and feature 002 adds `dropped` to `post_compact` entries; see those features' data models) |
 | `session` | string | always | Claude Code `session_id` |
 | `cwd` | string | always | Normalized working directory |
 | `cwd_key` | string | always | First 16 bytes of SHA-256 of the unredacted normalized working directory, hex; `show` and `purge --dir` match on it, so a `cwd` stored redacted still matches |
 | `source` | string | `session_start` | `startup`, `resume`, `clear`, `compact` or `fork` in any case, stored lowercase; any other value is stored as `other` and adds no redaction count |
 | `prompt` | object | `prompt` | `text` (redacted), `truncated` (bool), `bytes` (original size) |
 | `edit` | object | `tool` | `tool` (`Edit` or `Write`), `path` (backslashed, each component redacted, the canonical path redacted when nothing was found, then lowercased; FR-005), `path_key` (hex16 of the unredacted path as given, backslashed and lowercased but never resolved on disk, so two files whose paths redact alike stay apart and a file keeps its key whether or not it exists), `removed` and `added` (arrays of line fingerprints) |
+| `answers` | array | `answer` | One object per AskUserQuestion question, in question order: `question` (the model's question text) and `answer` (the user's reply), each `text` (redacted), `truncated` (bool) and `bytes` (owner decision 2026-11-13, constitution 1.3.0) |
 | `message` | object | `stop` | `text` (redacted final assistant message), `truncated` (bool), `bytes` |
 | `trigger` | string | `pre_compact`, `post_compact` | `manual` or `auto` in any case, stored lowercase; any other value is stored as `other` and adds no redaction count |
 | `summary` | object | `post_compact` | `text` (redacted compaction summary), `truncated`, `bytes` |
 | `gap` | object | `gap` | `since` and `until` (RFC 3339 times bounding the missed span), `faults` (count from the error log), `cut_off` (count of stale in-progress markers) |
 | `redactions` | integer | always | Count of redactions applied to this entry |
 
-No entry ever holds tool output (spec FR-004).
+No entry ever holds tool output (spec FR-004), apart from the user's AskUserQuestion answers in an `answer` entry.
 
 **Truncation**: applies to prompt, final message and compaction summary text. When the redacted
 text is over 16 KiB, the stored text is the beginning and the end

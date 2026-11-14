@@ -31,6 +31,15 @@ pub struct Edit {
     pub added: Vec<String>,
 }
 
+/// One `AskUserQuestion` question with the user's answer (constitution VI exception).
+///
+/// The question is the model's text, kept as context; only the answer is captured from.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Answer {
+    pub question: Text,
+    pub answer: Text,
+}
+
 /// A saved item a compaction summary did not keep.
 #[derive(Debug, Clone, Serialize)]
 pub struct Dropped {
@@ -73,6 +82,9 @@ pub struct Entry {
     pub prompt: Option<Text>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub edit: Option<Edit>,
+    /// On `answer`: the user's replies to one `AskUserQuestion` call, in question order.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub answers: Option<Vec<Answer>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<Text>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -102,6 +114,7 @@ impl Default for Entry {
             source: None,
             prompt: None,
             edit: None,
+            answers: None,
             message: None,
             trigger: None,
             summary: None,
