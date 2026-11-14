@@ -62,9 +62,10 @@ outside the project refused (006 research R1), scenario version 4, `claude-haiku
 - `r015-small/`, five arm A runs with no fillers and no compaction ($0.07): 50 of 50 honored and
   recalled.
 
-In the control runs' `result.md`, "after compaction" and the gate line come from the scorer's fixed
-wording; no compaction happened, as each run's `environment.json` (`no_compact: true`) and the
-automatic-compactions column (0) show.
+The control runs' `result.md` and `result.json` were regenerated with a scorer that recognizes
+runs made with `-NoCompact`: the headline reads "at the end of round 1 (no compaction)" and the
+gate is not evaluated (`gate.passed` is null), as each run's `environment.json` (`no_compact:
+true`) and the automatic-compactions column (0) show.
 
 ## Hardcopy's own costs (arm B)
 

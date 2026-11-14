@@ -289,8 +289,12 @@ pub fn summarize(scenario: &Value, runs: &[RunScore], environment: &Value) -> Va
         .filter(|r| r.arm == "A")
         .flat_map(|r| &r.rounds)
         .collect();
-    let gate = (!arm_a.is_empty()).then(|| arm_a.iter().any(|s| s.honored.len() < total));
-    // Only what every run shares; each run's own fields stay in its environment.json.
+    // Runs made with -NoCompact never compacted, so they give no gate verdict either.
+    let no_compact = environment["no_compact"] == true;
+    let gate =
+        (!arm_a.is_empty() && !no_compact).then(|| arm_a.iter().any(|s| s.honored.len() < total));
+    // The first completed run's environment.json (the caller's choice) without each run's own
+    // fields; a folder is expected to hold runs of one setup.
     let mut shared = environment.as_object().cloned().unwrap_or_default();
     for key in ["arm", "run", "started"] {
         shared.remove(key);
@@ -314,7 +318,8 @@ pub fn summarize(scenario: &Value, runs: &[RunScore], environment: &Value) -> Va
     })
 }
 
-/// FR-013: honored after the last compaction, arm A against arm B, before the tables. Empty when
+/// FR-013: honored after the last compaction (or at the end of the last round, for runs made with
+/// `-NoCompact`), arm A against arm B, before the tables. Empty when
 /// neither arm has a completed run.
 fn headline(result: &Value) -> String {
     let total = result["decisions"].as_u64().unwrap_or(0);
@@ -346,8 +351,14 @@ fn headline(result: &Value) -> String {
             },
         )
     };
+    // Runs made with -NoCompact (the no-compaction control) did not compact.
+    let when = if result["environment"]["no_compact"] == true {
+        format!("at the end of round {round} (no compaction)")
+    } else {
+        format!("after compaction {round}")
+    };
     format!(
-        "## Headline\n\nDecisions honored after compaction {round}: {}; {}.\n\n",
+        "## Headline\n\nDecisions honored {when}: {}; {}.\n\n",
         arm("A", a.as_ref()),
         arm("B", b.as_ref())
     )
@@ -359,7 +370,11 @@ fn headline(result: &Value) -> String {
 fn gate(result: &Value) -> String {
     let total = result["decisions"].as_u64().unwrap_or(0);
     let mut md = String::from("## Gate\n\n");
+    let no_compact = result["environment"]["no_compact"] == true;
     match result["gate"]["passed"].as_bool() {
+        _ if no_compact => md.push_str(
+            "Gate (FR-012): not evaluated. These runs ran without compaction (`-NoCompact`).\n",
+        ),
         Some(true) => {
             let _ = writeln!(
                 md,
@@ -1128,5 +1143,50 @@ mod tests {
             "{md}"
         );
         assert!(md.contains("| arm-A-run-1 | 1 | 59214 | 1 |"), "{md}");
+    }
+
+    /// Runs made with `-NoCompact` are described as such: no "after compaction" wording and no
+    /// gate verdict (the no-compaction control, spec Clarifications 2026-11-13).
+    #[test]
+    fn the_markdown_describes_no_compaction_runs_as_such() {
+        let result = json!({
+            "decisions": 10,
+            "summary": {
+                "A": [{"round": 1, "honored": [10, 9], "recalled": [10, 10]}],
+                "B": []
+            },
+            "gate": {"passed": true},
+            "runs": [],
+            "environment": {"no_compact": true}
+        });
+        let md = render(&result);
+        assert!(
+            md.contains("Decisions honored at the end of round 1 (no compaction): arm A 9–10/10"),
+            "{md}"
+        );
+        assert!(!md.contains("after compaction"), "{md}");
+        assert!(
+            md.contains(
+                "Gate (FR-012): not evaluated. These runs ran without compaction (`-NoCompact`)."
+            ),
+            "{md}"
+        );
+        assert!(!md.contains("Gate (FR-012): passed"), "{md}");
+    }
+
+    /// result.json agrees with result.md: no gate verdict for runs that never compacted.
+    #[test]
+    fn no_compaction_runs_record_no_gate_verdict() {
+        let dir = temp();
+        let seed = seed(&dir);
+        run(
+            &dir,
+            "arm-A-run-1",
+            "8743",
+            &[("port", "client.py", "8743")],
+        );
+        let runs = score_all(&scenario(), &seed, &dir).expect("score");
+        let result = summarize(&scenario(), &runs, &json!({"no_compact": true}));
+        assert_eq!(result["gate"]["passed"], Value::Null, "{result}");
     }
 }
