@@ -15,7 +15,12 @@ const EVENTS: [(&str, Option<&str>, &str, u32); 7] = [
     ),
     ("UserPromptSubmit", None, "prompt", 5),
     ("PreToolUse", Some("Edit|Write"), "guard", 5),
-    ("PostToolUse", Some("Edit|Write"), "tool", 10),
+    (
+        "PostToolUse",
+        Some("Edit|Write|AskUserQuestion"),
+        "tool",
+        10,
+    ),
     ("Stop", None, "stop", 10),
     ("PreCompact", None, "pre-compact", 10),
     ("PostCompact", None, "post-compact", 10),

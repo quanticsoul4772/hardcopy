@@ -237,6 +237,54 @@ fn a_side_agent_note_or_task_notification_is_recorded_by_the_side_agent() {
     assert_eq!(by, ["side agent", "side agent", "user"]);
 }
 
+/// The user's answers to an `AskUserQuestion` call, as `PostToolUse` delivers them (constitution
+/// VI exception, 1.3.0).
+fn answer(home: &Path, repo: &Path, session: &str, answers: &Value) -> Output {
+    run(
+        home,
+        "tool",
+        &json!({"session_id": session, "cwd": cwd(repo), "hook_event_name": "PostToolUse",
+            "tool_name": "AskUserQuestion",
+            "tool_input": {"questions": [{"question": "Which store?", "options": []}]},
+            "tool_response": {"questions": [{"question": "Which store?"}], "answers": answers}}),
+    )
+}
+
+#[test]
+fn the_users_question_tool_answers_are_recorded_as_the_users() {
+    let (home, repo) = setup();
+    prompt(&home, &repo, "s1", "Fix the parser.");
+    answer(
+        &home,
+        &repo,
+        "s1",
+        &json!({"Which store?": "Write the retry test next. Never add new dependencies."}),
+    );
+    let all = decisions(&repo);
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert_eq!(
+        (all[0].by.as_str(), all[0].decision.as_str()),
+        ("user", "Never add new dependencies.")
+    );
+    let now = now(&repo);
+    assert!(
+        now.contains("- Write the retry test next. (from your answer at"),
+        "{now}"
+    );
+    // The question is the model's text: it is stored with the answer but never captured.
+    let trail = std::fs::read_dir(home.join(".hardcopy").join("trail"))
+        .expect("trail dir")
+        .map(|e| std::fs::read_to_string(e.expect("entry").path()).expect("trail"))
+        .collect::<String>();
+    let entry: Value = trail
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .find(|v| v["event"] == "answer")
+        .expect("answer entry");
+    assert_eq!(entry["answers"][0]["question"]["text"], "Which store?");
+    assert!(entry.get("tool_response").is_none() && !trail.contains("\"questions\""));
+}
+
 fn transcript(dir: &Path, mid: &str, last: &str) -> PathBuf {
     let path = dir.join("transcript.jsonl");
     let lines = [
