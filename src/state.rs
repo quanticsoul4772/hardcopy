@@ -189,22 +189,17 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
             "tool" => {
                 let path = e["edit"]["path"].as_str().unwrap_or_default().to_string();
                 let g = EditedFile::find(&mut edited, &path, e["edit"]["path_key"].as_str());
-                let set = |k: &str| -> HashSet<String> {
-                    e["edit"][k]
-                        .as_array()
-                        .map(|a| {
-                            a.iter()
-                                .filter_map(|v| v.as_str().map(str::to_string))
-                                .collect()
-                        })
-                        .unwrap_or_default()
-                };
-                let (removed, added) = (set("removed"), set("added"));
+                let (removed, added) = (fingerprints(e, "removed"), fingerprints(e, "added"));
+                // Copies counted: a line kept in the new text stays in the file (research R5).
+                let gone: HashSet<String> =
+                    crate::revert::net(&removed, &added).0.into_iter().collect();
+                let (removed, added): (HashSet<String>, HashSet<String>) =
+                    (removed.into_iter().collect(), added.into_iter().collect());
                 let earlier = &mut edited[g].changes;
                 earlier.retain(|c| {
                     // Undone: this edit removes lines that change introduced; replaced lines need
                     // not come back (spec FR-004, audit decision).
-                    if c.introduced.is_disjoint(&removed) {
+                    if c.introduced.is_disjoint(&gone) {
                         return true;
                     }
                     reverted.push(Item::new(
@@ -287,6 +282,16 @@ fn answers(
             *latest = Some((text.to_string(), ts.to_string(), Source::Answer));
         }
     }
+}
+
+/// The line fingerprints a `tool` entry lists under `key` (`removed` or `added`), in order.
+fn fingerprints(entry: &Value, key: &str) -> Vec<String> {
+    entry["edit"][key]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(str::to_string))
+        .collect()
 }
 
 /// A picked option as a choice: the answer and the question's first sentence, capped.
@@ -918,6 +923,41 @@ mod tests {
             (r[0].source, r[0].ts.as_str()),
             (Source::Edit, "2026-11-11T10:09:00.000Z")
         );
+    }
+
+    #[test]
+    fn an_edit_that_keeps_an_introduced_line_does_not_undo_it() {
+        // The later edit lists "b" as removed and as added: the line stays in the file.
+        let items = from_entries(&[
+            edit("2026-11-11T10:00:00.000Z", r"c:\w\a.rs", &[], &["a", "b"]),
+            edit(
+                "2026-11-11T10:05:00.000Z",
+                r"c:\w\a.rs",
+                &["b"],
+                &["b", "c"],
+            ),
+        ]);
+        assert!(of(&items, Kind::Reverted).is_empty(), "{items:?}");
+    }
+
+    #[test]
+    fn removing_one_of_two_copies_of_an_introduced_line_undoes_it() {
+        // The second edit's old text holds "dup" twice and its new text once: one copy is gone.
+        let items = from_entries(&[
+            edit(
+                "2026-11-11T10:00:00.000Z",
+                r"c:\w\a.rs",
+                &["anchor"],
+                &["anchor", "dup"],
+            ),
+            edit(
+                "2026-11-11T10:05:00.000Z",
+                r"c:\w\a.rs",
+                &["dup", "mid", "anchor", "dup"],
+                &["dup", "mid", "anchor"],
+            ),
+        ]);
+        assert_eq!(of(&items, Kind::Reverted).len(), 1, "{items:?}");
     }
 
     #[test]
