@@ -1224,6 +1224,11 @@ mod tests {
             {"question": {"text": "Which?"},
              "answer": {"text": "Approve the larger cache size"}, "picked": true}]})]);
         assert_eq!(of(&items, Kind::Chosen).len(), 1, "{items:?}");
+        // A multi-select answer that joins an approval label with a real pick is recorded.
+        let items = from_entries(&[json!({"event": "answer", "ts": "t1", "answers": [
+            {"question": {"text": "Which?"},
+             "answer": {"text": "Approve x,Sqlite"}, "picked": true}]})]);
+        assert_eq!(of(&items, Kind::Chosen).len(), 1, "{items:?}");
     }
 
     #[test]
