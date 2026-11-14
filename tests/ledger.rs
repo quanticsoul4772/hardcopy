@@ -217,6 +217,26 @@ fn a_prompt_records_decisions_constraints_and_proposals_but_not_casual_speech() 
     assert_eq!(all[2].status, hardcopy::ledger::Status::Proposed);
 }
 
+#[test]
+fn a_side_agent_note_or_task_notification_is_recorded_by_the_side_agent() {
+    let (home, repo) = setup();
+    prompt(
+        &home,
+        &repo,
+        "s1",
+        "Here is a note offered by a side agent:\n\n> Never add new dependencies.",
+    );
+    prompt(
+        &home,
+        &repo,
+        "s1",
+        "<task-notification>\n<result>You must pin `tokio` to 1.38.</result>\n</task-notification>",
+    );
+    prompt(&home, &repo, "s1", "Never touch the build script.");
+    let by: Vec<String> = decisions(&repo).into_iter().map(|e| e.by).collect();
+    assert_eq!(by, ["side agent", "side agent", "user"]);
+}
+
 fn transcript(dir: &Path, mid: &str, last: &str) -> PathBuf {
     let path = dir.join("transcript.jsonl");
     let lines = [
