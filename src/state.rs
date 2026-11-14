@@ -798,6 +798,21 @@ mod tests {
     }
 
     #[test]
+    fn a_task_notification_is_not_the_next_task() {
+        // Claude Code delivers a background task's completion as a prompt in this element.
+        let items = from_entries(&[
+            prompt("t1", "Fix the parser"),
+            prompt(
+                "t2",
+                "<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n</task-notification>",
+            ),
+        ]);
+        let n = of(&items, Kind::Next);
+        assert_eq!(n.len(), 1);
+        assert_eq!(n[0].text, "Fix the parser");
+    }
+
+    #[test]
     fn items_come_out_in_brief_order_newest_first_within_a_section() {
         let items = from_entries(&[
             prompt("t1", "Never use unsafe."),
