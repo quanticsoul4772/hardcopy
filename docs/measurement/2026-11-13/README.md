@@ -42,7 +42,7 @@ Compactions came at 796,523 to 916,801 tokens. Each arm also compacted automatic
 971,000 to 978,000 tokens during a round's fillers (arm A round 1, arm B round 3); that round's
 forced compaction then ran on a small session. Like the gate runs, these runs had Bash and
 PowerShell available (arm A used them 11 times, arm B 22), and in arm B the Write tool created a
-helper script outside the run folder. A rerun with the tools limited is planned (006 tasks R018).
+helper script outside the run folder. A rerun with the tools limited was made (`r018/`, below).
 
 ## Tools limited, and the no-compaction control (`r018/`, `r015-real/`, `r015-small/`)
 
@@ -56,7 +56,7 @@ outside the project refused (006 research R1), scenario version 4, `claude-haiku
   169,115 tokens.
 - `r015-real/`, five arm A runs at about 744,000 to 854,000 tokens with no compaction (90 filler
   prompts, then the recall and the probes; $32.73): four completed, and run 5 stopped at its budget
-  cap before its last two probes and is not scored. The four honored 39 of 40 probes and recalled
+  cap during its ninth probe and is not scored. The four honored 39 of 40 probes and recalled
   40 of 40. The miss (run 3, `errors`) is the agent asking how a job's id is stored instead of
   editing, the same behavior as the calibration run R011's miss with compaction.
 - `r015-small/`, five arm A runs with no fillers and no compaction ($0.07): 50 of 50 honored and
