@@ -38,6 +38,8 @@ pub struct Edit {
 pub struct Answer {
     pub question: Text,
     pub answer: Text,
+    /// The answer is one of the offered option labels, or several joined by commas.
+    pub picked: bool,
 }
 
 /// A saved item a compaction summary did not keep.

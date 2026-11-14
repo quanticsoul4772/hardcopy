@@ -65,6 +65,26 @@ pub struct ToolInput {
     pub old_string: Option<String>,
     pub new_string: Option<String>,
     pub content: Option<String>,
+    /// `AskUserQuestion`'s questions as the assistant wrote them: only each question's text and
+    /// its option labels are read, to tell a picked option from typed text (002 FR-003).
+    #[serde(default)]
+    pub questions: Option<Vec<AskQuestion>>,
+}
+
+/// One `AskUserQuestion` question in the tool's input.
+#[derive(Debug, Default, Deserialize)]
+pub struct AskQuestion {
+    #[serde(default)]
+    pub question: Option<String>,
+    #[serde(default)]
+    pub options: Option<Vec<AskOption>>,
+}
+
+/// One offered option.
+#[derive(Debug, Default, Deserialize)]
+pub struct AskOption {
+    #[serde(default)]
+    pub label: Option<String>,
 }
 
 fn bool_or_string<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
