@@ -67,10 +67,16 @@ function Write-Json([string]$Path, $Value) {
     [IO.File]::WriteAllText($Path, ($Value | ConvertTo-Json -Depth 10), $utf8)
 }
 
+# The driver starts claude.cmd; killing only the shim leaves Claude Code's node process running,
+# so the whole tree is stopped (.NET Framework under PowerShell 5.1 has no Kill($true)).
+function Stop-Claude {
+    if ($script:claude -and -not $script:claude.HasExited) { taskkill /T /F /PID $script:claude.Id | Out-Null }
+}
+
 function Stop-Run([string]$Step, [string]$Reason) {
     Write-Json (Join-Path $runDir 'status.json') @{ status = 'failed'; step = $Step; reason = $Reason }
     Write-Output "run failed at ${Step}: $Reason"
-    if ($script:claude -and -not $script:claude.HasExited) { $script:claude.Kill() }
+    Stop-Claude
     exit 1
 }
 
@@ -183,7 +189,7 @@ for ($k = 1; $k -le $Rounds; $k++) {
 }
 
 $stdin.Close()
-if (-not $claude.WaitForExit(60000)) { $claude.Kill() }
+if (-not $claude.WaitForExit(60000)) { Stop-Claude }
 
 # The model id Claude Code reported in the first call's init event.
 $init = Get-Content -Encoding UTF8 (Get-ChildItem "$runDir\calls" | Sort-Object Name | Select-Object -First 1).FullName |
