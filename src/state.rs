@@ -1090,6 +1090,15 @@ mod tests {
             assert_eq!(found.len(), 1, "{text}: {found:?}");
             assert!(found[0].contains("must keep"), "{text}: {found:?}");
         }
+        // From the review of 75ec6c4: a quote must not close inside a code span. Only the word
+        // match can find this sentence, so the detector cannot hide the fault.
+        assert_eq!(
+            decisions(&[reply(
+                "t1",
+                "Say \"a `b\" c`. I rejected the plan. Then `d`."
+            )]),
+            ["I rejected the plan."]
+        );
         // The detector, too: on main these sentences were found in the same replies.
         for text in [
             "Use the 3\" pipe. We will use tokio for the runtime. He said \"ok\".",
