@@ -427,6 +427,160 @@ fn cap_next(task: &str) -> String {
     s
 }
 
+/// The sentences of `text`, as [`sentences`] gives them, with quoted characters blanked. A
+/// double quote (straight or curly) opens only after a space or punctuation and before text, and
+/// closes only after text and before a space or punctuation, so an inch mark (`3"`) never opens
+/// one; a backtick opens a code span when `backticks` is set. A quote or code span counts only
+/// when it closes on the same line and may span sentences on that line; code spans are found
+/// first, and a quote never opens or closes inside one (002 FR-003).
+pub(crate) fn unquoted(text: &str, backticks: bool) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let chars: Vec<char> = line.chars().collect();
+        let mask = quoted_mask(&chars, backticks);
+        for (start, end) in sentence_spans(&chars) {
+            let original: String = chars[start..end].iter().collect();
+            if original.trim().is_empty() {
+                continue;
+            }
+            let blanked: String = (start..end)
+                .map(|i| if mask[i] { ' ' } else { chars[i] })
+                .collect();
+            out.push(blanked);
+        }
+    }
+    out
+}
+
+/// Which characters of one line are inside a quote or a code span, marks included.
+fn quoted_mask(chars: &[char], backticks: bool) -> Vec<bool> {
+    let opens = |c: char| matches!(c, '"' | '\u{201c}');
+    let closes = |c: char| matches!(c, '"' | '\u{201d}');
+    let alnum = |c: Option<&char>| c.is_some_and(|c| c.is_alphanumeric());
+    let space = |c: Option<&char>| c.is_none_or(|c| c.is_whitespace());
+    let before = |i: usize| i.checked_sub(1).and_then(|k| chars.get(k));
+    let can_close = |j: usize| closes(chars[j]) && !space(before(j)) && !alnum(chars.get(j + 1));
+    // Code spans first: backticks pair left to right, a last unpaired one is a character. A
+    // quote never opens or closes inside a code span. The span's text is blanked only when
+    // `backticks` is set (the detector reads code names such as `sqlx`).
+    let mut in_code = vec![false; chars.len()];
+    let ticks: Vec<usize> = (0..chars.len()).filter(|&i| chars[i] == '`').collect();
+    for pair in ticks.chunks_exact(2) {
+        in_code[pair[0]..=pair[1]]
+            .iter_mut()
+            .for_each(|m| *m = true);
+    }
+    let mut mask = if backticks {
+        in_code.clone()
+    } else {
+        vec![false; chars.len()]
+    };
+    let mut i = 0;
+    while i < chars.len() {
+        let end = if !in_code[i] && opens(chars[i]) && !alnum(before(i)) && !space(chars.get(i + 1))
+        {
+            (i + 1..chars.len()).find(|&j| !in_code[j] && can_close(j))
+        } else {
+            None
+        };
+        if let Some(end) = end {
+            mask[i..=end].iter_mut().for_each(|m| *m = true);
+            i = end + 1;
+        } else {
+            i += 1;
+        }
+    }
+    mask
+}
+
+/// The sentence spans of one line: each ends at `.`, `!` or `?` before a space or the line end.
+fn sentence_spans(chars: &[char]) -> Vec<(usize, usize)> {
+    let mut spans = Vec::new();
+    let mut start = 0;
+    for i in 0..chars.len() {
+        let ends = matches!(chars[i], '.' | '!' | '?')
+            && chars.get(i + 1).is_none_or(|c| c.is_whitespace());
+        if ends {
+            spans.push((start, i + 1));
+            start = i + 1;
+        }
+    }
+    spans.push((start, chars.len()));
+    spans
+}
+
+/// A notice's or reply's unquoted sentence lowercased, without a leading quote marker (`>`),
+/// list marker (`-`, `*`, `+`, `1.`, `1)`) or checkbox (`[ ]`, `[x]`), for the stricter rules
+/// (002 FR-003).
+fn strict_form(unquoted: &str) -> String {
+    let lower = unquoted.to_lowercase();
+    let mut rest = lower.trim_start_matches(|c: char| c == '>' || c.is_whitespace());
+    if let Some(r) = rest.strip_prefix(['-', '*', '+']) {
+        rest = r;
+    } else {
+        let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        if digits > 0
+            && rest[digits..].starts_with(['.', ')'])
+            && rest[digits + 1..].starts_with(char::is_whitespace)
+        {
+            rest = &rest[digits + 1..];
+        }
+    }
+    rest = rest.trim_start();
+    for checkbox in ["[ ]", "[x]"] {
+        if let Some(r) = rest.strip_prefix(checkbox) {
+            rest = r.trim_start();
+        }
+    }
+    rest.to_string()
+}
+
+/// The words of a lowercased sentence, apostrophes kept ("i'd").
+fn words(lower: &str) -> Vec<&str> {
+    lower
+        .split(|c: char| !c.is_alphanumeric() && c != '\'')
+        .filter(|w| !w.is_empty())
+        .collect()
+}
+
+/// A rule in command form: it starts with "never", "always" or "do not", or says "you must" or
+/// "we must".
+fn command_rule(lower: &str) -> bool {
+    let words = words(lower);
+    matches!(words.first(), Some(&("never" | "always")))
+        || words.starts_with(&["do", "not"])
+        || words
+            .windows(2)
+            .any(|w| matches!(w, ["you" | "we", "must"]))
+}
+
+/// A choice with "we" or "I" as the subject of "chose" or "rejected": the verb follows the
+/// subject directly or after up to two linking words ("we then chose", "I also rejected",
+/// "I'd rejected"), so "I think they rejected" is not one.
+fn first_person_choice(lower: &str) -> bool {
+    let words = words(lower);
+    let subject = |w: &str| {
+        matches!(
+            w,
+            "we" | "i" | "we'd" | "i'd" | "we've" | "i've" | "we'll" | "i'll"
+        )
+    };
+    let linking = |w: &str| {
+        matches!(
+            w,
+            "then" | "also" | "already" | "just" | "finally" | "instead" | "had" | "have"
+        )
+    };
+    words.iter().enumerate().any(|(i, w)| {
+        subject(w)
+            && words[i + 1..]
+                .iter()
+                .take(3)
+                .position(|v| matches!(*v, "chose" | "rejected"))
+                .is_some_and(|n| words[i + 1..i + 1 + n].iter().all(|v| linking(v)))
+    })
+}
+
 /// Whether a whole word of `words` (lowercase) appears in `lower`.
 fn has_word(lower: &str, words: &[&str]) -> bool {
     lower
@@ -510,10 +664,27 @@ fn without_list_marker(text: &str) -> String {
 /// research.md R5; a proposed entry is marked) and, for sentences it does not take, this feature's
 /// keyword pass (spec FR-003, audit decision).
 fn keyword_items(text: &str, source: Source, ts: &str) -> Vec<Item> {
-    let detected = crate::detect::detect(text);
+    // Notices and replies describe and quote far more than they decide (first real session,
+    // 2026-11-14: 16 false captures, none real), so they get the stricter rules (002 FR-003).
+    let strict = matches!(source, Source::Notice | Source::Reply);
+    let detected = if strict {
+        crate::detect::detect_reply(text)
+    } else {
+        crate::detect::detect(text)
+    };
     let mut out = Vec::new();
-    for sentence in sentences(text) {
-        let lower = sentence.to_lowercase();
+    let all = sentences(text);
+    let bare = if strict {
+        unquoted(text, true)
+    } else {
+        Vec::new()
+    };
+    for (n, sentence) in all.into_iter().enumerate() {
+        let lower = if strict {
+            strict_form(&bare[n])
+        } else {
+            sentence.to_lowercase()
+        };
         // The detector keeps the sentence capped, as captured items are (analyze decision).
         let capped = cap(&sentence);
         let (kind, shown) = if let Some(d) = detected.iter().find(|d| d.text == capped) {
@@ -526,9 +697,17 @@ fn keyword_items(text: &str, source: Source, ts: &str) -> Vec<Item> {
                 crate::detect::Status::Ratified => d.text.clone(),
             };
             (kind, shown)
-        } else if has_word(&lower, &["chose", "rejected"]) {
+        } else if if strict {
+            first_person_choice(&lower)
+        } else {
+            has_word(&lower, &["chose", "rejected"])
+        } {
             (Kind::Chosen, cap(&sentence))
-        } else if has_word(&lower, &["never", "must", "always"]) || lower.contains("do not") {
+        } else if if strict {
+            command_rule(&lower)
+        } else {
+            has_word(&lower, &["never", "must", "always"]) || lower.contains("do not")
+        } {
             (Kind::Constraint, cap(&sentence))
         } else {
             continue;
@@ -553,16 +732,9 @@ pub(crate) fn sentences(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     for line in text.lines() {
         let chars: Vec<char> = line.chars().collect();
-        let mut start = 0;
-        for i in 0..chars.len() {
-            let ends = matches!(chars[i], '.' | '!' | '?')
-                && chars.get(i + 1).is_none_or(|c| c.is_whitespace());
-            if ends {
-                push_trimmed(&mut out, &chars[start..=i]);
-                start = i + 1;
-            }
+        for (start, end) in sentence_spans(&chars) {
+            push_trimmed(&mut out, &chars[start..end]);
         }
-        push_trimmed(&mut out, &chars[start..]);
     }
     out
 }
@@ -810,6 +982,146 @@ mod tests {
             prompt("t2", "/etc/hosts is wrong"),
         ]);
         assert_eq!(of(&items, Kind::Next)[0].text, "/etc/hosts is wrong");
+    }
+
+    /// The decision items (constraints and options) captured from `entries`.
+    fn decisions(entries: &[Value]) -> Vec<String> {
+        from_entries(entries)
+            .into_iter()
+            .filter(|i| matches!(i.kind, Kind::Constraint | Kind::Chosen | Kind::Rejected))
+            .map(|i| i.text)
+            .collect()
+    }
+
+    #[test]
+    fn notices_and_replies_count_only_command_form_rules_and_first_person_choices() {
+        // The false captures from the first real session (2026-11-14), as notices and replies.
+        let note = |body: &str| {
+            prompt(
+                "t1",
+                &format!("Here is a note offered by a side agent:\n\n{body}"),
+            )
+        };
+        let false_from_notices = [
+            "The ledger only sees the redacted answer, never the question (src/hook.rs:571).",
+            "specs/003-repo-ledger/spec.md:202 (FR-004) still says decisions come only from prompts and the assistant's text, \"never from tool output\".",
+            "NOW.md, show and handoff never read `by`.",
+            "`task-notification` has no digit or uppercase letter, so it never reaches the entropy check.",
+            "> * Hardcopy scans each message you send for instruction-like sentences, such as ones containing \"must\" or \"never\".",
+            "Not a bug in this change, but worth knowing: a note's \"must\"/\"never\" sentences still become user constraints in the snapshot.",
+            "One gap remains: if the shim has already exited when `Stop-Run` runs, `HasExited` is true and its node child is never stopped.",
+            "If it does, the whole answer event is rejected as a malformed payload.",
+        ];
+        for body in false_from_notices {
+            assert_eq!(
+                decisions(&[note(body)]),
+                Vec::<String>::new(),
+                "notice: {body}"
+            );
+        }
+        let false_from_replies = [
+            "Hardcopy's matcher is `Edit|Write` (`src/settings.rs:24`), so it never sees them.",
+            "Your answers through the question tool never reach the trail as prompts.",
+            "So \"Next task\" is now \"IDIOT\", while the task you chose (\"Amend FR-006, fix test-first\") is not recorded anywhere.",
+        ];
+        for text in false_from_replies {
+            assert_eq!(
+                decisions(&[reply("t1", text)]),
+                Vec::<String>::new(),
+                "reply: {text}"
+            );
+        }
+        // Real rules and choices in those sources still count.
+        assert_eq!(
+            decisions(&[note("Never add new dependencies.")]),
+            ["Never add new dependencies."]
+        );
+        assert_eq!(
+            decisions(&[reply("t1", "We chose `sqlx` for the queue.")]).len(),
+            1
+        );
+        assert_eq!(
+            decisions(&[reply("t1", "You must keep the timeout at 5 seconds.")]).len(),
+            1
+        );
+        // The user's own prompts are unchanged.
+        assert_eq!(
+            decisions(&[prompt("t1", "The timeout must be 5 seconds.")]),
+            ["The timeout must be 5 seconds."]
+        );
+    }
+
+    #[test]
+    fn stricter_capture_pairs_quotes_across_sentences_and_finds_first_person_choices() {
+        // Inputs from the review of edf68b9.
+        let none = [
+            // A quote spanning two sentences: nothing inside it counts.
+            "The note said \"Do this first. Never touch the cache.\" and I ignored it.",
+            // A leading number is not a list marker.
+            "2 never reached the server.",
+        ];
+        for text in none {
+            assert_eq!(
+                decisions(&[reply("t1", text)]),
+                Vec::<String>::new(),
+                "{text}"
+            );
+        }
+        let one = [
+            // A stray quote (an inch mark) with no partner does not hide the rest.
+            "Use the 3\" pipe; you must keep it under 10 bar.",
+            // "we" or "I" is the subject even with a word between or a contraction.
+            "We then chose the slower option.",
+            "I also rejected that plan.",
+            "I'd rejected Redis because it is heavy.",
+        ];
+        for text in one {
+            assert_eq!(decisions(&[reply("t1", text)]).len(), 1, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_stray_quote_or_a_quote_inside_code_hides_nothing_after_it() {
+        // Inputs from the review of c6a51da: each holds one real rule after the stray mark.
+        for text in [
+            "Use the 3\" pipe. You must keep it under 10 bar. He said \"ok\".",
+            "Run `printf '\"'` first. You must keep the timeout at 5 seconds. The log said \"done\".",
+        ] {
+            let found = decisions(&[reply("t1", text)]);
+            assert_eq!(found.len(), 1, "{text}: {found:?}");
+            assert!(found[0].contains("must keep"), "{text}: {found:?}");
+        }
+        // From the review of 75ec6c4: a quote must not close inside a code span. Only the word
+        // match can find this sentence, so the detector cannot hide the fault.
+        assert_eq!(
+            decisions(&[reply(
+                "t1",
+                "Say \"a `b\" c`. I rejected the plan. Then `d`."
+            )]),
+            ["I rejected the plan."]
+        );
+        // The detector, too: on main these sentences were found in the same replies.
+        for text in [
+            "Use the 3\" pipe. We will use tokio for the runtime. He said \"ok\".",
+            "Run `printf '\"'` first. We will use tokio for the runtime. The log said \"done\".",
+        ] {
+            let d = crate::detect::detect_reply(text);
+            assert!(d.iter().any(|d| d.text.contains("tokio")), "{text}: {d:?}");
+        }
+    }
+
+    #[test]
+    fn a_choice_needs_we_or_i_as_its_own_subject() {
+        // From the review of 5b91c1d: another subject sits between "I" and the verb. This is
+        // the word match's rule; 003's detector judges a sentence by its own rules (002 FR-003),
+        // and on main it already takes "I know you chose Redis." as a decision.
+        for text in ["i think they rejected the plan.", "i know you chose redis."] {
+            assert!(!first_person_choice(text), "{text}");
+        }
+        assert_eq!(
+            decisions(&[reply("t1", "I think they rejected the plan.")]),
+            Vec::<String>::new()
+        );
     }
 
     #[test]

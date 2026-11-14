@@ -6,7 +6,7 @@ logged as in 001, and never stops the trail entry.
 
 | Subcommand | Ledger work |
 |---|---|
-| `prompt` | Runs the detector on the redacted prompt; appends entries with `by: user`, or `by: side agent` when the prompt is a side agent's note or a background task's notification (002 FR-006); applies supersede (spec Clarifications); regenerates NOW.md. |
+| `prompt` | Runs the detector on the redacted prompt; appends entries with `by: user`, or `by: side agent` when the prompt is a side agent's note or a background task's notification (002 FR-006), whose double-quoted text the detector sets aside as it does for assistant text (002 FR-003); applies supersede (spec Clarifications); regenerates NOW.md. |
 | `tool` | Regenerates NOW.md (in-flight files). On AskUserQuestion (an `answer` entry), first runs the detector on each redacted answer, never on the question, and appends entries with `by: user` (constitution 1.3.0). |
 | `stop` | Runs the detector on the redacted final message and on the redacted assistant text blocks of the turn just ended (research.md R2); appends entries with `by: assistant`; regenerates NOW.md. A Stop continuation records nothing, as in 001. |
 | others | Unchanged. |
