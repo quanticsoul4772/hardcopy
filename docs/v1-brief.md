@@ -12,7 +12,7 @@ Date: 2026-11-10. Status: decided, ready to build. Source research: `reports/Cla
 | What the tool is | Working state for Claude Code that survives compaction and `/clear`: deterministic capture from hook payloads, a capped snapshot written to disk before compaction, re-injection on return, and two repo files (NOW.md, DECISIONS.md). No resident process. Zero model tokens spent on capture. |
 | Free tier | Capture, snapshot, re-inject, in-session reversion warning, `/now`, `/handoff`. Shipped as open source on day one. |
 | Paid tier | $29 one-time. Cross-session decision guard with supersede, Windows installer, status line, support. Described on a waitlist at launch; built when paid interest shows; listed on Kurodyne the day it ships. |
-| Launch measurement | Decisions still honored after five forced compactions, with and without Hardcopy. Baseline from the Compaction Cliff paper: 53% after one compaction, 10% after five. Quota comparison against claude-mem is the second chart, not the headline. (Amended by feature 006: in this project's lab setup the run without Hardcopy kept all ten decisions after every compaction in three Haiku gate runs, so the five-compaction Sonnet runs were not made and the published result is no measurable loss, for sessions up to 147,377 tokens, against the owner's real compactions at 200,147 to 976,730; see `docs/measurement/2026-11-13/`.) |
+| Launch measurement | Decisions still honored after five forced compactions, with and without Hardcopy. Baseline from the Compaction Cliff paper: 53% after one compaction, 10% after five. Quota comparison against claude-mem is the second chart, not the headline. (Amended by feature 006: in this project's lab setup the run without Hardcopy kept all ten decisions after every compaction in three Haiku gate runs, so the five-compaction Sonnet runs were not made and the published result is no measurable loss, for sessions up to 147,377 tokens, against the owner's real compactions at 200,147 to 976,730; see `docs/measurement/2026-11-13/`. Updated later on 2026-11-13: real-size Haiku runs, at sessions of 544,485 to 916,801 tokens before the forced compactions (in three rounds Claude Code had already compacted automatically, near 971,000 to 978,000 tokens), found the run without Hardcopy honoring 98 of 100 probes with compaction and 39 of 40 in a no-compaction control, with one of its two misses also occurring without compaction; the run with Hardcopy honored 80 of 80 (006 research R9, `docs/measurement/2026-11-13/r008/`, `r018/`, `r015-*`). The launch makes no measurement claim (006 Clarifications 2026-11-13).) |
 | Store | None. Trail JSONL per session plus Markdown files. No SQLite, no embeddings, no daemon, no network. |
 
 ## 2. What v1 does
@@ -127,6 +127,13 @@ published with the gate data in `docs/measurement/2026-11-13/`. claude-mem was n
 Clarifications). The gate sessions were far smaller than the owner's, which compact automatically at
 200,147 to 976,730 tokens (median 761,786). The limit was the filler count, not the model's
 1,000,000-token window. Larger sessions were not tried, so the null result does not cover them.
+Updated later on 2026-11-13: larger sessions were then tried. Scenario version 4 (generated modules
+so filler work keeps growing the session) reached 544,485 to 916,801 tokens before the forced
+compactions (in three rounds Claude Code had already compacted automatically, near 971,000 to
+978,000 tokens); over
+ten real-size rounds the run without Hardcopy honored 98 of 100 probes, and a no-compaction control
+honored 39 of 40, one of its misses matching one seen with compaction; the run with Hardcopy honored
+80 of 80 (006 research R9). The launch makes no measurement claim (006 Clarifications 2026-11-13).
 
 ## 9. Naming and legal notes
 
@@ -168,7 +175,13 @@ compaction, 10% after five, from the Compaction Cliff paper) was also unverified
 stays unverified. In three Haiku gate runs the run without Hardcopy lost no decision, at sessions up
 to 147,377 tokens before compacting (`docs/measurement/2026-11-13/`). The owner's transcripts kept
 7 of 39 detected decisions with an exact value, a small and mixed sample (006 research R0). Sessions
-at the owner's sizes (200,147 to 976,730 tokens) were not tried.
+at the owner's sizes (200,147 to 976,730 tokens) were not tried. Updated later on 2026-11-13:
+sessions of 544,485 to 916,801 tokens before the forced compactions were then tried in the lab,
+without reproducing the paper's
+figures (98 of 100 probes honored with compaction, 39 of 40 without; 006 research R9), while the
+owner's real summaries at 500,000 tokens and over quote a median 37% of the user's prompts even when
+they keep their quoted-messages section, and 12 of 73 have none (006 research, User messages in the
+compaction summary). It stays unverified for real sessions.
 
 ## 12. Success threshold, set now
 

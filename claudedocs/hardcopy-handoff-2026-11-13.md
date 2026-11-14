@@ -4,6 +4,26 @@ For a new session continuing Hardcopy. Every line below cites the command, file 
 PR that shows it. Values marked "as of" were checked when this was written on 39f89ea: re-run the
 command beside each one before relying on it.
 
+## Update, end of the 2026-11-13 session
+
+Items below this section were open when this handoff was written; this lists what has changed
+since, with the PR that changed it (`gh pr view <n>`).
+
+- Done: A2, A3's R8 and H2 (#29); D1, D2 and D4 (#30, #31; kept decisions dropped, owner decision);
+  F, the M7 check (#32); real-summary quoting checked (#33); launch wording and B1/B2 (#34, B1/B2
+  closed); R006 plan (#35).
+- Measurement: scenario version 4 with 110 generated modules (#37, #39); calibration R007, R011,
+  R013 (#36, #39, #40); real-size R008 (#44) and, with the tools limited, R018 and the
+  no-compaction control R015 (#45). Results: 006 research R9; launch makes no measurement claim
+  (006 Clarifications 2026-11-13).
+- Driver fixes: each run records its scenario version (#38), four-digit call numbers (#40),
+  `-NoCompact` and the automatic-compaction count (#41), `--tools` limits the tools (#42), Edit and
+  Write are not pre-approved so writes outside the project are refused (#43).
+- Still open: R005; launch preparation and publishing (brief section 7); the scorer's
+  `result.md` wording for no-compaction runs.
+- Billing: the owner's API credit had $9.26 left after the last runs: the owner's $82.96 before
+  them (stated in the session), less R018's $40.90 and the control's $32.80 (006 research R9).
+
 ## 1. Start here
 
 - Start the session in `D:\Projects\kurodyne`. The repo has no CLAUDE.md (`git ls-files | grep -i
