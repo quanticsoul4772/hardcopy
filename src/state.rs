@@ -154,7 +154,10 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
                 // first word has one `/`, unlike a path such as /etc/hosts.
                 let first = text.split_whitespace().next().unwrap_or_default();
                 let slash_command = first.starts_with('/') && first.matches('/').count() == 1;
-                if !slash_command {
+                // Claude Code delivers a side agent's note as a prompt under this line.
+                let side_note = text.lines().next().map(str::trim)
+                    == Some("Here is a note offered by a side agent:");
+                if !slash_command && !side_note {
                     latest_prompt = Some((text.to_string(), ts.to_string()));
                 }
             }
