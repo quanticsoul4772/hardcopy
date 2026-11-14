@@ -78,9 +78,14 @@ pub fn is_task_notification(text: &str) -> bool {
 #[must_use]
 pub fn with_promoted(mut items: Vec<Item>, promoted: Vec<Item>) -> Vec<Item> {
     let own = |i: &Item| i.kind == Kind::Constraint;
+    let mut held: HashSet<String> = items
+        .iter()
+        .filter(|i| own(i))
+        .map(|i| i.text.clone())
+        .collect();
     let new: Vec<Item> = promoted
         .into_iter()
-        .filter(|p| !items.iter().any(|i| own(i) && i.text == p.text))
+        .filter(|p| held.insert(p.text.clone()))
         .collect();
     let at = items.iter().rposition(own).map_or(0, |i| i + 1);
     items.splice(at..at, new);

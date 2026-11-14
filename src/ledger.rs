@@ -295,7 +295,8 @@ impl Ledger {
 
     /// The promoted constraints as working-state items, newest first: ratified constraints the
     /// assistant or a side agent stated, which are in force only once the user promotes them
-    /// (002 FR-003).
+    /// (002 FR-003). The file can be edited by hand or shared, so each text is redacted and cut
+    /// to a sentence's length here, and shown without its list or quote marker as trail items are.
     ///
     /// # Errors
     /// Fails when the file exists but cannot be read.
@@ -311,7 +312,7 @@ impl Ledger {
             })
             .map(|e| crate::state::Item {
                 kind: crate::state::Kind::Constraint,
-                text: e.decision,
+                text: crate::state::cap(&crate::redact::redact(unmarked(&e.decision)).text),
                 source: crate::state::Source::Ledger,
                 ts: e.at,
                 reason: None,

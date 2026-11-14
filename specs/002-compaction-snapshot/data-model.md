@@ -15,8 +15,10 @@ Locations are the ones in the README's "What it writes" section; `<data>` is
 | `ts` | string | RFC 3339 UTC time of the trail entry it came from, or the ledger entry's `at` |
 
 Built from one session's trail (research.md R4 to R7) and, inside a git repository, the folder's
-`DECISIONS.md`. Text comes from already-redacted trail fields and ledger entries, so items need
-no second redaction.
+`DECISIONS.md`. Text from the trail comes from already-redacted fields and needs no second
+redaction. Text from `DECISIONS.md`, which can be edited by hand or shared, is redacted and cut
+to 300 characters when it is read, and shown without its leading quote marker, list marker or
+checkbox.
 
 ## Snapshot
 
