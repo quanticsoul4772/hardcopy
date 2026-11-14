@@ -188,6 +188,33 @@ mod tests {
     }
 
     #[test]
+    fn a_snapshot_saved_before_the_rule_loses_its_reply_and_notice_constraints_on_read() {
+        let dir = temp_dir();
+        let item = |kind: &str, source: &str| {
+            format!(
+                r#"{{"kind":"{kind}","text":"{kind} from {source}","source":"{source}","ts":"t"}}"#
+            )
+        };
+        let items = [
+            item("constraint", "prompt"),
+            item("constraint", "reply"),
+            item("constraint", "notice"),
+            item("chosen", "reply"),
+        ]
+        .join(",");
+        let json = format!(
+            r#"{{"v":1,"written":"t","session":"s1","cwd":"c:/w","items":[{items}],"compact":[{items}]}}"#
+        );
+        std::fs::create_dir_all(&dir).expect("dir");
+        std::fs::write(dir.join("old.json"), json).expect("write");
+        let back = read(&dir, "old").expect("read").expect("present");
+        for kept in [&back.items, &back.compact] {
+            let texts: Vec<&str> = kept.iter().map(|i| i.text.as_str()).collect();
+            assert_eq!(texts, ["constraint from prompt", "chosen from reply"]);
+        }
+    }
+
+    #[test]
     fn write_then_read_round_trips_through_a_temporary_file() {
         let dir = temp_dir();
         let snap = Snapshot::new("s1", r"c:\w", "2026-11-11T10:00:00.000Z", &items(3));

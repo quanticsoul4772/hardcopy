@@ -1538,13 +1538,25 @@ mod tests {
             "{items:?}"
         );
         assert!(of(&items, Kind::Next).is_empty(), "{items:?}");
-        // A reply's own constraint is not shown (003 FR-003), so its open checkbox is a task.
-        let items = from_entries(&[
-            prompt("t1", "Go"),
-            reply("t2", "Plan:\n- [ ] Never add new dependencies"),
-        ]);
+        // A reply's own rule is not shown (003 FR-003), as a constraint or as the next task.
+        for line in [
+            "- [ ] Never add new dependencies",
+            "- [ ] You must keep the timeout at 5 seconds.",
+        ] {
+            let items = from_entries(&[prompt("t1", "Go"), reply("t2", &format!("Plan:\n{line}"))]);
+            assert!(of(&items, Kind::Constraint).is_empty(), "{line}: {items:?}");
+            assert!(of(&items, Kind::Next).is_empty(), "{line}: {items:?}");
+        }
+    }
+
+    #[test]
+    fn a_reply_sentence_with_a_choice_and_a_rule_keeps_its_choice() {
+        let items = from_entries(&[reply(
+            "t1",
+            "I rejected `diesel`; we must never block the runtime.",
+        )]);
+        assert_eq!(of(&items, Kind::Rejected).len(), 1, "{items:?}");
         assert!(of(&items, Kind::Constraint).is_empty(), "{items:?}");
-        assert_eq!(texts(&items, Kind::Next), ["Never add new dependencies"]);
     }
 
     #[test]
