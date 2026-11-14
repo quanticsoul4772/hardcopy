@@ -220,6 +220,9 @@ mod tests {
         let back = read(&dir, "old").expect("read").expect("present");
         assert_eq!((back.items.len(), back.compact.len()), (4, 4));
         assert!(back.outdated());
+        // The items asked of the compactor and compared afterwards leave the hidden ones out.
+        let saved: Vec<String> = back.saved().into_iter().map(|i| i.text).collect();
+        assert_eq!(saved, ["constraint from prompt", "chosen from reply"]);
         let current = Snapshot::new("s1", r"c:\w", "t", &items(3));
         assert!(!current.outdated());
     }

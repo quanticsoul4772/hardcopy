@@ -216,6 +216,22 @@ fn a_snapshot_saved_before_the_rule_is_set_aside_for_the_trail() {
 }
 
 #[test]
+fn an_older_snapshot_without_a_trail_is_used_without_its_reply_rules() {
+    // No trail to rebuild from: the file is all there is.
+    let home = sandbox();
+    let at = "2099-01-01T00:00:00.000Z";
+    let old = json!({"v": 1, "written": at, "session": "s1", "cwd": CWD, "items": [
+        {"kind": "constraint", "text": "The timeout must be 5 seconds.", "source": "prompt", "ts": at},
+        {"kind": "constraint", "text": "Never push to main.", "source": "reply", "ts": at}]});
+    let path = snapshot_path(&home);
+    std::fs::create_dir_all(path.parent().expect("dir")).expect("dir");
+    std::fs::write(&path, old.to_string()).expect("write");
+    let block = context(&session_start(&home, "s1", "resume")).expect("block");
+    assert!(block.contains("5 seconds"), "{block}");
+    assert!(!block.contains("Never push to main"), "{block}");
+}
+
+#[test]
 fn a_picked_option_shows_as_a_choice_after_compaction() {
     let home = sandbox();
     prompt(&home, "s1", "Fix the parser.");
