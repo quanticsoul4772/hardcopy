@@ -1537,6 +1537,20 @@ mod tests {
     }
 
     #[test]
+    fn a_reply_checkbox_that_only_holds_a_rule_word_is_still_the_next_task() {
+        for task in [
+            "Make sure the tests always pass",
+            "Check why the hooks do not fire",
+        ] {
+            let items = from_entries(&[
+                prompt("t1", "Refactor the parser"),
+                reply("t2", &format!("- [ ] Write tests\n- [ ] {task}")),
+            ]);
+            assert_eq!(texts(&items, Kind::Next), [task], "{items:?}");
+        }
+    }
+
+    #[test]
     fn a_reply_sentence_with_a_choice_and_a_rule_keeps_its_choice() {
         let items = from_entries(&[reply(
             "t1",
