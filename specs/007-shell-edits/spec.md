@@ -137,10 +137,10 @@ file and the time of the shell call.
   repository, Hardcopy MUST record, as the call's before-state, the line fingerprints of every
   not-clean file: every path git's status lists (staged or unstaged changes, additions, deletions,
   renames, untracked files), except ignored files. At most 500 files are kept, in the order git
-  lists them; changes to files beyond the cap are not recorded for that call, and the number left
-  out is recorded in the call's `shell` trail entry (Clarifications Q3; research R4).
+  lists them; the left-out files are remembered by path key only, changes to them are not recorded
+  for that call, and the number left out is recorded in the call's `shell` trail entry (Clarifications Q3; research R4).
 - **FR-002**: After the call, Hardcopy MUST compare every file that git lists as not clean, or that
-  the before-state holds, and record one `tool` trail entry for each file whose line fingerprints
+  the before-state holds, except the files FR-001 left out of the before-state, and record one `tool` trail entry for each file whose line fingerprints
   changed: before lines from the before-state when the file was not clean before, otherwise from
   its committed content (none for a file not in the last commit); after lines from the file on disk
   (none for a deleted file). The entry carries the path, redacted and normalized as for Edit and

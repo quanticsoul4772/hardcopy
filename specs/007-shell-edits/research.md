@@ -50,7 +50,7 @@ Measured 2026-11-13 on the development machine (Windows 11, PowerShell 7, median
 
 - Decision: a cap of 500 files on each side. At PreToolUse, at most 500 not-clean files are
   fingerprinted (the rest counted as left out, FR-001). At PostToolUse, at most 500 changed files
-  are recorded (the rest counted, FR-011). Files beyond the before cap are not compared after the
+  are recorded (the rest counted, FR-011). Files beyond the before cap are remembered by path key and not compared after the
   call.
 - Rationale: the measured cost of 500 files is under 0.5 s warm and under 3.5 s with the cold
   outlier, against 5 s and 10 s timeouts. The hook latency measurement (FR-009) confirms it on the

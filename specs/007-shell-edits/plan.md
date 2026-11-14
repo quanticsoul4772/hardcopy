@@ -8,7 +8,8 @@
 
 Record files changed by Bash and PowerShell calls as Edit-shaped trail entries, by comparing the
 repository's working tree through git before (new `shell-before` subcommand on PreToolUse) and
-after (the `tool` subcommand on PostToolUse) each call, capped at 500 files per side. In-flight
+after (the `tool` subcommand on PostToolUse) each call, capped at 500 files per side; binary and over-10-MiB files are recorded by path only, and
+git runs with `--no-optional-locks`. In-flight
 files and 004's guard pick the entries up unchanged; a PostToolUse notice reports lines a shell
 call brought back (research R1-R7).
 

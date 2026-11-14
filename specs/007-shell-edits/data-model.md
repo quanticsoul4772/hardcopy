@@ -10,7 +10,7 @@
 | `v` | 1 |
 | `ts` | RFC 3339 UTC time of the PreToolUse run |
 | `files` | up to 500 objects: `path` (redacted and normalized as the trail stores Edit paths), `path_key` (as 001's), `lines` (line fingerprints; empty for a binary, over-10-MiB or unreadable file), `fingerprinted` (bool: false when `lines` was not computed) |
-| `left_out` | count of not-clean files beyond the cap |
+| `left_out` | path keys of the not-clean files beyond the cap (no paths, no fingerprints); PostToolUse skips them (spec FR-002) |
 
 No line text. Files are matched by `path_key`. The stored path covers a file that was not clean
 before the call and is clean after it (for example `git checkout -- <file>`), which git's status
