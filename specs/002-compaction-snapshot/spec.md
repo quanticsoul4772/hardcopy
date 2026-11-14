@@ -257,6 +257,12 @@ Each answer was decided by the owner; where scores are given it was scored with 
   without the ledger's lock, so a read during another session's write can miss the entries that
   once; and a build older than this change cannot read a snapshot that holds such an item, sets
   it aside as corrupt and builds from the trail.
+- Q: Is a working state that holds only promoted constraints empty? → A: No. When the session
+  recorded nothing of its own, the promoted constraints are still saved before compaction, asked
+  of the compactor, compared afterwards and shown at session start, and such a snapshot replaces
+  another session's snapshot in the folder as any non-empty one does. A session with no trail
+  entry at all still gets no block. The block's header names the session although these lines
+  came from the ledger. (2026-11-14, Parallax: 62 vs 58 vs 45.)
 
 ## User Scenarios & Testing *(mandatory)*
 

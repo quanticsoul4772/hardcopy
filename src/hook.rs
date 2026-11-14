@@ -786,6 +786,8 @@ fn save_snapshot(
     if entry_failed && items.is_empty() {
         return;
     }
+    // Promoted constraints alone are a working state (002 Clarifications).
+    let items = with_promoted(ctx, Event::PreCompact, folder, items);
     // A corrupt snapshot is set aside with a fault before it is replaced; one that cannot be read
     // at all is left alone and not written over that time (analyze decisions).
     let (existing, keep) = match snapshot::read(&data.join("snapshot"), &entry.cwd_key) {
@@ -799,7 +801,6 @@ fn save_snapshot(
     if items.is_empty() && existing.is_some_and(|s| s.session != session) {
         return;
     }
-    let items = with_promoted(ctx, Event::PreCompact, folder, items);
     let written = time::now().unwrap_or_default();
     let snap = Snapshot::new(session, &entry.cwd, &written, &items);
     if !keep && let Err(e) = snapshot::write(&data.join("snapshot"), &entry.cwd_key, &snap) {

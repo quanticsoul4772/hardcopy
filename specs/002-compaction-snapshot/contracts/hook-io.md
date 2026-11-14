@@ -17,7 +17,8 @@ the `systemMessage` template, guard unchanged. This file lists what 002 adds.
 
 - A fault while building adds `"systemMessage"` to the same object; if no block could be built,
   the object holds only `systemMessage`, as in 001.
-- Nothing recorded for that session: no output.
+- Nothing recorded for that session: no output. A session with a trail entry and no items of its
+  own still gets the folder's promoted constraints.
 
 ## pre-compact
 
@@ -26,7 +27,8 @@ the `systemMessage` template, guard unchanged. This file lists what 002 adds.
   `DECISIONS.md` (spec FR-003), writes the folder's snapshot, and prints the instruction block as
   plain text (no JSON) when there is at least one item. A `DECISIONS.md` that cannot be read is a
   fault, here and at session start, and the items are built without it.
-- Before writing: an empty working state is not written over another session's snapshot; a
+- Before writing: an empty working state, one with no items of the session and no promoted
+  constraint, is not written over another session's snapshot; a
   corrupt snapshot is set aside as `<key>.json.corrupt` with a fault; a snapshot that cannot be
   read and is not corrupt is left in place with a fault and no snapshot is written that time. A
   trail file of the session that exists but cannot be read is a `trail not readable` fault, and
