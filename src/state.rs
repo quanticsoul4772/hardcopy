@@ -304,15 +304,18 @@ fn fingerprints(entry: &Value, key: &str) -> Vec<String> {
         .collect()
 }
 
-/// Whether a picked answer is in the fixed form of an approval prompt: `Decline`, or `Approve`
-/// alone or followed by one word such as an id (002 FR-003).
+/// Whether a picked answer is in the fixed form of an approval prompt (002 FR-003).
+///
+/// The form is `Decline`, or `Approve` alone or followed by one word such as an id. A comma marks
+/// a multi-select answer, which is never one.
 #[must_use]
 pub fn is_approval(answer: &str) -> bool {
     let mut words = answer.split_whitespace();
-    matches!(
-        (words.next(), words.next(), words.next()),
-        (Some("Decline"), None, _) | (Some("Approve"), _, None)
-    )
+    !answer.contains(',')
+        && matches!(
+            (words.next(), words.next(), words.next()),
+            (Some("Decline"), None, _) | (Some("Approve"), _, None)
+        )
 }
 
 /// A picked option as a choice: the answer and the question's first sentence, capped.
