@@ -947,6 +947,35 @@ mod tests {
     }
 
     #[test]
+    fn stricter_capture_pairs_quotes_across_sentences_and_finds_first_person_choices() {
+        // Inputs from the review of edf68b9.
+        let none = [
+            // A quote spanning two sentences: nothing inside it counts.
+            "The note said \"Do this first. Never touch the cache.\" and I ignored it.",
+            // A leading number is not a list marker.
+            "2 never reached the server.",
+        ];
+        for text in none {
+            assert_eq!(
+                decisions(&[reply("t1", text)]),
+                Vec::<String>::new(),
+                "{text}"
+            );
+        }
+        let one = [
+            // A stray quote (an inch mark) with no partner does not hide the rest.
+            "Use the 3\" pipe; you must keep it under 10 bar.",
+            // "we" or "I" is the subject even with a word between or a contraction.
+            "We then chose the slower option.",
+            "I also rejected that plan.",
+            "I'd rejected Redis because it is heavy.",
+        ];
+        for text in one {
+            assert_eq!(decisions(&[reply("t1", text)]).len(), 1, "{text}");
+        }
+    }
+
+    #[test]
     fn a_side_agent_note_is_not_the_next_task() {
         // Claude Code delivers a side agent's note as a prompt under this first line.
         let items = from_entries(&[
