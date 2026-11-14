@@ -234,12 +234,21 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
     }
 
     // Newest message first, each message's sentences in their order; an identical sentence keeps
-    // only its newest copy.
+    // only its newest copy, and a proposed copy never stands beside the sentence in force.
+    let newest_first: Vec<Item> = sentences.into_iter().rev().flatten().collect();
+    let firm: HashSet<String> = newest_first
+        .iter()
+        .filter(|i| !i.text.starts_with("Proposed: "))
+        .map(|i| i.text.clone())
+        .collect();
     let mut seen = HashSet::new();
-    let sentences: Vec<Item> = sentences
+    let sentences: Vec<Item> = newest_first
         .into_iter()
-        .rev()
-        .flatten()
+        .filter(|i| {
+            i.text
+                .strip_prefix("Proposed: ")
+                .is_none_or(|t| !firm.contains(t))
+        })
         .filter(|i| seen.insert(i.text.clone()))
         .collect();
     let mut out: Vec<Item> = Vec::new();
@@ -865,14 +874,31 @@ mod tests {
     }
 
     #[test]
-    fn replies_count_and_identical_sentences_keep_the_newest() {
+    fn identical_sentences_keep_the_newest_and_a_reply_echo_does_not_replace_the_users() {
+        let items = from_entries(&[
+            prompt("t1", "Always run the gate."),
+            prompt("t2", "Always run the gate."),
+        ]);
+        let c = of(&items, Kind::Constraint);
+        assert_eq!(c.len(), 1);
+        assert_eq!((c[0].source, c[0].ts.as_str()), (Source::Prompt, "t2"));
+        // A reply's constraint is proposed; its echo of the user's stays out.
         let items = from_entries(&[
             prompt("t1", "Always run the gate."),
             reply("t2", "Always run the gate."),
         ]);
         let c = of(&items, Kind::Constraint);
-        assert_eq!(c.len(), 1);
-        assert_eq!((c[0].source, c[0].ts.as_str()), (Source::Reply, "t2"));
+        assert_eq!(c.len(), 1, "{items:?}");
+        assert_eq!(
+            (c[0].text.as_str(), c[0].source, c[0].ts.as_str()),
+            ("Always run the gate.", Source::Prompt, "t1")
+        );
+        // A reply's own constraint counts, as proposed.
+        let items = from_entries(&[reply("t1", "Always run the gate.")]);
+        assert_eq!(
+            of(&items, Kind::Constraint)[0].text,
+            "Proposed: Always run the gate."
+        );
     }
 
     #[test]
@@ -1117,7 +1143,7 @@ mod tests {
         // Real rules and choices in those sources still count.
         assert_eq!(
             decisions(&[note("Never add new dependencies.")]),
-            ["Never add new dependencies."]
+            ["Proposed: Never add new dependencies."]
         );
         assert_eq!(
             decisions(&[reply("t1", "We chose `sqlx` for the queue.")]).len(),

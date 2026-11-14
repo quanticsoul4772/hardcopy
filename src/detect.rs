@@ -363,6 +363,11 @@ fn detect_in(text: &str, reply: bool) -> Vec<Detected> {
             if reply {
                 judge(judged).map(|mut d| {
                     d.text = crate::state::cap(s);
+                    // A constraint the assistant or a side agent states is not in force until
+                    // the user promotes it (spec FR-003).
+                    if d.kind == Kind::Constraint {
+                        d.status = Status::Proposed;
+                    }
                     d
                 })
             } else {

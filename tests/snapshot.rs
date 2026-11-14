@@ -494,7 +494,10 @@ fn a_list_marker_is_not_part_of_a_captured_sentence() {
     );
     pre_compact(&home, "s1");
     let snap = std::fs::read_to_string(snapshot_path(&home)).expect("snapshot");
-    assert!(snap.contains("\"Never touch `src/lib.rs`.\""), "{snap}");
+    assert!(
+        snap.contains("\"Proposed: Never touch `src/lib.rs`.\""),
+        "{snap}"
+    );
     assert!(
         snap.contains("\"We chose serde over miniserde.\""),
         "{snap}"
