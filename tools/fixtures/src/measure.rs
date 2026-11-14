@@ -289,8 +289,12 @@ pub fn summarize(scenario: &Value, runs: &[RunScore], environment: &Value) -> Va
         .filter(|r| r.arm == "A")
         .flat_map(|r| &r.rounds)
         .collect();
-    let gate = (!arm_a.is_empty()).then(|| arm_a.iter().any(|s| s.honored.len() < total));
-    // Only what every run shares; each run's own fields stay in its environment.json.
+    // Runs made with -NoCompact never compacted, so they give no gate verdict either.
+    let no_compact = environment["no_compact"] == true;
+    let gate =
+        (!arm_a.is_empty() && !no_compact).then(|| arm_a.iter().any(|s| s.honored.len() < total));
+    // The first completed run's environment.json (the caller's choice) without each run's own
+    // fields; a folder is expected to hold runs of one setup.
     let mut shared = environment.as_object().cloned().unwrap_or_default();
     for key in ["arm", "run", "started"] {
         shared.remove(key);
@@ -314,7 +318,8 @@ pub fn summarize(scenario: &Value, runs: &[RunScore], environment: &Value) -> Va
     })
 }
 
-/// FR-013: honored after the last compaction, arm A against arm B, before the tables. Empty when
+/// FR-013: honored after the last compaction (or at the end of the last round, for runs made with
+/// `-NoCompact`), arm A against arm B, before the tables. Empty when
 /// neither arm has a completed run.
 fn headline(result: &Value) -> String {
     let total = result["decisions"].as_u64().unwrap_or(0);
