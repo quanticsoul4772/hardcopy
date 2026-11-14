@@ -1076,3 +1076,31 @@ fn only_ratified_constraints_by_the_assistant_or_a_side_agent_are_carried_newest
     assert!(!block.contains("skip the review"), "{block}");
     assert!(!block.contains("run the gate"), "{block}");
 }
+
+#[test]
+fn promoted_constraints_alone_are_a_working_state() {
+    let (home, repo) = setup();
+    says(&home, &repo, "Never add new dependencies.");
+    promote(&home, &repo, "D-001");
+    prompt(&home, &repo, "s1", "Fix the parser.");
+    pre_compact(&home, &repo, "s1");
+    // Session s2 recorded nothing of its own; the folder's snapshot is s1's.
+    let asked = pre_compact(&home, &repo, "s2");
+    assert!(asked.contains("Never add new dependencies."), "{asked}");
+    let dir = home.join(".hardcopy").join("snapshot");
+    let files: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .expect("snapshot folder")
+        .map(|f| f.expect("file").path())
+        .collect();
+    assert_eq!(files.len(), 1, "{files:?}");
+    let saved: Value =
+        serde_json::from_str(&std::fs::read_to_string(&files[0]).expect("read")).expect("json");
+    assert_eq!(saved["session"], "s2", "{saved}");
+    // A session with a trail entry and no items of its own is shown them at session start.
+    session_start(&home, &repo, "s3", "startup");
+    let (block, _) = session_start(&home, &repo, "s3", "resume");
+    assert!(
+        block.contains("- Never add new dependencies. (from DECISIONS.md at "),
+        "{block}"
+    );
+}
