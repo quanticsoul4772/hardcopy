@@ -128,6 +128,13 @@ fn run_driver(shell: &str) {
             .any(|w| w == ["--tools", "Read,Edit,Write,Glob,Grep"]),
         "{shell}: the driver limits the tools: {args:?}"
     );
+    // Edit and Write are not pre-approved: acceptEdits approves them inside the project, and a
+    // write anywhere else is refused (live check, spec Clarifications 2026-11-13).
+    assert!(
+        args.windows(2)
+            .any(|w| w == ["--allowedTools", "Read,Glob,Grep"]),
+        "{shell}: Edit and Write are not pre-approved everywhere: {args:?}"
+    );
 
     let scenario: Value = serde_json::from_str(
         &std::fs::read_to_string(repo().join("docs/measurement/scenario/scenario.json"))
