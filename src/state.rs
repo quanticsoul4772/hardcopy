@@ -788,6 +788,12 @@ mod tests {
         let n = of(&items, Kind::Next);
         assert_eq!(n.len(), 1);
         assert_eq!(n[0].text, "Fix the parser");
+        // The next task skips blank lines, so the check does too.
+        let items = from_entries(&[
+            prompt("t1", "Fix the parser"),
+            prompt("t2", "\n  Here is a note offered by a side agent:\n> note"),
+        ]);
+        assert_eq!(of(&items, Kind::Next)[0].text, "Fix the parser");
     }
 
     #[test]
