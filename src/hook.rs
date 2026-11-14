@@ -854,18 +854,35 @@ fn answers(p: &Payload, redactions: &mut usize) -> Result<Vec<crate::trail::Answ
 }
 
 /// Whether `answer` is one offered label, or several joined by commas (a multi-select answer).
+/// One pass over the positions a label can start at, each tried once, so a long answer cannot
+/// exhaust the stack or the hook's time.
 fn is_pick(answer: &str, labels: &[&str]) -> bool {
-    let rest = answer.trim();
-    !rest.is_empty()
-        && labels.iter().any(|l| {
-            !l.is_empty()
-                && rest.strip_prefix(l).is_some_and(|after| {
-                    after.is_empty()
-                        || after
-                            .strip_prefix(',')
-                            .is_some_and(|more| is_pick(more, labels))
-                })
-        })
+    let text = answer.trim();
+    if text.is_empty() {
+        return false;
+    }
+    // reachable[i]: a run of labels and commas ends just before byte i.
+    let mut reachable = vec![false; text.len() + 1];
+    reachable[0] = true;
+    for start in 0..text.len() {
+        if !reachable[start] || !text.is_char_boundary(start) {
+            continue;
+        }
+        for label in labels.iter().filter(|l| !l.is_empty()) {
+            if !text[start..].starts_with(label) {
+                continue;
+            }
+            let end = start + label.len();
+            if end == text.len() {
+                return true;
+            }
+            if let Some(more) = text[end..].strip_prefix(',') {
+                // A space after the comma belongs to neither label.
+                reachable[text.len() - more.trim_start().len()] = true;
+            }
+        }
+    }
+    false
 }
 
 /// The Edit or Write record: the path redacted as [`redacted_path`] does, its unredacted

@@ -279,7 +279,11 @@ fn answers(
         } else {
             sentences.push(keyword_items(text, Source::Answer, ts));
         }
-        if !text.trim().is_empty() {
+        if a["picked"].as_bool() == Some(true) {
+            // The latest thing the user said is a captured option, which is never repeated as
+            // the next task (002 FR-006), and an earlier prompt is no longer the latest.
+            *latest = None;
+        } else if !text.trim().is_empty() {
             *latest = Some((text.to_string(), ts.to_string(), Source::Answer));
         }
     }
