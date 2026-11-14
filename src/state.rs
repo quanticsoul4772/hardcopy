@@ -1366,11 +1366,15 @@ mod tests {
     }
 
     #[test]
-    fn a_task_notification_gives_no_items_and_a_side_agent_note_still_does() {
-        // A notification can carry a subagent's or a command's output (constitution VI).
-        let body = "We chose `sqlx` for the queue.";
+    fn a_task_notification_gives_no_items_and_a_side_agent_notes_choice_is_hidden() {
+        // A note's choice is proposed in the ledger and not shown (003 FR-003); the assistant's
+        // own choice is shown as before.
+        let body = "We chose `sqlx` for the queue. We rejected `diesel` for it.";
         let note = format!("Here is a note offered by a side agent:\n\n{body}");
-        assert_eq!(decisions(&[prompt("t1", &note)]).len(), 1);
+        let items = from_entries(&[prompt("t1", &note)]);
+        assert!(items.is_empty(), "{items:?}");
+        assert_eq!(decisions(&[reply("t1", body)]).len(), 2);
+        // A notification can carry a subagent's or a command's output (constitution VI).
         let task =
             format!("<task-notification>\n<result>\n{body}\n</result>\n</task-notification>");
         let items = from_entries(&[prompt("t1", &task)]);

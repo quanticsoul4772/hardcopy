@@ -210,6 +210,8 @@ mod tests {
             item("constraint", "reply"),
             item("constraint", "notice"),
             item("chosen", "reply"),
+            item("chosen", "notice"),
+            item("rejected", "notice"),
         ]
         .join(",");
         let json = format!(
@@ -220,7 +222,7 @@ mod tests {
         // Nothing is dropped on read: the rule the assistant echoed may be the user's own. The
         // caller rebuilds from the trail instead (002 Clarifications).
         let back = read(&dir, "old").expect("read").expect("present");
-        assert_eq!((back.items.len(), back.compact.len()), (4, 4));
+        assert_eq!((back.items.len(), back.compact.len()), (6, 6));
         assert!(back.outdated());
         // The items asked of the compactor and compared afterwards leave the hidden ones out.
         let saved: Vec<String> = back.saved().into_iter().map(|i| i.text).collect();

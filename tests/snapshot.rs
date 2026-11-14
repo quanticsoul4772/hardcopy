@@ -216,6 +216,21 @@ fn a_snapshot_saved_before_the_rule_is_set_aside_for_the_trail() {
 }
 
 #[test]
+fn a_snapshot_holding_a_side_agent_notes_choice_is_set_aside_for_the_trail() {
+    let home = sandbox();
+    prompt(&home, "s1", "The timeout must be 5 seconds.");
+    let at = "2099-01-01T00:00:00.000Z";
+    let old = json!({"v": 1, "written": at, "session": "s1", "cwd": CWD, "items": [
+        {"kind": "chosen", "text": "We chose `sqlx` for the queue.", "source": "notice", "ts": at}]});
+    let path = snapshot_path(&home);
+    std::fs::create_dir_all(path.parent().expect("dir")).expect("dir");
+    std::fs::write(&path, old.to_string()).expect("write");
+    let block = context(&session_start(&home, "s1", "resume")).expect("block");
+    assert!(block.contains("5 seconds"), "{block}");
+    assert!(!block.contains("sqlx"), "{block}");
+}
+
+#[test]
 fn an_older_snapshot_without_a_trail_is_used_without_its_reply_rules() {
     // No trail to rebuild from: the file is all there is.
     let home = sandbox();
@@ -281,7 +296,7 @@ fn a_picked_option_leaves_no_next_task_from_the_earlier_prompt() {
 }
 
 #[test]
-fn a_task_notification_adds_nothing_to_the_block_and_a_side_agent_note_does() {
+fn a_task_notification_and_a_side_agent_note_add_nothing_to_the_block() {
     let home = sandbox();
     prompt(&home, "s1", "Fix the parser.");
     prompt(
@@ -296,7 +311,8 @@ fn a_task_notification_adds_nothing_to_the_block_and_a_side_agent_note_does() {
     );
     pre_compact(&home, "s1");
     let block = context(&session_start(&home, "s1", "compact")).expect("block");
-    assert!(block.contains("`sqlx`"), "{block}");
+    // A note's choice is proposed in the ledger and not shown here (003 FR-003).
+    assert!(!block.contains("`sqlx`"), "{block}");
     // A notification can carry a subagent's or a command's output (constitution VI).
     assert!(!block.contains("`diesel`"), "{block}");
     assert!(
@@ -306,7 +322,7 @@ fn a_task_notification_adds_nothing_to_the_block_and_a_side_agent_note_does() {
 }
 
 #[test]
-fn a_side_agent_notes_choice_is_attributed_to_the_side_agent_and_its_rule_is_left_out() {
+fn a_side_agent_notes_choice_and_rule_are_left_out_and_the_assistants_choice_is_shown() {
     let home = sandbox();
     prompt(&home, "s1", "The timeout must be 5 seconds.");
     prompt(
@@ -314,6 +330,7 @@ fn a_side_agent_notes_choice_is_attributed_to_the_side_agent_and_its_rule_is_lef
         "s1",
         "Here is a note offered by a side agent:\n\n> You must check the pool before release. We chose `sqlx` for the queue.",
     );
+    reply(&home, "s1", "We chose `tokio` for the runtime.");
     pre_compact(&home, "s1");
     let block = context(&session_start(&home, "s1", "compact")).expect("block");
     let line = |needle: &str| {
@@ -327,12 +344,10 @@ fn a_side_agent_notes_choice_is_attributed_to_the_side_agent_and_its_rule_is_lef
         line("5 seconds").contains("(from your prompt at"),
         "{block}"
     );
-    assert!(
-        line("sqlx").contains("(from a side agent's note at"),
-        "{block}"
-    );
-    // The note's rule is proposed in the ledger and not shown here (003 FR-003).
+    assert!(line("tokio").contains("(from Claude's reply at"), "{block}");
+    // The note's rule and choice are proposed in the ledger and not shown here (003 FR-003).
     assert!(!block.contains("check the pool"), "{block}");
+    assert!(!block.contains("sqlx"), "{block}");
 }
 
 #[test]

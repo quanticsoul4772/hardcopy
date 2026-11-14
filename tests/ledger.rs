@@ -347,6 +347,32 @@ fn a_constraint_from_a_side_agent_note_is_proposed_not_in_force() {
 }
 
 #[test]
+fn a_decision_from_a_side_agent_note_is_proposed_and_the_assistants_own_is_ratified() {
+    let (home, repo) = setup();
+    prompt(
+        &home,
+        &repo,
+        "s1",
+        "Here is a note offered by a side agent:\n\nWe'll use `sqlx` for the queue.",
+    );
+    says(&home, &repo, "We'll use `tokio` for the runtime.");
+    let got: Vec<(String, hardcopy::ledger::Status)> = decisions(&repo)
+        .into_iter()
+        .map(|e| (e.by, e.status))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("side agent".to_string(), hardcopy::ledger::Status::Proposed),
+            ("assistant".to_string(), hardcopy::ledger::Status::Ratified)
+        ]
+    );
+    // A proposed entry is not in force, so NOW.md does not list it.
+    let now = now(&repo);
+    assert!(!now.contains("sqlx"), "{now}");
+}
+
+#[test]
 fn a_side_agent_note_is_recorded_by_the_side_agent_and_a_task_notification_records_nothing() {
     let (home, repo) = setup();
     prompt(
