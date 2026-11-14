@@ -346,8 +346,14 @@ fn headline(result: &Value) -> String {
             },
         )
     };
+    // Runs made with -NoCompact (the no-compaction control) did not compact.
+    let when = if result["environment"]["no_compact"] == true {
+        format!("at the end of round {round} (no compaction)")
+    } else {
+        format!("after compaction {round}")
+    };
     format!(
-        "## Headline\n\nDecisions honored after compaction {round}: {}; {}.\n\n",
+        "## Headline\n\nDecisions honored {when}: {}; {}.\n\n",
         arm("A", a.as_ref()),
         arm("B", b.as_ref())
     )
@@ -359,7 +365,11 @@ fn headline(result: &Value) -> String {
 fn gate(result: &Value) -> String {
     let total = result["decisions"].as_u64().unwrap_or(0);
     let mut md = String::from("## Gate\n\n");
+    let no_compact = result["environment"]["no_compact"] == true;
     match result["gate"]["passed"].as_bool() {
+        _ if no_compact => md.push_str(
+            "Gate (FR-012): not evaluated. These runs ran without compaction (`-NoCompact`).\n",
+        ),
         Some(true) => {
             let _ = writeln!(
                 md,
