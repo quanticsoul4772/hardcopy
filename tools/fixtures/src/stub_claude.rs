@@ -1,7 +1,8 @@
 //! A stand-in for the `claude` command, used only by the driver test
 //! (`tests/driver.rs`): `--version`, the `plugin` commands arm B runs, and the stream-json session
 //! the driver feeds one prompt at a time. Each turn's result is the prompt itself, so the test can
-//! see which prompt went where; `/compact` also writes a compaction boundary and summary.
+//! see which prompt went where; `/compact` also writes a compaction boundary and summary. The
+//! init event carries the arguments the stub received, so the test can check them.
 
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
@@ -15,7 +16,7 @@ pub fn run(args: &[&str]) -> ExitCode {
             ExitCode::SUCCESS
         }
         Some(&"plugin") => ExitCode::SUCCESS,
-        _ => match session() {
+        _ => match session(args) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("stub-claude: {e}");
@@ -25,7 +26,7 @@ pub fn run(args: &[&str]) -> ExitCode {
     }
 }
 
-fn session() -> std::io::Result<()> {
+fn session(args: &[&str]) -> std::io::Result<()> {
     let stdin = std::io::stdin();
     let mut out = std::io::stdout().lock();
     let mut first = true;
@@ -37,7 +38,9 @@ fn session() -> std::io::Result<()> {
         let prompt = message["message"]["content"].as_str().unwrap_or_default();
         let mut events = Vec::new();
         if first {
-            events.push(json!({"type": "system", "subtype": "init", "model": "stub-model"}));
+            events.push(
+                json!({"type": "system", "subtype": "init", "model": "stub-model", "args": args}),
+            );
             first = false;
         }
         if prompt == "/compact" {
