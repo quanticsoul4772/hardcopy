@@ -938,6 +938,26 @@ mod tests {
     }
 
     #[test]
+    fn removing_one_of_two_copies_of_an_introduced_line_undoes_it() {
+        // The second edit's old text holds "dup" twice and its new text once: one copy is gone.
+        let items = from_entries(&[
+            edit(
+                "2026-11-11T10:00:00.000Z",
+                r"c:\w\a.rs",
+                &["anchor"],
+                &["anchor", "dup"],
+            ),
+            edit(
+                "2026-11-11T10:05:00.000Z",
+                r"c:\w\a.rs",
+                &["dup", "mid", "anchor", "dup"],
+                &["dup", "mid", "anchor"],
+            ),
+        ]);
+        assert_eq!(of(&items, Kind::Reverted).len(), 1, "{items:?}");
+    }
+
+    #[test]
     fn removing_only_shared_context_or_trivial_lines_is_not_a_revert() {
         let brace = crate::fingerprint::line("}");
         let blank = crate::fingerprint::line("");
