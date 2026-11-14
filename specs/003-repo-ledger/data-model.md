@@ -33,7 +33,7 @@ the exclude line in `<gitdir>/info/exclude`.
   is never rewritten.
 - Hardcopy changes only the heading status of an existing entry (promote, supersede); it never
   edits other lines. Text the developer adds between entries is kept.
-- A sentence whose text is already in force (same decision text, line breaks read as spaces) is not recorded again; a superseded text stated again is recorded again as a switch back. A firm statement by the user or the developer is recorded even when a proposed entry by the assistant or a side agent holds the same text; that proposed entry's status becomes superseded (spec FR-003).
+- A sentence whose text is already in force (same decision text, line breaks read as spaces) is not recorded again; a superseded text stated again is recorded again as a switch back. A firm statement by the user or the developer is recorded even when a proposed entry by the assistant or a side agent holds the same text; that proposed entry's status becomes superseded, and the assistant's firm decision does the same to a side agent's proposed entry with the same text (spec FR-003).
 - More than 200 entries: the oldest superseded entries are moved, unchanged, to the end of
   DECISIONS.archive.md until 200 remain or no superseded entry is left.
 
