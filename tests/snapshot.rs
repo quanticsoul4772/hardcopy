@@ -164,6 +164,38 @@ fn five_constraints_with_exact_values_survive_compaction() {
     }
 }
 
+/// A recorded Claude Code payload (constitution VIII).
+fn fixture(name: &str) -> Value {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/payloads")
+        .join(format!("{name}.json"));
+    serde_json::from_str(&std::fs::read_to_string(path).expect("fixture")).expect("json")
+}
+
+#[test]
+fn an_edit_that_keeps_a_line_and_adds_after_it_does_not_undo_the_write() {
+    let home = sandbox();
+    prompt(&home, "s1", "The timeout must be 5 seconds.");
+    let file = r"C:\work\proj\notes.md";
+    let mut write = fixture("tool-write");
+    write["session_id"] = json!("s1");
+    write["cwd"] = json!(CWD);
+    write["tool_input"]["file_path"] = json!(file);
+    write["tool_input"]["content"] = json!("alpha line one\nbeta line two\n");
+    run(&home, "tool", &write);
+    // The Edit's old text is kept in its new text: nothing the Write introduced is removed.
+    let mut edit = fixture("tool-edit");
+    edit["session_id"] = json!("s1");
+    edit["cwd"] = json!(CWD);
+    edit["tool_input"]["file_path"] = json!(file);
+    edit["tool_input"]["old_string"] = json!("beta line two");
+    edit["tool_input"]["new_string"] = json!("beta line two\ngamma line three");
+    run(&home, "tool", &edit);
+    pre_compact(&home, "s1");
+    let block = context(&session_start(&home, "s1", "resume")).expect("block");
+    assert!(!block.contains("was undone"), "{block}");
+}
+
 #[test]
 fn a_picked_option_shows_as_a_choice_after_compaction() {
     let home = sandbox();

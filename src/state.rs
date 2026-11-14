@@ -921,6 +921,21 @@ mod tests {
     }
 
     #[test]
+    fn an_edit_that_keeps_an_introduced_line_does_not_undo_it() {
+        // The later edit lists "b" as removed and as added: the line stays in the file.
+        let items = from_entries(&[
+            edit("2026-11-11T10:00:00.000Z", r"c:\w\a.rs", &[], &["a", "b"]),
+            edit(
+                "2026-11-11T10:05:00.000Z",
+                r"c:\w\a.rs",
+                &["b"],
+                &["b", "c"],
+            ),
+        ]);
+        assert!(of(&items, Kind::Reverted).is_empty(), "{items:?}");
+    }
+
+    #[test]
     fn removing_only_shared_context_or_trivial_lines_is_not_a_revert() {
         let brace = crate::fingerprint::line("}");
         let blank = crate::fingerprint::line("");
