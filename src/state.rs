@@ -200,11 +200,13 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
                         .unwrap_or_default()
                 };
                 let (removed, added) = (set("removed"), set("added"));
+                // A line in both the old and the new text stays in the file (research R5).
+                let gone: HashSet<String> = removed.difference(&added).cloned().collect();
                 let earlier = &mut edited[g].changes;
                 earlier.retain(|c| {
                     // Undone: this edit removes lines that change introduced; replaced lines need
                     // not come back (spec FR-004, audit decision).
-                    if c.introduced.is_disjoint(&removed) {
+                    if c.introduced.is_disjoint(&gone) {
                         return true;
                     }
                     reverted.push(Item::new(
