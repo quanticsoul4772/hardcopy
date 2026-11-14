@@ -20,7 +20,8 @@ The PreToolUse group for `Edit|Write` (`guard`) is unchanged. Installer, plugin 
 ## `shell-before` (PreToolUse on Bash or PowerShell)
 
 - Outside a git repository: nothing, exit 0.
-- Else: runs `git status`, fingerprints up to 500 not-clean files, writes the before-state. No
+- Else: runs `git --no-optional-locks status --porcelain=v1 -z --untracked-files=all`, fingerprints
+  up to 500 not-clean files (binary or over 10 MiB: path only), writes the before-state. No
   stdout. Deletes before-state files older than one day.
 - Faults (git missing or failing, before-state not writable): `{"systemMessage": "Hardcopy: …"}`
   plus an error log line, exit 0, as 001. Never a permission decision.

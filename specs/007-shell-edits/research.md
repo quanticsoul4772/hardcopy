@@ -21,7 +21,8 @@
 
 ## R3. Finding changes
 
-- Decision: `git status --porcelain=v1 -z --untracked-files=all` at PreToolUse lists the
+- Decision: `git --no-optional-locks status --porcelain=v1 -z --untracked-files=all` (takes no
+  index lock) at PreToolUse lists the
   not-clean files; each is read and fingerprinted (`fingerprint::lines` over `revert::file_text`)
   into the before-state. At PostToolUse the same status runs again. Every file not clean after the
   call, or listed in the before-state, is compared: before lines from the before-state when the
@@ -29,7 +30,8 @@
   for all such files; a file absent from HEAD has no lines); after lines from the file on disk (a
   deleted file has none). `revert::net(before, after)` gives removed and added, counted as 004
   FR-002 counts them. Files whose before and after fingerprints are equal are skipped, so a commit
-  or `git add` records nothing.
+  or `git add` records nothing. `fingerprint::line` trims trailing whitespace and `str::lines`
+  splits CRLF, so a file differing only in line endings has equal fingerprints.
 - Rationale: compares content, not git's status letters (spec edge case for commits); reuses 004's
   counting and the existing fingerprint and file-reading code.
 - Alternatives considered: parsing `git diff` output (a second line-counting rule beside 004's);
@@ -71,8 +73,8 @@ Measured 2026-11-13 on the development machine (Windows 11, PowerShell 7, median
 
 - Decision: each changed file becomes a trail entry with `event` `tool` and an `edit` whose `tool`
   is `Bash` or `PowerShell`, the same shape as Edit and Write. The left-out counts go on one
-  `shell` entry per call that had any left out. A notice is a `guard`-shaped entry with the
-  `warning` field, `event` `shell_notice`.
+  `shell` entry per call that had any left out. A notice is a `guard` entry with the
+  `warning` field, which `revert.rs:85` already reads for 004's at-most-once rule.
 - Rationale: `state.rs` (in-flight files), `revert.rs` (standing removals) and the guard already
   read every `tool` entry, so FR-004 and FR-005 need no change there.
 - Alternatives considered: a new `shell_edit` event (every reader would need a new case).

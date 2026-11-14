@@ -9,7 +9,7 @@
 |---|---|
 | `v` | 1 |
 | `ts` | RFC 3339 UTC time of the PreToolUse run |
-| `files` | up to 500 objects: `path` (redacted and normalized as the trail stores Edit paths), `path_key` (as 001's), `lines` (line fingerprints; empty for a binary or unreadable file), `binary` (bool) |
+| `files` | up to 500 objects: `path` (redacted and normalized as the trail stores Edit paths), `path_key` (as 001's), `lines` (line fingerprints; empty for a binary, over-10-MiB or unreadable file), `fingerprinted` (bool: false when `lines` was not computed) |
 | `left_out` | count of not-clean files beyond the cap |
 
 No line text. Files are matched by `path_key`. The stored path covers a file that was not clean
@@ -22,8 +22,9 @@ after the call no longer lists.
   per changed file, at most 500 per call.
 - `shell`: `event` `shell`, `tool_use_id` hash (`hex16`), `before_left_out` and `after_left_out`
   counts. Written only when either count is above zero.
-- `shell_notice`: `event` `shell_notice` with 004's `warning` object (path, path key, number of
-  lines, removal time, warned fingerprints). Written when the notice is given.
+- Shell notice: a `guard` entry with 004's `warning` object (path, path key, number of lines,
+  removal time, warned fingerprints), written when the notice is given (spec FR-010), so 004's
+  at-most-once rule reads one record for both.
 
 ## Lifecycle
 
