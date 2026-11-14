@@ -1168,4 +1168,20 @@ mod tests {
         );
         assert!(!md.contains("Gate (FR-012): passed"), "{md}");
     }
+
+    /// result.json agrees with result.md: no gate verdict for runs that never compacted.
+    #[test]
+    fn no_compaction_runs_record_no_gate_verdict() {
+        let dir = temp();
+        let seed = seed(&dir);
+        run(
+            &dir,
+            "arm-A-run-1",
+            "8743",
+            &[("port", "client.py", "8743")],
+        );
+        let runs = score_all(&scenario(), &seed, &dir).expect("score");
+        let result = summarize(&scenario(), &runs, &json!({"no_compact": true}));
+        assert_eq!(result["gate"]["passed"], Value::Null, "{result}");
+    }
 }
