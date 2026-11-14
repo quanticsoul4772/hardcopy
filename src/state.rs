@@ -189,19 +189,12 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
             "tool" => {
                 let path = e["edit"]["path"].as_str().unwrap_or_default().to_string();
                 let g = EditedFile::find(&mut edited, &path, e["edit"]["path_key"].as_str());
-                let set = |k: &str| -> HashSet<String> {
-                    e["edit"][k]
-                        .as_array()
-                        .map(|a| {
-                            a.iter()
-                                .filter_map(|v| v.as_str().map(str::to_string))
-                                .collect()
-                        })
-                        .unwrap_or_default()
-                };
-                let (removed, added) = (set("removed"), set("added"));
-                // A line in both the old and the new text stays in the file (research R5).
-                let gone: HashSet<String> = removed.difference(&added).cloned().collect();
+                let (removed, added) = (fingerprints(e, "removed"), fingerprints(e, "added"));
+                // Copies counted: a line kept in the new text stays in the file (research R5).
+                let gone: HashSet<String> =
+                    crate::revert::net(&removed, &added).0.into_iter().collect();
+                let (removed, added): (HashSet<String>, HashSet<String>) =
+                    (removed.into_iter().collect(), added.into_iter().collect());
                 let earlier = &mut edited[g].changes;
                 earlier.retain(|c| {
                     // Undone: this edit removes lines that change introduced; replaced lines need
@@ -289,6 +282,16 @@ fn answers(
             *latest = Some((text.to_string(), ts.to_string(), Source::Answer));
         }
     }
+}
+
+/// The line fingerprints a `tool` entry lists under `key` (`removed` or `added`), in order.
+fn fingerprints(entry: &Value, key: &str) -> Vec<String> {
+    entry["edit"][key]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(str::to_string))
+        .collect()
 }
 
 /// A picked option as a choice: the answer and the question's first sentence, capped.
