@@ -1184,6 +1184,24 @@ mod tests {
     }
 
     #[test]
+    fn a_typed_answer_is_the_next_task_whatever_its_place_beside_a_picked_one() {
+        // One AskUserQuestion call with two questions: one answered by typing, one by picking.
+        let typed = json!({"question": {"text": "What next?"},
+            "answer": {"text": "Add the migration script"}, "picked": false});
+        let picked = json!({"question": {"text": "Which store?"},
+            "answer": {"text": "Postgres"}, "picked": true});
+        for answers in [vec![typed.clone(), picked.clone()], vec![picked, typed]] {
+            let items = from_entries(&[
+                prompt("t1", "Build it"),
+                json!({"event": "answer", "ts": "t2", "answers": answers}),
+            ]);
+            let next = of(&items, Kind::Next);
+            assert_eq!(next.len(), 1, "{items:?}");
+            assert_eq!(next[0].text, "Add the migration script");
+        }
+    }
+
+    #[test]
     fn a_side_agent_note_is_not_the_next_task() {
         // Claude Code delivers a side agent's note as a prompt under this first line.
         let items = from_entries(&[
