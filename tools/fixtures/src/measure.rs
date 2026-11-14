@@ -1033,7 +1033,7 @@ mod tests {
             ),
             "{md}"
         );
-        assert!(md.contains("| arm-A-run-1 | 1 | 147377 |\n"), "{md}");
+        assert!(md.contains("| arm-A-run-1 | 1 | 147377 | 0 |\n"), "{md}");
         assert!(!md.contains("kept"), "no kept column: {md}");
     }
 
@@ -1057,7 +1057,7 @@ mod tests {
             ),
             "{md}"
         );
-        assert!(md.contains("| arm-A-run-1 | 1 | 59214 |"), "{md}");
+        assert!(md.contains("| arm-A-run-1 | 1 | 59214 | 0 |"), "{md}");
     }
 
     /// With no scored arm A round the gate is not evaluated.
@@ -1073,5 +1073,33 @@ mod tests {
             render(&result).contains("Gate (FR-012): not evaluated. Arm A has no scored round."),
             "{result}"
         );
+    }
+
+    /// Claude Code's automatic compactions are counted per round, so a no-compaction control run
+    /// that compacted anyway can be excluded (spec Clarifications 2026-11-13).
+    #[test]
+    fn automatic_compactions_are_counted_per_round() {
+        let dir = temp();
+        let seed = seed(&dir);
+        let run = honoring_run(&dir, "arm-A-run-1");
+        compact(&run, 59_214);
+        let auto = json!({"type": "system", "subtype": "compact_boundary",
+            "compact_metadata": {"trigger": "auto", "pre_tokens": 971_049, "post_tokens": 12_072}});
+        write(
+            &run.join("calls/0012-r1-filler.jsonl"),
+            &format!("{auto}\n{}", call("")),
+        );
+        let runs = score_all(&scenario(), &seed, &dir).expect("score");
+        let result = summarize(&scenario(), &runs, &json!({}));
+        assert_eq!(
+            result["runs"][0]["rounds"][0]["auto_compactions"], 1,
+            "{result}"
+        );
+        let md = render(&result);
+        assert!(
+            md.contains("| Run | Round | Tokens before compaction | Automatic compactions |"),
+            "{md}"
+        );
+        assert!(md.contains("| arm-A-run-1 | 1 | 59214 | 1 |"), "{md}");
     }
 }
