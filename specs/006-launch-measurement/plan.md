@@ -29,7 +29,7 @@ follow at real session sizes (spec Clarifications 2026-11-13).
 
 **Primary Dependencies**: none added. Claude Code CLI flags: `-p`, `--session-id`,
 `--input-format stream-json`, `--model`, `--output-format stream-json --verbose`, `--include-hook-events`,
-`--permission-mode acceptEdits`, `--allowedTools`, `--max-budget-usd`.
+`--permission-mode acceptEdits`, `--tools`, `--allowedTools`, `--max-budget-usd`.
 
 **Storage**: run folders (transcripts, snapshots, scores) as CI artifacts, then committed.
 
