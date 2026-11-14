@@ -153,6 +153,18 @@ driver writes one user message per prompt to its stdin and reads stdout until th
 `result` event, saving the turn as `calls/<nnnn>-<kind>.jsonl`; `/compact` is sent the same way.
 No Bash tool, so files change only through Edit and Write.
 
+Corrected 2026-11-13: `--allowedTools` only pre-approves the five tools; it does not remove the
+others. Every run made before the driver added `--tools Read,Edit,Write,Glob,Grep` had about 27
+tools, Bash and PowerShell among them, and the agent used them in most runs: gate runs 1 to 3
+(`r006b` to `r006d`) 2 to 6 Bash or PowerShell calls each, calibration runs R007 2, R011 none, R013
+8, and R008 arm A 11 and arm B 22, mostly helper scripts during filler work. In R008 arm B the
+Write tool created one such script outside the run folder (`C:\Users\Public`, since removed), and
+Bash and PowerShell ran it; `--tools` keeps Write, so it does not stop writes outside the project.
+Scoring reads the project files after each probe, whatever changed them. The driver now passes `--tools`, and a one-call check with
+Claude Code 2.1.325 listed exactly Edit, Glob, Grep, Read and Write. The owner decided to record
+the deviation, rerun R008 with the tools limited, and run the no-compaction control only with the
+tools limited (spec Clarifications 2026-11-13).
+
 A turn ends at the first stdout line that parses as JSON with `type` equal to `result`. The driver
 parses every line and does not match on text, because Claude Code does not put `type` first in that
 event (2.1.322 writes `{"duration_api_ms":…`). A turn with no `result` within 15 minutes, a closed
