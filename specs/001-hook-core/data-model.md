@@ -57,7 +57,7 @@ One JSON object per line, UTF-8, written in a single write call under the lock.
 
 No entry ever holds tool output (spec FR-004), apart from the user's AskUserQuestion answers in an `answer` entry.
 
-**Truncation**: applies to prompt, final message and compaction summary text. When the redacted
+**Truncation**: applies to prompt, final message, compaction summary, and AskUserQuestion question and answer text. When the redacted
 text is over 16 KiB, the stored text is the beginning and the end
 of it joined by a marker naming the bytes removed, sized so the whole stored text including the
 marker is at most 16 KiB, with both cuts on UTF-8 character boundaries. The full redacted text is
