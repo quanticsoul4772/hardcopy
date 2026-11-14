@@ -281,6 +281,31 @@ fn a_picked_option_leaves_no_next_task_from_the_earlier_prompt() {
 }
 
 #[test]
+fn a_task_notification_adds_nothing_to_the_block_and_a_side_agent_note_does() {
+    let home = sandbox();
+    prompt(&home, "s1", "Fix the parser.");
+    prompt(
+        &home,
+        "s1",
+        "Here is a note offered by a side agent:\n\nWe chose `sqlx` for the queue.",
+    );
+    prompt(
+        &home,
+        "s1",
+        "<task-notification>\n<result>\nWe chose `diesel` for the queue.\n</result>\n</task-notification>",
+    );
+    pre_compact(&home, "s1");
+    let block = context(&session_start(&home, "s1", "compact")).expect("block");
+    assert!(block.contains("`sqlx`"), "{block}");
+    // A notification can carry a subagent's or a command's output (constitution VI).
+    assert!(!block.contains("`diesel`"), "{block}");
+    assert!(
+        block.contains("- Fix the parser. (from your prompt at"),
+        "{block}"
+    );
+}
+
+#[test]
 fn a_side_agent_notes_choice_is_attributed_to_the_side_agent_and_its_rule_is_left_out() {
     let home = sandbox();
     prompt(&home, "s1", "The timeout must be 5 seconds.");

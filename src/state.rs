@@ -1354,6 +1354,18 @@ mod tests {
     }
 
     #[test]
+    fn a_task_notification_gives_no_items_and_a_side_agent_note_still_does() {
+        // A notification can carry a subagent's or a command's output (constitution VI).
+        let body = "We chose `sqlx` for the queue.";
+        let note = format!("Here is a note offered by a side agent:\n\n{body}");
+        assert_eq!(decisions(&[prompt("t1", &note)]).len(), 1);
+        let task =
+            format!("<task-notification>\n<result>\n{body}\n</result>\n</task-notification>");
+        let items = from_entries(&[prompt("t1", &task)]);
+        assert!(items.is_empty(), "{items:?}");
+    }
+
+    #[test]
     fn items_come_out_in_brief_order_newest_first_within_a_section() {
         let items = from_entries(&[
             prompt("t1", "Never use unsafe."),

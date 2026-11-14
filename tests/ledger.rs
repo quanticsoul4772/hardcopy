@@ -347,7 +347,7 @@ fn a_constraint_from_a_side_agent_note_is_proposed_not_in_force() {
 }
 
 #[test]
-fn a_side_agent_note_or_task_notification_is_recorded_by_the_side_agent() {
+fn a_side_agent_note_is_recorded_by_the_side_agent_and_a_task_notification_records_nothing() {
     let (home, repo) = setup();
     prompt(
         &home,
@@ -359,11 +359,12 @@ fn a_side_agent_note_or_task_notification_is_recorded_by_the_side_agent() {
         &home,
         &repo,
         "s1",
-        "<task-notification>\n<result>You must pin `tokio` to 1.38.</result>\n</task-notification>",
+        "<task-notification>\n<result>\nYou must pin `tokio` to 1.38.\nWe'll use `sqlx` for the queue.\n</result>\n</task-notification>",
     );
     prompt(&home, &repo, "s1", "Never touch the build script.");
+    // A notification can carry a subagent's or a command's output (constitution VI).
     let by: Vec<String> = decisions(&repo).into_iter().map(|e| e.by).collect();
-    assert_eq!(by, ["side agent", "side agent", "user"]);
+    assert_eq!(by, ["side agent", "user"]);
 }
 
 /// The user's answers to an `AskUserQuestion` call, as `PostToolUse` delivers them (constitution
