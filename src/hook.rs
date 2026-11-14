@@ -553,7 +553,7 @@ fn update_ledger(
         .answers
         .iter()
         .flatten()
-        .filter(|a| a.picked)
+        .filter(|a| a.picked && !crate::state::is_approval(&a.answer.text))
         .map(|a| {
             let text = crate::state::picked_choice(&a.answer.text, &a.question.text);
             NewEntry {

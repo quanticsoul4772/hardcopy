@@ -269,6 +269,10 @@ fn answers(
     for a in e["answers"].as_array().into_iter().flatten() {
         let text = a["answer"]["text"].as_str().unwrap_or_default();
         if a["picked"].as_bool() == Some(true) {
+            if is_approval(text) {
+                // An answer to another tool's approval prompt decides nothing about the work.
+                continue;
+            }
             // A picked option is a choice; typed text is read like a prompt (002 FR-003).
             let question = a["question"]["text"].as_str().unwrap_or_default();
             let choice = picked_choice(text, question);
@@ -298,6 +302,20 @@ fn fingerprints(entry: &Value, key: &str) -> Vec<String> {
         .flatten()
         .filter_map(|v| v.as_str().map(str::to_string))
         .collect()
+}
+
+/// Whether a picked answer is in the fixed form of an approval prompt (002 FR-003).
+///
+/// The form is `Decline`, or `Approve` alone or followed by one word such as an id. A comma marks
+/// a multi-select answer, which is never one.
+#[must_use]
+pub fn is_approval(answer: &str) -> bool {
+    let mut words = answer.split_whitespace();
+    !answer.contains(',')
+        && matches!(
+            (words.next(), words.next(), words.next()),
+            (Some("Decline"), None, _) | (Some("Approve"), _, None)
+        )
 }
 
 /// A picked option as a choice: the answer and the question's first sentence, capped.
@@ -1187,6 +1205,33 @@ mod tests {
             decisions(&[reply("t1", "I think they rejected the plan.")]),
             Vec::<String>::new()
         );
+    }
+
+    #[test]
+    fn a_picked_approval_answer_is_not_a_choice_and_leaves_the_next_task() {
+        // Another tool's approval prompt: the picked label is "Approve <id>" or "Decline".
+        for label in ["Approve f96177b1f3ae", "Approve", "Decline"] {
+            let items = from_entries(&[
+                prompt("t1", "Build it"),
+                json!({"event": "answer", "ts": "t2", "answers": [
+                    {"question": {"text": "guard action: rm x"},
+                     "answer": {"text": label}, "picked": true}]}),
+            ]);
+            assert!(of(&items, Kind::Chosen).is_empty(), "{label}: {items:?}");
+            let next = of(&items, Kind::Next);
+            assert_eq!(next.len(), 1, "{label}: {items:?}");
+            assert_eq!(next[0].text, "Build it");
+        }
+        // A real choice that only starts with the word is still one.
+        let items = from_entries(&[json!({"event": "answer", "ts": "t1", "answers": [
+            {"question": {"text": "Which?"},
+             "answer": {"text": "Approve the larger cache size"}, "picked": true}]})]);
+        assert_eq!(of(&items, Kind::Chosen).len(), 1, "{items:?}");
+        // A multi-select answer that joins an approval label with a real pick is recorded.
+        let items = from_entries(&[json!({"event": "answer", "ts": "t1", "answers": [
+            {"question": {"text": "Which?"},
+             "answer": {"text": "Approve x,Sqlite"}, "picked": true}]})]);
+        assert_eq!(of(&items, Kind::Chosen).len(), 1, "{items:?}");
     }
 
     #[test]
