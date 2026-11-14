@@ -85,6 +85,13 @@ impl Item {
         }
     }
 
+    /// A constraint the assistant or a side agent stated: proposed in the ledger and not shown
+    /// after compaction until the user promotes it (003 FR-003).
+    #[must_use]
+    pub fn hidden(&self) -> bool {
+        self.kind == Kind::Constraint && matches!(self.source, Source::Reply | Source::Notice)
+    }
+
     /// An option or a constraint, the items the compactor is asked to keep.
     #[must_use]
     pub const fn is_decision(&self) -> bool {
@@ -234,13 +241,17 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
     }
 
     // Newest message first, each message's sentences in their order; an identical sentence keeps
-    // only its newest copy.
-    let mut seen = HashSet::new();
-    let sentences: Vec<Item> = sentences
+    // only its newest copy, a rule and an option apart. Hidden constraints are set apart first,
+    // so one never takes the place of the user's own sentence.
+    let (hidden, shown): (Vec<Item>, Vec<Item>) = sentences
         .into_iter()
         .rev()
         .flatten()
-        .filter(|i| seen.insert(i.text.clone()))
+        .partition(Item::hidden);
+    let mut seen = HashSet::new();
+    let sentences: Vec<Item> = shown
+        .into_iter()
+        .filter(|i| seen.insert((i.kind == Kind::Constraint, i.text.clone())))
         .collect();
     let mut out: Vec<Item> = Vec::new();
     for kind in [Kind::Constraint, Kind::Chosen, Kind::Rejected] {
@@ -249,7 +260,11 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
     out.extend(reverted.into_iter().rev());
     out.extend(files.into_iter().rev().map(|(_, item)| item));
     if let Some((next, whole)) = next_task(latest_reply.as_ref(), latest_prompt.as_ref())
-        && !sentences.iter().any(|i| same_task(&i.text, &whole))
+        // A hidden constraint is not repeated as the next task either.
+        && !sentences
+            .iter()
+            .chain(&hidden)
+            .any(|i| same_task(&i.text, &whole))
     {
         out.push(next);
     }
@@ -735,7 +750,12 @@ fn keyword_items(text: &str, source: Source, ts: &str) -> Vec<Item> {
         };
         // The detector keeps the sentence capped, as captured items are (analyze decision).
         let capped = cap(&sentence);
-        let (kind, shown) = if let Some(d) = detected.iter().find(|d| d.text == capped) {
+        let detected_here = detected.iter().find(|d| d.text == capped);
+        // In a reply or a notice, a first-person choice outweighs a rule in the same sentence.
+        let choice_first = strict
+            && first_person_choice(&lower)
+            && detected_here.is_some_and(|d| d.kind == crate::detect::Kind::Constraint);
+        let (kind, shown) = if let Some(d) = detected_here.filter(|_| !choice_first) {
             let kind = match d.kind {
                 crate::detect::Kind::Decision => Kind::Chosen,
                 crate::detect::Kind::Constraint => Kind::Constraint,
@@ -752,6 +772,7 @@ fn keyword_items(text: &str, source: Source, ts: &str) -> Vec<Item> {
         } {
             (Kind::Chosen, cap(&sentence))
         } else if if strict {
+            // Hidden either way; the command form keeps a task that only holds a rule word.
             command_rule(&lower)
         } else {
             has_word(&lower, &["never", "must", "always"]) || lower.contains("do not")
@@ -865,13 +886,32 @@ mod tests {
     }
 
     #[test]
-    fn replies_count_and_identical_sentences_keep_the_newest() {
+    fn identical_sentences_keep_the_newest_and_a_reply_echo_does_not_replace_the_users() {
+        let items = from_entries(&[
+            prompt("t1", "Always run the gate."),
+            prompt("t2", "Always run the gate."),
+        ]);
+        let c = of(&items, Kind::Constraint);
+        assert_eq!(c.len(), 1);
+        assert_eq!((c[0].source, c[0].ts.as_str()), (Source::Prompt, "t2"));
+        // A reply's constraint is not shown; its echo of the user's leaves the user's.
         let items = from_entries(&[
             prompt("t1", "Always run the gate."),
             reply("t2", "Always run the gate."),
         ]);
         let c = of(&items, Kind::Constraint);
-        assert_eq!(c.len(), 1);
+        assert_eq!(c.len(), 1, "{items:?}");
+        assert_eq!(
+            (c[0].text.as_str(), c[0].source, c[0].ts.as_str()),
+            ("Always run the gate.", Source::Prompt, "t1")
+        );
+        // A newer reply's identical choice replaces the prompt's copy.
+        let items = from_entries(&[
+            prompt("t1", "We chose `sqlx` for the queue."),
+            reply("t2", "We chose `sqlx` for the queue."),
+        ]);
+        let c = of(&items, Kind::Chosen);
+        assert_eq!(c.len(), 1, "{items:?}");
         assert_eq!((c[0].source, c[0].ts.as_str()), (Source::Reply, "t2"));
     }
 
@@ -1077,7 +1117,7 @@ mod tests {
     }
 
     #[test]
-    fn notices_and_replies_count_only_command_form_rules_and_first_person_choices() {
+    fn notices_and_replies_show_no_rules_and_only_first_person_choices() {
         // The false captures from the first real session (2026-11-14), as notices and replies.
         let note = |body: &str| {
             prompt(
@@ -1114,18 +1154,15 @@ mod tests {
                 "reply: {text}"
             );
         }
-        // Real rules and choices in those sources still count.
-        assert_eq!(
-            decisions(&[note("Never add new dependencies.")]),
-            ["Never add new dependencies."]
-        );
+        // Real choices in those sources still count; their rules go to the ledger as proposed
+        // and are not shown (003 FR-003).
         assert_eq!(
             decisions(&[reply("t1", "We chose `sqlx` for the queue.")]).len(),
             1
         );
         assert_eq!(
-            decisions(&[reply("t1", "You must keep the timeout at 5 seconds.")]).len(),
-            1
+            decisions(&[note("Never add new dependencies.")]),
+            Vec::<String>::new()
         );
         // The user's own prompts are unchanged.
         assert_eq!(
@@ -1152,7 +1189,7 @@ mod tests {
         }
         let one = [
             // A stray quote (an inch mark) with no partner does not hide the rest.
-            "Use the 3\" pipe; you must keep it under 10 bar.",
+            "Use the 3\" pipe; I rejected the smaller one.",
             // "we" or "I" is the subject even with a word between or a contraction.
             "We then chose the slower option.",
             "I also rejected that plan.",
@@ -1165,14 +1202,14 @@ mod tests {
 
     #[test]
     fn a_stray_quote_or_a_quote_inside_code_hides_nothing_after_it() {
-        // Inputs from the review of c6a51da: each holds one real rule after the stray mark.
+        // Inputs from the review of c6a51da: each holds one real choice after the stray mark.
         for text in [
-            "Use the 3\" pipe. You must keep it under 10 bar. He said \"ok\".",
-            "Run `printf '\"'` first. You must keep the timeout at 5 seconds. The log said \"done\".",
+            "Use the 3\" pipe. I rejected the plan. He said \"ok\".",
+            "Run `printf '\"'` first. I rejected the plan. The log said \"done\".",
         ] {
             let found = decisions(&[reply("t1", text)]);
             assert_eq!(found.len(), 1, "{text}: {found:?}");
-            assert!(found[0].contains("must keep"), "{text}: {found:?}");
+            assert!(found[0].contains("rejected the plan"), "{text}: {found:?}");
         }
         // From the review of 75ec6c4: a quote must not close inside a code span. Only the word
         // match can find this sentence, so the detector cannot hide the fault.
@@ -1250,6 +1287,35 @@ mod tests {
             assert_eq!(next.len(), 1, "{items:?}");
             assert_eq!(next[0].text, "Add the migration script");
         }
+    }
+
+    #[test]
+    fn a_constraint_from_a_reply_or_a_note_is_left_out_of_the_snapshot() {
+        // Found by the detector or only by the word match: either way it is proposed in the
+        // ledger and not shown after compaction (003 FR-003).
+        for text in [
+            "You must keep the timeout at 5 seconds.",
+            "Never add new dependencies.",
+            "- [ ] Never push to main.",
+            "(Never push to main.)",
+            "Never edit the file D-014 names.",
+        ] {
+            let as_note = format!("Here is a note offered by a side agent:\n\n{text}");
+            for entry in [reply("t1", text), prompt("t1", &as_note)] {
+                let items = from_entries(&[entry]);
+                assert!(of(&items, Kind::Constraint).is_empty(), "{text}: {items:?}");
+            }
+        }
+        // A reply's choice is still shown, and the user's own constraint beside a reply's echo.
+        assert_eq!(
+            decisions(&[reply("t1", "We chose `sqlx` for the queue.")]).len(),
+            1
+        );
+        let rule = "Never deploy on Fridays.";
+        let items = from_entries(&[prompt("t1", rule), reply("t2", rule)]);
+        let c = of(&items, Kind::Constraint);
+        assert_eq!(c.len(), 1, "{items:?}");
+        assert_eq!((c[0].text.as_str(), c[0].source), (rule, Source::Prompt));
     }
 
     #[test]
@@ -1490,9 +1556,9 @@ mod tests {
     }
 
     #[test]
-    fn a_checkbox_constraint_is_captured_without_its_box_and_not_repeated() {
+    fn a_checkbox_that_repeats_the_users_constraint_is_not_the_next_task() {
         let items = from_entries(&[
-            prompt("t1", "Go"),
+            prompt("t1", "Never add new dependencies"),
             reply("t2", "Plan:\n- [ ] Never add new dependencies"),
         ]);
         assert_eq!(
@@ -1501,6 +1567,48 @@ mod tests {
             "{items:?}"
         );
         assert!(of(&items, Kind::Next).is_empty(), "{items:?}");
+        // A reply's own rule is not shown (003 FR-003), as a constraint or as the next task.
+        for line in [
+            "- [ ] Never add new dependencies",
+            "- [ ] You must keep the timeout at 5 seconds.",
+        ] {
+            let items = from_entries(&[prompt("t1", "Go"), reply("t2", &format!("Plan:\n{line}"))]);
+            assert!(of(&items, Kind::Constraint).is_empty(), "{line}: {items:?}");
+            assert!(of(&items, Kind::Next).is_empty(), "{line}: {items:?}");
+        }
+    }
+
+    #[test]
+    fn a_reply_echo_read_as_a_choice_does_not_replace_the_users_rule() {
+        let text = "I rejected `diesel`; we must never block the runtime.";
+        let items = from_entries(&[prompt("t1", text), reply("t2", text)]);
+        let c = of(&items, Kind::Constraint);
+        assert_eq!(c.len(), 1, "{items:?}");
+        assert_eq!(c[0].source, Source::Prompt);
+    }
+
+    #[test]
+    fn a_reply_checkbox_that_only_holds_a_rule_word_is_still_the_next_task() {
+        for task in [
+            "Make sure the tests always pass",
+            "Check why the hooks do not fire",
+        ] {
+            let items = from_entries(&[
+                prompt("t1", "Refactor the parser"),
+                reply("t2", &format!("- [ ] Write tests\n- [ ] {task}")),
+            ]);
+            assert_eq!(texts(&items, Kind::Next), [task], "{items:?}");
+        }
+    }
+
+    #[test]
+    fn a_reply_sentence_with_a_choice_and_a_rule_keeps_its_choice() {
+        let items = from_entries(&[reply(
+            "t1",
+            "I rejected `diesel`; we must never block the runtime.",
+        )]);
+        assert_eq!(of(&items, Kind::Rejected).len(), 1, "{items:?}");
+        assert!(of(&items, Kind::Constraint).is_empty(), "{items:?}");
     }
 
     #[test]
@@ -1539,7 +1647,10 @@ mod tests {
             "- [ ] Never add new dependencies. Then run tests.",
             "1) [ ] Never add new dependencies",
         ] {
-            let items = from_entries(&[prompt("t1", "Go"), reply("t2", &format!("Plan:\n{line}"))]);
+            let items = from_entries(&[
+                prompt("t1", "Never add new dependencies"),
+                reply("t2", &format!("Plan:\n{line}")),
+            ]);
             assert_eq!(of(&items, Kind::Constraint).len(), 1, "{line}: {items:?}");
             assert!(of(&items, Kind::Next).is_empty(), "{line}: {items:?}");
         }

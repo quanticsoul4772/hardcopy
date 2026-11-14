@@ -71,7 +71,8 @@ cargo run -p fixtures -- detect-eval <out-file>
 Measured on 2026-11-11 (research.md R6): precision 0.67, sample-weighted recall 0.10, on 300
 sentences from the owner's local transcripts. Judged again with the spec audit's rules on
 2026-11-12 (`fixtures detect-eval <file> --rerun`): precision 0.70, recall 0.10; unchanged when
-judged again after the 003 analyze repair (commit 333375c). The coding agent labeled them against the R6 rubric;
+judged again after the 003 analyze repair (commit 333375c) and on 2026-11-14. With `--reply`
+(the rules for the assistant's text) the same file gives precision 0.72, recall 0.10. The coding agent labeled them against the R6 rubric;
 nobody reviewed the labels independently. The labeled file stays local and is never committed;
 the owner's copies are `detector-fixture.tsv` and `detector-fixture-v2.tsv` (the one behind the
 published numbers) in a `hardcopy-local` folder beside the repository, outside git.

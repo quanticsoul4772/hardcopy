@@ -197,6 +197,41 @@ fn an_edit_that_keeps_a_line_and_adds_after_it_does_not_undo_the_write() {
 }
 
 #[test]
+fn a_snapshot_saved_before_the_rule_is_set_aside_for_the_trail() {
+    let home = sandbox();
+    prompt(&home, "s1", "The timeout must be 5 seconds.");
+    reply(&home, "s1", "Never push to main.");
+    // A file as an earlier build wrote it: the reply's rule is an item, and it is newer than
+    // the trail.
+    let old = json!({"v": 1, "written": "2099-01-01T00:00:00.000Z", "session": "s1",
+        "cwd": CWD,
+        "items": [{"kind": "constraint", "text": "Never push to main.", "source": "reply",
+                   "ts": "2099-01-01T00:00:00.000Z"}]});
+    let path = snapshot_path(&home);
+    std::fs::create_dir_all(path.parent().expect("dir")).expect("dir");
+    std::fs::write(&path, old.to_string()).expect("write");
+    let block = context(&session_start(&home, "s1", "resume")).expect("block");
+    assert!(block.contains("5 seconds"), "{block}");
+    assert!(!block.contains("Never push to main"), "{block}");
+}
+
+#[test]
+fn an_older_snapshot_without_a_trail_is_used_without_its_reply_rules() {
+    // No trail to rebuild from: the file is all there is.
+    let home = sandbox();
+    let at = "2099-01-01T00:00:00.000Z";
+    let old = json!({"v": 1, "written": at, "session": "s1", "cwd": CWD, "items": [
+        {"kind": "constraint", "text": "The timeout must be 5 seconds.", "source": "prompt", "ts": at},
+        {"kind": "constraint", "text": "Never push to main.", "source": "reply", "ts": at}]});
+    let path = snapshot_path(&home);
+    std::fs::create_dir_all(path.parent().expect("dir")).expect("dir");
+    std::fs::write(&path, old.to_string()).expect("write");
+    let block = context(&session_start(&home, "s1", "resume")).expect("block");
+    assert!(block.contains("5 seconds"), "{block}");
+    assert!(!block.contains("Never push to main"), "{block}");
+}
+
+#[test]
 fn a_picked_option_shows_as_a_choice_after_compaction() {
     let home = sandbox();
     prompt(&home, "s1", "Fix the parser.");
@@ -224,13 +259,13 @@ fn a_picked_option_shows_as_a_choice_after_compaction() {
 }
 
 #[test]
-fn a_side_agent_notes_constraint_is_attributed_to_the_side_agent_after_compaction() {
+fn a_side_agent_notes_choice_is_attributed_to_the_side_agent_and_its_rule_is_left_out() {
     let home = sandbox();
     prompt(&home, "s1", "The timeout must be 5 seconds.");
     prompt(
         &home,
         "s1",
-        "Here is a note offered by a side agent:\n\n> You must check the pool before release.",
+        "Here is a note offered by a side agent:\n\n> You must check the pool before release. We chose `sqlx` for the queue.",
     );
     pre_compact(&home, "s1");
     let block = context(&session_start(&home, "s1", "compact")).expect("block");
@@ -246,9 +281,11 @@ fn a_side_agent_notes_constraint_is_attributed_to_the_side_agent_after_compactio
         "{block}"
     );
     assert!(
-        line("check the pool").contains("(from a side agent's note at"),
+        line("sqlx").contains("(from a side agent's note at"),
         "{block}"
     );
+    // The note's rule is proposed in the ledger and not shown here (003 FR-003).
+    assert!(!block.contains("check the pool"), "{block}");
 }
 
 #[test]
@@ -494,7 +531,8 @@ fn a_list_marker_is_not_part_of_a_captured_sentence() {
     );
     pre_compact(&home, "s1");
     let snap = std::fs::read_to_string(snapshot_path(&home)).expect("snapshot");
-    assert!(snap.contains("\"Never touch `src/lib.rs`.\""), "{snap}");
+    // A reply's rule is not in the snapshot (003 FR-003); its choice is, without the marker.
+    assert!(!snap.contains("Never touch"), "{snap}");
     assert!(
         snap.contains("\"We chose serde over miniserde.\""),
         "{snap}"

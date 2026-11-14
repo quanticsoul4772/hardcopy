@@ -231,6 +231,123 @@ fn a_side_agent_note_whose_trigger_words_are_quoted_records_nothing() {
 }
 
 #[test]
+fn the_users_own_statement_is_their_entry_and_retires_the_proposed_twin() {
+    let (home, repo) = setup();
+    run(
+        &home,
+        "stop",
+        &json!({"session_id": "s1", "cwd": cwd(&repo), "hook_event_name": "Stop",
+            "stop_hook_active": false,
+            "last_assistant_message": "Never add new dependencies."}),
+    );
+    assert_eq!(
+        decisions(&repo)[0].status,
+        hardcopy::ledger::Status::Proposed
+    );
+    prompt(&home, &repo, "s1", "Never add new dependencies.");
+    // The user's sentence is their own entry, in force; the proposed twin is retired.
+    let got: Vec<(String, hardcopy::ledger::Status)> = decisions(&repo)
+        .into_iter()
+        .map(|e| (e.by, e.status))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (
+                "assistant".to_string(),
+                hardcopy::ledger::Status::Superseded
+            ),
+            ("user".to_string(), hardcopy::ledger::Status::Ratified)
+        ]
+    );
+    assert!(now(&repo).contains("Never add new dependencies."));
+}
+
+/// A Stop payload whose final message is `text`.
+fn says(home: &Path, repo: &Path, text: &str) {
+    run(
+        home,
+        "stop",
+        &json!({"session_id": "s1", "cwd": cwd(repo), "hook_event_name": "Stop",
+            "stop_hook_active": false, "last_assistant_message": text}),
+    );
+}
+
+#[test]
+fn a_proposed_twin_with_a_list_marker_is_retired_by_the_users_bare_sentence() {
+    let (home, repo) = setup();
+    says(&home, &repo, "- Never add new dependencies.");
+    prompt(&home, &repo, "s1", "Never add new dependencies.");
+    let got: Vec<hardcopy::ledger::Status> =
+        decisions(&repo).into_iter().map(|e| e.status).collect();
+    assert_eq!(
+        got,
+        [
+            hardcopy::ledger::Status::Superseded,
+            hardcopy::ledger::Status::Ratified
+        ]
+    );
+}
+
+#[test]
+fn the_assistant_repeating_a_users_hedged_sentence_leaves_it_proposed() {
+    let (home, repo) = setup();
+    let hedged = "We'll use `redis` here, \"maybe\".";
+    prompt(&home, &repo, "s1", hedged);
+    says(&home, &repo, hedged);
+    let all = decisions(&repo);
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert_eq!(all[0].status, hardcopy::ledger::Status::Proposed);
+}
+
+#[test]
+fn the_users_change_still_supersedes_after_the_assistant_stated_it_first() {
+    let (home, repo) = setup();
+    prompt(&home, &repo, "s1", "We'll use `diesel` for the store.");
+    let change = "The store must no longer use `diesel`.";
+    says(&home, &repo, change);
+    prompt(&home, &repo, "s1", change);
+    let all = decisions(&repo);
+    assert_eq!(
+        all[0].status,
+        hardcopy::ledger::Status::Superseded,
+        "{all:?}"
+    );
+    let last = all.last().expect("entries");
+    assert_eq!(
+        (last.by.as_str(), last.status, last.supersedes),
+        ("user", hardcopy::ledger::Status::Ratified, Some(all[0].id))
+    );
+}
+
+#[test]
+fn a_constraint_from_a_side_agent_note_is_proposed_not_in_force() {
+    let (home, repo) = setup();
+    prompt(
+        &home,
+        &repo,
+        "s1",
+        "Here is a note offered by a side agent:
+
+> You must keep the timeout at 5 seconds.",
+    );
+    prompt(&home, &repo, "s1", "Never touch the build script.");
+    let all = decisions(&repo);
+    let got: Vec<(&str, hardcopy::ledger::Status)> =
+        all.iter().map(|e| (e.by.as_str(), e.status)).collect();
+    assert_eq!(
+        got,
+        [
+            ("side agent", hardcopy::ledger::Status::Proposed),
+            ("user", hardcopy::ledger::Status::Ratified)
+        ]
+    );
+    let now = now(&repo);
+    assert!(now.contains("Never touch the build script."), "{now}");
+    assert!(!now.contains("keep the timeout"), "{now}");
+}
+
+#[test]
 fn a_side_agent_note_or_task_notification_is_recorded_by_the_side_agent() {
     let (home, repo) = setup();
     prompt(

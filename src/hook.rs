@@ -660,8 +660,13 @@ fn inject(
         None
     });
     let (items, when) = match snap {
-        Some(s) if s.session == feed && s.written >= last => {
-            (s.for_variant(variant).to_vec(), s.written)
+        // A file an earlier build saved gives way to the trail, which holds the same state by
+        // the current rules; with no trail it is used without its hidden constraints.
+        Some(s)
+            if s.session == feed && s.written >= last && (!s.outdated() || entries.is_empty()) =>
+        {
+            let items = s.for_variant(variant).iter();
+            (items.filter(|i| !i.hidden()).cloned().collect(), s.written)
         }
         _ => (state::from_entries(&entries), last),
     };

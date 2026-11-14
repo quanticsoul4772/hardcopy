@@ -114,6 +114,16 @@ From the second `/speckit-analyze` on these fixes (90 vs 58):
 - `hardcopy now` matches the repository by its backslash path (Windows only).
 - The Input line names the description as written by Claude for /speckit-specify (decided in the
   feature 004 audit, Parallax 85 vs 55).
+- A constraint detected in the assistant's text, a side agent's note or a background task's
+  notification is recorded as proposed; a decision from those sources and anything from the user
+  keep the hedge rule (decided 2026-11-14, Parallax 78 vs 70 vs 34 vs 12).
+- Such a proposed constraint is listed in DECISIONS.md only and left out of the compaction
+  snapshot until promoted; the same sentence stated firmly by the user or the developer is recorded as
+  their own entry, in force, and the proposed one is marked superseded, whatever leading list or
+  quote marker it carries. Known limits: a twin that differs in trailing punctuation or is
+  wrapped in bold is not matched and stays proposed, and the assistant repeating the sentence with a marker after the
+  user stated it is recorded as a new proposed entry
+  (decided 2026-11-14, Parallax 82 vs 47 vs 28).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -183,7 +193,7 @@ A solo developer's ledger does not show up in `git status`; a team that wants to
 
 ### Edge Cases
 
-- A decision supersedes an earlier one: only when it uses an explicit change phrase and shares a path or identifier with an earlier ratified entry; the new entry names that id in `supersedes`, the earlier entry keeps its text, and its status becomes superseded (Clarifications).
+- A decision supersedes an earlier one: only when it uses an explicit change phrase and shares a path or identifier with an earlier ratified entry (apart from a proposed twin retired under FR-003, which no entry names in `supersedes`); the new entry names that id in `supersedes`, the earlier entry keeps its text, and its status becomes superseded (Clarifications).
 - DECISIONS.md reaches 200 entries: the oldest superseded entries move to DECISIONS.archive.md; ratified and proposed entries in force stay.
 - The developer edits DECISIONS.md or NOW.md by hand: Hardcopy never loses their DECISIONS.md text; NOW.md is a generated file and the next write replaces it.
 - A decision contains a secret: it was redacted before it reached the trail, and the ledger never holds it.
@@ -198,7 +208,7 @@ A solo developer's ledger does not show up in `git status`; a team that wants to
 
 - **FR-001**: Hardcopy MUST detect decisions in user prompts, final assistant messages, and assistant text written between tool calls in the turn just ended, using the corroborated rule from the brief: a commitment phrase together with a technical signal (inline code, file path, snake_case or CamelCase identifier, dotted name, known tool or library name, flag, version or number with a unit; a bare number or plain quoted text alone is not a signal, Clarifications, spec audit), or two different commitment phrases in the same sentence (brief section 3, amended; docs/research/report-2026-11-10.md; Clarifications, spec audit). In assistant text, a sentence that mentions a ledger id is skipped and double-quoted text is set aside before judging, so an echo is not a decision.
 - **FR-002**: Constraints MUST be recorded even without a technical signal when the sentence, after leading markdown and a bold label, opens with "never", "don't", "do not", "always" or "no new", or contains "must" (brief section 3; Clarifications). Narrative uses such as "it was never pushed" are not constraints.
-- **FR-003**: A detected decision or constraint containing a hedge ("maybe", "might", "not sure", "perhaps", "probably") MUST be recorded with status proposed; others are ratified. These five are the only hedges (Clarifications, spec audit).
+- **FR-003**: A detected decision or constraint containing a hedge ("maybe", "might", "not sure", "perhaps", "probably") MUST be recorded with status proposed, and so MUST a constraint detected in the assistant's text or in a side agent's note or a background task's notification, which is not in force and not shown in the compaction snapshot until the user promotes it; when the user or the developer states the same sentence firmly, that statement is recorded as their own entry and the proposed one is superseded; others are ratified. These five are the only hedges (Clarifications, spec audit).
 - **FR-004**: Decisions MUST be captured only from the user's prompts, the user's AskUserQuestion answers and the assistant's own text, never from other tool output (constitution VI, 1.3.0), and only after redaction.
 - **FR-005**: Each DECISIONS.md entry MUST hold: `id` (D-001 upward, never reused), `at` (time), `by` (user, for a prompt or an AskUserQuestion answer; assistant, developer, or side agent for a side agent's note or a background task's notification that Claude Code delivers as a prompt; owner decision 2026-11-13), `decision` (the sentence, exact values kept), `why` (the reason clause when one is given), `scope` (the paths and identifiers it names), `supersedes` (an earlier id or none), and `status` (proposed, ratified or superseded) (brief section 4).
 - **FR-006**: DECISIONS.md MUST be append-only for decision text: Hardcopy MUST NOT rewrite or remove an entry's text, except moving the oldest superseded entries to DECISIONS.archive.md when more than 200 entries are present.

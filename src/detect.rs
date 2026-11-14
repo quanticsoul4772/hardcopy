@@ -363,6 +363,11 @@ fn detect_in(text: &str, reply: bool) -> Vec<Detected> {
             if reply {
                 judge(judged).map(|mut d| {
                     d.text = crate::state::cap(s);
+                    // A constraint the assistant or a side agent states is not in force until
+                    // the user promotes it (spec FR-003).
+                    if d.kind == Kind::Constraint {
+                        d.status = Status::Proposed;
+                    }
                     d
                 })
             } else {
@@ -793,6 +798,34 @@ mod tests {
         assert!(
             detect("Let's go with the cheaper host for storage.").is_empty(),
             "one phrase alone, with no signal, is not enough"
+        );
+    }
+
+    #[test]
+    fn a_constraint_in_a_reply_or_note_is_proposed_and_a_decision_is_not() {
+        for text in [
+            "The hash must match, so the swap worked.",
+            "You must keep the timeout at 5 seconds.",
+            "Never add new dependencies.",
+        ] {
+            let found = detect_reply(text);
+            assert_eq!(found.len(), 1, "{text}");
+            assert_eq!(
+                (found[0].kind, found[0].status),
+                (Kind::Constraint, Status::Proposed),
+                "{text}"
+            );
+        }
+        let decision = detect_reply("I'll use `tokio` for the runtime.");
+        assert_eq!(
+            (decision[0].kind, decision[0].status),
+            (Kind::Decision, Status::Ratified)
+        );
+        // A user's own constraint is in force as before.
+        let own = detect("The timeout must be 5 seconds.");
+        assert_eq!(
+            (own[0].kind, own[0].status),
+            (Kind::Constraint, Status::Ratified)
         );
     }
 

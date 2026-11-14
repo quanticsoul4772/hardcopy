@@ -49,15 +49,25 @@ impl Snapshot {
         }
     }
 
+    /// Whether an earlier build saved this snapshot: it holds a constraint from a reply or a
+    /// notice, which is no longer an item (003 FR-003). Such a file is not used; the working
+    /// state is rebuilt from the trail.
+    #[must_use]
+    pub fn outdated(&self) -> bool {
+        self.items.iter().chain(&self.compact).any(Item::hidden)
+    }
+
     /// Every saved item, both selections without repeats: what the instruction block asks the
-    /// compactor to keep and the dropped check compares.
+    /// compactor to keep and the dropped check compares. An outdated file's hidden constraints
+    /// are left out.
     #[must_use]
     pub fn saved(&self) -> Vec<Item> {
-        let mut out = self.items.clone();
-        for item in &self.compact {
-            if !out
-                .iter()
-                .any(|i| i.kind == item.kind && i.text == item.text)
+        let mut out: Vec<Item> = Vec::new();
+        for item in self.items.iter().chain(&self.compact) {
+            if !item.hidden()
+                && !out
+                    .iter()
+                    .any(|i| i.kind == item.kind && i.text == item.text)
             {
                 out.push(item.clone());
             }
@@ -185,6 +195,38 @@ mod tests {
                 reason: None,
             })
             .collect()
+    }
+
+    #[test]
+    fn a_snapshot_saved_before_the_rule_is_read_whole_and_known_as_outdated() {
+        let dir = temp_dir();
+        let item = |kind: &str, source: &str| {
+            format!(
+                r#"{{"kind":"{kind}","text":"{kind} from {source}","source":"{source}","ts":"t"}}"#
+            )
+        };
+        let listed = [
+            item("constraint", "prompt"),
+            item("constraint", "reply"),
+            item("constraint", "notice"),
+            item("chosen", "reply"),
+        ]
+        .join(",");
+        let json = format!(
+            r#"{{"v":1,"written":"t","session":"s1","cwd":"c:/w","items":[{listed}],"compact":[{listed}]}}"#
+        );
+        std::fs::create_dir_all(&dir).expect("dir");
+        std::fs::write(dir.join("old.json"), json).expect("write");
+        // Nothing is dropped on read: the rule the assistant echoed may be the user's own. The
+        // caller rebuilds from the trail instead (002 Clarifications).
+        let back = read(&dir, "old").expect("read").expect("present");
+        assert_eq!((back.items.len(), back.compact.len()), (4, 4));
+        assert!(back.outdated());
+        // The items asked of the compactor and compared afterwards leave the hidden ones out.
+        let saved: Vec<String> = back.saved().into_iter().map(|i| i.text).collect();
+        assert_eq!(saved, ["constraint from prompt", "chosen from reply"]);
+        let current = Snapshot::new("s1", r"c:\w", "t", &items(3));
+        assert!(!current.outdated());
     }
 
     #[test]

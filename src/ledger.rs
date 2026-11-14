@@ -320,7 +320,11 @@ impl Ledger {
                 // A text already in force is a duplicate; a superseded one restated is a switch
                 // back, recorded again over the entry that replaced it (spec audit).
                 let same: Vec<&Entry> = entries.iter().filter(|e| e.decision == decision).collect();
-                if same.iter().any(|e| e.status != Status::Superseded) {
+                let twins = proposed_twins(&entries, n, &decision);
+                if same
+                    .iter()
+                    .any(|e| e.status != Status::Superseded && !twins.contains(&e.id))
+                {
                     continue;
                 }
                 let switched_back = same.iter().find_map(|old| {
@@ -330,6 +334,12 @@ impl Ledger {
                         .find(|e| e.supersedes == Some(old.id) && e.status == Status::Ratified)
                         .map(|e| e.id)
                 });
+                for id in twins {
+                    set_status(&mut text, id, Status::Superseded);
+                    if let Some(e) = entries.iter_mut().find(|e| e.id == id) {
+                        e.status = Status::Superseded;
+                    }
+                }
                 let ratified = n.status == detect::Status::Ratified;
                 let supersedes = if !ratified {
                     // Only a ratified entry retires another (spec audit).
@@ -608,6 +618,37 @@ fn heading(line: &str) -> Option<(u32, Status)> {
     let rest = line.strip_prefix("## D-")?;
     let (id, status) = rest.split_once(" · ")?;
     Some((id.trim().parse().ok()?, Status::parse(status)?))
+}
+
+/// The proposed entries a new entry retires (FR-003).
+///
+/// The user's or the developer's firm statement is their own entry even when the assistant or a
+/// side agent proposed the same sentence first; those twins are retired, whatever list or quote
+/// marker they carry.
+fn proposed_twins(entries: &[Entry], new: &NewEntry, decision: &str) -> Vec<u32> {
+    let own =
+        new.status == detect::Status::Ratified && matches!(new.by.as_str(), "user" | "developer");
+    entries
+        .iter()
+        .filter(|e| {
+            own && e.status == Status::Proposed
+                && matches!(e.by.as_str(), "assistant" | "side agent")
+                && unmarked(&e.decision) == unmarked(decision)
+        })
+        .map(|e| e.id)
+        .collect()
+}
+
+/// A decision's text without a leading quote marker, list marker or checkbox.
+fn unmarked(decision: &str) -> &str {
+    let rest = decision.trim_start_matches(|c: char| c == '>' || c.is_whitespace());
+    let rest = rest
+        .strip_prefix(['-', '*', '+'])
+        .map_or(rest, str::trim_start);
+    ["[ ]", "[x]"]
+        .iter()
+        .find_map(|b| rest.strip_prefix(b))
+        .map_or(rest, str::trim_start)
 }
 
 /// Rewrites one entry's heading status, leaving every other byte alone.
