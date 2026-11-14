@@ -231,6 +231,33 @@ fn a_side_agent_note_whose_trigger_words_are_quoted_records_nothing() {
 }
 
 #[test]
+fn a_constraint_from_a_side_agent_note_is_proposed_not_in_force() {
+    let (home, repo) = setup();
+    prompt(
+        &home,
+        &repo,
+        "s1",
+        "Here is a note offered by a side agent:
+
+> You must keep the timeout at 5 seconds.",
+    );
+    prompt(&home, &repo, "s1", "Never touch the build script.");
+    let all = decisions(&repo);
+    let got: Vec<(&str, hardcopy::ledger::Status)> =
+        all.iter().map(|e| (e.by.as_str(), e.status)).collect();
+    assert_eq!(
+        got,
+        [
+            ("side agent", hardcopy::ledger::Status::Proposed),
+            ("user", hardcopy::ledger::Status::Ratified)
+        ]
+    );
+    let now = now(&repo);
+    assert!(now.contains("Never touch the build script."), "{now}");
+    assert!(!now.contains("keep the timeout"), "{now}");
+}
+
+#[test]
 fn a_side_agent_note_or_task_notification_is_recorded_by_the_side_agent() {
     let (home, repo) = setup();
     prompt(

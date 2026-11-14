@@ -797,6 +797,34 @@ mod tests {
     }
 
     #[test]
+    fn a_constraint_in_a_reply_or_note_is_proposed_and_a_decision_is_not() {
+        for text in [
+            "The hash must match, so the swap worked.",
+            "You must keep the timeout at 5 seconds.",
+            "Never add new dependencies.",
+        ] {
+            let found = detect_reply(text);
+            assert_eq!(found.len(), 1, "{text}");
+            assert_eq!(
+                (found[0].kind, found[0].status),
+                (Kind::Constraint, Status::Proposed),
+                "{text}"
+            );
+        }
+        let decision = detect_reply("I'll use `tokio` for the runtime.");
+        assert_eq!(
+            (decision[0].kind, decision[0].status),
+            (Kind::Decision, Status::Ratified)
+        );
+        // A user's own constraint is in force as before.
+        let own = detect("The timeout must be 5 seconds.");
+        assert_eq!(
+            (own[0].kind, own[0].status),
+            (Kind::Constraint, Status::Ratified)
+        );
+    }
+
+    #[test]
     fn assistant_echoes_of_quotes_and_ledger_entries_are_not_decisions() {
         for reply in [
             "That gives a `.hardcopy/NOW.md` that only repeats \"Let's go with option 2.\"",
