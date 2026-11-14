@@ -64,6 +64,7 @@ The owner delegated these to Parallax and confirmed its picks.
 - Q: How are R008's raw runs published (about 100 MB per arm, mostly the call files)? → A: committed with each run's calls in one compressed archive per run, with its SHA-256 recorded. Parallax 62 vs 58 (calls as a release asset) vs 55 (plain files, about 200 MB); confidence 0.52.
 - Q: The driver's `--allowedTools` left Bash and PowerShell available, and the agent used them in most runs; how does the driver limit the tools? → A: it passes `--tools Read,Edit,Write,Glob,Grep`, which sets the available built-in tools to those five (research R1). Parallax 82 vs 55 (`--disallowedTools` for the command-running tools) vs 48 (`--restricted`); confidence 0.64.
 - Q: What happens to the results made with those tools available? → A: the deviation is recorded, R008 is rerun with the tools limited, and the no-compaction control runs only with the tools limited. Parallax 80 vs 74 (record and rerun R008 only) vs 55 (keep the results and record the deviation); confidence 0.53.
+- Q: The Write tool, which `--tools` keeps, created a file outside the run folder; how are writes outside the project refused? → A: Edit and Write are removed from `--allowedTools` (it becomes `Read,Glob,Grep`), so `acceptEdits` approves writes inside the project and refuses others, as a live check showed. Parallax 82 vs 54 (permission deny rules, the earlier choice before the cause was known); confidence 0.64.
 
 ## User Scenarios & Testing *(mandatory)*
 
