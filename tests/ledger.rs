@@ -250,6 +250,65 @@ fn answer(home: &Path, repo: &Path, session: &str, answers: &Value) -> Output {
     )
 }
 
+/// An `AskUserQuestion` call offering `labels` for one question, answered with `reply`.
+fn pick(home: &Path, repo: &Path, question: &str, labels: &[&str], reply: &str) -> Output {
+    let options: Vec<Value> = labels
+        .iter()
+        .map(|l| json!({"label": l, "description": "d"}))
+        .collect();
+    run(
+        home,
+        "tool",
+        &json!({"session_id": "s1", "cwd": cwd(repo), "hook_event_name": "PostToolUse",
+            "tool_name": "AskUserQuestion",
+            "tool_input": {"questions": [{"question": question, "header": "h", "options": options, "multiSelect": false}]},
+            "tool_response": {"answers": {question: reply}}}),
+    )
+}
+
+#[test]
+fn a_picked_option_is_recorded_as_the_users_decision_and_typed_text_is_not() {
+    // The owner's real decisions in the first real session were picked options (2026-11-14).
+    let (home, repo) = setup();
+    let question = "How should a large changed file be handled? More context here.";
+    let labels = ["10 MiB limit (78)", "No limit (55)", "1 MiB limit (52)"];
+    pick(&home, &repo, question, &labels, "10 MiB limit (78)");
+    // Text typed instead of picking is handled like a prompt: no decision from this one.
+    pick(&home, &repo, question, &labels, "Why does that matter?");
+    // A multi-select answer arrives comma-joined; each part is an offered label.
+    pick(
+        &home,
+        &repo,
+        "Which gaps?",
+        &["(1) Shell edits", "(2) Task notes"],
+        "(1) Shell edits,(2) Task notes",
+    );
+    let all = decisions(&repo);
+    let got: Vec<(&str, &str, &str)> = all
+        .iter()
+        .map(|e| (e.kind.as_str(), e.by.as_str(), e.decision.as_str()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (
+                "decision",
+                "user",
+                "10 MiB limit (78), for: How should a large changed file be handled?"
+            ),
+            (
+                "decision",
+                "user",
+                "(1) Shell edits,(2) Task notes, for: Which gaps?"
+            ),
+        ]
+    );
+    assert!(
+        all.iter()
+            .all(|e| e.status == hardcopy::ledger::Status::Ratified)
+    );
+}
+
 #[test]
 fn the_users_question_tool_answers_are_recorded_as_the_users() {
     let (home, repo) = setup();
