@@ -18,6 +18,13 @@
 - Q2: When one call changes many files? → A: record changed files up to a fixed cap per call and
   record how many were left out. Parallax decide 82 vs 74 (skip HEAD moves) vs 35 (record all);
   owner chose the cap.
+- Q3: When the repository has more not-clean files than fit in PreToolUse's 5 seconds? → A:
+  fingerprint up to a fixed cap; changes to files beyond it are not recorded for that call, and the
+  number left out is recorded. Parallax decide 88 vs 45 (skip the call, trail note) vs 24 (skip
+  the call, fault); owner chose the cap.
+- The shell reversion notice follows feature 004's delivery and rules without a separate question:
+  reference text to the agent with a dated framing line, a move within one turn does not count,
+  and a removal is reported at most once (consistency with 004 FR-001 and FR-004).
 
 ## Brief deviation
 
@@ -107,7 +114,10 @@ file and the time of the shell call.
 
 - **FR-001**: Before each Bash or PowerShell call in a session whose working folder is in a git
   repository, Hardcopy MUST record the line fingerprints of every file that is already modified,
-  added, deleted or untracked and not ignored, as the call's before-state.
+  added, deleted or untracked and not ignored, as the call's before-state, up to a fixed cap of
+  files set in planning from measured timings so the PreToolUse hook stays within its timeout;
+  changes to files beyond the cap are not recorded for that call, and the number left out is
+  recorded with the call (Clarifications Q3).
 - **FR-002**: After the call, Hardcopy MUST find every file whose content now differs from the
   before-state (for a file clean before the call, from its committed content) and record one trail
   entry per changed file: the path, redacted and normalized as for Edit and Write, its path key, and
@@ -132,9 +142,11 @@ file and the time of the shell call.
   Windows 11, on this repository and on a repository with at least 1,000 tracked files, and
   published in the README's hook overhead table.
 - **FR-010**: When a shell call's added lines match lines that an Edit, a Write or a shell call
-  removed earlier in the same session, Hardcopy MUST show a reversion notice after the call, naming
-  the file, the time of the most recent matching removal and the number of returning lines, with
-  feature 004's line rules (FR-002, FR-003) and its never-block rule, and MUST record the notice in
+  removed earlier in the same session, Hardcopy MUST give the agent a reversion notice after the
+  call as reference text, opening with a dated framing line (constitution V), naming the file, the
+  time of the most recent matching removal and the number of returning lines, with feature 004's
+  line rules (FR-002, FR-003), its move rule (removed and added back within the same turn does not
+  count), its at-most-once rule per removal and its never-block rule, and MUST record the notice in
   the trail with no line text. It cannot quote the lines from the call's own text as 004 does, since
   a shell call has none; the notice gives the count only (Clarifications Q1).
 - **FR-011**: Per call, at most a fixed number of changed files MUST be recorded; when more changed,
