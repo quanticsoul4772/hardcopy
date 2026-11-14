@@ -269,6 +269,10 @@ fn answers(
     for a in e["answers"].as_array().into_iter().flatten() {
         let text = a["answer"]["text"].as_str().unwrap_or_default();
         if a["picked"].as_bool() == Some(true) {
+            if is_approval(text) {
+                // An answer to another tool's approval prompt decides nothing about the work.
+                continue;
+            }
             // A picked option is a choice; typed text is read like a prompt (002 FR-003).
             let question = a["question"]["text"].as_str().unwrap_or_default();
             let choice = picked_choice(text, question);
@@ -298,6 +302,17 @@ fn fingerprints(entry: &Value, key: &str) -> Vec<String> {
         .flatten()
         .filter_map(|v| v.as_str().map(str::to_string))
         .collect()
+}
+
+/// Whether a picked answer is in the fixed form of an approval prompt: `Decline`, or `Approve`
+/// alone or followed by one word such as an id (002 FR-003).
+#[must_use]
+pub fn is_approval(answer: &str) -> bool {
+    let mut words = answer.split_whitespace();
+    matches!(
+        (words.next(), words.next(), words.next()),
+        (Some("Decline"), None, _) | (Some("Approve"), _, None)
+    )
 }
 
 /// A picked option as a choice: the answer and the question's first sentence, capped.
