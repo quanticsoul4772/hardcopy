@@ -23,7 +23,7 @@ the exclude line in `<gitdir>/info/exclude`.
 | status | `proposed`, `ratified` or `superseded`, in the heading after ` · ` |
 | kind | `decision` or `constraint`; NOW.md lists ratified constraints as constraints in force |
 | at | RFC 3339 UTC time of the trail entry it came from, or of the `decide` command |
-| by | `user` (prompt), `assistant` (final message or mid-turn text) or `developer` (`hardcopy decide`) |
+| by | `user` (prompt), `side agent` (a side agent's note or a background task's notification delivered as a prompt), `assistant` (final message or mid-turn text) or `developer` (`hardcopy decide`) |
 | decision | the redacted sentence, up to 300 characters, exact values kept |
 | why | the reason clause, or `none` |
 | scope | exact values in backticks, comma separated, or `none` |

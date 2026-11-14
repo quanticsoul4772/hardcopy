@@ -165,6 +165,34 @@ fn five_constraints_with_exact_values_survive_compaction() {
 }
 
 #[test]
+fn a_side_agent_notes_constraint_is_attributed_to_the_side_agent_after_compaction() {
+    let home = sandbox();
+    prompt(&home, "s1", "The timeout must be 5 seconds.");
+    prompt(
+        &home,
+        "s1",
+        "Here is a note offered by a side agent:\n\n> You must check the pool before release.",
+    );
+    pre_compact(&home, "s1");
+    let block = context(&session_start(&home, "s1", "compact")).expect("block");
+    let line = |needle: &str| {
+        block
+            .lines()
+            .find(|l| l.contains(needle))
+            .unwrap_or_else(|| panic!("{needle} missing:\n{block}"))
+            .to_string()
+    };
+    assert!(
+        line("5 seconds").contains("(from your prompt at"),
+        "{block}"
+    );
+    assert!(
+        line("check the pool").contains("(from a side agent's note at"),
+        "{block}"
+    );
+}
+
+#[test]
 fn pre_compact_saves_the_snapshot_and_instructs_the_compactor() {
     let home = sandbox();
     worked(&home, "s1");
