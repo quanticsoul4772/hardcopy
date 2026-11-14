@@ -58,14 +58,16 @@ impl Snapshot {
     }
 
     /// Every saved item, both selections without repeats: what the instruction block asks the
-    /// compactor to keep and the dropped check compares.
+    /// compactor to keep and the dropped check compares. An outdated file's hidden constraints
+    /// are left out.
     #[must_use]
     pub fn saved(&self) -> Vec<Item> {
-        let mut out = self.items.clone();
-        for item in &self.compact {
-            if !out
-                .iter()
-                .any(|i| i.kind == item.kind && i.text == item.text)
+        let mut out: Vec<Item> = Vec::new();
+        for item in self.items.iter().chain(&self.compact) {
+            if !item.hidden()
+                && !out
+                    .iter()
+                    .any(|i| i.kind == item.kind && i.text == item.text)
             {
                 out.push(item.clone());
             }

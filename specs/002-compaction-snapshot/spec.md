@@ -195,7 +195,9 @@ From the review of B031–B033:
   feature 004 audit, Parallax 85 vs 55).
 - A snapshot file an earlier build saved, holding a constraint from an assistant message or a
   notice, is not used at SessionStart; the block is rebuilt from the session's trail by the
-  current rules (decided 2026-11-14, Parallax 72 vs 60 vs 48).
+  current rules (decided 2026-11-14, Parallax 72 vs 60 vs 48). When that session has no trail
+  entries the file is used without those constraints, and the PostCompact dropped check never
+  counts them.
 - The same sentence captured as a rule and as an option counts as two items; of two identical
   rules or two identical options only the newest is kept.
 - A picked AskUserQuestion answer in an approval prompt's fixed form ("Approve" alone or with one
