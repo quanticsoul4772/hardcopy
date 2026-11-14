@@ -1,0 +1,5 @@
+{
+    "status":  "failed",
+    "step":  "r1-probe-timestamps",
+    "reason":  "error result: error_max_budget_usd"
+}

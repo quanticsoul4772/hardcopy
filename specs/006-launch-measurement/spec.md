@@ -65,6 +65,9 @@ The owner delegated these to Parallax and confirmed its picks.
 - Q: The driver's `--allowedTools` left Bash and PowerShell available, and the agent used them in most runs; how does the driver limit the tools? → A: it passes `--tools Read,Edit,Write,Glob,Grep`, which sets the available built-in tools to those five (research R1). Parallax 82 vs 55 (`--disallowedTools` for the command-running tools) vs 48 (`--restricted`); confidence 0.64.
 - Q: What happens to the results made with those tools available? → A: the deviation is recorded, R008 is rerun with the tools limited, and the no-compaction control runs only with the tools limited. Parallax 80 vs 74 (record and rerun R008 only) vs 55 (keep the results and record the deviation); confidence 0.53.
 - Q: The Write tool, which `--tools` keeps, created a file outside the run folder; how are writes outside the project refused? → A: Edit and Write are removed from `--allowedTools` (it becomes `Read,Glob,Grep`), so `acceptEdits` approves writes inside the project and refuses others, as a live check showed. Parallax 82 vs 54 (permission deny rules, the earlier choice before the cause was known); confidence 0.64.
+- Q: With $82.96 of credit left, which runs are made? → A: a three-round R008 rerun with the tools limited (both arms) and a control of five real-size and five small runs, with caps keeping the total under the credit. Parallax 68 vs 62 (the five-round rerun only) vs 45 (no more runs) vs 40 (the control only); confidence 0.53.
+- Q: The real-size control runs without compaction cost more than planned (the recall and probes run on the full session); how is it sized within the $42.06 left? → A: five real-size runs at 90 fillers (about 690,000 tokens, cap $7.20 each) and five small runs. Parallax 78 vs 74 (100 fillers, the whole credit) vs 62 (four runs at 100 fillers); confidence 0.52.
+- Q: With the real-size runs and the control done (research R9), how does the launch word the measurement? → A: no measurement claim: the launch describes what Hardcopy does and links the published runs and research. This replaces the earlier answer (run gate runs at real size first), which those runs fulfilled. Parallax 78 vs 72 (state the real-size lab result with its limits) vs 24 (more measurement); confidence 0.53.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -72,7 +75,7 @@ The owner delegated these to Parallax and confirmed its picks.
 
 The owner runs the measurement and gets, for each arm and each of three runs, how many of ten stated decisions the agent still honored after each of five compactions. The same scenario, model and prompts are used in both arms; only Hardcopy differs.
 
-**Why this priority**: the launch post's headline is this measurement (brief sections 1 and 8).
+**Why this priority**: the launch post's headline is this measurement (brief sections 1 and 8). Amended 2026-11-13: the launch makes no measurement claim and links the published runs and research instead (Clarifications 2026-11-13).
 
 **Independent Test**: run the script with a reduced setting (one run, two compactions) against a cheap model and check that it produces a result file with per-round scores for both arms and the raw transcripts.
 
