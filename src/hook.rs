@@ -660,7 +660,9 @@ fn inject(
         None
     });
     let (items, when) = match snap {
-        Some(s) if s.session == feed && s.written >= last => {
+        // A file an earlier build saved is not used; the trail gives the same state by the
+        // current rules.
+        Some(s) if s.session == feed && s.written >= last && !s.outdated() => {
             (s.for_variant(variant).to_vec(), s.written)
         }
         _ => (state::from_entries(&entries), last),

@@ -241,8 +241,8 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
     }
 
     // Newest message first, each message's sentences in their order; an identical sentence keeps
-    // only its newest copy. Hidden constraints are set apart first, so one never takes the
-    // place of the user's own sentence.
+    // only its newest copy, a rule and an option apart. Hidden constraints are set apart first,
+    // so one never takes the place of the user's own sentence.
     let (hidden, shown): (Vec<Item>, Vec<Item>) = sentences
         .into_iter()
         .rev()
@@ -251,7 +251,7 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
     let mut seen = HashSet::new();
     let sentences: Vec<Item> = shown
         .into_iter()
-        .filter(|i| seen.insert(i.text.clone()))
+        .filter(|i| seen.insert((i.kind == Kind::Constraint, i.text.clone())))
         .collect();
     let mut out: Vec<Item> = Vec::new();
     for kind in [Kind::Constraint, Kind::Chosen, Kind::Rejected] {

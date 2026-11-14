@@ -120,8 +120,8 @@ From the second `/speckit-analyze` on these fixes (90 vs 58):
 - Such a proposed constraint is listed in DECISIONS.md only and left out of the compaction
   snapshot until promoted; the same sentence stated firmly by the user or the developer is recorded as
   their own entry, in force, and the proposed one is marked superseded, whatever leading list or
-  quote marker it carries. Known limits: a twin that differs in trailing punctuation is not
-  matched and stays proposed, and the assistant repeating the sentence with a marker after the
+  quote marker it carries. Known limits: a twin that differs in trailing punctuation or is
+  wrapped in bold is not matched and stays proposed, and the assistant repeating the sentence with a marker after the
   user stated it is recorded as a new proposed entry
   (decided 2026-11-14, Parallax 82 vs 47 vs 28).
 

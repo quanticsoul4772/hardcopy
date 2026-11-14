@@ -49,6 +49,14 @@ impl Snapshot {
         }
     }
 
+    /// Whether an earlier build saved this snapshot: it holds a constraint from a reply or a
+    /// notice, which is no longer an item (003 FR-003). Such a file is not used; the working
+    /// state is rebuilt from the trail.
+    #[must_use]
+    pub fn outdated(&self) -> bool {
+        self.items.iter().chain(&self.compact).any(Item::hidden)
+    }
+
     /// Every saved item, both selections without repeats: what the instruction block asks the
     /// compactor to keep and the dropped check compares.
     #[must_use]
@@ -137,7 +145,7 @@ pub fn read(dir: &Path, cwd_key: &str) -> Result<Option<Snapshot>, ReadError> {
             )));
         }
     };
-    let mut snap: Snapshot = serde_json::from_slice(&bytes).map_err(|e| {
+    let snap: Snapshot = serde_json::from_slice(&bytes).map_err(|e| {
         // Only the position: serde_json's message can quote the snapshot's text (analyze decision).
         ReadError::Corrupt(format!(
             "{} is not a valid snapshot (line {}, column {})",
@@ -153,9 +161,6 @@ pub fn read(dir: &Path, cwd_key: &str) -> Result<Option<Snapshot>, ReadError> {
             snap.v
         )));
     }
-    // A snapshot saved before 003 FR-003's rule may hold constraints that are no longer shown.
-    snap.items.retain(|i| !i.hidden());
-    snap.compact.retain(|i| !i.hidden());
     Ok(Some(snap))
 }
 
