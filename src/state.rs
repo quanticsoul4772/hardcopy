@@ -727,8 +727,8 @@ fn without_list_marker(text: &str) -> String {
 /// research.md R5; a proposed entry is marked) and, for sentences it does not take, this feature's
 /// keyword pass (spec FR-003, audit decision).
 fn keyword_items(text: &str, source: Source, ts: &str) -> Vec<Item> {
-    // Notices and replies describe and quote far more than they decide (first real session,
-    // 2026-11-14: 16 false captures, none real), so they get the stricter rules (002 FR-003).
+    // Notices and replies describe and quote far more than they decide, so they get the
+    // stricter rules (002 FR-003).
     let strict = matches!(source, Source::Notice | Source::Reply);
     let detected = if strict {
         crate::detect::detect_reply(text)
@@ -1118,7 +1118,7 @@ mod tests {
 
     #[test]
     fn notices_and_replies_show_no_rules_and_only_first_person_choices() {
-        // The false captures from the first real session (2026-11-14), as notices and replies.
+        // Sentences that describe or quote a rule or a choice, as notices and replies.
         let note = |body: &str| {
             prompt(
                 "t1",
@@ -1173,7 +1173,6 @@ mod tests {
 
     #[test]
     fn stricter_capture_pairs_quotes_across_sentences_and_finds_first_person_choices() {
-        // Inputs from the review of edf68b9.
         let none = [
             // A quote spanning two sentences: nothing inside it counts.
             "The note said \"Do this first. Never touch the cache.\" and I ignored it.",
@@ -1202,7 +1201,7 @@ mod tests {
 
     #[test]
     fn a_stray_quote_or_a_quote_inside_code_hides_nothing_after_it() {
-        // Inputs from the review of c6a51da: each holds one real choice after the stray mark.
+        // Each holds one real choice after the stray mark.
         for text in [
             "Use the 3\" pipe. I rejected the plan. He said \"ok\".",
             "Run `printf '\"'` first. I rejected the plan. The log said \"done\".",
@@ -1211,7 +1210,7 @@ mod tests {
             assert_eq!(found.len(), 1, "{text}: {found:?}");
             assert!(found[0].contains("rejected the plan"), "{text}: {found:?}");
         }
-        // From the review of 75ec6c4: a quote must not close inside a code span. Only the word
+        // A quote must not close inside a code span. Only the word
         // match can find this sentence, so the detector cannot hide the fault.
         assert_eq!(
             decisions(&[reply(
@@ -1232,7 +1231,7 @@ mod tests {
 
     #[test]
     fn a_choice_needs_we_or_i_as_its_own_subject() {
-        // From the review of 5b91c1d: another subject sits between "I" and the verb. This is
+        // Another subject sits between "I" and the verb. This is
         // the word match's rule; 003's detector judges a sentence by its own rules (002 FR-003),
         // and on main it already takes "I know you chose Redis." as a decision.
         for text in ["i think they rejected the plan.", "i know you chose redis."] {

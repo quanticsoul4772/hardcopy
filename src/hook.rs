@@ -1038,8 +1038,8 @@ mod tests {
 
     #[test]
     fn is_pick_handles_many_parts_and_nested_labels_quickly() {
-        // From the review of bd74f3a: 10,000 parts overflowed the stack, and nested labels
-        // with a failing tail took about 17 seconds.
+        // A recursive match overflowed the stack on 10,000 parts, and nested labels with a
+        // failing tail took about 17 seconds.
         let many = vec!["a"; 10_000].join(",");
         assert!(is_pick(&many, &["a"]));
         let tail = format!("{},b", vec!["a"; 34].join(","));

@@ -125,6 +125,17 @@ From the second `/speckit-analyze` on these fixes (90 vs 58):
   user stated it is recorded as a new proposed entry
   (decided 2026-11-14, Parallax 82 vs 47 vs 28).
 
+### Sessions 2026-11-13 and 2026-11-14
+
+Each answer was decided by the owner; where scores are given it was scored with Parallax first.
+
+- Q: Who is an entry `by` when it comes from a side agent's note or a background task's
+  notification that Claude Code delivers as a prompt? → A: `side agent`. (2026-11-13.)
+- Q: What does an AskUserQuestion answer add to the ledger? → A: Each picked option other than an
+  approval answer becomes a ratified decision with `by: user`, worded "<answer>, for: <the
+  question's first sentence>"; the detector runs on each typed answer, never on the question.
+  (2026-11-14, Parallax: 80 vs 74 vs 42.)
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Decisions are recorded as they are made (Priority: P1)
@@ -210,7 +221,7 @@ A solo developer's ledger does not show up in `git status`; a team that wants to
 - **FR-002**: Constraints MUST be recorded even without a technical signal when the sentence, after leading markdown and a bold label, opens with "never", "don't", "do not", "always" or "no new", or contains "must" (brief section 3; Clarifications). Narrative uses such as "it was never pushed" are not constraints.
 - **FR-003**: A detected decision or constraint containing a hedge ("maybe", "might", "not sure", "perhaps", "probably") MUST be recorded with status proposed, and so MUST a constraint detected in the assistant's text or in a side agent's note or a background task's notification, which is not in force and not shown in the compaction snapshot until the user promotes it; when the user or the developer states the same sentence firmly, that statement is recorded as their own entry and the proposed one is superseded; others are ratified. These five are the only hedges (Clarifications, spec audit).
 - **FR-004**: Decisions MUST be captured only from the user's prompts, the user's AskUserQuestion answers and the assistant's own text, never from other tool output (constitution VI, 1.3.0), and only after redaction.
-- **FR-005**: Each DECISIONS.md entry MUST hold: `id` (D-001 upward, never reused), `at` (time), `by` (user, for a prompt or an AskUserQuestion answer; assistant, developer, or side agent for a side agent's note or a background task's notification that Claude Code delivers as a prompt; owner decision 2026-11-13), `decision` (the sentence, exact values kept), `why` (the reason clause when one is given), `scope` (the paths and identifiers it names), `supersedes` (an earlier id or none), and `status` (proposed, ratified or superseded) (brief section 4).
+- **FR-005**: Each DECISIONS.md entry MUST hold: `id` (D-001 upward, never reused), `at` (time), `by` (user, for a prompt or an AskUserQuestion answer; assistant, developer, or side agent for a side agent's note or a background task's notification that Claude Code delivers as a prompt; Clarifications), `decision` (the sentence, exact values kept), `why` (the reason clause when one is given), `scope` (the paths and identifiers it names), `supersedes` (an earlier id or none), and `status` (proposed, ratified or superseded) (brief section 4).
 - **FR-006**: DECISIONS.md MUST be append-only for decision text: Hardcopy MUST NOT rewrite or remove an entry's text, except moving the oldest superseded entries to DECISIONS.archive.md when more than 200 entries are present.
 - **FR-007**: NOW.md MUST hold, within 60 lines: a pointer line, constraints in force with exact values, in-flight files, the current phase (the latest phase given to `hardcopy handoff`, with its time, kept by a handoff without a phase), and one next task (the last one recorded, kept until a session records a new one) (brief section 4), rewritten when a prompt, an AskUserQuestion answer, an edit or a turn end is recorded.
 - **FR-008**: `hardcopy decide` MUST append a ratified entry with `by` developer from the developer's text, with optional reason and scope, and print the new id. Without `--why`, the text's own earliest "because" or "since" clause is the reason; the text is capped at 300 characters; a text already recorded prints that entry's id (Clarifications, spec audit).

@@ -219,7 +219,6 @@ fn a_prompt_records_decisions_constraints_and_proposals_but_not_casual_speech() 
 
 #[test]
 fn a_side_agent_note_whose_trigger_words_are_quoted_records_nothing() {
-    // Real false entries from the first real session (2026-11-14): the words are only quoted.
     let (home, repo) = setup();
     prompt(
         &home,
@@ -419,7 +418,6 @@ fn a_picked_approval_answer_is_not_recorded_as_a_decision() {
 
 #[test]
 fn a_picked_option_is_recorded_as_the_users_decision_and_typed_text_is_not() {
-    // The owner's real decisions in the first real session were picked options (2026-11-14).
     let (home, repo) = setup();
     let question = "How should a large changed file be handled? More context here.";
     let labels = ["10 MiB limit (78)", "No limit (55)", "1 MiB limit (52)"];

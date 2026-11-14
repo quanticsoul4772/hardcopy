@@ -313,6 +313,19 @@ From the second review and the third `/speckit-analyze`:
   failing-test-then-fix order (88 vs 34).
 - All remaining round-3 findings are fixed, tests first (92 vs 52 for docs only).
 
+### Sessions 2026-11-13 and 2026-11-14
+
+Each answer was decided by the owner; where scores are given it was scored with Parallax first.
+
+- Q: Are the user's AskUserQuestion answers recorded, given FR-004 excludes tool output? → A: Yes.
+  The `answers` in that tool's `tool_response` are the user's replies and are recorded as an
+  `answer` entry, each with its question; nothing else in any `tool_response` is read.
+  Constitution VI names the exception (1.3.0). (2026-11-13.)
+- Q: How is an answer that picks an offered option told from a typed one? → A: The entry's
+  `picked` flag is set when the reply is one of the question's option labels, or several joined
+  by commas; the labels and question text are read from the call's `tool_input` only for this.
+  (2026-11-14, Parallax: 80 vs 74 vs 42.)
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Install and record every session (Priority: P1)
@@ -512,7 +525,7 @@ run uninstall and compare the settings file to its pre-install state.
   the payload faults above do not apply to it until feature 004. (On main, feature 004 replaces
   this: `guard` reads its payload and may give the reversion warning; see
   `specs/004-reversion-warning/`.)
-- **FR-004**: Hardcopy MUST NOT record tool output (results of reads, commands or web fetches). One exception: the `answers` in AskUserQuestion's `tool_response`, the user's replies, are recorded as an `answer` entry, each with its question; nothing else in any `tool_response` is read (owner decision 2026-11-13, constitution 1.3.0).
+- **FR-004**: Hardcopy MUST NOT record tool output (results of reads, commands or web fetches). One exception: the `answers` in AskUserQuestion's `tool_response`, the user's replies, are recorded as an `answer` entry, each with its question; nothing else in any `tool_response` is read (Clarifications, constitution 1.3.0).
 - **FR-005**: Before anything is written to the trail or the error log, Hardcopy MUST redact
   known secret patterns and high-entropy strings; the README MUST state that redaction is
   best-effort. The known pattern set is the list recorded in `plan.md` ("Redaction"), which covers
