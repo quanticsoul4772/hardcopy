@@ -1,18 +1,19 @@
 <!--
 Sync Impact Report
-- Version: 1.2.0 → 1.3.0 (MINOR: Principle VI gains a named exception for the user's answers to
-  Claude Code's AskUserQuestion tool)
-- Modified sections: VI. Capture Trusts Only the User and the Assistant (the answers in
-  AskUserQuestion's tool_response count as user input; all other tool output stays excluded)
+- Version: 1.3.0 → 1.4.0 (MINOR: Principle VI gains a named exception for files changed by
+  Claude Code's Bash and PowerShell tool calls)
+- Modified sections: VI. Capture Trusts Only the User and the Assistant (the paths and line hashes
+  of files a Bash or PowerShell call changed, found by comparing the repository's git working tree
+  before and after the call, MAY be recorded like Edit and Write facts; the command's output stays
+  excluded)
 - Added sections: none
 - Removed sections: none
 - Templates: .specify/templates/plan-template.md, spec-template.md, tasks-template.md checked;
   none restates the capture rule, no change needed
-- Follow-up: 001 FR-004, the payload contract and README lines 108, 118 and 158 ("never reads tool
-  output") amended in the feature PR that records answers.
-  Decided by the owner 2026-11-13 after the first real use of Hardcopy (Parallax decide: amend VI
-  and FR-004 78, clarify in 001 only 46, do not record 40)
-- Previous: 1.1.0 → 1.2.0 gave Principle VIII a named exception for invented-content fixtures
+- Follow-up: the specs and README amended in the feature PR that records shell edits. Decided by the
+  owner 2026-11-13 after the first real use of Hardcopy (Parallax decide: git before/after 82, git
+  after only 61, parse command text 28)
+- Previous: 1.2.0 → 1.3.0 gave Principle VI a named exception for the user's AskUserQuestion answers
 -->
 # Hardcopy Constitution
 
@@ -81,7 +82,9 @@ exception: the answers in the `tool_response` of Claude Code's AskUserQuestion t
 replies, the option the user picked or the text the user typed, and MAY be captured as user input;
 the rest of that tool's output, and every other tool's output, stays excluded. Structured
 facts from Edit and Write calls, such as file paths and line hashes, MAY be recorded for the
-in-flight list and the reversion warning. Everything Hardcopy writes MUST pass redaction of known
+in-flight list and the reversion warning. The same facts MAY be recorded for files a Bash or
+PowerShell call changed, found by comparing the repository's git working tree before and after the
+call; the command's output is never read. Everything Hardcopy writes MUST pass redaction of known
 secret patterns and high-entropy strings first, and the README MUST state that redaction is
 best-effort.
 
@@ -198,4 +201,4 @@ updates the Sync Impact Report and bumps the version:
 Compliance is checked in every plan's Constitution Check and by `/speckit-analyze`. Complexity
 that breaks Principle X MUST be justified in the plan's Complexity Tracking table or rejected.
 
-**Version**: 1.3.0 | **Ratified**: 2026-11-10 | **Last Amended**: 2026-11-13
+**Version**: 1.4.0 | **Ratified**: 2026-11-10 | **Last Amended**: 2026-11-13
