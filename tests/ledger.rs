@@ -280,6 +280,27 @@ fn pick(home: &Path, repo: &Path, question: &str, labels: &[&str], reply: &str) 
 }
 
 #[test]
+fn a_picked_approval_answer_is_not_recorded_as_a_decision() {
+    let (home, repo) = setup();
+    let labels = ["Approve f96177b1f3ae", "Decline"];
+    pick(
+        &home,
+        &repo,
+        "guard action f96177b1f3ae: rm x",
+        &labels,
+        "Approve f96177b1f3ae",
+    );
+    pick(
+        &home,
+        &repo,
+        "guard action f96177b1f3ae: rm x",
+        &labels,
+        "Decline",
+    );
+    assert_eq!(decisions(&repo), Vec::new());
+}
+
+#[test]
 fn a_picked_option_is_recorded_as_the_users_decision_and_typed_text_is_not() {
     // The owner's real decisions in the first real session were picked options (2026-11-14).
     let (home, repo) = setup();

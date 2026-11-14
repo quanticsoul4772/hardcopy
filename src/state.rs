@@ -1190,6 +1190,28 @@ mod tests {
     }
 
     #[test]
+    fn a_picked_approval_answer_is_not_a_choice_and_leaves_the_next_task() {
+        // Another tool's approval prompt: the picked label is "Approve <id>" or "Decline".
+        for label in ["Approve f96177b1f3ae", "Approve", "Decline"] {
+            let items = from_entries(&[
+                prompt("t1", "Build it"),
+                json!({"event": "answer", "ts": "t2", "answers": [
+                    {"question": {"text": "guard action: rm x"},
+                     "answer": {"text": label}, "picked": true}]}),
+            ]);
+            assert!(of(&items, Kind::Chosen).is_empty(), "{label}: {items:?}");
+            let next = of(&items, Kind::Next);
+            assert_eq!(next.len(), 1, "{label}: {items:?}");
+            assert_eq!(next[0].text, "Build it");
+        }
+        // A real choice that only starts with the word is still one.
+        let items = from_entries(&[json!({"event": "answer", "ts": "t1", "answers": [
+            {"question": {"text": "Which?"},
+             "answer": {"text": "Approve the larger cache size"}, "picked": true}]})]);
+        assert_eq!(of(&items, Kind::Chosen).len(), 1, "{items:?}");
+    }
+
+    #[test]
     fn a_typed_answer_is_the_next_task_whatever_its_place_beside_a_picked_one() {
         // One AskUserQuestion call with two questions: one answered by typing, one by picking.
         let typed = json!({"question": {"text": "What next?"},
