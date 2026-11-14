@@ -209,6 +209,15 @@ fn summary(e: &Value) -> String {
         "session_start" => s(&e["source"]),
         "prompt" => short(&s(&e["prompt"]["text"])),
         "stop" => short(&s(&e["message"]["text"])),
+        "answer" => short(
+            &e["answers"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|a| s(&a["answer"]["text"]))
+                .collect::<Vec<_>>()
+                .join(" | "),
+        ),
         "tool" => {
             let count = |k: &str| e["edit"][k].as_array().map_or(0, Vec::len);
             format!(
