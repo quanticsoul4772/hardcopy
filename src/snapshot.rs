@@ -137,7 +137,7 @@ pub fn read(dir: &Path, cwd_key: &str) -> Result<Option<Snapshot>, ReadError> {
             )));
         }
     };
-    let snap: Snapshot = serde_json::from_slice(&bytes).map_err(|e| {
+    let mut snap: Snapshot = serde_json::from_slice(&bytes).map_err(|e| {
         // Only the position: serde_json's message can quote the snapshot's text (analyze decision).
         ReadError::Corrupt(format!(
             "{} is not a valid snapshot (line {}, column {})",
@@ -153,6 +153,9 @@ pub fn read(dir: &Path, cwd_key: &str) -> Result<Option<Snapshot>, ReadError> {
             snap.v
         )));
     }
+    // A snapshot saved before 003 FR-003's rule may hold constraints that are no longer shown.
+    snap.items.retain(|i| !i.hidden());
+    snap.compact.retain(|i| !i.hidden());
     Ok(Some(snap))
 }
 

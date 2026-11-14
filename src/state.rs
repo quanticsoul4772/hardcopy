@@ -85,6 +85,13 @@ impl Item {
         }
     }
 
+    /// A constraint the assistant or a side agent stated: proposed in the ledger and not shown
+    /// after compaction until the user promotes it (003 FR-003).
+    #[must_use]
+    pub fn hidden(&self) -> bool {
+        self.kind == Kind::Constraint && matches!(self.source, Source::Reply | Source::Notice)
+    }
+
     /// An option or a constraint, the items the compactor is asked to keep.
     #[must_use]
     pub const fn is_decision(&self) -> bool {
@@ -234,12 +241,16 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
     }
 
     // Newest message first, each message's sentences in their order; an identical sentence keeps
-    // only its newest copy.
-    let mut seen = HashSet::new();
-    let sentences: Vec<Item> = sentences
+    // only its newest copy. Hidden constraints are set apart first, so one never takes the
+    // place of the user's own sentence.
+    let (hidden, shown): (Vec<Item>, Vec<Item>) = sentences
         .into_iter()
         .rev()
         .flatten()
+        .partition(Item::hidden);
+    let mut seen = HashSet::new();
+    let sentences: Vec<Item> = shown
+        .into_iter()
         .filter(|i| seen.insert(i.text.clone()))
         .collect();
     let mut out: Vec<Item> = Vec::new();
@@ -249,7 +260,11 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
     out.extend(reverted.into_iter().rev());
     out.extend(files.into_iter().rev().map(|(_, item)| item));
     if let Some((next, whole)) = next_task(latest_reply.as_ref(), latest_prompt.as_ref())
-        && !sentences.iter().any(|i| same_task(&i.text, &whole))
+        // A hidden constraint is not repeated as the next task either.
+        && !sentences
+            .iter()
+            .chain(&hidden)
+            .any(|i| same_task(&i.text, &whole))
     {
         out.push(next);
     }
@@ -557,32 +572,6 @@ fn sentence_spans(chars: &[char]) -> Vec<(usize, usize)> {
     spans
 }
 
-/// A notice's or reply's unquoted sentence lowercased, without a leading quote marker (`>`),
-/// list marker (`-`, `*`, `+`, `1.`, `1)`) or checkbox (`[ ]`, `[x]`), for the stricter rules
-/// (002 FR-003).
-fn strict_form(unquoted: &str) -> String {
-    let lower = unquoted.to_lowercase();
-    let mut rest = lower.trim_start_matches(|c: char| c == '>' || c.is_whitespace());
-    if let Some(r) = rest.strip_prefix(['-', '*', '+']) {
-        rest = r;
-    } else {
-        let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
-        if digits > 0
-            && rest[digits..].starts_with(['.', ')'])
-            && rest[digits + 1..].starts_with(char::is_whitespace)
-        {
-            rest = &rest[digits + 1..];
-        }
-    }
-    rest = rest.trim_start();
-    for checkbox in ["[ ]", "[x]"] {
-        if let Some(r) = rest.strip_prefix(checkbox) {
-            rest = r.trim_start();
-        }
-    }
-    rest.to_string()
-}
-
 /// The words of a lowercased sentence, apostrophes kept ("i'd").
 fn words(lower: &str) -> Vec<&str> {
     lower
@@ -718,13 +707,18 @@ fn keyword_items(text: &str, source: Source, ts: &str) -> Vec<Item> {
     };
     for (n, sentence) in all.into_iter().enumerate() {
         let lower = if strict {
-            strict_form(&bare[n])
+            bare[n].to_lowercase()
         } else {
             sentence.to_lowercase()
         };
         // The detector keeps the sentence capped, as captured items are (analyze decision).
         let capped = cap(&sentence);
-        let (kind, shown) = if let Some(d) = detected.iter().find(|d| d.text == capped) {
+        let detected_here = detected.iter().find(|d| d.text == capped);
+        // In a reply or a notice, a first-person choice outweighs a rule in the same sentence.
+        let choice_first = strict
+            && first_person_choice(&lower)
+            && detected_here.is_some_and(|d| d.kind == crate::detect::Kind::Constraint);
+        let (kind, shown) = if let Some(d) = detected_here.filter(|_| !choice_first) {
             let kind = match d.kind {
                 crate::detect::Kind::Decision => Kind::Chosen,
                 crate::detect::Kind::Constraint => Kind::Constraint,
@@ -740,18 +734,11 @@ fn keyword_items(text: &str, source: Source, ts: &str) -> Vec<Item> {
             has_word(&lower, &["chose", "rejected"])
         } {
             (Kind::Chosen, cap(&sentence))
-        } else if !strict
-            && (has_word(&lower, &["never", "must", "always"]) || lower.contains("do not"))
-        {
+        } else if has_word(&lower, &["never", "must", "always"]) || lower.contains("do not") {
             (Kind::Constraint, cap(&sentence))
         } else {
             continue;
         };
-        // A constraint the assistant or a side agent states is proposed in the ledger and not
-        // shown after compaction until the user promotes it (003 FR-003).
-        if strict && kind == Kind::Constraint {
-            continue;
-        }
         let mut item = Item::new(kind, without_list_marker(&shown), source, ts);
         if kind == Kind::Chosen {
             // Without its list marker, so a leading "Because …," clause is seen (analyze decision).
