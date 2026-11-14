@@ -773,6 +773,21 @@ mod tests {
     }
 
     #[test]
+    fn a_side_agent_note_is_not_the_next_task() {
+        // Claude Code delivers a side agent's note as a prompt under this first line.
+        let items = from_entries(&[
+            prompt("t1", "Fix the parser"),
+            prompt(
+                "t2",
+                "Here is a note offered by a side agent:\n\n> Heads up · the folder is old.",
+            ),
+        ]);
+        let n = of(&items, Kind::Next);
+        assert_eq!(n.len(), 1);
+        assert_eq!(n[0].text, "Fix the parser");
+    }
+
+    #[test]
     fn items_come_out_in_brief_order_newest_first_within_a_section() {
         let items = from_entries(&[
             prompt("t1", "Never use unsafe."),
