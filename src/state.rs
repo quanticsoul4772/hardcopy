@@ -234,21 +234,12 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
     }
 
     // Newest message first, each message's sentences in their order; an identical sentence keeps
-    // only its newest copy, and a proposed copy never stands beside the sentence in force.
-    let newest_first: Vec<Item> = sentences.into_iter().rev().flatten().collect();
-    let firm: HashSet<String> = newest_first
-        .iter()
-        .filter(|i| !i.text.starts_with("Proposed: "))
-        .map(|i| i.text.clone())
-        .collect();
+    // only its newest copy.
     let mut seen = HashSet::new();
-    let sentences: Vec<Item> = newest_first
+    let sentences: Vec<Item> = sentences
         .into_iter()
-        .filter(|i| {
-            i.text
-                .strip_prefix("Proposed: ")
-                .is_none_or(|t| !firm.contains(t))
-        })
+        .rev()
+        .flatten()
         .filter(|i| seen.insert(i.text.clone()))
         .collect();
     let mut out: Vec<Item> = Vec::new();
@@ -600,17 +591,6 @@ fn words(lower: &str) -> Vec<&str> {
         .collect()
 }
 
-/// A rule in command form: it starts with "never", "always" or "do not", or says "you must" or
-/// "we must".
-fn command_rule(lower: &str) -> bool {
-    let words = words(lower);
-    matches!(words.first(), Some(&("never" | "always")))
-        || words.starts_with(&["do", "not"])
-        || words
-            .windows(2)
-            .any(|w| matches!(w, ["you" | "we", "must"]))
-}
-
 /// A choice with "we" or "I" as the subject of "chose" or "rejected": the verb follows the
 /// subject directly or after up to two linking words ("we then chose", "I also rejected",
 /// "I'd rejected"), so "I think they rejected" is not one.
@@ -760,15 +740,18 @@ fn keyword_items(text: &str, source: Source, ts: &str) -> Vec<Item> {
             has_word(&lower, &["chose", "rejected"])
         } {
             (Kind::Chosen, cap(&sentence))
-        } else if if strict {
-            command_rule(&lower)
-        } else {
-            has_word(&lower, &["never", "must", "always"]) || lower.contains("do not")
-        } {
+        } else if !strict
+            && (has_word(&lower, &["never", "must", "always"]) || lower.contains("do not"))
+        {
             (Kind::Constraint, cap(&sentence))
         } else {
             continue;
         };
+        // A constraint the assistant or a side agent states is proposed in the ledger and not
+        // shown after compaction until the user promotes it (003 FR-003).
+        if strict && kind == Kind::Constraint {
+            continue;
+        }
         let mut item = Item::new(kind, without_list_marker(&shown), source, ts);
         if kind == Kind::Chosen {
             // Without its list marker, so a leading "Because …," clause is seen (analyze decision).
@@ -882,7 +865,7 @@ mod tests {
         let c = of(&items, Kind::Constraint);
         assert_eq!(c.len(), 1);
         assert_eq!((c[0].source, c[0].ts.as_str()), (Source::Prompt, "t2"));
-        // A reply's constraint is proposed; its echo of the user's stays out.
+        // A reply's constraint is not shown; its echo of the user's leaves the user's.
         let items = from_entries(&[
             prompt("t1", "Always run the gate."),
             reply("t2", "Always run the gate."),
@@ -893,12 +876,14 @@ mod tests {
             (c[0].text.as_str(), c[0].source, c[0].ts.as_str()),
             ("Always run the gate.", Source::Prompt, "t1")
         );
-        // A reply's own constraint counts, as proposed.
-        let items = from_entries(&[reply("t1", "Always run the gate.")]);
-        assert_eq!(
-            of(&items, Kind::Constraint)[0].text,
-            "Proposed: Always run the gate."
-        );
+        // A newer reply's identical choice replaces the prompt's copy.
+        let items = from_entries(&[
+            prompt("t1", "We chose `sqlx` for the queue."),
+            reply("t2", "We chose `sqlx` for the queue."),
+        ]);
+        let c = of(&items, Kind::Chosen);
+        assert_eq!(c.len(), 1, "{items:?}");
+        assert_eq!((c[0].source, c[0].ts.as_str()), (Source::Reply, "t2"));
     }
 
     #[test]
@@ -1103,7 +1088,7 @@ mod tests {
     }
 
     #[test]
-    fn notices_and_replies_count_only_command_form_rules_and_first_person_choices() {
+    fn notices_and_replies_show_no_rules_and_only_first_person_choices() {
         // The false captures from the first real session (2026-11-14), as notices and replies.
         let note = |body: &str| {
             prompt(
@@ -1140,18 +1125,15 @@ mod tests {
                 "reply: {text}"
             );
         }
-        // Real rules and choices in those sources still count.
-        assert_eq!(
-            decisions(&[note("Never add new dependencies.")]),
-            ["Proposed: Never add new dependencies."]
-        );
+        // Real choices in those sources still count; their rules go to the ledger as proposed
+        // and are not shown (003 FR-003).
         assert_eq!(
             decisions(&[reply("t1", "We chose `sqlx` for the queue.")]).len(),
             1
         );
         assert_eq!(
-            decisions(&[reply("t1", "You must keep the timeout at 5 seconds.")]).len(),
-            1
+            decisions(&[note("Never add new dependencies.")]),
+            Vec::<String>::new()
         );
         // The user's own prompts are unchanged.
         assert_eq!(
@@ -1178,7 +1160,7 @@ mod tests {
         }
         let one = [
             // A stray quote (an inch mark) with no partner does not hide the rest.
-            "Use the 3\" pipe; you must keep it under 10 bar.",
+            "Use the 3\" pipe; I rejected the smaller one.",
             // "we" or "I" is the subject even with a word between or a contraction.
             "We then chose the slower option.",
             "I also rejected that plan.",
@@ -1191,14 +1173,14 @@ mod tests {
 
     #[test]
     fn a_stray_quote_or_a_quote_inside_code_hides_nothing_after_it() {
-        // Inputs from the review of c6a51da: each holds one real rule after the stray mark.
+        // Inputs from the review of c6a51da: each holds one real choice after the stray mark.
         for text in [
-            "Use the 3\" pipe. You must keep it under 10 bar. He said \"ok\".",
-            "Run `printf '\"'` first. You must keep the timeout at 5 seconds. The log said \"done\".",
+            "Use the 3\" pipe. I rejected the plan. He said \"ok\".",
+            "Run `printf '\"'` first. I rejected the plan. The log said \"done\".",
         ] {
             let found = decisions(&[reply("t1", text)]);
             assert_eq!(found.len(), 1, "{text}: {found:?}");
-            assert!(found[0].contains("must keep"), "{text}: {found:?}");
+            assert!(found[0].contains("rejected the plan"), "{text}: {found:?}");
         }
         // From the review of 75ec6c4: a quote must not close inside a code span. Only the word
         // match can find this sentence, so the detector cannot hide the fault.
@@ -1545,9 +1527,9 @@ mod tests {
     }
 
     #[test]
-    fn a_checkbox_constraint_is_captured_without_its_box_and_not_repeated() {
+    fn a_checkbox_that_repeats_the_users_constraint_is_not_the_next_task() {
         let items = from_entries(&[
-            prompt("t1", "Go"),
+            prompt("t1", "Never add new dependencies"),
             reply("t2", "Plan:\n- [ ] Never add new dependencies"),
         ]);
         assert_eq!(
@@ -1556,6 +1538,13 @@ mod tests {
             "{items:?}"
         );
         assert!(of(&items, Kind::Next).is_empty(), "{items:?}");
+        // A reply's own constraint is not shown (003 FR-003), so its open checkbox is a task.
+        let items = from_entries(&[
+            prompt("t1", "Go"),
+            reply("t2", "Plan:\n- [ ] Never add new dependencies"),
+        ]);
+        assert!(of(&items, Kind::Constraint).is_empty(), "{items:?}");
+        assert_eq!(texts(&items, Kind::Next), ["Never add new dependencies"]);
     }
 
     #[test]
@@ -1594,7 +1583,10 @@ mod tests {
             "- [ ] Never add new dependencies. Then run tests.",
             "1) [ ] Never add new dependencies",
         ] {
-            let items = from_entries(&[prompt("t1", "Go"), reply("t2", &format!("Plan:\n{line}"))]);
+            let items = from_entries(&[
+                prompt("t1", "Never add new dependencies"),
+                reply("t2", &format!("Plan:\n{line}")),
+            ]);
             assert_eq!(of(&items, Kind::Constraint).len(), 1, "{line}: {items:?}");
             assert!(of(&items, Kind::Next).is_empty(), "{line}: {items:?}");
         }

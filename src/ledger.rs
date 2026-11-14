@@ -320,6 +320,19 @@ impl Ledger {
                 // A text already in force is a duplicate; a superseded one restated is a switch
                 // back, recorded again over the entry that replaced it (spec audit).
                 let same: Vec<&Entry> = entries.iter().filter(|e| e.decision == decision).collect();
+                // The same text stated firmly puts a proposed entry in force (FR-003).
+                let proposed = same
+                    .iter()
+                    .find(|e| e.status == Status::Proposed)
+                    .map(|e| e.id);
+                if let Some(id) = proposed.filter(|_| n.status == detect::Status::Ratified) {
+                    set_status(&mut text, id, Status::Ratified);
+                    if let Some(e) = entries.iter_mut().find(|e| e.id == id) {
+                        e.status = Status::Ratified;
+                    }
+                    ids.push(format!("D-{id:03}"));
+                    continue;
+                }
                 if same.iter().any(|e| e.status != Status::Superseded) {
                     continue;
                 }

@@ -224,13 +224,13 @@ fn a_picked_option_shows_as_a_choice_after_compaction() {
 }
 
 #[test]
-fn a_side_agent_notes_constraint_is_attributed_to_the_side_agent_after_compaction() {
+fn a_side_agent_notes_choice_is_attributed_to_the_side_agent_and_its_rule_is_left_out() {
     let home = sandbox();
     prompt(&home, "s1", "The timeout must be 5 seconds.");
     prompt(
         &home,
         "s1",
-        "Here is a note offered by a side agent:\n\n> You must check the pool before release.",
+        "Here is a note offered by a side agent:\n\n> You must check the pool before release. We chose `sqlx` for the queue.",
     );
     pre_compact(&home, "s1");
     let block = context(&session_start(&home, "s1", "compact")).expect("block");
@@ -246,9 +246,11 @@ fn a_side_agent_notes_constraint_is_attributed_to_the_side_agent_after_compactio
         "{block}"
     );
     assert!(
-        line("check the pool").contains("(from a side agent's note at"),
+        line("sqlx").contains("(from a side agent's note at"),
         "{block}"
     );
+    // The note's rule is proposed in the ledger and not shown here (003 FR-003).
+    assert!(!block.contains("check the pool"), "{block}");
 }
 
 #[test]
@@ -494,10 +496,8 @@ fn a_list_marker_is_not_part_of_a_captured_sentence() {
     );
     pre_compact(&home, "s1");
     let snap = std::fs::read_to_string(snapshot_path(&home)).expect("snapshot");
-    assert!(
-        snap.contains("\"Proposed: Never touch `src/lib.rs`.\""),
-        "{snap}"
-    );
+    // A reply's rule is not in the snapshot (003 FR-003); its choice is, without the marker.
+    assert!(!snap.contains("Never touch"), "{snap}");
     assert!(
         snap.contains("\"We chose serde over miniserde.\""),
         "{snap}"
