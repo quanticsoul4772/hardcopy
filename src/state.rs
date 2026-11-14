@@ -45,6 +45,19 @@ pub enum Source {
     Prompt,
     Reply,
     Edit,
+    /// A side agent's note or a background task's notification, delivered as a prompt.
+    Notice,
+}
+
+/// Whether a prompt is a notice from Claude Code rather than text the user typed.
+///
+/// A side agent's note or a background task's completion arrives through the prompt hook. The
+/// check reads the first non-empty line, as the next task does.
+#[must_use]
+pub fn is_notice(text: &str) -> bool {
+    let head = text.lines().map(str::trim).find(|l| !l.is_empty());
+    head == Some("Here is a note offered by a side agent:")
+        || head.is_some_and(|l| l.starts_with("<task-notification>"))
 }
 
 /// One working-state item: its text, where it came from and when.
@@ -149,16 +162,17 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
         match e["event"].as_str().unwrap_or_default() {
             "prompt" => {
                 let text = e["prompt"]["text"].as_str().unwrap_or_default();
-                sentences.push(keyword_items(text, Source::Prompt, ts));
+                let notice = is_notice(text);
+                let source = if notice {
+                    Source::Notice
+                } else {
+                    Source::Prompt
+                };
+                sentences.push(keyword_items(text, source, ts));
                 // A slash command such as /hardcopy:now runs a command; it is not a task. Its
                 // first word has one `/`, unlike a path such as /etc/hosts.
                 let first = text.split_whitespace().next().unwrap_or_default();
                 let slash_command = first.starts_with('/') && first.matches('/').count() == 1;
-                // Claude Code delivers a side agent's note and a background task's completion as
-                // prompts; neither is a task. The first non-empty line, as the next task reads it.
-                let head = text.lines().map(str::trim).find(|l| !l.is_empty());
-                let notice = head == Some("Here is a note offered by a side agent:")
-                    || head.is_some_and(|l| l.starts_with("<task-notification>"));
                 if !slash_command && !notice {
                     latest_prompt = Some((text.to_string(), ts.to_string()));
                 }

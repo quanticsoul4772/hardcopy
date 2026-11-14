@@ -560,7 +560,12 @@ fn update_ledger(
         }
     };
     if let Some(t) = &entry.prompt {
-        add(&t.text, "user");
+        let by = if crate::state::is_notice(&t.text) {
+            "side agent"
+        } else {
+            "user"
+        };
+        add(&t.text, by);
     }
     if event == Event::Stop {
         // Text between tool calls this turn, redacted like everything else that is stored.
