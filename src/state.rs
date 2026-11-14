@@ -154,7 +154,11 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
                 // first word has one `/`, unlike a path such as /etc/hosts.
                 let first = text.split_whitespace().next().unwrap_or_default();
                 let slash_command = first.starts_with('/') && first.matches('/').count() == 1;
-                if !slash_command {
+                // Claude Code delivers a side agent's note as a prompt under this line.
+                // The first non-empty line, as the next task reads it.
+                let side_note = text.lines().map(str::trim).find(|l| !l.is_empty())
+                    == Some("Here is a note offered by a side agent:");
+                if !slash_command && !side_note {
                     latest_prompt = Some((text.to_string(), ts.to_string()));
                 }
             }
@@ -770,6 +774,27 @@ mod tests {
             prompt("t2", "/etc/hosts is wrong"),
         ]);
         assert_eq!(of(&items, Kind::Next)[0].text, "/etc/hosts is wrong");
+    }
+
+    #[test]
+    fn a_side_agent_note_is_not_the_next_task() {
+        // Claude Code delivers a side agent's note as a prompt under this first line.
+        let items = from_entries(&[
+            prompt("t1", "Fix the parser"),
+            prompt(
+                "t2",
+                "Here is a note offered by a side agent:\n\n> Heads up · the folder is old.",
+            ),
+        ]);
+        let n = of(&items, Kind::Next);
+        assert_eq!(n.len(), 1);
+        assert_eq!(n[0].text, "Fix the parser");
+        // The next task skips blank lines, so the check does too.
+        let items = from_entries(&[
+            prompt("t1", "Fix the parser"),
+            prompt("t2", "\n  Here is a note offered by a side agent:\n> note"),
+        ]);
+        assert_eq!(of(&items, Kind::Next)[0].text, "Fix the parser");
     }
 
     #[test]
