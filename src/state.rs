@@ -257,13 +257,15 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
 }
 
 /// The items of an `answer` entry. Only the user's answers are captured from, never the model's
-/// questions; the last non-empty answer is where a next task may come from.
+/// questions; the entry's last non-empty typed answer is where a next task may come from.
 fn answers(
     e: &Value,
     ts: &str,
     sentences: &mut Vec<Vec<Item>>,
     latest: &mut Option<(String, String, Source)>,
 ) {
+    // The answers of one call share one time, so their order says nothing about which is latest.
+    let (mut typed, mut any_picked) = (None, false);
     for a in e["answers"].as_array().into_iter().flatten() {
         let text = a["answer"]["text"].as_str().unwrap_or_default();
         if a["picked"].as_bool() == Some(true) {
@@ -271,16 +273,20 @@ fn answers(
             let question = a["question"]["text"].as_str().unwrap_or_default();
             let choice = picked_choice(text, question);
             sentences.push(vec![Item::new(Kind::Chosen, choice, Source::Answer, ts)]);
+            any_picked = true;
         } else {
             sentences.push(keyword_items(text, Source::Answer, ts));
+            if !text.trim().is_empty() {
+                typed = Some(text);
+            }
         }
-        if a["picked"].as_bool() == Some(true) {
-            // The latest thing the user said is a captured option, which is never repeated as
-            // the next task (002 FR-006), and an earlier prompt is no longer the latest.
-            *latest = None;
-        } else if !text.trim().is_empty() {
-            *latest = Some((text.to_string(), ts.to_string(), Source::Answer));
-        }
+    }
+    if let Some(text) = typed {
+        *latest = Some((text.to_string(), ts.to_string(), Source::Answer));
+    } else if any_picked {
+        // The latest thing the user said is a captured option, which is never repeated as the
+        // next task (002 FR-006), and an earlier prompt is no longer the latest.
+        *latest = None;
     }
 }
 
@@ -1181,6 +1187,24 @@ mod tests {
             decisions(&[reply("t1", "I think they rejected the plan.")]),
             Vec::<String>::new()
         );
+    }
+
+    #[test]
+    fn a_typed_answer_is_the_next_task_whatever_its_place_beside_a_picked_one() {
+        // One AskUserQuestion call with two questions: one answered by typing, one by picking.
+        let typed = json!({"question": {"text": "What next?"},
+            "answer": {"text": "Add the migration script"}, "picked": false});
+        let picked = json!({"question": {"text": "Which store?"},
+            "answer": {"text": "Postgres"}, "picked": true});
+        for answers in [vec![typed.clone(), picked.clone()], vec![picked, typed]] {
+            let items = from_entries(&[
+                prompt("t1", "Build it"),
+                json!({"event": "answer", "ts": "t2", "answers": answers}),
+            ]);
+            let next = of(&items, Kind::Next);
+            assert_eq!(next.len(), 1, "{items:?}");
+            assert_eq!(next[0].text, "Add the migration script");
+        }
     }
 
     #[test]
