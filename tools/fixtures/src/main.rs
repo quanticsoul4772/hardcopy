@@ -47,14 +47,15 @@ fn main() -> ExitCode {
         ["leak-check", root] => run_leak_check(Path::new(root)),
         ["detect-sample", out] => run_detect_sample(Path::new(out)),
         ["detect-eval", file] => run_detect_eval(Path::new(file)),
-        ["detect-eval", file, "--rerun"] => run_detect_eval_rerun(Path::new(file)),
+        ["detect-eval", file, "--rerun"] => run_detect_eval_rerun(Path::new(file), false),
+        ["detect-eval", file, "--rerun", "--reply"] => run_detect_eval_rerun(Path::new(file), true),
         ["revert-replay", out] => run_revert_replay(Path::new(out)),
         ["measure-score", runs, out] => measure::run_measure_score(Path::new(runs), Path::new(out)),
         ["compaction-loss", out] => compaction::run_compaction_loss(Path::new(out)),
         ["gen-scenario-modules", seed] => modules::run_gen(Path::new(seed)),
         _ => {
             eprintln!(
-                "usage: fixtures record <event> <dir> | scrub <raw> <out> <cc-version> [FROM=TO ...] | leak-check [root] | detect-sample <out> | detect-eval <file> [--rerun] | revert-replay <out> | measure-score <runs-dir> <out-dir> | compaction-loss <out> | gen-scenario-modules <seed-dir>"
+                "usage: fixtures record <event> <dir> | scrub <raw> <out> <cc-version> [FROM=TO ...] | leak-check [root] | detect-sample <out> | detect-eval <file> [--rerun [--reply]] | revert-replay <out> | measure-score <runs-dir> <out-dir> | compaction-loss <out> | gen-scenario-modules <seed-dir>"
             );
             return ExitCode::from(2);
         }
@@ -529,7 +530,7 @@ fn evaluate(tsv: &str) -> Result<Eval, String> {
 /// Precision and recall of the current detector on a labeled fixture: each sentence is judged
 /// again, and weighted by the sampling stratum it was drawn from (old hit or old miss), so the
 /// estimate holds for the transcripts the fixture was sampled from (003 spec audit).
-fn evaluate_rerun(tsv: &str) -> Result<Eval, String> {
+fn evaluate_rerun(tsv: &str, reply: bool) -> Result<Eval, String> {
     let header = tsv
         .lines()
         .find(|l| l.starts_with("# hits_total="))
@@ -566,7 +567,11 @@ fn evaluate_rerun(tsv: &str) -> Result<Eval, String> {
         } else {
             miss_weight
         };
-        let predicted = !hardcopy::detect::detect(text).is_empty();
+        let predicted = if reply {
+            !hardcopy::detect::detect_reply(text).is_empty()
+        } else {
+            !hardcopy::detect::detect(text).is_empty()
+        };
         match (predicted, positive) {
             (true, true) => tp += w,
             (true, false) => fp += w,
@@ -606,10 +611,10 @@ fn run_detect_sample(out: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn run_detect_eval_rerun(file: &Path) -> Result<(), String> {
+fn run_detect_eval_rerun(file: &Path, reply: bool) -> Result<(), String> {
     let text =
         std::fs::read_to_string(file).map_err(|e| format!("read {}: {e}", file.display()))?;
-    let r = evaluate_rerun(&text)?;
+    let r = evaluate_rerun(&text, reply)?;
     println!(
         "labeled sentences: {}\nprecision (current detector, weighted): {:.2}\nrecall (current detector, weighted): {:.2}",
         r.labeled, r.precision, r.recall
@@ -817,7 +822,7 @@ mod tests {
                    n\thit\tLet's go with option 2.\n\
                    d\tmiss\tWe'll use redis for the cache.\n\
                    n\tmiss\tThe weather is fine.\n";
-        let r = evaluate_rerun(tsv).expect("eval");
+        let r = evaluate_rerun(tsv, false).expect("eval");
         // Now hits: tokio (old-hit stratum, weight 2, right) and redis (old-miss stratum,
         // weight 10, right); "option 2" is no longer a hit. Precision 12/12, recall 12/12.
         assert!((r.precision - 1.0).abs() < 1e-9, "{r:?}");
