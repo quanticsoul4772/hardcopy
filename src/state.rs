@@ -464,12 +464,20 @@ fn quoted_mask(chars: &[char], backticks: bool) -> Vec<bool> {
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
-        let end = if backticks && c == '`' {
-            chars[i + 1..]
-                .iter()
-                .position(|&d| d == '`')
-                .map(|n| i + 1 + n)
-        } else if opens(c) && !alnum(before(i)) && !space(chars.get(i + 1)) {
+        // A code span is always skipped, so a quote mark inside it is ignored; its text is
+        // blanked only when `backticks` is set (the detector reads code names such as `sqlx`).
+        let code = (c == '`')
+            .then(|| chars[i + 1..].iter().position(|&d| d == '`'))
+            .flatten()
+            .map(|n| i + 1 + n);
+        if let Some(end) = code {
+            if backticks {
+                mask[i..=end].iter_mut().for_each(|m| *m = true);
+            }
+            i = end + 1;
+            continue;
+        }
+        let end = if opens(c) && !alnum(before(i)) && !space(chars.get(i + 1)) {
             (i + 1..chars.len()).find(|&j| can_close(j))
         } else {
             None
@@ -546,7 +554,8 @@ fn command_rule(lower: &str) -> bool {
 }
 
 /// A choice with "we" or "I" as the subject of "chose" or "rejected": the verb follows the
-/// subject within three words ("we then chose", "I'd rejected").
+/// subject directly or after up to two linking words ("we then chose", "I also rejected",
+/// "I'd rejected"), so "I think they rejected" is not one.
 fn first_person_choice(lower: &str) -> bool {
     let words = words(lower);
     let subject = |w: &str| {
@@ -555,12 +564,19 @@ fn first_person_choice(lower: &str) -> bool {
             "we" | "i" | "we'd" | "i'd" | "we've" | "i've" | "we'll" | "i'll"
         )
     };
+    let linking = |w: &str| {
+        matches!(
+            w,
+            "then" | "also" | "already" | "just" | "finally" | "instead" | "had" | "have"
+        )
+    };
     words.iter().enumerate().any(|(i, w)| {
         subject(w)
             && words[i + 1..]
                 .iter()
                 .take(3)
-                .any(|v| matches!(*v, "chose" | "rejected"))
+                .position(|v| matches!(*v, "chose" | "rejected"))
+                .is_some_and(|n| words[i + 1..i + 1 + n].iter().all(|v| linking(v)))
     })
 }
 
@@ -1086,14 +1102,16 @@ mod tests {
 
     #[test]
     fn a_choice_needs_we_or_i_as_its_own_subject() {
-        // From the review of 5b91c1d: another subject sits between "I" and the verb.
-        for text in ["I think they rejected the plan.", "I know you chose Redis."] {
-            assert_eq!(
-                decisions(&[reply("t1", text)]),
-                Vec::<String>::new(),
-                "{text}"
-            );
+        // From the review of 5b91c1d: another subject sits between "I" and the verb. This is
+        // the word match's rule; 003's detector judges a sentence by its own rules (002 FR-003),
+        // and on main it already takes "I know you chose Redis." as a decision.
+        for text in ["i think they rejected the plan.", "i know you chose redis."] {
+            assert!(!first_person_choice(text), "{text}");
         }
+        assert_eq!(
+            decisions(&[reply("t1", "I think they rejected the plan.")]),
+            Vec::<String>::new()
+        );
     }
 
     #[test]
