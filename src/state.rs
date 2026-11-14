@@ -812,6 +812,73 @@ mod tests {
         assert_eq!(of(&items, Kind::Next)[0].text, "/etc/hosts is wrong");
     }
 
+    /// The decision items (constraints and options) captured from `entries`.
+    fn decisions(entries: &[Value]) -> Vec<String> {
+        from_entries(entries)
+            .into_iter()
+            .filter(|i| matches!(i.kind, Kind::Constraint | Kind::Chosen | Kind::Rejected))
+            .map(|i| i.text)
+            .collect()
+    }
+
+    #[test]
+    fn notices_and_replies_count_only_command_form_rules_and_first_person_choices() {
+        // The false captures from the first real session (2026-11-14), as notices and replies.
+        let note = |body: &str| {
+            prompt(
+                "t1",
+                &format!("Here is a note offered by a side agent:\n\n{body}"),
+            )
+        };
+        let false_from_notices = [
+            "The ledger only sees the redacted answer, never the question (src/hook.rs:571).",
+            "specs/003-repo-ledger/spec.md:202 (FR-004) still says decisions come only from prompts and the assistant's text, \"never from tool output\".",
+            "NOW.md, show and handoff never read `by`.",
+            "`task-notification` has no digit or uppercase letter, so it never reaches the entropy check.",
+            "> * Hardcopy scans each message you send for instruction-like sentences, such as ones containing \"must\" or \"never\".",
+            "Not a bug in this change, but worth knowing: a note's \"must\"/\"never\" sentences still become user constraints in the snapshot.",
+            "One gap remains: if the shim has already exited when `Stop-Run` runs, `HasExited` is true and its node child is never stopped.",
+            "If it does, the whole answer event is rejected as a malformed payload.",
+        ];
+        for body in false_from_notices {
+            assert_eq!(
+                decisions(&[note(body)]),
+                Vec::<String>::new(),
+                "notice: {body}"
+            );
+        }
+        let false_from_replies = [
+            "Hardcopy's matcher is `Edit|Write` (`src/settings.rs:24`), so it never sees them.",
+            "Your answers through the question tool never reach the trail as prompts.",
+            "So \"Next task\" is now \"IDIOT\", while the task you chose (\"Amend FR-006, fix test-first\") is not recorded anywhere.",
+        ];
+        for text in false_from_replies {
+            assert_eq!(
+                decisions(&[reply("t1", text)]),
+                Vec::<String>::new(),
+                "reply: {text}"
+            );
+        }
+        // Real rules and choices in those sources still count.
+        assert_eq!(
+            decisions(&[note("Never add new dependencies.")]),
+            ["Never add new dependencies."]
+        );
+        assert_eq!(
+            decisions(&[reply("t1", "We chose `sqlx` for the queue.")]).len(),
+            1
+        );
+        assert_eq!(
+            decisions(&[reply("t1", "You must keep the timeout at 5 seconds.")]).len(),
+            1
+        );
+        // The user's own prompts are unchanged.
+        assert_eq!(
+            decisions(&[prompt("t1", "The timeout must be 5 seconds.")]),
+            ["The timeout must be 5 seconds."]
+        );
+    }
+
     #[test]
     fn a_side_agent_note_is_not_the_next_task() {
         // Claude Code delivers a side agent's note as a prompt under this first line.

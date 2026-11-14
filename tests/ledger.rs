@@ -218,6 +218,19 @@ fn a_prompt_records_decisions_constraints_and_proposals_but_not_casual_speech() 
 }
 
 #[test]
+fn a_side_agent_note_whose_trigger_words_are_quoted_records_nothing() {
+    // Real false entries from the first real session (2026-11-14): the words are only quoted.
+    let (home, repo) = setup();
+    prompt(
+        &home,
+        &repo,
+        "s1",
+        "Here is a note offered by a side agent:\n\n> Heads up · Side-agent notes still count as your own instructions in Hardcopy, so a note's \"must\" or \"never\" lines can come back after compaction as rules you set.\n> * Hardcopy scans each message you send for instruction-like sentences, such as ones containing \"must\" or \"never\".",
+    );
+    assert_eq!(decisions(&repo), Vec::new());
+}
+
+#[test]
 fn a_side_agent_note_or_task_notification_is_recorded_by_the_side_agent() {
     let (home, repo) = setup();
     prompt(
