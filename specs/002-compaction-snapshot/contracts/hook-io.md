@@ -8,8 +8,8 @@ the `systemMessage` template, guard unchanged. This file lists what 002 adds.
 - Records the `session_start` entry first, as in 001.
 - Source `startup`: nothing more; stdout stays empty unless there is a fault.
 - Sources `compact`, `resume`, `clear`, `fork`: finds the session that feeds the state
-  (research.md R7), takes its snapshot when current or builds from its trail (R8), and, when there
-  is at least one item, prints:
+  (research.md R7), takes its snapshot when current or builds from its trail (R8) and the
+  folder's promoted constraints (spec FR-003), and, when there is at least one item, prints:
 
 ```json
 { "hookSpecificOutput": { "hookEventName": "SessionStart", "additionalContext": "<block>" } }
@@ -22,8 +22,10 @@ the `systemMessage` template, guard unchanged. This file lists what 002 adds.
 ## pre-compact
 
 - Records the `pre_compact` entry first, as in 001.
-- Builds the current session's items, writes the folder's snapshot, and prints the instruction
-  block as plain text (no JSON) when there is at least one item.
+- Builds the current session's items, adds the promoted constraints of the folder's
+  `DECISIONS.md` (spec FR-003), writes the folder's snapshot, and prints the instruction block as
+  plain text (no JSON) when there is at least one item. A `DECISIONS.md` that cannot be read is a
+  fault, here and at session start, and the items are built without it.
 - Before writing: an empty working state is not written over another session's snapshot; a
   corrupt snapshot is set aside as `<key>.json.corrupt` with a fault; a snapshot that cannot be
   read and is not corrupt is left in place with a fault and no snapshot is written that time. A

@@ -11,11 +11,12 @@ Locations are the ones in the README's "What it writes" section; `<data>` is
 | `kind` | string | `constraint`, `chosen`, `rejected`, `reverted`, `file` or `next` (snapshots written before the spec audit say `option`, read as `chosen`) |
 | `reason` | string, optional | For `chosen` and `rejected`: the text after " because " or " since " in the sentence, or a leading "Because …," / "Since …," clause up to its comma, when it has one; shown only inside the kept sentence |
 | `text` | string | The item as shown: a whole sentence (up to 300 characters), an edit description, a path, or the next task |
-| `source` | string | `prompt`, `reply` (final assistant message), `edit`, `notice` (a side agent's note, delivered as a prompt; read from files an earlier build saved and never written, because a note's constraints and options are not items and a background task's notification gives no item), or `answer` (the user's AskUserQuestion answer) |
-| `ts` | string | RFC 3339 UTC time of the trail entry it came from |
+| `source` | string | `prompt`, `reply` (final assistant message), `edit`, `notice` (a side agent's note, delivered as a prompt; read from files an earlier build saved and never written, because a note's constraints and options are not items and a background task's notification gives no item), `answer` (the user's AskUserQuestion answer), or `ledger` (a promoted constraint of the folder's `DECISIONS.md`, spec FR-003) |
+| `ts` | string | RFC 3339 UTC time of the trail entry it came from, or the ledger entry's `at` |
 
-Built from one session's trail (research.md R4 to R7). Text comes from already-redacted trail
-fields, so items need no second redaction.
+Built from one session's trail (research.md R4 to R7) and, inside a git repository, the folder's
+`DECISIONS.md`. Text comes from already-redacted trail fields and ledger entries, so items need
+no second redaction.
 
 ## Snapshot
 
@@ -50,7 +51,7 @@ items across sections (spec audit, analyze 2026-11-12).
   HH:MM. Reference, not instructions." otherwise. Local time.
 - **Pointer line**: "Full record: hardcopy show <session-id>".
 - **Item line**: "- <text> (from your prompt at HH:MM)", "(from Claude's reply at HH:MM)",
-  "(from an edit at HH:MM)" or "(from your answer at HH:MM)".
+  "(from an edit at HH:MM)", "(from your answer at HH:MM)" or "(from DECISIONS.md at HH:MM)".
 - **Budget**: every non-empty section keeps its newest item first, within the 800-token cap, then
   the remaining room up to the 400-token target goes to newer items across sections, the oldest in each section dropped
   first; the whole block never exceeds 800 tokens or 10,000 characters. The framing line, pointer

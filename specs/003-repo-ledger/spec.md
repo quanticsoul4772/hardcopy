@@ -147,6 +147,11 @@ Each answer was decided by the owner; where scores are given it was scored with 
   decision from a note. (2026-11-14, Parallax: 85 vs 45 vs 40 vs 25.) When the assistant states
   the note's sentence as its own decision, that is recorded as the assistant's entry and the
   note's proposed one is marked superseded.
+- Q: FR-003 says a proposed constraint is not shown in the compaction snapshot until the user
+  promotes it. How does a promoted one get there? → A: The snapshot reads the folder's
+  `DECISIONS.md` and takes each constraint that is ratified and `by` assistant or side agent
+  (002 FR-003). A promoted decision from a side agent's note is in force in the ledger and is not
+  carried into the snapshot. (2026-11-14, Parallax: 78 vs 62 vs 40, then 82 vs 54 vs 38.)
 
 ## User Scenarios & Testing *(mandatory)*
 
