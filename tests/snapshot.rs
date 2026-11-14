@@ -165,6 +165,28 @@ fn five_constraints_with_exact_values_survive_compaction() {
 }
 
 #[test]
+fn a_picked_option_shows_as_a_choice_after_compaction() {
+    let home = sandbox();
+    prompt(&home, "s1", "Fix the parser.");
+    run(
+        &home,
+        "tool",
+        &json!({"session_id": "s1", "cwd": CWD, "hook_event_name": "PostToolUse",
+            "tool_name": "AskUserQuestion",
+            "tool_input": {"questions": [{"question": "Which store? Context.", "header": "h",
+                "options": [{"label": "Use sqlite", "description": "d"}, {"label": "Use redis", "description": "d"}],
+                "multiSelect": false}]},
+            "tool_response": {"answers": {"Which store? Context.": "Use sqlite"}}}),
+    );
+    pre_compact(&home, "s1");
+    let block = context(&session_start(&home, "s1", "compact")).expect("block");
+    assert!(
+        block.contains("- Chosen: Use sqlite, for: Which store? (from your answer at"),
+        "{block}"
+    );
+}
+
+#[test]
 fn a_side_agent_notes_constraint_is_attributed_to_the_side_agent_after_compaction() {
     let home = sandbox();
     prompt(&home, "s1", "The timeout must be 5 seconds.");
