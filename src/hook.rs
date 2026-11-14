@@ -576,7 +576,12 @@ fn update_ledger(
         } else {
             detect::detect(text)
         };
-        for d in detected {
+        for mut d in detected {
+            // Nothing a side agent's note states is in force until the user promotes it
+            // (003 FR-003).
+            if by == "side agent" {
+                d.status = detect::Status::Proposed;
+            }
             found.push(NewEntry::from_detected(d, &entry.ts, by));
         }
     };
@@ -663,7 +668,7 @@ fn inject(
     });
     let (items, when) = match snap {
         // A file an earlier build saved gives way to the trail, which holds the same state by
-        // the current rules; with no trail it is used without its hidden constraints.
+        // the current rules; with no trail it is used without its hidden items.
         Some(s)
             if s.session == feed && s.written >= last && (!s.outdated() || entries.is_empty()) =>
         {

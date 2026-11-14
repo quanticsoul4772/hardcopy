@@ -347,6 +347,84 @@ fn a_constraint_from_a_side_agent_note_is_proposed_not_in_force() {
 }
 
 #[test]
+fn a_decision_from_a_side_agent_note_is_proposed_and_the_assistants_own_is_ratified() {
+    let (home, repo) = setup();
+    prompt(
+        &home,
+        &repo,
+        "s1",
+        "Here is a note offered by a side agent:\n\nWe'll use `sqlx` for the queue.",
+    );
+    says(&home, &repo, "We'll use `tokio` for the runtime.");
+    let got: Vec<(String, hardcopy::ledger::Status)> = decisions(&repo)
+        .into_iter()
+        .map(|e| (e.by, e.status))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("side agent".to_string(), hardcopy::ledger::Status::Proposed),
+            ("assistant".to_string(), hardcopy::ledger::Status::Ratified)
+        ]
+    );
+}
+
+/// Each entry's author, status and the id it supersedes.
+fn rows(repo: &Path) -> Vec<(String, hardcopy::ledger::Status, Option<u32>)> {
+    decisions(repo)
+        .into_iter()
+        .map(|e| (e.by, e.status, e.supersedes))
+        .collect()
+}
+
+#[test]
+fn the_assistants_or_the_users_own_decision_retires_a_side_agent_notes_proposed_twin() {
+    use hardcopy::ledger::Status::{Ratified, Superseded};
+    let note = "Here is a note offered by a side agent:\n\nWe'll use `sqlx` for the queue.";
+    // The assistant's own choice is recorded as before, not skipped as a repeat of the note.
+    let (home, repo) = setup();
+    prompt(&home, &repo, "s1", note);
+    says(&home, &repo, "We'll use `sqlx` for the queue.");
+    assert_eq!(
+        rows(&repo),
+        [
+            ("side agent".to_string(), Superseded, None),
+            ("assistant".to_string(), Ratified, None)
+        ]
+    );
+    let (home, repo) = setup();
+    prompt(&home, &repo, "s1", note);
+    prompt(&home, &repo, "s1", "We'll use `sqlx` for the queue.");
+    assert_eq!(
+        rows(&repo),
+        [
+            ("side agent".to_string(), Superseded, None),
+            ("user".to_string(), Ratified, None)
+        ]
+    );
+}
+
+#[test]
+fn a_side_agent_notes_decision_with_a_change_phrase_supersedes_nothing() {
+    use hardcopy::ledger::Status::{Proposed, Ratified};
+    let (home, repo) = setup();
+    prompt(&home, &repo, "s1", "We'll use `redis` for the cache.");
+    prompt(
+        &home,
+        &repo,
+        "s1",
+        "Here is a note offered by a side agent:\n\nWe'll use `sqlite` instead of `redis` for the cache.",
+    );
+    assert_eq!(
+        rows(&repo),
+        [
+            ("user".to_string(), Ratified, None),
+            ("side agent".to_string(), Proposed, None)
+        ]
+    );
+}
+
+#[test]
 fn a_side_agent_note_is_recorded_by_the_side_agent_and_a_task_notification_records_nothing() {
     let (home, repo) = setup();
     prompt(

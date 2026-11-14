@@ -94,11 +94,15 @@ impl Item {
         }
     }
 
-    /// A constraint the assistant or a side agent stated: proposed in the ledger and not shown
-    /// after compaction until the user promotes it (003 FR-003).
+    /// A constraint the assistant stated, or a constraint or an option from a side agent's note:
+    /// proposed in the ledger and not shown after compaction (003 FR-003).
     #[must_use]
     pub fn hidden(&self) -> bool {
-        self.kind == Kind::Constraint && matches!(self.source, Source::Reply | Source::Notice)
+        match self.source {
+            Source::Notice => self.is_decision(),
+            Source::Reply => self.kind == Kind::Constraint,
+            _ => false,
+        }
     }
 
     /// An option or a constraint, the items the compactor is asked to keep.
@@ -253,7 +257,7 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
     }
 
     // Newest message first, each message's sentences in their order; an identical sentence keeps
-    // only its newest copy, a rule and an option apart. Hidden constraints are set apart first,
+    // only its newest copy, a rule and an option apart. Hidden items are set apart first,
     // so one never takes the place of the user's own sentence.
     let (hidden, shown): (Vec<Item>, Vec<Item>) = sentences
         .into_iter()
@@ -272,7 +276,7 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
     out.extend(reverted.into_iter().rev());
     out.extend(files.into_iter().rev().map(|(_, item)| item));
     if let Some((next, whole)) = next_task(latest_reply.as_ref(), latest_prompt.as_ref())
-        // A hidden constraint is not repeated as the next task either.
+        // A hidden item is not repeated as the next task either.
         && !sentences
             .iter()
             .chain(&hidden)
@@ -1366,11 +1370,15 @@ mod tests {
     }
 
     #[test]
-    fn a_task_notification_gives_no_items_and_a_side_agent_note_still_does() {
-        // A notification can carry a subagent's or a command's output (constitution VI).
-        let body = "We chose `sqlx` for the queue.";
+    fn a_task_notification_gives_no_items_and_a_side_agent_notes_choice_is_hidden() {
+        // A note's choice is proposed in the ledger and not shown (003 FR-003); the assistant's
+        // own choice is shown as before.
+        let body = "We chose `sqlx` for the queue. We rejected `diesel` for it.";
         let note = format!("Here is a note offered by a side agent:\n\n{body}");
-        assert_eq!(decisions(&[prompt("t1", &note)]).len(), 1);
+        let items = from_entries(&[prompt("t1", &note)]);
+        assert!(items.is_empty(), "{items:?}");
+        assert_eq!(decisions(&[reply("t1", body)]).len(), 2);
+        // A notification can carry a subagent's or a command's output (constitution VI).
         let task =
             format!("<task-notification>\n<result>\n{body}\n</result>\n</task-notification>");
         let items = from_entries(&[prompt("t1", &task)]);

@@ -623,16 +623,20 @@ fn heading(line: &str) -> Option<(u32, Status)> {
 /// The proposed entries a new entry retires (FR-003).
 ///
 /// The user's or the developer's firm statement is their own entry even when the assistant or a
-/// side agent proposed the same sentence first; those twins are retired, whatever list or quote
-/// marker they carry.
+/// side agent proposed the same sentence first, and so is the assistant's when a side agent did;
+/// those twins are retired, whatever list or quote marker they carry.
 fn proposed_twins(entries: &[Entry], new: &NewEntry, decision: &str) -> Vec<u32> {
-    let own =
-        new.status == detect::Status::Ratified && matches!(new.by.as_str(), "user" | "developer");
+    let retires: &[&str] = match new.by.as_str() {
+        _ if new.status != detect::Status::Ratified => &[],
+        "user" | "developer" => &["assistant", "side agent"],
+        "assistant" => &["side agent"],
+        _ => &[],
+    };
     entries
         .iter()
         .filter(|e| {
-            own && e.status == Status::Proposed
-                && matches!(e.by.as_str(), "assistant" | "side agent")
+            e.status == Status::Proposed
+                && retires.contains(&e.by.as_str())
                 && unmarked(&e.decision) == unmarked(decision)
         })
         .map(|e| e.id)
