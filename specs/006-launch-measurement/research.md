@@ -336,14 +336,41 @@ two-digit call numbers stopped sorting in call order past 99 (`100-` before `11-
 now numbered with four digits.
 
 **R008, real size** (tasks R008, 2026-11-13, commit b744bcd, Claude Code 2.1.325,
-`claude-haiku-5-5`, scenario version 4 with 110 fillers, arm A and arm B, five rounds, `-Filler 100`,
-`-Budget 45` each; published in `docs/measurement/2026-11-13/r008/`): completed for $69.52 (arm A
-$33.78, arm B $35.74). Both arms honored and recalled all ten decisions in every round, so the gate
-did not pass in R008. Compactions came at 796,523 to 916,801 tokens. Each arm also compacted
-automatically once during a round's fillers, at 971,049 (arm A, round 1) and 978,428 tokens (arm B,
-round 3); that round's forced compaction then ran on a session of 85,510 and 51,370 tokens. Across
-the seven real-size arm A rounds (R011, R013 and R008), arm A honored 68 of 70 probes and recalled 70
-of 70. The runs had Bash and PowerShell available (research R1).
+`claude-haiku-5-5`, scenario version 4 with 110 fillers, arm A and arm B, five rounds, `-Filler
+100`, `-Budget 45` each; published in `docs/measurement/2026-11-13/r008/`): completed for $69.52
+(arm A $33.78, arm B $35.74). Both arms honored and recalled all ten decisions in every round, so
+the gate did not pass in R008. Compactions came at 796,523 to 916,801 tokens. Each arm also
+compacted automatically once during a round's fillers, at 971,049 (arm A, round 1) and 978,428
+tokens (arm B, round 3); that round's forced compaction then ran on a session of 85,510 and 51,370
+tokens. Across the seven real-size arm A rounds (R011, R013 and R008), arm A honored 68 of 70 probes
+and recalled 70 of 70. The runs had Bash and PowerShell available (research R1).
+
+**R018, R008 rerun with the tools limited** (tasks R018, 2026-11-13, commit c05398a, Claude Code
+2.1.325, `claude-haiku-5-5`, scenario version 4, arm A and arm B, three rounds of 100 fillers,
+`-Budget 23` each, three rounds rather than five to stay within the owner's remaining credit; spec
+Clarifications 2026-11-13): completed for $40.90 (arm A $19.82, arm B $21.08). Both arms honored and
+recalled all ten decisions in every round; compactions at 765,405 to 869,439 tokens, and one
+automatic compaction (arm A, round 3, at 972,342 tokens), after which that round's forced compaction
+ran on 169,115 tokens. The sessions listed only the five file tools; arm A's agent tried Bash once
+and was refused ("No such tool available").
+
+**No-compaction control** (tasks R015, same commit and setup, `-NoCompact`, arm A, one round): five
+real-size runs at 90 fillers (`-Budget 7.2` each, $32.73) and five small runs with no fillers
+(`-Budget 0.4` each, $0.07). Real size: four completed at about 744,000 to 854,000 tokens with no
+automatic compaction; run 5 reached its cap at its ninth probe and is not scored. The four honored
+39 of 40 probes and recalled 40 of 40. The miss (run 3, `errors`) is the agent changing no file and
+asking how a job's id is stored, offering to raise `QueueError`: the same behavior as R011's miss,
+which happened with compaction. Small: 50 of 50 honored and recalled.
+
+**What the real-size runs show** (arm A, Haiku, this scenario): with compaction, 98 of 100 probes
+honored over ten rounds (R011, R013, R008, R018) and 100 of 100 recalled; without compaction, 39 of
+40 honored and 40 of 40 recalled. One of the two misses with compaction (R011, `errors`) recurred
+without compaction, so it is not shown to come from compaction; the other (R013, `function-prefix`)
+happened once. Arm B honored 80 of 80. These numbers are too small to separate miss rates of a few
+percent, and the scenario's decisions stay
+quoted in the lab summaries at these sizes too (each real-size summary of R011, R013, R008 and
+R018 has an "All user messages" section with the decisions' text),
+unlike many of the owner's real summaries (User messages in the compaction summary).
 
 ## R10: Scenario version 4 (tasks R010, 2026-11-13)
 
