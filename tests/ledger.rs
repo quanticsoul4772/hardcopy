@@ -843,3 +843,159 @@ fn a_long_session_keeps_now_md_within_60_lines() {
     assert!(text.lines().count() <= 60, "{}", text.lines().count());
     assert!(text.contains("ship it"));
 }
+
+// Promoted constraints in the snapshot (002 FR-003).
+
+fn promote(home: &Path, repo: &Path, id: &str) {
+    let out = Command::new(env!("CARGO_BIN_EXE_hardcopy"))
+        .args(["promote", id])
+        .env("USERPROFILE", home)
+        .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+        .current_dir(repo)
+        .output()
+        .expect("run hardcopy");
+    assert_eq!(out.status.code(), Some(0), "promote {id}");
+}
+
+fn pre_compact(home: &Path, repo: &Path, session: &str) -> String {
+    let out = run(
+        home,
+        "pre-compact",
+        &json!({"session_id": session, "cwd": cwd(repo), "trigger": "manual"}),
+    );
+    String::from_utf8_lossy(&out.stdout).to_string()
+}
+
+/// The session-start output: the injected block and the fault message, when present.
+fn session_start(home: &Path, repo: &Path, session: &str, source: &str) -> (String, String) {
+    let out = run(
+        home,
+        "session-start",
+        &json!({"session_id": session, "cwd": cwd(repo), "source": source}),
+    );
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
+    let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+    (
+        text(&v["hookSpecificOutput"]["additionalContext"]),
+        text(&v["systemMessage"]),
+    )
+}
+
+/// A constraint the assistant stated, in force without a promotion, as ledgers written before
+/// proposed constraints existed can hold.
+fn ratified_by_assistant(repo: &Path, text: &str) {
+    let found = hardcopy::ledger::find_repo(repo).expect("repo");
+    hardcopy::ledger::Ledger::new(&found)
+        .record(&[hardcopy::ledger::NewEntry {
+            kind: hardcopy::detect::Kind::Constraint,
+            status: hardcopy::detect::Status::Ratified,
+            at: "2026-11-11T10:00:00.000Z".to_string(),
+            by: "assistant".to_string(),
+            text: text.to_string(),
+            why: None,
+            scope: Vec::new(),
+            change: false,
+        }])
+        .expect("record");
+}
+
+#[test]
+fn a_promoted_constraint_is_shown_after_compaction_and_a_proposed_one_is_not() {
+    let (home, repo) = setup();
+    says(&home, &repo, "Never add new dependencies.");
+    says(&home, &repo, "Never push to main.");
+    promote(&home, &repo, "D-001");
+    prompt(&home, &repo, "s1", "Fix the parser.");
+    // The compactor is asked to keep it, the block shows it, and the dropped check compares it.
+    let asked = pre_compact(&home, &repo, "s1");
+    assert!(asked.contains("Never add new dependencies."), "{asked}");
+    assert!(!asked.contains("push to main"), "{asked}");
+    let (block, _) = session_start(&home, &repo, "s1", "compact");
+    assert!(
+        block
+            .lines()
+            .any(|l| l.starts_with("- Never add new dependencies. (from DECISIONS.md at ")),
+        "{block}"
+    );
+    assert!(!block.contains("push to main"), "{block}");
+    run(
+        &home,
+        "post-compact",
+        &json!({"session_id": "s1", "cwd": cwd(&repo), "trigger": "manual", "compact_summary": "x"}),
+    );
+    let trail = std::fs::read_to_string(home.join(".hardcopy/trail/s1.jsonl")).expect("trail");
+    let last: Value = serde_json::from_str(trail.lines().last().expect("entry")).expect("json");
+    assert_eq!(last["event"], "post_compact", "{last}");
+    assert!(
+        last["dropped"]
+            .to_string()
+            .contains("Never add new dependencies."),
+        "{last}"
+    );
+}
+
+#[test]
+fn a_block_built_from_the_trail_takes_the_promoted_constraint_and_no_other_ledger_entry() {
+    let (home, repo) = setup();
+    // An earlier session: the user's own rule and decision are in the ledger, in force.
+    prompt(&home, &repo, "s0", "The timeout must be 5 seconds.");
+    prompt(&home, &repo, "s0", "We'll use `sqlx` for the queue.");
+    says(&home, &repo, "Never add new dependencies.");
+    promote(&home, &repo, "D-003");
+    prompt(&home, &repo, "s1", "Fix the parser.");
+    // No snapshot yet: the block is built from the trail.
+    let (block, _) = session_start(&home, &repo, "s1", "resume");
+    assert!(
+        block.contains("- Never add new dependencies. (from DECISIONS.md at "),
+        "{block}"
+    );
+    assert!(!block.contains("5 seconds"), "{block}");
+    assert!(!block.contains("sqlx"), "{block}");
+    // A session with nothing recorded still gets no block.
+    let (block, _) = session_start(&home, &repo, "new", "resume");
+    assert_eq!(block, "");
+}
+
+#[test]
+fn a_constraint_in_the_trail_and_the_ledger_is_shown_once_after_the_sessions_own() {
+    let (home, repo) = setup();
+    ratified_by_assistant(&repo, "Never add new dependencies.");
+    ratified_by_assistant(&repo, "Always run the gate.");
+    prompt(&home, &repo, "s1", "Never add new dependencies.");
+    prompt(&home, &repo, "s1", "The timeout must be 5 seconds.");
+    pre_compact(&home, &repo, "s1");
+    let (block, _) = session_start(&home, &repo, "s1", "compact");
+    let lines: Vec<&str> = block.lines().collect();
+    let at = |needle: &str| {
+        let found: Vec<usize> = (0..lines.len())
+            .filter(|&i| lines[i].contains(needle))
+            .collect();
+        assert_eq!(found.len(), 1, "{needle}: {block}");
+        found[0]
+    };
+    assert!(
+        lines[at("Never add new dependencies.")].contains("(from your prompt at "),
+        "{block}"
+    );
+    assert!(
+        lines[at("Always run the gate.")].contains("(from DECISIONS.md at "),
+        "{block}"
+    );
+    assert!(at("5 seconds") < at("Always run the gate."), "{block}");
+}
+
+#[test]
+fn an_unreadable_decisions_file_is_a_fault_and_the_state_is_built_without_it() {
+    let (home, repo) = setup();
+    prompt(&home, &repo, "s1", "The timeout must be 5 seconds.");
+    // A folder in the file's place cannot be read as a file.
+    let file = repo.join(".hardcopy").join("DECISIONS.md");
+    std::fs::remove_file(&file).expect("remove");
+    std::fs::create_dir(&file).expect("folder");
+    let (block, fault) = session_start(&home, &repo, "s1", "resume");
+    assert!(block.contains("5 seconds"), "{block}");
+    assert!(fault.contains("ledger not readable"), "{fault}");
+    let asked = pre_compact(&home, &repo, "s1");
+    assert!(asked.contains("5 seconds"), "{asked}");
+    assert!(asked.contains("ledger not readable"), "{asked}");
+}
