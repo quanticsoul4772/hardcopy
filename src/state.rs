@@ -431,8 +431,8 @@ fn cap_next(task: &str) -> String {
 /// double quote (straight or curly) opens only after a space or punctuation and before text, and
 /// closes only after text and before a space or punctuation, so an inch mark (`3"`) never opens
 /// one; a backtick opens a code span when `backticks` is set. A quote or code span counts only
-/// when it closes on the same line, may span sentences on that line, and ignores the other kind
-/// of mark inside it (002 FR-003).
+/// when it closes on the same line and may span sentences on that line; code spans are found
+/// first, and a quote never opens or closes inside one (002 FR-003).
 pub(crate) fn unquoted(text: &str, backticks: bool) -> Vec<String> {
     let mut out = Vec::new();
     for line in text.lines() {
@@ -460,25 +460,26 @@ fn quoted_mask(chars: &[char], backticks: bool) -> Vec<bool> {
     let space = |c: Option<&char>| c.is_none_or(|c| c.is_whitespace());
     let before = |i: usize| i.checked_sub(1).and_then(|k| chars.get(k));
     let can_close = |j: usize| closes(chars[j]) && !space(before(j)) && !alnum(chars.get(j + 1));
-    let mut mask = vec![false; chars.len()];
+    // Code spans first: backticks pair left to right, a last unpaired one is a character. A
+    // quote never opens or closes inside a code span. The span's text is blanked only when
+    // `backticks` is set (the detector reads code names such as `sqlx`).
+    let mut in_code = vec![false; chars.len()];
+    let ticks: Vec<usize> = (0..chars.len()).filter(|&i| chars[i] == '`').collect();
+    for pair in ticks.chunks_exact(2) {
+        in_code[pair[0]..=pair[1]]
+            .iter_mut()
+            .for_each(|m| *m = true);
+    }
+    let mut mask = if backticks {
+        in_code.clone()
+    } else {
+        vec![false; chars.len()]
+    };
     let mut i = 0;
     while i < chars.len() {
-        let c = chars[i];
-        // A code span is always skipped, so a quote mark inside it is ignored; its text is
-        // blanked only when `backticks` is set (the detector reads code names such as `sqlx`).
-        let code = (c == '`')
-            .then(|| chars[i + 1..].iter().position(|&d| d == '`'))
-            .flatten()
-            .map(|n| i + 1 + n);
-        if let Some(end) = code {
-            if backticks {
-                mask[i..=end].iter_mut().for_each(|m| *m = true);
-            }
-            i = end + 1;
-            continue;
-        }
-        let end = if opens(c) && !alnum(before(i)) && !space(chars.get(i + 1)) {
-            (i + 1..chars.len()).find(|&j| can_close(j))
+        let end = if !in_code[i] && opens(chars[i]) && !alnum(before(i)) && !space(chars.get(i + 1))
+        {
+            (i + 1..chars.len()).find(|&j| !in_code[j] && can_close(j))
         } else {
             None
         };
