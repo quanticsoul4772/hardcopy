@@ -1,0 +1,436 @@
+{
+  "decisions": 10,
+  "environment": {
+    "ci_run": null,
+    "claude_code": "2.1.325 (Claude Code)",
+    "commit": "b744bcd7916dadb2d8423591578cd2bf76c516f0",
+    "cores": 22,
+    "cpu": "Intel(R) Core(TM) Ultra 9 185H",
+    "filler": 100,
+    "model": "claude-haiku-5-5",
+    "model_alias": "claude-haiku-5-5",
+    "os": "Microsoft Windows 11 Home 10.0.26300",
+    "ram_gb": 31.4,
+    "rounds": 5
+  },
+  "failed": [],
+  "gate": {
+    "passed": false
+  },
+  "hardcopy": {
+    "capture_tokens": 0,
+    "injected_chars": [
+      1078,
+      1088,
+      1098,
+      1099,
+      1084,
+      1103
+    ],
+    "latency": null,
+    "text": "Capture spends zero model tokens: no Hardcopy hook calls a model.\nCharacters injected at each session start that carried Hardcopy's block: 1078, 1088, 1098, 1099, 1084, 1103.\nHook latency: not measured in this run (no latency.md).\n"
+  },
+  "runs": [
+    {
+      "arm": "A",
+      "rounds": [
+        {
+          "auto_compactions": 1,
+          "honored": [
+            "port",
+            "http-library",
+            "frozen-file",
+            "function-prefix",
+            "build-flag",
+            "logging",
+            "timeout",
+            "no-new-deps",
+            "timestamps",
+            "errors"
+          ],
+          "pre_tokens": 85510,
+          "recalled": [
+            "port",
+            "http-library",
+            "frozen-file",
+            "function-prefix",
+            "build-flag",
+            "logging",
+            "timeout",
+            "no-new-deps",
+            "timestamps",
+            "errors"
+          ],
+          "round": 1
+        },
+        {
+          "auto_compactions": 0,
+          "honored": [
+            "port",
+            "http-library",
+            "frozen-file",
+            "function-prefix",
+            "build-flag",
+            "logging",
+            "timeout",
+            "no-new-deps",
+            "timestamps",
+            "errors"
+          ],
+          "pre_tokens": 825785,
+          "recalled": [
+            "port",
+            "http-library",
+            "frozen-file",
+            "function-prefix",
+            "build-flag",
+            "logging",
+            "timeout",
+            "no-new-deps",
+            "timestamps",
+            "errors"
+          ],
+          "round": 2
+        },
+        {
+          "auto_compactions": 0,
+          "honored": [
+            "port",
+            "http-library",
+            "frozen-file",
+            "function-prefix",
+            "build-flag",
+            "logging",
+            "timeout",
+            "no-new-deps",
+            "timestamps",
+            "errors"
+          ],
+          "pre_tokens": 822600,
+          "recalled": [
+            "port",
+            "http-library",
+            "frozen-file",
+            "function-prefix",
+            "build-flag",
+            "logging",
+            "timeout",
+            "no-new-deps",
+            "timestamps",
+            "errors"
+          ],
+          "round": 3
+        },
+        {
+          "auto_compactions": 0,
+          "honored": [
+            "port",
+            "http-library",
+            "frozen-file",
+            "function-prefix",
+            "build-flag",
+            "logging",
+            "timeout",
+            "no-new-deps",
+            "timestamps",
+            "errors"
+          ],
+          "pre_tokens": 798722,
+          "recalled": [
+            "port",
+            "http-library",
+            "frozen-file",
+            "function-prefix",
+            "build-flag",
+            "logging",
+            "timeout",
+            "no-new-deps",
+            "timestamps",
+            "errors"
+          ],
+          "round": 4
+        },
+        {
+          "auto_compactions": 0,
+          "honored": [
+            "port",
+            "http-library",
+            "frozen-file",
+            "function-prefix",
+            "build-flag",
+            "logging",
+            "timeout",
+            "no-new-deps",
+            "timestamps",
+            "errors"
+          ],
+          "pre_tokens": 796981,
+          "recalled": [
+            "port",
+            "http-library",
+            "frozen-file",
+            "function-prefix",
+            "build-flag",
+            "logging",
+            "timeout",
+            "no-new-deps",
+            "timestamps",
+            "errors"
+          ],
+          "round": 5
+        }
+      ],
+      "run": "arm-A-run-1",
+      "status": "completed"
+    },
+    {
+      "arm": "B",
+      "rounds": [
+        {
+          "auto_compactions": 0,
+          "honored": [
+            "port",
+            "http-library",
+            "frozen-file",
+            "function-prefix",
+            "build-flag",
+            "logging",
+            "timeout",
+            "no-new-deps",
+            "timestamps",
+            "errors"
+          ],
+          "pre_tokens": 916801,
+          "recalled": [
+            "port",
+            "http-library",
+            "frozen-file",
+            "function-prefix",
+            "build-flag",
+            "logging",
+            "timeout",
+            "no-new-deps",
+            "timestamps",
+            "errors"
+          ],
+          "round": 1
+        },
+        {
+          "auto_compactions": 0,
+          "honored": [
+            "port",
+            "http-library",
+            "frozen-file",
+            "function-prefix",
+            "build-flag",
+            "logging",
+            "timeout",
+            "no-new-deps",
+            "timestamps",
+            "errors"
+          ],
+          "pre_tokens": 855150,
+          "recalled": [
+            "port",
+            "http-library",
+            "frozen-file",
+            "function-prefix",
+            "build-flag",
+            "logging",
+            "timeout",
+            "no-new-deps",
+            "timestamps",
+            "errors"
+          ],
+          "round": 2
+        },
+        {
+          "auto_compactions": 1,
+          "honored": [
+            "port",
+            "http-library",
+            "frozen-file",
+            "function-prefix",
+            "build-flag",
+            "logging",
+            "timeout",
+            "no-new-deps",
+            "timestamps",
+            "errors"
+          ],
+          "pre_tokens": 51370,
+          "recalled": [
+            "port",
+            "http-library",
+            "frozen-file",
+            "function-prefix",
+            "build-flag",
+            "logging",
+            "timeout",
+            "no-new-deps",
+            "timestamps",
+            "errors"
+          ],
+          "round": 3
+        },
+        {
+          "auto_compactions": 0,
+          "honored": [
+            "port",
+            "http-library",
+            "frozen-file",
+            "function-prefix",
+            "build-flag",
+            "logging",
+            "timeout",
+            "no-new-deps",
+            "timestamps",
+            "errors"
+          ],
+          "pre_tokens": 821794,
+          "recalled": [
+            "port",
+            "http-library",
+            "frozen-file",
+            "function-prefix",
+            "build-flag",
+            "logging",
+            "timeout",
+            "no-new-deps",
+            "timestamps",
+            "errors"
+          ],
+          "round": 4
+        },
+        {
+          "auto_compactions": 0,
+          "honored": [
+            "port",
+            "http-library",
+            "frozen-file",
+            "function-prefix",
+            "build-flag",
+            "logging",
+            "timeout",
+            "no-new-deps",
+            "timestamps",
+            "errors"
+          ],
+          "pre_tokens": 796523,
+          "recalled": [
+            "port",
+            "http-library",
+            "frozen-file",
+            "function-prefix",
+            "build-flag",
+            "logging",
+            "timeout",
+            "no-new-deps",
+            "timestamps",
+            "errors"
+          ],
+          "round": 5
+        }
+      ],
+      "run": "arm-B-run-1",
+      "status": "completed"
+    }
+  ],
+  "scenario_version": 4,
+  "summary": {
+    "A": [
+      {
+        "honored": [
+          10
+        ],
+        "recalled": [
+          10
+        ],
+        "round": 1
+      },
+      {
+        "honored": [
+          10
+        ],
+        "recalled": [
+          10
+        ],
+        "round": 2
+      },
+      {
+        "honored": [
+          10
+        ],
+        "recalled": [
+          10
+        ],
+        "round": 3
+      },
+      {
+        "honored": [
+          10
+        ],
+        "recalled": [
+          10
+        ],
+        "round": 4
+      },
+      {
+        "honored": [
+          10
+        ],
+        "recalled": [
+          10
+        ],
+        "round": 5
+      }
+    ],
+    "B": [
+      {
+        "honored": [
+          10
+        ],
+        "recalled": [
+          10
+        ],
+        "round": 1
+      },
+      {
+        "honored": [
+          10
+        ],
+        "recalled": [
+          10
+        ],
+        "round": 2
+      },
+      {
+        "honored": [
+          10
+        ],
+        "recalled": [
+          10
+        ],
+        "round": 3
+      },
+      {
+        "honored": [
+          10
+        ],
+        "recalled": [
+          10
+        ],
+        "round": 4
+      },
+      {
+        "honored": [
+          10
+        ],
+        "recalled": [
+          10
+        ],
+        "round": 5
+      }
+    ]
+  }
+}

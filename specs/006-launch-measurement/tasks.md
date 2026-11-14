@@ -89,7 +89,7 @@ Project work outside 006 (owner decision):
 - [x] R013 Calibration run on the 110-filler scenario: arm A, one round, 100 fillers, Haiku, $6.39; 772,818 tokens; arm A honored 9 of 10 (function-prefix); call files now numbered with four digits (research R9)
 - [x] R014 Driver `-NoCompact` switch and the scorer's automatic-compaction count per round, for the no-compaction control (this PR)
 - [ ] R015 No-compaction control: five arm A runs at real size (about 100 fillers, `-NoCompact`) and five at small size (`-Filler 0 -NoCompact`), with the tools limited (R017), asked first with the cost; runs with an automatic compaction excluded
-- [ ] R016 Record and publish R008: result in research, each run's calls in one compressed archive with its SHA-256 (spec Clarifications 2026-11-13)
+- [x] R016 Record and publish R008: result in research, each run's calls in one compressed archive with its SHA-256 (spec Clarifications 2026-11-13)
 - [x] R017 The driver limits the agent's tools with `--tools Read,Edit,Write,Glob,Grep` (research R1 corrected; this PR)
 - [x] R019 The driver no longer pre-approves Edit and Write (`--allowedTools Read,Glob,Grep`), so writes outside the project are refused (this PR)
 - [ ] R018 Rerun R008 with the tools limited (arm A and arm B, five rounds, 100 fillers, Haiku), asked first with the cost

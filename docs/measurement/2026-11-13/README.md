@@ -33,6 +33,17 @@ result event. Larger sessions were not tried, so this result does not cover sess
 Arm B (with Hardcopy, `gate-1/arm-B-run-1`) also honored and recalled 10/10 after both compactions.
 Its plugin installed, and SessionStart fired only at startup and after each compaction.
 
+## Real-size runs (`r008/`)
+
+Added 2026-11-13. Scenario version 4 (110 generated modules and filler prompts; the ten decisions
+and probes unchanged), `claude-haiku-5-5`, Claude Code 2.1.325, arm A and arm B, five rounds of 100
+filler prompts each, $69.52 in all. Both arms honored and recalled all ten decisions in every round.
+Compactions came at 796,523 to 916,801 tokens. Each arm also compacted automatically once, near
+971,000 to 978,000 tokens during a round's fillers (arm A round 1, arm B round 3); that round's
+forced compaction then ran on a small session. Like the gate runs, these runs had Bash and
+PowerShell available (arm A used them 11 times, arm B 22), and in arm B the Write tool created a
+helper script outside the run folder. A rerun with the tools limited is planned (006 tasks R018).
+
 ## Hardcopy's own costs (arm B)
 
 - Capture spends zero model tokens: no Hardcopy hook calls a model.
@@ -49,6 +60,9 @@ Its plugin installed, and SessionStart fired only at startup and after each comp
   file; each run's Claude Code profile and the scratch project's `.git` folder are left out.
 - To recompute a score: `cargo run -p fixtures -- measure-score docs/measurement/2026-11-13/<run>
   <out>` from the repository root.
+- `r008/`: each run's `calls/` folder is stored as `calls.zip`, with its SHA-256 in
+  `calls.zip.sha256`; unpack it into the run folder before recomputing a score. The Windows user
+  name is replaced by `<user>` as well as the run folder by `<run-root>`.
 - Cost of the gate runs: $0.88 in all.
 - Tools (corrected 2026-11-13): the driver passed `--allowedTools Read,Edit,Write,Glob,Grep`,
   which does not remove other tools, so these runs also had Bash and PowerShell, and the agent
