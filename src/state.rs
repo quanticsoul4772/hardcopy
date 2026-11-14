@@ -154,11 +154,12 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
                 // first word has one `/`, unlike a path such as /etc/hosts.
                 let first = text.split_whitespace().next().unwrap_or_default();
                 let slash_command = first.starts_with('/') && first.matches('/').count() == 1;
-                // Claude Code delivers a side agent's note as a prompt under this line.
-                // The first non-empty line, as the next task reads it.
-                let side_note = text.lines().map(str::trim).find(|l| !l.is_empty())
-                    == Some("Here is a note offered by a side agent:");
-                if !slash_command && !side_note {
+                // Claude Code delivers a side agent's note and a background task's completion as
+                // prompts; neither is a task. The first non-empty line, as the next task reads it.
+                let head = text.lines().map(str::trim).find(|l| !l.is_empty());
+                let notice = head == Some("Here is a note offered by a side agent:")
+                    || head.is_some_and(|l| l.starts_with("<task-notification>"));
+                if !slash_command && !notice {
                     latest_prompt = Some((text.to_string(), ts.to_string()));
                 }
             }
