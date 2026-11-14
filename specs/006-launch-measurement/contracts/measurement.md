@@ -40,9 +40,12 @@ Check kinds and recall follow research R2; the reset and its note follow researc
   null }, hardcopy: { injected_chars: [..], capture_tokens: 0, latency } }`. `pre_tokens` is
   `compact_metadata.pre_tokens` from the round's compact call (research R8). `gate.passed` is true
   when any completed arm A run honors fewer than every decision in a round, false when none does,
-  and null with no scored arm A round (FR-012).
-- `result.md`: the headline (FR-013); the gate for these runs: passed, not passed with the null
-  result for these runs and no comparison between the arms, or not evaluated; a table of each
+  and null with no scored arm A round or for runs made with `-NoCompact` (FR-012). The environment
+  is the first completed run's, so a runs folder holds runs of one setup.
+- `result.md`: the headline (FR-013; for `-NoCompact` runs, "at the end of round N (no
+  compaction)"); the gate for these runs: passed, not passed with the null result for these runs
+  and no comparison between the arms, or not evaluated (no scored arm A round, or the runs ran
+  without compaction); a table of each
   completed run's tokens before every compaction and its automatic compactions per round; then one table per arm (rounds × runs, honored/10 and recalled/10), the min–max spread,
   the environment, Hardcopy's costs, and the sentence "One lab setup: … No extrapolation to quota
   or other models."

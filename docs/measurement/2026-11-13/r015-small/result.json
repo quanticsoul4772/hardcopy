@@ -16,7 +16,7 @@
   },
   "failed": [],
   "gate": {
-    "passed": false
+    "passed": null
   },
   "hardcopy": {
     "capture_tokens": 0,

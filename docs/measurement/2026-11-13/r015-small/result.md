@@ -2,11 +2,11 @@
 
 ## Headline
 
-Decisions honored after compaction 1: arm A 10–10/10 (runs 10, 10, 10, 10, 10); arm B no completed runs.
+Decisions honored at the end of round 1 (no compaction): arm A 10–10/10 (runs 10, 10, 10, 10, 10); arm B no completed runs.
 
 ## Gate
 
-Gate (FR-012): not passed in these runs. Arm A honored all 10 decisions in every round of every completed run. Null result for these runs: no decision loss was measured without Hardcopy, so this result makes no comparison between the arms.
+Gate (FR-012): not evaluated. These runs ran without compaction (`-NoCompact`).
 
 | Run | Round | Tokens before compaction | Automatic compactions |
 |---|---|---|---|
