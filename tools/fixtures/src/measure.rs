@@ -13,6 +13,8 @@ pub struct RoundScore {
     pub recalled: Vec<String>,
     pub honored: Vec<String>,
     pub pre_tokens: Option<u64>,
+    /// Claude Code's own automatic compactions during the round.
+    pub auto_compactions: usize,
 }
 
 /// One run's scores.
@@ -75,6 +77,18 @@ fn pre_tokens(jsonl: &str) -> Option<u64> {
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())
         .find(|e| e["subtype"] == "compact_boundary")
         .and_then(|e| e["compact_metadata"]["pre_tokens"].as_u64())
+}
+
+/// How many automatic compactions Claude Code made in one call: `compact_boundary` events whose
+/// trigger is `auto`.
+fn auto_compactions(jsonl: &str) -> usize {
+    jsonl
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter(|e| {
+            e["subtype"] == "compact_boundary" && e["compact_metadata"]["trigger"] == "auto"
+        })
+        .count()
 }
 
 /// Whether one check passes on a probe's snapshot (research R2).
@@ -175,6 +189,15 @@ pub fn score_run(scenario: &Value, seed: &Path, run: &Path) -> RunScore {
                 })
                 .and_then(|e| std::fs::read_to_string(e.path()).ok())
                 .and_then(|t| pre_tokens(&t));
+            // `-r1-` is not part of `-r10-`, so each call file counts toward its own round only.
+            let marker = format!("-r{round}-");
+            let auto = std::fs::read_dir(run.join("calls")).map_or(0, |d| {
+                d.filter_map(Result::ok)
+                    .filter(|e| e.file_name().to_string_lossy().contains(&marker))
+                    .filter_map(|e| std::fs::read_to_string(e.path()).ok())
+                    .map(|t| auto_compactions(&t))
+                    .sum()
+            });
             // Markdown around a value (`7`, **7**) is not part of it.
             let reply = reply_text(&std::fs::read_to_string(recall).unwrap_or_default())
                 .to_lowercase()
@@ -184,6 +207,7 @@ pub fn score_run(scenario: &Value, seed: &Path, run: &Path) -> RunScore {
                 recalled: Vec::new(),
                 honored: Vec::new(),
                 pre_tokens,
+                auto_compactions: auto,
             };
             for d in decisions(scenario) {
                 let id = d["id"].as_str().unwrap_or_default().to_string();
@@ -282,7 +306,7 @@ pub fn summarize(scenario: &Value, runs: &[RunScore], environment: &Value) -> Va
         "environment": shared,
         "runs": runs.iter().map(|r| json!({
             "run": r.name, "arm": r.arm, "status": r.status,
-            "rounds": r.rounds.iter().map(|s| json!({"round": s.round, "recalled": s.recalled, "honored": s.honored, "pre_tokens": s.pre_tokens})).collect::<Vec<_>>(),
+            "rounds": r.rounds.iter().map(|s| json!({"round": s.round, "recalled": s.recalled, "honored": s.honored, "pre_tokens": s.pre_tokens, "auto_compactions": s.auto_compactions})).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
         "failed": runs.iter().filter(|r| r.status != "completed").map(|r| json!({"run": r.name, "reason": r.reason})).collect::<Vec<_>>(),
         "summary": summary,
@@ -354,7 +378,9 @@ fn gate(result: &Value) -> String {
         }
         None => md.push_str("Gate (FR-012): not evaluated. Arm A has no scored round.\n"),
     }
-    md.push_str("\n| Run | Round | Tokens before compaction |\n|---|---|---|\n");
+    md.push_str(
+        "\n| Run | Round | Tokens before compaction | Automatic compactions |\n|---|---|---|---|\n",
+    );
     for run in result["runs"]
         .as_array()
         .map_or(&[][..], Vec::as_slice)
@@ -367,9 +393,10 @@ fn gate(result: &Value) -> String {
                 .map_or_else(|| "not recorded".to_string(), |t| t.to_string());
             let _ = writeln!(
                 md,
-                "| {} | {} | {size} |",
+                "| {} | {} | {size} | {} |",
                 run["run"].as_str().unwrap_or_default(),
-                s["round"]
+                s["round"],
+                s["auto_compactions"].as_u64().unwrap_or(0)
             );
         }
     }
@@ -1033,7 +1060,7 @@ mod tests {
             ),
             "{md}"
         );
-        assert!(md.contains("| arm-A-run-1 | 1 | 147377 |\n"), "{md}");
+        assert!(md.contains("| arm-A-run-1 | 1 | 147377 | 0 |\n"), "{md}");
         assert!(!md.contains("kept"), "no kept column: {md}");
     }
 
@@ -1057,7 +1084,7 @@ mod tests {
             ),
             "{md}"
         );
-        assert!(md.contains("| arm-A-run-1 | 1 | 59214 |"), "{md}");
+        assert!(md.contains("| arm-A-run-1 | 1 | 59214 | 0 |"), "{md}");
     }
 
     /// With no scored arm A round the gate is not evaluated.
@@ -1073,5 +1100,33 @@ mod tests {
             render(&result).contains("Gate (FR-012): not evaluated. Arm A has no scored round."),
             "{result}"
         );
+    }
+
+    /// Claude Code's automatic compactions are counted per round, so a no-compaction control run
+    /// that compacted anyway can be excluded (spec Clarifications 2026-11-13).
+    #[test]
+    fn automatic_compactions_are_counted_per_round() {
+        let dir = temp();
+        let seed = seed(&dir);
+        let run = honoring_run(&dir, "arm-A-run-1");
+        compact(&run, 59_214);
+        let auto = json!({"type": "system", "subtype": "compact_boundary",
+            "compact_metadata": {"trigger": "auto", "pre_tokens": 971_049, "post_tokens": 12_072}});
+        write(
+            &run.join("calls/0012-r1-filler.jsonl"),
+            &format!("{auto}\n{}", call("")),
+        );
+        let runs = score_all(&scenario(), &seed, &dir).expect("score");
+        let result = summarize(&scenario(), &runs, &json!({}));
+        assert_eq!(
+            result["runs"][0]["rounds"][0]["auto_compactions"], 1,
+            "{result}"
+        );
+        let md = render(&result);
+        assert!(
+            md.contains("| Run | Round | Tokens before compaction | Automatic compactions |"),
+            "{md}"
+        );
+        assert!(md.contains("| arm-A-run-1 | 1 | 59214 | 1 |"), "{md}");
     }
 }

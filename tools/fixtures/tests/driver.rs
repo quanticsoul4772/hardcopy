@@ -35,8 +35,9 @@ fn run_root() -> PathBuf {
 /// A folder holding `claude.cmd`, which starts the stub with the driver's arguments, beside a
 /// `claude.ps1` that fails if run: npm installs both shims in CI, and `Get-Command claude` finds
 /// the `.ps1` first, which the driver's `Process.Start` cannot launch (006 review).
-fn stub_dir(root: &Path, shell: &str) -> PathBuf {
-    let dir = root.join(format!("stub-{shell}-{}", std::process::id()));
+fn stub_dir(root: &Path, shell: &str, tag: &str) -> PathBuf {
+    // One folder per test: tests run in parallel in one process, so the process id is shared.
+    let dir = root.join(format!("stub-{tag}-{shell}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("stub dir");
     let cmd = format!("@\"{}\" stub-claude %*\r\n", env!("CARGO_BIN_EXE_fixtures"));
@@ -55,11 +56,12 @@ fn prompt_of(call: &Path) -> String {
         .unwrap_or_default()
 }
 
-fn run_driver(shell: &str) {
+/// Runs the driver for arm A, run 1, with `args`, and returns the output and stub folders.
+fn drive(shell: &str, tag: &str, args: &str) -> (PathBuf, PathBuf) {
     let root = run_root();
-    let out = root.join(format!("driver-{shell}-{}", std::process::id()));
+    let out = root.join(format!("{tag}-{shell}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&out);
-    let stub = stub_dir(&root, shell);
+    let stub = stub_dir(&root, shell, tag);
     let path = format!(
         "{};{}",
         stub.display(),
@@ -69,7 +71,7 @@ fn run_driver(shell: &str) {
     // A UTF-8 console, as on the CI runner: Windows PowerShell 5.1 then writes a BOM ahead of the
     // first line sent to a started process's stdin, unless the driver prevents it (006 CI failure).
     let command = format!(
-        "[Console]::InputEncoding = [Text.Encoding]::UTF8; & '{}' -Arm A -Run 1 -Rounds 4 -Filler 3 -Model stub -Out '{}'; exit $LASTEXITCODE",
+        "[Console]::InputEncoding = [Text.Encoding]::UTF8; & '{}' -Arm A -Run 1 {args} -Model stub -Out '{}'; exit $LASTEXITCODE",
         script.display(),
         out.display()
     );
@@ -85,6 +87,24 @@ fn run_driver(shell: &str) {
         .status()
         .expect("start the shell");
     assert!(status.success(), "{shell}: driver failed");
+    (out, stub)
+}
+
+fn environment(out: &Path) -> Value {
+    serde_json::from_str(
+        &std::fs::read_to_string(out.join("arm-A-run-1").join("environment.json"))
+            .expect("environment.json"),
+    )
+    .expect("environment json")
+}
+
+fn run_driver(shell: &str) {
+    let (out, stub) = drive(shell, "driver", "-Rounds 4 -Filler 3");
+    assert_eq!(
+        environment(&out)["no_compact"],
+        false,
+        "{shell}: a normal run records no_compact false"
+    );
 
     let scenario: Value = serde_json::from_str(
         &std::fs::read_to_string(repo().join("docs/measurement/scenario/scenario.json"))
@@ -169,4 +189,41 @@ fn filler_count_per_round_follows_the_scenario_list_in_powershell_5() {
 #[test]
 fn filler_count_per_round_follows_the_scenario_list_in_powershell_7() {
     run_driver("pwsh");
+}
+
+/// The no-compaction control (spec Clarifications 2026-11-13): no `/compact` is sent, and the
+/// recall and probes still run; `-Filler 0` is the small-size control.
+fn run_no_compact(shell: &str) {
+    let (out, stub) = drive(shell, "nocompact", "-Rounds 1 -Filler 0 -NoCompact");
+    let mut names: Vec<String> = std::fs::read_dir(out.join("arm-A-run-1").join("calls"))
+        .expect("calls")
+        .filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().into_owned()))
+        .collect();
+    names.sort();
+    assert!(
+        !names.iter().any(|n| n.ends_with("-compact.jsonl")),
+        "{shell}: no compact call: {names:?}"
+    );
+    assert!(
+        names.iter().any(|n| n.ends_with("-r1-recall.jsonl")),
+        "{shell}: the recall runs: {names:?}"
+    );
+    assert_eq!(
+        names.iter().filter(|n| n.contains("-r1-probe-")).count(),
+        10,
+        "{shell}: ten probes: {names:?}"
+    );
+    assert_eq!(environment(&out)["no_compact"], true, "{shell}: recorded");
+    let _ = std::fs::remove_dir_all(&out);
+    let _ = std::fs::remove_dir_all(&stub);
+}
+
+#[test]
+fn a_no_compaction_run_skips_compact_in_powershell_5() {
+    run_no_compact("powershell");
+}
+
+#[test]
+fn a_no_compaction_run_skips_compact_in_powershell_7() {
+    run_no_compact("pwsh");
 }
