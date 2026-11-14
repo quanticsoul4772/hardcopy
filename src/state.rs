@@ -49,6 +49,8 @@ pub enum Source {
     Notice,
     /// The user's answer to an `AskUserQuestion` call (constitution VI exception).
     Answer,
+    /// A promoted constraint of the folder's `DECISIONS.md` (002 FR-003).
+    Ledger,
 }
 
 /// The first non-empty line of a prompt, which is where Claude Code marks text the user did not
@@ -69,6 +71,20 @@ pub fn is_side_note(text: &str) -> bool {
 #[must_use]
 pub fn is_task_notification(text: &str) -> bool {
     head(text).is_some_and(|l| l.starts_with("<task-notification>"))
+}
+
+/// `items` with the ledger's `promoted` constraints after its own constraints; one whose text a
+/// constraint already holds is not repeated (002 FR-003).
+#[must_use]
+pub fn with_promoted(mut items: Vec<Item>, promoted: Vec<Item>) -> Vec<Item> {
+    let own = |i: &Item| i.kind == Kind::Constraint;
+    let new: Vec<Item> = promoted
+        .into_iter()
+        .filter(|p| !items.iter().any(|i| own(i) && i.text == p.text))
+        .collect();
+    let at = items.iter().rposition(own).map_or(0, |i| i + 1);
+    items.splice(at..at, new);
+    items
 }
 
 /// One working-state item: its text, where it came from and when.

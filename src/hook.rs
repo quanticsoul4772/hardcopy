@@ -15,7 +15,7 @@ use crate::redact;
 use crate::revert;
 use crate::session;
 use crate::snapshot::{self, Snapshot};
-use crate::state;
+use crate::state::{self, Item};
 use crate::time;
 use crate::trail::{Dropped, Edit, Entry, Text, Trail, Warning};
 use crate::transcript;
@@ -83,6 +83,8 @@ pub enum Fault {
     SnapshotWrite(io::Error),
     SnapshotRead(String),
     Ledger(io::Error),
+    /// DECISIONS.md exists but cannot be read; the working state is built without it.
+    LedgerRead(io::Error),
     TrailRead(io::Error),
     /// The payload's `cwd` is empty; the entry is still recorded (spec FR-007a).
     EmptyCwd,
@@ -102,6 +104,7 @@ impl Fault {
             Self::SnapshotRead(_)
                 | Self::SnapshotWrite(_)
                 | Self::Ledger(_)
+                | Self::LedgerRead(_)
                 | Self::TrailRead(_)
                 | Self::EditedFileRead(_)
                 | Self::TranscriptRead(_)
@@ -117,6 +120,7 @@ impl Fault {
             Self::SnapshotWrite(_) => format!("could not save the snapshot during {event}"),
             Self::SnapshotRead(_) => format!("could not read the snapshot during {event}"),
             Self::Ledger(_) => format!("could not save the ledger during {event}"),
+            Self::LedgerRead(_) => format!("could not read the ledger during {event}"),
             Self::TrailRead(_) => format!("could not read the trail during {event}"),
             Self::EditedFileRead(_) => format!("could not read the edited file during {event}"),
             Self::TranscriptRead(_) => format!("could not read the transcript during {event}"),
@@ -142,6 +146,7 @@ impl Fault {
             Self::SnapshotWrite(_) => "snapshot not writable".into(),
             Self::SnapshotRead(_) => "snapshot unreadable".into(),
             Self::Ledger(_) => "ledger not writable".into(),
+            Self::LedgerRead(_) => "ledger not readable".into(),
             Self::TrailRead(_) => "trail not readable".into(),
             Self::EmptyCwd => "payload has an empty cwd".into(),
             Self::NoCwd => "payload has no cwd".into(),
@@ -158,6 +163,7 @@ impl Fault {
             | Self::Write(e)
             | Self::SnapshotWrite(e)
             | Self::Ledger(e)
+            | Self::LedgerRead(e)
             | Self::TrailRead(e)
             | Self::EditedFileRead(e)
             | Self::TranscriptRead(e) => e.to_string(),
@@ -383,15 +389,17 @@ fn record(event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     let Some(mut entry) = built? else {
         return Ok(());
     };
+    // The folder as given, where the repository's ledger is looked for.
+    let folder = paths::normalize(p.cwd.as_deref().unwrap_or_default());
     if let Some(f) = entry_fault {
-        save_snapshot(ctx, &data, &trail_dir, session, &entry, true);
+        save_snapshot(ctx, &data, &trail_dir, session, &entry, &folder, true);
         return Err(f);
     }
     if event == Event::SessionStart {
         // Before this invocation's own entry exists, so a current snapshot is not seen as stale.
         // The same lowercased documented value the trail stores (spec FR-005).
         let source = entry.source.clone().unwrap_or_default();
-        ctx.context = inject(ctx, &data, &trail_dir, session, &source, &entry);
+        ctx.context = inject(ctx, &data, &trail_dir, session, &source, &entry, &folder);
     }
     if event == Event::PostCompact {
         let summary = p.compact_summary.as_deref().unwrap_or_default();
@@ -403,7 +411,8 @@ fn record(event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     // The snapshot comes from earlier entries, so it is saved and the compactor instructed even
     // when this entry could not be recorded (analyze decision, FR-001, FR-007).
     if event == Event::PreCompact {
-        save_snapshot(ctx, &data, &trail_dir, session, &entry, appended.is_err());
+        let failed = appended.is_err();
+        save_snapshot(ctx, &data, &trail_dir, session, &entry, &folder, failed);
     }
     appended?;
     let empty_cwd = p.cwd.as_deref().is_some_and(|c| c.trim().is_empty());
@@ -645,6 +654,7 @@ fn inject(
     session: &str,
     source: &str,
     entry: &Entry,
+    folder: &str,
 ) -> Option<String> {
     let (feed, variant) = match source {
         "compact" => (session.to_string(), Variant::Compact),
@@ -675,11 +685,35 @@ fn inject(
             let items = s.for_variant(variant).iter();
             (items.filter(|i| !i.hidden()).cloned().collect(), s.written)
         }
-        _ => (state::from_entries(&entries), last),
+        // A session with nothing recorded gets no block, so the ledger is not read for it.
+        _ if entries.is_empty() => (Vec::new(), last),
+        _ => {
+            let items = state::from_entries(&entries);
+            (with_promoted(ctx, Event::SessionStart, folder, items), last)
+        }
     };
     // Empty when the variant keeps none of the items, e.g. a compact start with only files.
     (!budget::select(&items, variant).is_empty())
         .then(|| budget::render(&items, &feed, &when, variant))
+}
+
+/// `items` with the promoted constraints of the ledger of `folder`'s repository (002 FR-003).
+/// A ledger that cannot be read is shown and logged, and the items stay as they are.
+fn with_promoted(ctx: &mut Ctx, event: Event, folder: &str, items: Vec<Item>) -> Vec<Item> {
+    // An empty path would resolve to the current folder.
+    if folder.trim().is_empty() {
+        return items;
+    }
+    let Some(repo) = ledger::find_repo(Path::new(folder)) else {
+        return items;
+    };
+    match Ledger::new(&repo).promoted() {
+        Ok(promoted) => state::with_promoted(items, promoted),
+        Err(e) => {
+            ctx.fault(event.trail_name(), &Fault::LedgerRead(e));
+            items
+        }
+    }
 }
 
 /// Shows and logs a snapshot read fault; only a corrupt snapshot is set aside as `.corrupt`, so a
@@ -734,6 +768,7 @@ fn save_snapshot(
     trail_dir: &Path,
     session: &str,
     entry: &Entry,
+    folder: &str,
     entry_failed: bool,
 ) {
     // An empty working state is written only over this session's own snapshot or none: a
@@ -764,6 +799,7 @@ fn save_snapshot(
     if items.is_empty() && existing.is_some_and(|s| s.session != session) {
         return;
     }
+    let items = with_promoted(ctx, Event::PreCompact, folder, items);
     let written = time::now().unwrap_or_default();
     let snap = Snapshot::new(session, &entry.cwd, &written, &items);
     if !keep && let Err(e) = snapshot::write(&data.join("snapshot"), &entry.cwd_key, &snap) {
