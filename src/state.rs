@@ -1046,6 +1046,24 @@ mod tests {
     }
 
     #[test]
+    fn a_stray_quote_or_a_quote_inside_code_hides_nothing_after_it() {
+        // Inputs from the review of c6a51da: each holds one real rule after the stray mark.
+        for text in [
+            "Use the 3\" pipe. You must keep it under 10 bar. He said \"ok\".",
+            "Run `printf '\"'` first. You must keep the timeout at 5 seconds. The log said \"done\".",
+        ] {
+            let found = decisions(&[reply("t1", text)]);
+            assert_eq!(found.len(), 1, "{text}: {found:?}");
+            assert!(found[0].contains("must keep"), "{text}: {found:?}");
+        }
+        // The detector, too: on main this sentence was found in the same reply.
+        let d = crate::detect::detect_reply(
+            "Use the 3\" pipe. We will use tokio for the runtime. He said \"ok\".",
+        );
+        assert!(d.iter().any(|d| d.text.contains("tokio")), "{d:?}");
+    }
+
+    #[test]
     fn a_side_agent_note_is_not_the_next_task() {
         // Claude Code delivers a side agent's note as a prompt under this first line.
         let items = from_entries(&[
