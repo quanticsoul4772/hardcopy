@@ -550,7 +550,8 @@ fn update_ledger(
 ) {
     let mut found: Vec<NewEntry> = Vec::new();
     let mut add = |text: &str, by: &str| {
-        let detected = if by == "assistant" {
+        // Quoted text never counts in the assistant's or a side agent's text (002 FR-003).
+        let detected = if by == "assistant" || by == "side agent" {
             detect::detect_reply(text)
         } else {
             detect::detect(text)

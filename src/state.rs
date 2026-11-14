@@ -428,6 +428,54 @@ fn cap_next(task: &str) -> String {
 }
 
 /// Whether a whole word of `words` (lowercase) appears in `lower`.
+/// A notice's or reply's sentence lowercased, without text inside double quotes or backticks
+/// and without a leading quote marker or list marker, for the stricter rules (002 FR-003).
+fn strict_form(sentence: &str) -> String {
+    let mut out = String::new();
+    let mut open: Option<char> = None;
+    for c in sentence.chars() {
+        let closes = |o: char| matches!((o, c), ('"', '"') | ('`', '`') | ('\u{201c}', '\u{201d}'));
+        match open {
+            Some(o) if closes(o) => open = None,
+            Some(_) => {}
+            None if matches!(c, '"' | '`' | '\u{201c}') => open = Some(c),
+            None => out.push(c),
+        }
+    }
+    // A leading quote, list or checkbox marker ("> ", "- ", "1) ", "[ ] ", "[x] ") is not a word.
+    let lower = out.to_lowercase();
+    let not_word = |c: char| !c.is_alphabetic();
+    let rest = lower.trim_start_matches(not_word);
+    rest.strip_prefix("x]")
+        .map_or(rest, |r| r.trim_start_matches(not_word))
+        .to_string()
+}
+
+/// A rule in command form: it starts with "never", "always" or "do not", or says "you must" or
+/// "we must".
+fn command_rule(lower: &str) -> bool {
+    let words: Vec<&str> = lower
+        .split(|c: char| !c.is_alphanumeric() && c != '\'')
+        .filter(|w| !w.is_empty())
+        .collect();
+    matches!(words.first(), Some(&("never" | "always")))
+        || words.starts_with(&["do", "not"])
+        || words
+            .windows(2)
+            .any(|w| matches!(w, ["you" | "we", "must"]))
+}
+
+/// A choice with "we" or "I" as its subject: "we chose", "I rejected".
+fn first_person_choice(lower: &str) -> bool {
+    let words: Vec<&str> = lower
+        .split(|c: char| !c.is_alphanumeric() && c != '\'')
+        .filter(|w| !w.is_empty())
+        .collect();
+    words
+        .windows(2)
+        .any(|w| matches!(w, ["we" | "i", "chose" | "rejected"]))
+}
+
 fn has_word(lower: &str, words: &[&str]) -> bool {
     lower
         .split(|c: char| !c.is_alphanumeric() && c != '\'')
@@ -510,10 +558,21 @@ fn without_list_marker(text: &str) -> String {
 /// research.md R5; a proposed entry is marked) and, for sentences it does not take, this feature's
 /// keyword pass (spec FR-003, audit decision).
 fn keyword_items(text: &str, source: Source, ts: &str) -> Vec<Item> {
-    let detected = crate::detect::detect(text);
+    // Notices and replies describe and quote far more than they decide (first real session,
+    // 2026-11-14: 16 false captures, none real), so they get the stricter rules (002 FR-003).
+    let strict = matches!(source, Source::Notice | Source::Reply);
+    let detected = if strict {
+        crate::detect::detect_reply(text)
+    } else {
+        crate::detect::detect(text)
+    };
     let mut out = Vec::new();
     for sentence in sentences(text) {
-        let lower = sentence.to_lowercase();
+        let lower = if strict {
+            strict_form(&sentence)
+        } else {
+            sentence.to_lowercase()
+        };
         // The detector keeps the sentence capped, as captured items are (analyze decision).
         let capped = cap(&sentence);
         let (kind, shown) = if let Some(d) = detected.iter().find(|d| d.text == capped) {
@@ -526,9 +585,17 @@ fn keyword_items(text: &str, source: Source, ts: &str) -> Vec<Item> {
                 crate::detect::Status::Ratified => d.text.clone(),
             };
             (kind, shown)
-        } else if has_word(&lower, &["chose", "rejected"]) {
+        } else if if strict {
+            first_person_choice(&lower)
+        } else {
+            has_word(&lower, &["chose", "rejected"])
+        } {
             (Kind::Chosen, cap(&sentence))
-        } else if has_word(&lower, &["never", "must", "always"]) || lower.contains("do not") {
+        } else if if strict {
+            command_rule(&lower)
+        } else {
+            has_word(&lower, &["never", "must", "always"]) || lower.contains("do not")
+        } {
             (Kind::Constraint, cap(&sentence))
         } else {
             continue;
