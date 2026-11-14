@@ -427,52 +427,77 @@ fn cap_next(task: &str) -> String {
     s
 }
 
-/// `sentences` (one text, in order) with quoted spans removed. Quotes pair across the whole
-/// text, so a quote may span sentences; a last quote with no partner, such as an inch mark, is
-/// kept as a character. Double quotes (straight or curly) always pair; backticks too when
-/// `backticks` is set.
-pub(crate) fn unquoted(sentences: &[String], backticks: bool) -> Vec<String> {
-    let is_double = |c: char| matches!(c, '"' | '\u{201c}' | '\u{201d}');
-    let is_tick = |c: char| backticks && c == '`';
-    let count = |test: &dyn Fn(char) -> bool| {
-        sentences
-            .iter()
-            .flat_map(|s| s.chars())
-            .filter(|&c| test(c))
-            .count()
-    };
-    // An odd count leaves the last quote of that kind unpaired.
-    let (mut quotes_left, mut codes_left) = (count(&is_double), count(&is_tick));
-    let (mut open_quote, mut open_code) = (false, false);
-    sentences
-        .iter()
-        .map(|s| {
-            let mut out = String::with_capacity(s.len());
-            for c in s.chars() {
-                let (inside, left) = if is_double(c) {
-                    (&mut open_quote, &mut quotes_left)
-                } else if is_tick(c) {
-                    (&mut open_code, &mut codes_left)
-                } else {
-                    if !open_quote && !open_code {
-                        out.push(c);
-                    }
-                    continue;
-                };
-                if !*inside && *left == 1 {
-                    // The unpaired last quote is an ordinary character.
-                    if !open_quote && !open_code {
-                        out.push(c);
-                    }
-                } else {
-                    *inside = !*inside;
-                    out.push(' ');
-                }
-                *left -= 1;
+/// The sentences of `text`, as [`sentences`] gives them, with quoted characters blanked. A
+/// double quote (straight or curly) opens only after a space or punctuation and before text, and
+/// closes only after text and before a space or punctuation, so an inch mark (`3"`) never opens
+/// one; a backtick opens a code span when `backticks` is set. A quote or code span counts only
+/// when it closes on the same line, may span sentences on that line, and ignores the other kind
+/// of mark inside it (002 FR-003).
+pub(crate) fn unquoted(text: &str, backticks: bool) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let chars: Vec<char> = line.chars().collect();
+        let mask = quoted_mask(&chars, backticks);
+        for (start, end) in sentence_spans(&chars) {
+            let original: String = chars[start..end].iter().collect();
+            if original.trim().is_empty() {
+                continue;
             }
-            out
-        })
-        .collect()
+            let blanked: String = (start..end)
+                .map(|i| if mask[i] { ' ' } else { chars[i] })
+                .collect();
+            out.push(blanked);
+        }
+    }
+    out
+}
+
+/// Which characters of one line are inside a quote or a code span, marks included.
+fn quoted_mask(chars: &[char], backticks: bool) -> Vec<bool> {
+    let opens = |c: char| matches!(c, '"' | '\u{201c}');
+    let closes = |c: char| matches!(c, '"' | '\u{201d}');
+    let alnum = |c: Option<&char>| c.is_some_and(|c| c.is_alphanumeric());
+    let space = |c: Option<&char>| c.is_none_or(|c| c.is_whitespace());
+    let before = |i: usize| i.checked_sub(1).and_then(|k| chars.get(k));
+    let can_close = |j: usize| closes(chars[j]) && !space(before(j)) && !alnum(chars.get(j + 1));
+    let mut mask = vec![false; chars.len()];
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        let end = if backticks && c == '`' {
+            chars[i + 1..]
+                .iter()
+                .position(|&d| d == '`')
+                .map(|n| i + 1 + n)
+        } else if opens(c) && !alnum(before(i)) && !space(chars.get(i + 1)) {
+            (i + 1..chars.len()).find(|&j| can_close(j))
+        } else {
+            None
+        };
+        if let Some(end) = end {
+            mask[i..=end].iter_mut().for_each(|m| *m = true);
+            i = end + 1;
+        } else {
+            i += 1;
+        }
+    }
+    mask
+}
+
+/// The sentence spans of one line: each ends at `.`, `!` or `?` before a space or the line end.
+fn sentence_spans(chars: &[char]) -> Vec<(usize, usize)> {
+    let mut spans = Vec::new();
+    let mut start = 0;
+    for i in 0..chars.len() {
+        let ends = matches!(chars[i], '.' | '!' | '?')
+            && chars.get(i + 1).is_none_or(|c| c.is_whitespace());
+        if ends {
+            spans.push((start, i + 1));
+            start = i + 1;
+        }
+    }
+    spans.push((start, chars.len()));
+    spans
 }
 
 /// A notice's or reply's unquoted sentence lowercased, without a leading quote marker (`>`),
@@ -633,7 +658,7 @@ fn keyword_items(text: &str, source: Source, ts: &str) -> Vec<Item> {
     let mut out = Vec::new();
     let all = sentences(text);
     let bare = if strict {
-        unquoted(&all, true)
+        unquoted(text, true)
     } else {
         Vec::new()
     };
@@ -690,16 +715,9 @@ pub(crate) fn sentences(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     for line in text.lines() {
         let chars: Vec<char> = line.chars().collect();
-        let mut start = 0;
-        for i in 0..chars.len() {
-            let ends = matches!(chars[i], '.' | '!' | '?')
-                && chars.get(i + 1).is_none_or(|c| c.is_whitespace());
-            if ends {
-                push_trimmed(&mut out, &chars[start..=i]);
-                start = i + 1;
-            }
+        for (start, end) in sentence_spans(&chars) {
+            push_trimmed(&mut out, &chars[start..end]);
         }
-        push_trimmed(&mut out, &chars[start..]);
     }
     out
 }

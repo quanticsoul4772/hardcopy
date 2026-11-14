@@ -354,8 +354,8 @@ fn detect_in(text: &str, reply: bool) -> Vec<Detected> {
         .join("\n");
     // Two commitment phrases corroborate each other only within one sentence (spec audit).
     let all = crate::state::sentences(&text);
-    // Quotes pair across the whole text, so one may span sentences (002 FR-003).
-    let bare = crate::state::unquoted(&all, false);
+    // Quoted text set aside; a quote may span sentences on its line (002 FR-003).
+    let bare = crate::state::unquoted(&text, false);
     all.iter()
         .zip(&bare)
         .filter(|(s, _)| !(reply && mentions_ledger_id(s)))
