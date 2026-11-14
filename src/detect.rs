@@ -353,13 +353,15 @@ fn detect_in(text: &str, reply: bool) -> Vec<Detected> {
         .collect::<Vec<_>>()
         .join("\n");
     // Two commitment phrases corroborate each other only within one sentence (spec audit).
-    crate::state::sentences(&text)
-        .iter()
-        .filter(|s| !(reply && mentions_ledger_id(s)))
-        .filter_map(|s| {
+    let all = crate::state::sentences(&text);
+    // Quotes pair across the whole text, so one may span sentences (002 FR-003).
+    let bare = crate::state::unquoted(&all, false);
+    all.iter()
+        .zip(&bare)
+        .filter(|(s, _)| !(reply && mentions_ledger_id(s)))
+        .filter_map(|(s, judged)| {
             if reply {
-                let judged = without_double_quotes(s);
-                judge(&judged).map(|mut d| {
+                judge(judged).map(|mut d| {
                     d.text = crate::state::cap(s);
                     d
                 })
@@ -377,21 +379,6 @@ fn mentions_ledger_id(s: &str) -> bool {
         let before = s[..i].chars().next_back();
         digits >= 3 && !before.is_some_and(char::is_alphanumeric)
     })
-}
-
-/// `s` with double-quoted spans removed.
-fn without_double_quotes(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut inside = false;
-    for c in s.chars() {
-        if matches!(c, '"' | '\u{201c}' | '\u{201d}') {
-            inside = !inside;
-            out.push(' ');
-        } else if !inside {
-            out.push(c);
-        }
-    }
-    out
 }
 
 /// The commitment phrases in a lowercased sentence, counting "use ... instead of" as one.

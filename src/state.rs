@@ -427,37 +427,92 @@ fn cap_next(task: &str) -> String {
     s
 }
 
-/// Whether a whole word of `words` (lowercase) appears in `lower`.
-/// A notice's or reply's sentence lowercased, without text inside double quotes or backticks
-/// and without a leading quote marker or list marker, for the stricter rules (002 FR-003).
-fn strict_form(sentence: &str) -> String {
-    let mut out = String::new();
-    let mut open: Option<char> = None;
-    for c in sentence.chars() {
-        let closes = |o: char| matches!((o, c), ('"', '"') | ('`', '`') | ('\u{201c}', '\u{201d}'));
-        match open {
-            Some(o) if closes(o) => open = None,
-            Some(_) => {}
-            None if matches!(c, '"' | '`' | '\u{201c}') => open = Some(c),
-            None => out.push(c),
+/// `sentences` (one text, in order) with quoted spans removed. Quotes pair across the whole
+/// text, so a quote may span sentences; a last quote with no partner, such as an inch mark, is
+/// kept as a character. Double quotes (straight or curly) always pair; backticks too when
+/// `backticks` is set.
+pub(crate) fn unquoted(sentences: &[String], backticks: bool) -> Vec<String> {
+    let is_double = |c: char| matches!(c, '"' | '\u{201c}' | '\u{201d}');
+    let is_tick = |c: char| backticks && c == '`';
+    let count = |test: &dyn Fn(char) -> bool| {
+        sentences
+            .iter()
+            .flat_map(|s| s.chars())
+            .filter(|&c| test(c))
+            .count()
+    };
+    // An odd count leaves the last quote of that kind unpaired.
+    let (mut quotes_left, mut codes_left) = (count(&is_double), count(&is_tick));
+    let (mut open_quote, mut open_code) = (false, false);
+    sentences
+        .iter()
+        .map(|s| {
+            let mut out = String::with_capacity(s.len());
+            for c in s.chars() {
+                let (inside, left) = if is_double(c) {
+                    (&mut open_quote, &mut quotes_left)
+                } else if is_tick(c) {
+                    (&mut open_code, &mut codes_left)
+                } else {
+                    if !open_quote && !open_code {
+                        out.push(c);
+                    }
+                    continue;
+                };
+                if !*inside && *left == 1 {
+                    // The unpaired last quote is an ordinary character.
+                    if !open_quote && !open_code {
+                        out.push(c);
+                    }
+                } else {
+                    *inside = !*inside;
+                    out.push(' ');
+                }
+                *left -= 1;
+            }
+            out
+        })
+        .collect()
+}
+
+/// A notice's or reply's unquoted sentence lowercased, without a leading quote marker (`>`),
+/// list marker (`-`, `*`, `+`, `1.`, `1)`) or checkbox (`[ ]`, `[x]`), for the stricter rules
+/// (002 FR-003).
+fn strict_form(unquoted: &str) -> String {
+    let lower = unquoted.to_lowercase();
+    let mut rest = lower.trim_start_matches(|c: char| c == '>' || c.is_whitespace());
+    if let Some(r) = rest.strip_prefix(['-', '*', '+']) {
+        rest = r;
+    } else {
+        let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        if digits > 0
+            && rest[digits..].starts_with(['.', ')'])
+            && rest[digits + 1..].starts_with(char::is_whitespace)
+        {
+            rest = &rest[digits + 1..];
         }
     }
-    // A leading quote, list or checkbox marker ("> ", "- ", "1) ", "[ ] ", "[x] ") is not a word.
-    let lower = out.to_lowercase();
-    let not_word = |c: char| !c.is_alphabetic();
-    let rest = lower.trim_start_matches(not_word);
-    rest.strip_prefix("x]")
-        .map_or(rest, |r| r.trim_start_matches(not_word))
-        .to_string()
+    rest = rest.trim_start();
+    for checkbox in ["[ ]", "[x]"] {
+        if let Some(r) = rest.strip_prefix(checkbox) {
+            rest = r.trim_start();
+        }
+    }
+    rest.to_string()
+}
+
+/// The words of a lowercased sentence, apostrophes kept ("i'd").
+fn words(lower: &str) -> Vec<&str> {
+    lower
+        .split(|c: char| !c.is_alphanumeric() && c != '\'')
+        .filter(|w| !w.is_empty())
+        .collect()
 }
 
 /// A rule in command form: it starts with "never", "always" or "do not", or says "you must" or
 /// "we must".
 fn command_rule(lower: &str) -> bool {
-    let words: Vec<&str> = lower
-        .split(|c: char| !c.is_alphanumeric() && c != '\'')
-        .filter(|w| !w.is_empty())
-        .collect();
+    let words = words(lower);
     matches!(words.first(), Some(&("never" | "always")))
         || words.starts_with(&["do", "not"])
         || words
@@ -465,17 +520,26 @@ fn command_rule(lower: &str) -> bool {
             .any(|w| matches!(w, ["you" | "we", "must"]))
 }
 
-/// A choice with "we" or "I" as its subject: "we chose", "I rejected".
+/// A choice with "we" or "I" as the subject of "chose" or "rejected": the verb follows the
+/// subject within three words ("we then chose", "I'd rejected").
 fn first_person_choice(lower: &str) -> bool {
-    let words: Vec<&str> = lower
-        .split(|c: char| !c.is_alphanumeric() && c != '\'')
-        .filter(|w| !w.is_empty())
-        .collect();
-    words
-        .windows(2)
-        .any(|w| matches!(w, ["we" | "i", "chose" | "rejected"]))
+    let words = words(lower);
+    let subject = |w: &str| {
+        matches!(
+            w,
+            "we" | "i" | "we'd" | "i'd" | "we've" | "i've" | "we'll" | "i'll"
+        )
+    };
+    words.iter().enumerate().any(|(i, w)| {
+        subject(w)
+            && words[i + 1..]
+                .iter()
+                .take(3)
+                .any(|v| matches!(*v, "chose" | "rejected"))
+    })
 }
 
+/// Whether a whole word of `words` (lowercase) appears in `lower`.
 fn has_word(lower: &str, words: &[&str]) -> bool {
     lower
         .split(|c: char| !c.is_alphanumeric() && c != '\'')
@@ -567,9 +631,15 @@ fn keyword_items(text: &str, source: Source, ts: &str) -> Vec<Item> {
         crate::detect::detect(text)
     };
     let mut out = Vec::new();
-    for sentence in sentences(text) {
+    let all = sentences(text);
+    let bare = if strict {
+        unquoted(&all, true)
+    } else {
+        Vec::new()
+    };
+    for (n, sentence) in all.into_iter().enumerate() {
         let lower = if strict {
-            strict_form(&sentence)
+            strict_form(&bare[n])
         } else {
             sentence.to_lowercase()
         };
