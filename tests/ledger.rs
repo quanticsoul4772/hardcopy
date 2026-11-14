@@ -999,3 +999,80 @@ fn an_unreadable_decisions_file_is_a_fault_and_the_state_is_built_without_it() {
     assert!(asked.contains("5 seconds"), "{asked}");
     assert!(asked.contains("ledger not readable"), "{asked}");
 }
+
+#[test]
+fn a_promoted_constraints_list_marker_is_not_shown_and_does_not_hide_the_users_own() {
+    let (home, repo) = setup();
+    says(&home, &repo, "- Never add new dependencies.");
+    promote(&home, &repo, "D-001");
+    // An entry in force with a marker, and the user's own bare sentence in this session.
+    ratified_by_assistant(&repo, "> - [ ] Always run the gate.");
+    prompt(&home, &repo, "s1", "Always run the gate.");
+    let (block, _) = session_start(&home, &repo, "s1", "resume");
+    let lines =
+        |needle: &str| -> Vec<&str> { block.lines().filter(|l| l.contains(needle)).collect() };
+    let deps = lines("Never add new dependencies.");
+    assert_eq!(deps.len(), 1, "{block}");
+    assert!(
+        deps[0].starts_with("- Never add new dependencies. (from DECISIONS.md at "),
+        "{block}"
+    );
+    let gate = lines("Always run the gate.");
+    assert_eq!(gate.len(), 1, "{block}");
+    assert!(
+        gate[0].starts_with("- Always run the gate. (from your prompt at "),
+        "{block}"
+    );
+}
+
+#[test]
+fn a_ledger_entry_written_by_hand_is_redacted_and_cut_to_a_sentences_length() {
+    let (home, repo) = setup();
+    let key = concat!("AKIA", "IOSFODNN7EXAMPLE");
+    ratified_by_assistant(&repo, &format!("Never print the key {key} in logs."));
+    ratified_by_assistant(&repo, &format!("Never ship {}.", "x".repeat(400)));
+    prompt(&home, &repo, "s1", "Fix the parser.");
+    let (block, _) = session_start(&home, &repo, "s1", "resume");
+    assert!(!block.contains(key), "{block}");
+    assert!(block.contains("[REDACTED:aws]"), "{block}");
+    let long = block
+        .lines()
+        .find(|l| l.contains("Never ship"))
+        .expect("the long rule");
+    assert!(long.contains("… (from DECISIONS.md at "), "{long}");
+    assert!(long.chars().count() < 340, "{}", long.chars().count());
+}
+
+#[test]
+fn only_ratified_constraints_by_the_assistant_or_a_side_agent_are_carried_newest_first() {
+    let (home, repo) = setup();
+    // D-001: the assistant's decision, ratified, not a constraint.
+    says(&home, &repo, "We'll use `tokio` for the runtime.");
+    // D-002: a side agent's constraint, promoted.
+    prompt(
+        &home,
+        &repo,
+        "s1",
+        "Here is a note offered by a side agent:\n\nNever push to main.",
+    );
+    // D-003: promoted. D-004: left proposed. D-005: superseded by the user's own D-006.
+    says(&home, &repo, "Never add new dependencies.");
+    says(&home, &repo, "Never skip the review.");
+    says(&home, &repo, "Always run the gate.");
+    prompt(&home, &repo, "s0", "Always run the gate.");
+    promote(&home, &repo, "D-002");
+    promote(&home, &repo, "D-003");
+    let (block, _) = session_start(&home, &repo, "s1", "resume");
+    let from_ledger: Vec<&str> = block
+        .lines()
+        .filter(|l| l.contains("(from DECISIONS.md at "))
+        .collect();
+    assert_eq!(from_ledger.len(), 2, "{block}");
+    assert!(
+        from_ledger[0].contains("Never add new dependencies."),
+        "{block}"
+    );
+    assert!(from_ledger[1].contains("Never push to main."), "{block}");
+    assert!(!block.contains("skip the review"), "{block}");
+    assert!(!block.contains("run the gate"), "{block}");
+}
