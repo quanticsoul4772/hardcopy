@@ -17,7 +17,7 @@ Date: 2026-11-10. Status: decided, ready to build. Source research: `reports/Cla
 
 ## 2. What v1 does
 
-A session runs. Hardcopy's hooks append one line per event to a trail file: the user's prompt, each Edit and Write (path, removed text hash, added text hash), the final assistant message at Stop. From the trail it maintains two files in the repo: NOW.md (one next task, in-flight files, principles in force) and DECISIONS.md (one entry per detected or declared decision, with supersedes). Before compaction it writes a snapshot and prints a short instruction block telling the compactor what to keep verbatim. When the session comes back after compaction, `/clear` or resume, it injects the snapshot as a capped factual block. If an Edit re-adds lines that an earlier Edit in the same session removed, it says so before the edit lands. It never blocks anything.
+A session runs. Hardcopy's hooks append one line per event to a trail file: the user's prompt, each Edit and Write (path, removed text hash, added text hash), the user's answers to the assistant's AskUserQuestion calls (amended 2026-11-14, constitution 1.3.0), the final assistant message at Stop. From the trail it maintains two files in the repo: NOW.md (one next task, in-flight files, principles in force) and DECISIONS.md (one entry per detected or declared decision, and one per option the user picks in an AskUserQuestion call, with supersedes). Before compaction it writes a snapshot and prints a short instruction block telling the compactor what to keep verbatim. When the session comes back after compaction, `/clear` or resume, it injects the snapshot as a capped factual block. If an Edit re-adds lines that an earlier Edit in the same session removed, it says so before the edit lands. It never blocks anything.
 
 What v1 is not: a memory store, a search index, a knowledge graph, an MCP server, a team governance tool, a CLAUDE.md or MEMORY.md writer.
 
@@ -28,16 +28,16 @@ All hooks are exec form pointing at the absolute path of `hardcopy.exe`, no `she
 | Event | Matcher | Subcommand | Does | Mode |
 |---|---|---|---|---|
 | SessionStart | `startup\|resume\|clear\|compact\|fork` | `session-start` | Finds snapshot by normalized `cwd`, emits `additionalContext` block. Shorter variant on `compact` (CLAUDE.md and auto memory are already re-read then). | sync |
-| UserPromptSubmit | none | `prompt` | Appends prompt to trail. Runs corroborated decision detector (trigger phrase plus technical signal, or two trigger phrases in the same sentence; amended by the feature 003 spec audit: separate sentences of one message no longer corroborate each other). Negative constraints (`never`, `do not add`, `no new dependencies`) recorded as constraints. Hedged phrases recorded as `proposed`. | sync |
+| UserPromptSubmit | none | `prompt` | Appends prompt to trail. Runs corroborated decision detector (trigger phrase plus technical signal, or two trigger phrases in the same sentence; amended by the feature 003 spec audit: separate sentences of one message no longer corroborate each other). Negative constraints (`never`, `do not add`, `no new dependencies`) recorded as constraints. Hedged phrases recorded as `proposed`. Amended 2026-11-14: Claude Code also delivers side-agent notes and background-task notifications through this hook; they are recorded as a side agent's, never become the next task, and are read under the stricter rules of feature 002 FR-003. | sync |
 | PreToolUse | `Edit\|Write` | `guard` | Free: hash each line of `old_string`/`new_string`; if an added line matches a line removed earlier this session, emit `additionalContext` warning with the timestamp of the removal. Paid: also match `file_path` against ratified DECISIONS.md scopes. Never `permissionDecision`. | sync |
-| PostToolUse | `Edit\|Write` | `tool` | Appends path and line hashes to trail. Updates in-flight file list in NOW.md. | sync (amended 2026-11-10: async hooks' messages do not reach the session) |
-| Stop | none | `stop` | Appends `last_assistant_message`. Runs decision detector on it. Extracts markdown checkboxes as candidate next task. Exits early when `stop_hook_active`. | sync |
+| PostToolUse | `Edit\|Write\|AskUserQuestion` (amended 2026-11-14) | `tool` | Appends path and line hashes to trail. Updates in-flight file list in NOW.md. On AskUserQuestion: appends the user's answers with their questions; a picked option is recorded as a decision, a typed answer is read like a prompt. | sync (amended 2026-11-10: async hooks' messages do not reach the session) |
+| Stop | none | `stop` | Appends `last_assistant_message`. Runs decision detector on it, under the stricter rules of feature 002 FR-003 (amended 2026-11-14). Extracts markdown checkboxes as candidate next task. Exits early when `stop_hook_active`. | sync |
 | PreCompact | none | `pre-compact` | Writes snapshot keyed by normalized `cwd`. Prints instruction block (constraints, chosen and rejected options, in-flight files) under 10,000 characters. Never exits 2. | sync |
 | PostCompact | none | `post-compact` | Diffs `compact_summary` against snapshot. Logs dropped decisions to trail. | sync (amended 2026-11-10) |
 
 Not used: SessionEnd (1.5 s shared budget, flush only if needed), SubagentStop, any Bash or PowerShell matcher.
 
-Payload facts that shape the code: `tool_input.file_path` is absolute with backslashes on Windows. `/clear` issues a new `session_id`, `/compact` keeps it, so the snapshot key is normalized `cwd`. `last_assistant_message` is the final text block only; mid-turn prose is read from the transcript tail at Stop, accepting the documented lag. Hook stdout and `additionalContext` are capped at 10,000 characters per string. TodoWrite is off by default on current models, so next-task comes from the prompt and checkboxes, with task payloads used only when present.
+Payload facts that shape the code: `tool_input.file_path` is absolute with backslashes on Windows. `/clear` issues a new `session_id`, `/compact` keeps it, so the snapshot key is normalized `cwd`. `last_assistant_message` is the final text block only; mid-turn prose is read from the transcript tail at Stop, accepting the documented lag. Hook stdout and `additionalContext` are capped at 10,000 characters per string. TodoWrite is off by default on current models, so next-task comes from the prompt, a typed AskUserQuestion answer and checkboxes (amended 2026-11-14: never from a side-agent note, a background-task notification or a picked option), with task payloads used only when present.
 
 ## 4. Files and budgets
 
@@ -90,7 +90,7 @@ Settings block written by `install`:
     "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "<same>", "args": ["prompt"], "timeout": 5 }] }],
     "PreToolUse": [{ "matcher": "Edit|Write",
       "hooks": [{ "type": "command", "command": "<same>", "args": ["guard"], "timeout": 5 }] }],
-    "PostToolUse": [{ "matcher": "Edit|Write",
+    "PostToolUse": [{ "matcher": "Edit|Write|AskUserQuestion",
       "hooks": [{ "type": "command", "command": "<same>", "args": ["tool"], "timeout": 10 }] }],
     "Stop": [{ "hooks": [{ "type": "command", "command": "<same>", "args": ["stop"], "timeout": 10 }] }],
     "PreCompact": [{ "hooks": [{ "type": "command", "command": "<same>", "args": ["pre-compact"], "timeout": 10 }] }],
