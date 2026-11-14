@@ -620,7 +620,6 @@ fn heading(line: &str) -> Option<(u32, Status)> {
     Some((id.trim().parse().ok()?, Status::parse(status)?))
 }
 
-/// Rewrites one entry's heading status, leaving every other byte alone.
 /// The proposed entries a new entry retires (FR-003).
 ///
 /// The user's or the developer's firm statement is their own entry even when the assistant or a
@@ -652,6 +651,7 @@ fn unmarked(decision: &str) -> &str {
         .map_or(rest, str::trim_start)
 }
 
+/// Rewrites one entry's heading status, leaving every other byte alone.
 fn set_status(text: &mut String, id: u32, status: Status) {
     let prefix = format!("## D-{id:03} · ");
     let Some(start) = text

@@ -572,12 +572,49 @@ fn sentence_spans(chars: &[char]) -> Vec<(usize, usize)> {
     spans
 }
 
+/// A notice's or reply's unquoted sentence lowercased, without a leading quote marker (`>`),
+/// list marker (`-`, `*`, `+`, `1.`, `1)`) or checkbox (`[ ]`, `[x]`), for the stricter rules
+/// (002 FR-003).
+fn strict_form(unquoted: &str) -> String {
+    let lower = unquoted.to_lowercase();
+    let mut rest = lower.trim_start_matches(|c: char| c == '>' || c.is_whitespace());
+    if let Some(r) = rest.strip_prefix(['-', '*', '+']) {
+        rest = r;
+    } else {
+        let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        if digits > 0
+            && rest[digits..].starts_with(['.', ')'])
+            && rest[digits + 1..].starts_with(char::is_whitespace)
+        {
+            rest = &rest[digits + 1..];
+        }
+    }
+    rest = rest.trim_start();
+    for checkbox in ["[ ]", "[x]"] {
+        if let Some(r) = rest.strip_prefix(checkbox) {
+            rest = r.trim_start();
+        }
+    }
+    rest.to_string()
+}
+
 /// The words of a lowercased sentence, apostrophes kept ("i'd").
 fn words(lower: &str) -> Vec<&str> {
     lower
         .split(|c: char| !c.is_alphanumeric() && c != '\'')
         .filter(|w| !w.is_empty())
         .collect()
+}
+
+/// A rule in command form: it starts with "never", "always" or "do not", or says "you must" or
+/// "we must".
+fn command_rule(lower: &str) -> bool {
+    let words = words(lower);
+    matches!(words.first(), Some(&("never" | "always")))
+        || words.starts_with(&["do", "not"])
+        || words
+            .windows(2)
+            .any(|w| matches!(w, ["you" | "we", "must"]))
 }
 
 /// A choice with "we" or "I" as the subject of "chose" or "rejected": the verb follows the
@@ -707,7 +744,7 @@ fn keyword_items(text: &str, source: Source, ts: &str) -> Vec<Item> {
     };
     for (n, sentence) in all.into_iter().enumerate() {
         let lower = if strict {
-            bare[n].to_lowercase()
+            strict_form(&bare[n])
         } else {
             sentence.to_lowercase()
         };
@@ -734,7 +771,12 @@ fn keyword_items(text: &str, source: Source, ts: &str) -> Vec<Item> {
             has_word(&lower, &["chose", "rejected"])
         } {
             (Kind::Chosen, cap(&sentence))
-        } else if has_word(&lower, &["never", "must", "always"]) || lower.contains("do not") {
+        } else if if strict {
+            // Hidden either way; the command form keeps a task that only holds a rule word.
+            command_rule(&lower)
+        } else {
+            has_word(&lower, &["never", "must", "always"]) || lower.contains("do not")
+        } {
             (Kind::Constraint, cap(&sentence))
         } else {
             continue;

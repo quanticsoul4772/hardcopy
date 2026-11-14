@@ -231,7 +231,7 @@ fn a_side_agent_note_whose_trigger_words_are_quoted_records_nothing() {
 }
 
 #[test]
-fn the_users_own_statement_puts_a_proposed_entry_in_force() {
+fn the_users_own_statement_is_their_entry_and_retires_the_proposed_twin() {
     let (home, repo) = setup();
     run(
         &home,

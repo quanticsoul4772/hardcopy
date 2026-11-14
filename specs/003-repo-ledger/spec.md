@@ -119,8 +119,10 @@ From the second `/speckit-analyze` on these fixes (90 vs 58):
   keep the hedge rule (decided 2026-11-14, Parallax 78 vs 70 vs 34 vs 12).
 - Such a proposed constraint is listed in DECISIONS.md only and left out of the compaction
   snapshot until promoted; the same sentence stated firmly by the user or the developer is recorded as
-  their own entry, in force, and the proposed one is marked superseded, whatever list or quote
-  marker it carries
+  their own entry, in force, and the proposed one is marked superseded, whatever leading list or
+  quote marker it carries. Known limits: a twin that differs in trailing punctuation is not
+  matched and stays proposed, and the assistant repeating the sentence with a marker after the
+  user stated it is recorded as a new proposed entry
   (decided 2026-11-14, Parallax 82 vs 47 vs 28).
 
 ## User Scenarios & Testing *(mandatory)*
@@ -191,7 +193,7 @@ A solo developer's ledger does not show up in `git status`; a team that wants to
 
 ### Edge Cases
 
-- A decision supersedes an earlier one: only when it uses an explicit change phrase and shares a path or identifier with an earlier ratified entry; the new entry names that id in `supersedes`, the earlier entry keeps its text, and its status becomes superseded (Clarifications).
+- A decision supersedes an earlier one: only when it uses an explicit change phrase and shares a path or identifier with an earlier ratified entry (apart from a proposed twin retired under FR-003, which no entry names in `supersedes`); the new entry names that id in `supersedes`, the earlier entry keeps its text, and its status becomes superseded (Clarifications).
 - DECISIONS.md reaches 200 entries: the oldest superseded entries move to DECISIONS.archive.md; ratified and proposed entries in force stay.
 - The developer edits DECISIONS.md or NOW.md by hand: Hardcopy never loses their DECISIONS.md text; NOW.md is a generated file and the next write replaces it.
 - A decision contains a secret: it was redacted before it reached the trail, and the ledger never holds it.
