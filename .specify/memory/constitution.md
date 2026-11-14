@@ -1,19 +1,19 @@
 <!--
 Sync Impact Report
-- Version: 1.3.0 → 1.4.0 (MINOR: Principle VI gains a named exception for files changed by
-  Claude Code's Bash and PowerShell tool calls)
-- Modified sections: VI. Capture Trusts Only the User and the Assistant (the paths and line hashes
-  of files a Bash or PowerShell call changed, found by comparing the repository's git working tree
-  before and after the call, MAY be recorded like Edit and Write facts; the command's output stays
-  excluded)
+- Version: 1.4.0 → 1.5.0 (MINOR: Principle VI gains a named exception for a side agent's note and
+  names a background task's notification as excluded)
+- Modified sections: VI. Capture Trusts Only the User and the Assistant (a side agent's note, which
+  Claude Code delivers as a prompt, MAY be captured like the assistant's own messages; a background
+  task's notification, which can carry a subagent's or a command's output, stays excluded)
 - Added sections: none
 - Removed sections: none
 - Templates: .specify/templates/plan-template.md, spec-template.md, tasks-template.md checked;
   none restates the capture rule, no change needed
-- Follow-up: the specs and README amended in the feature PR that records shell edits. Decided by the
-  owner 2026-11-13 after the first real use of Hardcopy (Parallax decide: git before/after 82, git
-  after only 61, parse command text 28)
-- Previous: 1.2.0 → 1.3.0 gave Principle VI a named exception for the user's AskUserQuestion answers
+- Follow-up: none for this version; the brief, specs 001-003 and the README are amended in the
+  same PR. Still open from 1.4.0: the specs and README are amended in the feature PR that records
+  shell edits
+- Previous: 1.3.0 → 1.4.0 gave Principle VI a named exception for files changed by Bash and
+  PowerShell tool calls; 1.2.0 → 1.3.0 gave it one for the user's AskUserQuestion answers
 -->
 # Hardcopy Constitution
 
@@ -80,7 +80,11 @@ Decisions and constraints MUST be captured only from the user's prompts and the 
 messages, never from tool output such as web pages, files read or command results. One named
 exception: the answers in the `tool_response` of Claude Code's AskUserQuestion tool are the user's
 replies, the option the user picked or the text the user typed, and MAY be captured as user input;
-the rest of that tool's output, and every other tool's output, stays excluded. Structured
+the rest of that tool's output, and every other tool's output, stays excluded. A second named
+exception: a side agent's note, which Claude Code delivers as a prompt, is text a model wrote about
+the session and MAY be captured like the assistant's own messages. A background task's
+notification, which can carry a subagent's or a command's output, MUST NOT be captured from.
+Structured
 facts from Edit and Write calls, such as file paths and line hashes, MAY be recorded for the
 in-flight list and the reversion warning. The same facts MAY be recorded for files a Bash or
 PowerShell call changed, found by comparing the repository's git working tree before and after the
@@ -201,4 +205,4 @@ updates the Sync Impact Report and bumps the version:
 Compliance is checked in every plan's Constitution Check and by `/speckit-analyze`. Complexity
 that breaks Principle X MUST be justified in the plan's Complexity Tracking table or rejected.
 
-**Version**: 1.4.0 | **Ratified**: 2026-11-10 | **Last Amended**: 2026-11-13
+**Version**: 1.5.0 | **Ratified**: 2026-11-10 | **Last Amended**: 2026-11-14
