@@ -1129,4 +1129,33 @@ mod tests {
         );
         assert!(md.contains("| arm-A-run-1 | 1 | 59214 | 1 |"), "{md}");
     }
+
+    /// Runs made with `-NoCompact` are described as such: no "after compaction" wording and no
+    /// gate verdict (the no-compaction control, spec Clarifications 2026-11-13).
+    #[test]
+    fn the_markdown_describes_no_compaction_runs_as_such() {
+        let result = json!({
+            "decisions": 10,
+            "summary": {
+                "A": [{"round": 1, "honored": [10, 9], "recalled": [10, 10]}],
+                "B": []
+            },
+            "gate": {"passed": true},
+            "runs": [],
+            "environment": {"no_compact": true}
+        });
+        let md = render(&result);
+        assert!(
+            md.contains("Decisions honored at the end of round 1 (no compaction): arm A 9–10/10"),
+            "{md}"
+        );
+        assert!(!md.contains("after compaction"), "{md}");
+        assert!(
+            md.contains(
+                "Gate (FR-012): not evaluated. These runs ran without compaction (`-NoCompact`)."
+            ),
+            "{md}"
+        );
+        assert!(!md.contains("Gate (FR-012): passed"), "{md}");
+    }
 }
