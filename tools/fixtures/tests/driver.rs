@@ -257,3 +257,67 @@ fn a_no_compaction_run_skips_compact_in_powershell_5() {
 fn a_no_compaction_run_skips_compact_in_powershell_7() {
     run_no_compact("pwsh");
 }
+
+/// Whether a process with this id is running.
+fn alive(pid: &str) -> bool {
+    let out = Command::new("tasklist")
+        .args(["/FI", &format!("PID eq {pid}"), "/NH"])
+        .output()
+        .expect("tasklist");
+    String::from_utf8_lossy(&out.stdout).contains(pid)
+}
+
+/// A failed run stops Claude Code's whole process tree: the driver starts `claude.cmd`, and
+/// killing only the shim left the node process running (006 handoff 4.5).
+fn run_failed_stops_the_tree(shell: &str) {
+    let root = run_root();
+    let tag = "linger";
+    let out = root.join(format!("{tag}-{shell}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    let stub = stub_dir(&root, shell, tag);
+    let pid_file = stub.join("stub.pid");
+    let path = format!(
+        "{};{}",
+        stub.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let command = format!(
+        "& '{}' -Arm A -Run 1 -Rounds 1 -Filler 0 -Model stub -Out '{}'; exit $LASTEXITCODE",
+        repo().join("scripts/measure-compaction.ps1").display(),
+        out.display()
+    );
+    let status = Command::new(shell)
+        .args([
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            &command,
+        ])
+        .env("PATH", path)
+        .env("HC_STUB_LINGER", &pid_file)
+        .status()
+        .expect("start the shell");
+    assert!(!status.success(), "{shell}: the error result fails the run");
+    let pid = std::fs::read_to_string(&pid_file).expect("stub pid");
+    let running = alive(&pid);
+    if running {
+        let _ = Command::new("taskkill").args(["/F", "/PID", &pid]).status();
+    }
+    assert!(
+        !running,
+        "{shell}: the stub (pid {pid}) outlived the failed run"
+    );
+    let _ = std::fs::remove_dir_all(&out);
+    let _ = std::fs::remove_dir_all(&stub);
+}
+
+#[test]
+fn a_failed_run_stops_the_whole_process_tree_in_powershell_5() {
+    run_failed_stops_the_tree("powershell");
+}
+
+#[test]
+fn a_failed_run_stops_the_whole_process_tree_in_powershell_7() {
+    run_failed_stops_the_tree("pwsh");
+}
