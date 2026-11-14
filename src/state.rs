@@ -1579,6 +1579,15 @@ mod tests {
     }
 
     #[test]
+    fn a_reply_echo_read_as_a_choice_does_not_replace_the_users_rule() {
+        let text = "I rejected `diesel`; we must never block the runtime.";
+        let items = from_entries(&[prompt("t1", text), reply("t2", text)]);
+        let c = of(&items, Kind::Constraint);
+        assert_eq!(c.len(), 1, "{items:?}");
+        assert_eq!(c[0].source, Source::Prompt);
+    }
+
+    #[test]
     fn a_reply_checkbox_that_only_holds_a_rule_word_is_still_the_next_task() {
         for task in [
             "Make sure the tests always pass",

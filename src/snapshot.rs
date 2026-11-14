@@ -191,14 +191,14 @@ mod tests {
     }
 
     #[test]
-    fn a_snapshot_saved_before_the_rule_loses_its_reply_and_notice_constraints_on_read() {
+    fn a_snapshot_saved_before_the_rule_is_read_whole_and_known_as_outdated() {
         let dir = temp_dir();
         let item = |kind: &str, source: &str| {
             format!(
                 r#"{{"kind":"{kind}","text":"{kind} from {source}","source":"{source}","ts":"t"}}"#
             )
         };
-        let items = [
+        let listed = [
             item("constraint", "prompt"),
             item("constraint", "reply"),
             item("constraint", "notice"),
@@ -206,15 +206,17 @@ mod tests {
         ]
         .join(",");
         let json = format!(
-            r#"{{"v":1,"written":"t","session":"s1","cwd":"c:/w","items":[{items}],"compact":[{items}]}}"#
+            r#"{{"v":1,"written":"t","session":"s1","cwd":"c:/w","items":[{listed}],"compact":[{listed}]}}"#
         );
         std::fs::create_dir_all(&dir).expect("dir");
         std::fs::write(dir.join("old.json"), json).expect("write");
+        // Nothing is dropped on read: the rule the assistant echoed may be the user's own. The
+        // caller rebuilds from the trail instead (002 Clarifications).
         let back = read(&dir, "old").expect("read").expect("present");
-        for kept in [&back.items, &back.compact] {
-            let texts: Vec<&str> = kept.iter().map(|i| i.text.as_str()).collect();
-            assert_eq!(texts, ["constraint from prompt", "chosen from reply"]);
-        }
+        assert_eq!((back.items.len(), back.compact.len()), (4, 4));
+        assert!(back.outdated());
+        let current = Snapshot::new("s1", r"c:\w", "t", &items(3));
+        assert!(!current.outdated());
     }
 
     #[test]

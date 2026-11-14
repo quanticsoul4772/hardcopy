@@ -197,6 +197,25 @@ fn an_edit_that_keeps_a_line_and_adds_after_it_does_not_undo_the_write() {
 }
 
 #[test]
+fn a_snapshot_saved_before_the_rule_is_set_aside_for_the_trail() {
+    let home = sandbox();
+    prompt(&home, "s1", "The timeout must be 5 seconds.");
+    reply(&home, "s1", "Never push to main.");
+    // A file as an earlier build wrote it: the reply's rule is an item, and it is newer than
+    // the trail.
+    let old = json!({"v": 1, "written": "2099-01-01T00:00:00.000Z", "session": "s1",
+        "cwd": CWD,
+        "items": [{"kind": "constraint", "text": "Never push to main.", "source": "reply",
+                   "ts": "2099-01-01T00:00:00.000Z"}]});
+    let path = snapshot_path(&home);
+    std::fs::create_dir_all(path.parent().expect("dir")).expect("dir");
+    std::fs::write(&path, old.to_string()).expect("write");
+    let block = context(&session_start(&home, "s1", "resume")).expect("block");
+    assert!(block.contains("5 seconds"), "{block}");
+    assert!(!block.contains("Never push to main"), "{block}");
+}
+
+#[test]
 fn a_picked_option_shows_as_a_choice_after_compaction() {
     let home = sandbox();
     prompt(&home, "s1", "Fix the parser.");
