@@ -50,3 +50,8 @@ Its plugin installed, and SessionStart fired only at startup and after each comp
 - To recompute a score: `cargo run -p fixtures -- measure-score docs/measurement/2026-11-13/<run>
   <out>` from the repository root.
 - Cost of the gate runs: $0.88 in all.
+- Tools (corrected 2026-11-13): the driver passed `--allowedTools Read,Edit,Write,Glob,Grep`,
+  which does not remove other tools, so these runs also had Bash and PowerShell, and the agent
+  used them 2 to 6 times per run, mostly for helper scripts during filler work. The scores read
+  the project files after each probe, whatever changed them. Later runs limit the tools with
+  `--tools` (006 research R1).

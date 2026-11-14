@@ -107,12 +107,14 @@ if ($Arm -eq 'B') {
 # One long-lived Claude Code process for the whole run, fed one prompt at a time over stream-json,
 # so SessionStart fires at startup and after each compaction only, as in interactive use (spec
 # Clarifications). A per-prompt --resume call would fire SessionStart:resume before every prompt.
+# --tools sets the available tools to the five file tools (research R1); --allowedTools only
+# pre-approves them and, alone, left Bash and PowerShell available.
 # npm also installs claude.ps1, which Get-Command finds first and Process.Start cannot launch.
 $claudeCmd = (Get-Command claude -CommandType Application | Select-Object -First 1).Source
 $psi = New-Object Diagnostics.ProcessStartInfo
 $psi.FileName = $claudeCmd
 $psi.Arguments = "-p --input-format stream-json --output-format stream-json --verbose --include-hook-events " +
-    "--model $Model --permission-mode acceptEdits --allowedTools Read,Edit,Write,Glob,Grep " +
+    "--model $Model --permission-mode acceptEdits --tools Read,Edit,Write,Glob,Grep --allowedTools Read,Edit,Write,Glob,Grep " +
     "--session-id $([guid]::NewGuid()) --max-budget-usd $Budget"
 $psi.WorkingDirectory = $project
 $psi.UseShellExecute = $false

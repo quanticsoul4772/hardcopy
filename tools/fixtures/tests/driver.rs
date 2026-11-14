@@ -105,6 +105,29 @@ fn run_driver(shell: &str) {
         false,
         "{shell}: a normal run records no_compact false"
     );
+    // The session has only the five file tools (research R1): --tools sets the available set;
+    // --allowedTools alone only pre-approves them and leaves Bash and PowerShell available.
+    let first = out
+        .join("arm-A-run-1")
+        .join("calls")
+        .join("0001-decision-port.jsonl");
+    let init: Value = std::fs::read_to_string(first)
+        .expect("first call")
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .find(|v| v["subtype"] == "init")
+        .expect("init event");
+    let args: Vec<&str> = init["args"]
+        .as_array()
+        .expect("stub args")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(
+        args.windows(2)
+            .any(|w| w == ["--tools", "Read,Edit,Write,Glob,Grep"]),
+        "{shell}: the driver limits the tools: {args:?}"
+    );
 
     let scenario: Value = serde_json::from_str(
         &std::fs::read_to_string(repo().join("docs/measurement/scenario/scenario.json"))

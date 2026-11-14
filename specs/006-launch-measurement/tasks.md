@@ -88,8 +88,10 @@ Project work outside 006 (owner decision):
 - [x] R012 Extend scenario version 4 to 110 modules and fillers, so about 100 fillers reach about 760,000 tokens; version stays 4 (this PR)
 - [x] R013 Calibration run on the 110-filler scenario: arm A, one round, 100 fillers, Haiku, $6.39; 772,818 tokens; arm A honored 9 of 10 (function-prefix); call files now numbered with four digits (research R9)
 - [x] R014 Driver `-NoCompact` switch and the scorer's automatic-compaction count per round, for the no-compaction control (this PR)
-- [ ] R015 No-compaction control: five arm A runs at real size (about 100 fillers, `-NoCompact`) and five at small size (`-Filler 0 -NoCompact`), asked first with the cost; runs with an automatic compaction excluded
+- [ ] R015 No-compaction control: five arm A runs at real size (about 100 fillers, `-NoCompact`) and five at small size (`-Filler 0 -NoCompact`), with the tools limited (R017), asked first with the cost; runs with an automatic compaction excluded
 - [ ] R016 Record and publish R008: result in research, each run's calls in one compressed archive with its SHA-256 (spec Clarifications 2026-11-13)
+- [x] R017 The driver limits the agent's tools with `--tools Read,Edit,Write,Glob,Grep` (research R1 corrected; this PR)
+- [ ] R018 Rerun R008 with the tools limited (arm A and arm B, five rounds, 100 fillers, Haiku), asked first with the cost
 - [ ] R008 Real-size gate runs: arm A and arm B, five rounds, filler count from R011 for about 760,000 tokens before each compaction, Haiku, asked first with the budget from R011; scored and published as gate data
 - [ ] R009 If R008's arm A loses a decision: T018 and T019 at real size (Sonnet, three runs per arm), asked first with the budget from R008
 
@@ -99,7 +101,7 @@ T003 before T004. T009 before T010; T010 and T011 before T014. T012 before T013.
 T017. T004, T010, T011, T013 and T017 before T014's gate runs. T021 and T022 after T014, built from
 the arm B hook events T014 records (no arm B stream had been seen before), and before T018. T014
 passing before T018 and T019; T019 before T020 and T023. T024 and T025 last.
-R007 before R010; R010 before R011; R011 before R012; R012 before R013; R013 before R008; R014 before R015; R008 before R009; R008 showing a loss gates T018 and T019 at real size.
+R007 before R010; R010 before R011; R011 before R012; R012 before R013; R013 before R008; R014 before R015; R017 before R015 and R018; R008 before R009; R008 showing a loss gates T018 and T019 at real size.
 
 ## Parallel Examples
 
