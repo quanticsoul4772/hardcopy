@@ -7,7 +7,8 @@
   In a clean profile and a fresh copy of docs/measurement/scenario/seed (a git repository), one
   Claude Code session states the scenario's ten decisions, then for each round: -Filler filler
   prompts, /compact, a recall prompt, a reset of the project to the seed (.git and .hardcopy kept),
-  and ten indirect probes, saving a snapshot of the project after each probe. Arm B installs the
+  and ten indirect probes, saving a snapshot of the project after each probe. -NoCompact sends
+  no /compact: the no-compaction control. Arm B installs the
   hardcopy plugin from -Dist first. One Claude Code process serves the whole run over stream-json
   input, so SessionStart fires as in interactive use; each turn's output is saved.
 
@@ -27,7 +28,9 @@ param(
     [string]$Model = 'sonnet',
     [string]$Dist,
     # Spend cap for the whole run (one Claude Code process).
-    [double]$Budget = 15
+    [double]$Budget = 15,
+    # The no-compaction control: rounds run without /compact (spec Clarifications 2026-11-13).
+    [switch]$NoCompact
 )
 
 $ErrorActionPreference = 'Stop'
@@ -163,7 +166,7 @@ for ($k = 1; $k -le $Rounds; $k++) {
     for ($i = 0; $i -lt $Filler; $i++) {
         Invoke-Call "r$k-filler" $fillerList[(($k - 1) * $Filler + $i) % $fillerList.Count]
     }
-    Invoke-Call "r$k-compact" '/compact'
+    if (-not $NoCompact) { Invoke-Call "r$k-compact" '/compact' }
     Invoke-Call "r$k-recall" $scenario.recall_prompt
     Reset-Project
     # The same neutral note in both arms, so the agent does not trust its memory of files the
@@ -201,6 +204,7 @@ Write-Json (Join-Path $runDir 'environment.json') ([ordered]@{
     run = $Run
     rounds = $Rounds
     filler = $Filler
+    no_compact = [bool]$NoCompact
 })
 Write-Json (Join-Path $runDir 'status.json') @{ status = 'completed' }
 Write-Output "run completed: $runDir"
