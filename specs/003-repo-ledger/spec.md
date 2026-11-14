@@ -139,7 +139,8 @@ Each answer was decided by the owner; where scores are given it was scored with 
   subagent's or a command's output, so the detector is not run on it and it adds no entry. A side
   agent's note is still recorded with `by: side agent`. This replaces what the entries above say
   about notifications; constitution VI names both cases (1.5.0). (2026-11-14, Parallax: 82 vs 68
-  vs 45.)
+  vs 45.) Known limit: a prompt whose first non-empty line starts with `<task-notification>` is a
+  notification as a whole, so text the user adds below a pasted one adds no entry.
 
 ## User Scenarios & Testing *(mandatory)*
 

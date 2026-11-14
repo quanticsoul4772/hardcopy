@@ -1378,6 +1378,24 @@ mod tests {
     }
 
     #[test]
+    fn a_task_notification_is_known_by_its_first_non_empty_line() {
+        for text in [
+            "<task-notification>\n<status>completed</status>",
+            "\n\n  <task-notification>\r\n<status>completed</status>\r\n",
+            "<task-notification> <task-id>a1</task-id>",
+        ] {
+            assert!(is_task_notification(text), "{text:?}");
+            assert!(!is_side_note(text), "{text:?}");
+        }
+        // The user's own prompt may mention the tag below its first line.
+        let quoted = "Why did this arrive?\n<task-notification>\n<status>completed</status>";
+        assert!(!is_task_notification(quoted));
+        assert!(!is_task_notification(
+            "Here is a note offered by a side agent:\n\n<task-notification>"
+        ));
+    }
+
+    #[test]
     fn items_come_out_in_brief_order_newest_first_within_a_section() {
         let items = from_entries(&[
             prompt("t1", "Never use unsafe."),

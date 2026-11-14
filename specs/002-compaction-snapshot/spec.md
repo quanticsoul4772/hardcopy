@@ -228,7 +228,11 @@ Each answer was decided by the owner; where scores are given it was scored with 
   subagent's or a command's output, so it gives no constraint, no option and no next task, and no
   item line names it as a source. A side agent's note is still read under the stricter rules.
   This replaces what the answers above say about notifications; constitution VI names both cases
-  (1.5.0). (2026-11-14, Parallax: 82 vs 68 vs 45.)
+  (1.5.0). (2026-11-14, Parallax: 82 vs 68 vs 45.) Known limits: a prompt whose first non-empty
+  line starts with `<task-notification>` is a notification as a whole, so text the user adds
+  below a pasted one is not captured; and a snapshot file an earlier build saved can hold an
+  option from a notification, which is shown as from a side agent's note until the next PreCompact
+  replaces the file.
 
 ## User Scenarios & Testing *(mandatory)*
 
