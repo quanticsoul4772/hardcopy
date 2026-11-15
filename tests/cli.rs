@@ -13,8 +13,9 @@ fn sandbox() -> PathBuf {
     static N: AtomicU32 = AtomicU32::new(0);
     common::sweep_old_sandboxes();
     let dir = std::env::temp_dir().join(format!(
-        "hardcopy-cli-{}-{}",
+        "hardcopy-cli-{}-{}-{}",
         std::process::id(),
+        common::started(),
         N.fetch_add(1, Ordering::SeqCst)
     ));
     common::mark(&dir);

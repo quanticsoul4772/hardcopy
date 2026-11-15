@@ -83,7 +83,11 @@ fn round_trip_empty_object() {
 #[test]
 fn a_settings_file_with_a_byte_order_mark_installs_and_keeps_the_mark() {
     common::sweep_old_sandboxes();
-    let dir = std::env::temp_dir().join(format!("hardcopy-bom-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "hardcopy-bom-{}-{}",
+        std::process::id(),
+        common::started()
+    ));
     common::mark(&dir);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("dir");
@@ -145,8 +149,9 @@ mod install {
         static N: AtomicU32 = AtomicU32::new(0);
         crate::common::sweep_old_sandboxes();
         let dir = std::env::temp_dir().join(format!(
-            "hardcopy-install-{}-{}",
+            "hardcopy-install-{}-{}-{}",
             std::process::id(),
+            crate::common::started(),
             N.fetch_add(1, Ordering::SeqCst)
         ));
         crate::common::mark(&dir);
@@ -499,8 +504,9 @@ mod uninstall {
         static N: AtomicU32 = AtomicU32::new(0);
         crate::common::sweep_old_sandboxes();
         let dir = std::env::temp_dir().join(format!(
-            "hardcopy-uninstall-{}-{}",
+            "hardcopy-uninstall-{}-{}-{}",
             std::process::id(),
+            crate::common::started(),
             N.fetch_add(1, Ordering::SeqCst)
         ));
         crate::common::mark(&dir);

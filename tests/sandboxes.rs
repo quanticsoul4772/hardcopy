@@ -7,7 +7,11 @@ use std::time::Duration;
 
 #[test]
 fn sweep_removes_old_sandbox_folders_and_nothing_else() {
-    let parent = std::env::temp_dir().join(format!("hardcopy-sweep-{}", std::process::id()));
+    let parent = std::env::temp_dir().join(format!(
+        "hardcopy-sweep-{}-{}",
+        std::process::id(),
+        common::started()
+    ));
     common::mark(&parent);
     let _ = std::fs::remove_dir_all(&parent);
     let swept = ["hardcopy-cli-1-0", "hardcopy-ledger-it-home-22-7-3"];
@@ -57,7 +61,11 @@ fn sweep_removes_old_sandbox_folders_and_nothing_else() {
     left.sort();
     assert_eq!(names(&parent), left);
     // A file with a sandbox's name is not a sandbox.
-    let second = std::env::temp_dir().join(format!("hardcopy-sweep-{}-2", std::process::id()));
+    let second = std::env::temp_dir().join(format!(
+        "hardcopy-sweep-{}-{}-2",
+        std::process::id(),
+        common::started()
+    ));
     common::mark(&second);
     let _ = std::fs::remove_dir_all(&second);
     std::fs::create_dir_all(&second).expect("folder");
@@ -181,7 +189,11 @@ fn set_age(path: &std::path::Path, age: Duration) {
 #[cfg(windows)]
 #[test]
 fn a_sandbox_whose_contents_changed_lately_is_kept() {
-    let parent = std::env::temp_dir().join(format!("hardcopy-sweep-{}-1", std::process::id()));
+    let parent = std::env::temp_dir().join(format!(
+        "hardcopy-sweep-{}-{}-1",
+        std::process::id(),
+        common::started()
+    ));
     common::mark(&parent);
     let _ = std::fs::remove_dir_all(&parent);
     let sandbox = parent.join("hardcopy-cli-1-0");
@@ -208,7 +220,11 @@ fn a_sandbox_whose_contents_changed_lately_is_kept() {
 /// touched, and a marker whose folder is gone is removed once it is old.
 #[test]
 fn a_folder_without_a_marker_is_kept_and_a_lone_marker_is_removed() {
-    let parent = std::env::temp_dir().join(format!("hardcopy-sweep-{}-3", std::process::id()));
+    let parent = std::env::temp_dir().join(format!(
+        "hardcopy-sweep-{}-{}-3",
+        std::process::id(),
+        common::started()
+    ));
     common::mark(&parent);
     let _ = std::fs::remove_dir_all(&parent);
     let folder = parent.join("hardcopy-cli-1-0");

@@ -5,8 +5,8 @@
 //! what ties the folder to the tests: the sweep deletes no folder without one.
 
 use std::path::{Path, PathBuf};
-use std::sync::Once;
-use std::time::Duration;
+use std::sync::{Once, OnceLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// A sandbox an earlier run left is removed after this long; a younger one may belong to a test
 /// binary that is still running, or to a failure someone is looking at.
@@ -45,8 +45,20 @@ pub const KINDS: [&str; 28] = [
     "writes-sp",
 ];
 
-/// Whether `name` is `hardcopy-<kind>-<number>` or `hardcopy-<kind>-<number>-<number>` with a
-/// kind from [`KINDS`]: a process id, then for most helpers a counter.
+/// The time this process made its first sandbox, in milliseconds since 1970, the same for the
+/// whole process. Every sandbox name carries it after the process id: Windows reuses process ids,
+/// and the time keeps a new process from getting the name of an old leftover.
+pub fn started() -> u128 {
+    static AT: OnceLock<u128> = OnceLock::new();
+    *AT.get_or_init(|| {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| since.as_millis())
+    })
+}
+
+/// Whether `name` is `hardcopy-<kind>-<pid>-<time>` or `hardcopy-<kind>-<pid>-<time>-<counter>`,
+/// all three numbers, with a kind from [`KINDS`].
 fn is_sandbox(name: &str) -> bool {
     let number = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
     let Some(rest) = name.strip_prefix("hardcopy-") else {
@@ -58,6 +70,7 @@ fn is_sandbox(name: &str) -> bool {
             .is_some_and(|numbers| {
                 let mut parts = numbers.split('-');
                 parts.next().is_some_and(number)
+                    && parts.next().is_some_and(number)
                     && parts.next().is_none_or(number)
                     && parts.next().is_none()
             })

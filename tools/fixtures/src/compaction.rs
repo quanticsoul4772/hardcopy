@@ -203,8 +203,9 @@ mod tests {
         static N: AtomicU32 = AtomicU32::new(0);
         crate::test_sweep::sweep_old_sandboxes();
         let dir = std::env::temp_dir().join(format!(
-            "hardcopy-compaction-{}-{}",
+            "hardcopy-compaction-{}-{}-{}",
             std::process::id(),
+            crate::test_sweep::started(),
             N.fetch_add(1, Ordering::SeqCst)
         ));
         crate::test_sweep::mark(&dir);
