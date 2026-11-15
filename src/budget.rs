@@ -97,11 +97,18 @@ pub fn select(items: &[Item], variant: Variant) -> Vec<Item> {
         .filter(|(_, i)| i.kind != Kind::Next && allowed(i.kind))
         .collect();
     let mut keep = vec![false; items.len()];
+    // A section that could not fit an item takes no older one (spec FR-011).
+    let mut full: Vec<Kind> = Vec::new();
     let mut take = |index: usize, item: &Item, limit: usize, used: &mut usize| {
         let cost = line(item, &tz).chars().count() + 1;
-        if !keep[index] && *used + cost <= limit {
+        if full.contains(&item.kind) {
+            return;
+        }
+        if *used + cost <= limit {
             *used += cost;
             keep[index] = true;
+        } else {
+            full.push(item.kind);
         }
     };
     // First pass: the newest item of each section; then the rest in rank order (round robin by
@@ -464,6 +471,36 @@ mod tests {
         );
         assert!(out.chars().count() <= CAP_CHARS, "{}", out.chars().count());
         assert!(!out.contains(&long('b')), "only the newest of each section");
+    }
+
+    #[test]
+    fn an_older_item_is_not_kept_when_a_newer_one_of_its_section_did_not_fit() {
+        let at = "2026-11-11T13:41:00.000Z";
+        let rule = |n: usize, len: usize| {
+            item(
+                Kind::Constraint,
+                &format!("Rule {n} {}", "x".repeat(len)),
+                Source::Prompt,
+                at,
+            )
+        };
+        // Newest first: the second rule does not fit under the target, the third would.
+        let items = vec![rule(1, 600), rule(2, 500), rule(3, 10)];
+        for variant in [Variant::Full, Variant::Compact] {
+            let kept: Vec<String> = select(&items, variant)
+                .into_iter()
+                .map(|i| i.text[..6].to_string())
+                .collect();
+            assert_eq!(kept, ["Rule 1"], "{variant:?}");
+        }
+        // Another section still takes its older items, and the selection selects to itself.
+        let mut items = items;
+        items.push(item(Kind::Chosen, "We chose serde.", Source::Prompt, at));
+        items.push(item(Kind::Chosen, "We chose jiff.", Source::Prompt, at));
+        let kept = select(&items, Variant::Full);
+        let count = |kind: Kind| kept.iter().filter(|i| i.kind == kind).count();
+        assert_eq!((count(Kind::Constraint), count(Kind::Chosen)), (1, 2));
+        assert_eq!(select(&kept, Variant::Full), kept);
     }
 
     #[test]
