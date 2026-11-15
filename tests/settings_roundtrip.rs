@@ -82,6 +82,7 @@ fn round_trip_empty_object() {
 
 #[test]
 fn a_settings_file_with_a_byte_order_mark_installs_and_keeps_the_mark() {
+    common::sweep_old_sandboxes();
     let dir = std::env::temp_dir().join(format!("hardcopy-bom-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("dir");
