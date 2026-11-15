@@ -528,7 +528,7 @@ run uninstall and compare the settings file to its pre-install state.
   the payload faults above do not apply to it until feature 004. (On main, feature 004 replaces
   this: `guard` reads its payload and may give the reversion warning; see
   `specs/004-reversion-warning/`.)
-- **FR-004**: Hardcopy MUST NOT record tool output (results of reads, commands or web fetches). One exception: the `answers` in AskUserQuestion's `tool_response`, the user's replies, are recorded as an `answer` entry, each with its question; nothing else in any `tool_response` is read (Clarifications, constitution 1.3.0).
+- **FR-004**: Hardcopy MUST NOT read or record the output a tool payload carries (results of reads, commands or web fetches). One exception: the `answers` in AskUserQuestion's `tool_response`, the user's replies, are recorded as an `answer` entry, each with its question; nothing else in any `tool_response` is read (Clarifications, constitution 1.3.0). Whatever Claude Code delivers through UserPromptSubmit is stored as a `prompt` entry, redacted like any prompt: that includes a side agent's note and a background task's notification, and a notification can carry a subagent's or a command's output. Features 002 and 003 capture nothing from a notification (constitution VI).
 - **FR-005**: Before anything is written to the trail or the error log, Hardcopy MUST redact
   known secret patterns and high-entropy strings; the README MUST state that redaction is
   best-effort. The known pattern set is the list recorded in `plan.md` ("Redaction"), which covers

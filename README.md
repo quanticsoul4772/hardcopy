@@ -115,7 +115,7 @@ Inside a git repository, Hardcopy keeps a ledger in `<repo>/.hardcopy/`:
 - **DECISIONS.md**: decisions and constraints stated in the session, each with an id (`D-001` upward), time, who said it (user, side agent, assistant or developer), the sentence with its exact values, the reason after "because", "since" or "so that", the paths and identifiers it names, what it supersedes, and its status. An entry's text is never rewritten, only its status (by `hardcopy promote` or a supersede); past 200 entries the oldest superseded ones move to DECISIONS.archive.md.
 - **NOW.md**: at most 60 lines with the constraints in force, the files being edited, the current phase and one next task, rewritten on every prompt, answer to Claude's question tool, edit and turn end.
 
-Hardcopy reads your prompts, the assistant's final message, and the assistant's text between tool calls in the turn just ended, and your answers when Claude asks you a question with its question tool, after redaction. It reads no other tool output.
+Hardcopy reads your prompts, the assistant's final message, and the assistant's text between tool calls in the turn just ended, and your answers when Claude asks you a question with its question tool, after redaction. It reads no other tool output. Claude Code also delivers a side agent's note and a background task's notification as prompts: the trail stores each like any prompt, redacted, and a notification can carry a subagent's or a command's output. A note is read under stricter rules, and what is found in it is recorded as proposed; nothing is captured from a notification.
 
 | Command | Does |
 |---|---|

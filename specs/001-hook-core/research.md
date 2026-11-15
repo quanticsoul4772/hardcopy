@@ -58,7 +58,7 @@ The same scan measured prompt sizes, which bears on the 16 KiB cap chosen in the
 | Over 16 KiB | 79 (0.7%) |
 
 Transcript file sizes across 4,392 files: median 0.46 MB, p95 1.7 MB, 9 files over 60 MiB.
-Transcripts include tool output, which the trail never stores, so trails are smaller still. Five
+Transcripts include tool output, which the trail does not store from tool payloads (spec FR-004), so trails are smaller still. Five
 rotated 10 MiB files per session should almost never delete anything.
 
 **Caveat**: the trigger list is the research list, not a tuned detector; feature 003 builds the
