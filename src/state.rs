@@ -1407,6 +1407,21 @@ mod tests {
     }
 
     #[test]
+    fn a_promoted_constraint_the_session_holds_with_a_marker_is_not_repeated() {
+        let constraint =
+            |text: &str, source: Source| Item::new(Kind::Constraint, text.into(), source, "t");
+        // The session's own item keeps "1) " and a quote marker; the ledger's comes without.
+        for own in ["1) Never push to main.", "> Never push to main."] {
+            let items = with_promoted(
+                vec![constraint(own, Source::Prompt)],
+                vec![constraint("Never push to main.", Source::Ledger)],
+            );
+            assert_eq!(items.len(), 1, "{own}: {items:?}");
+            assert_eq!(items[0].source, Source::Prompt);
+        }
+    }
+
+    #[test]
     fn a_task_notification_is_known_by_its_first_non_empty_line() {
         for text in [
             "<task-notification>\n<status>completed</status>",

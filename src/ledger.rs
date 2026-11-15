@@ -1013,6 +1013,8 @@ mod tests {
             ("- [x] Never push to main.", "Never push to main."),
             ("1. Never push to main.", "Never push to main."),
             ("12) Never push to main.", "Never push to main."),
+            ("- [X] Never push to main.", "Never push to main."),
+            ("*bold* must stay.", "*bold* must stay."),
             // Not markers: a flag, a negative number, a version, a year.
             (
                 "--force must never be passed.",
