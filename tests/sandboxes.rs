@@ -16,8 +16,17 @@ fn sweep_removes_old_sandbox_folders_and_nothing_else() {
     ] {
         std::fs::create_dir_all(parent.join(name).join("inner")).expect("folder");
     }
-    // Not sandboxes: the name does not end in a dash and a number, or it is a file.
-    for name in ["hardcopy-notes", "hardcopy-0.1.0", "hardcopy-v2"] {
+    // Not sandboxes: the name is not `hardcopy-<kind>-<number>` with a kind the tests use, or it
+    // is a file.
+    for name in [
+        "hardcopy-notes",
+        "hardcopy-0.1.0",
+        "hardcopy-v2",
+        "hardcopy-pr-123",
+        "hardcopy-1",
+        "hardcopy-2026-11-15",
+        "hardcopy-cli-",
+    ] {
         std::fs::create_dir_all(parent.join(name)).expect("folder");
     }
     std::fs::write(parent.join("hardcopy-file-1"), "x").expect("file");
@@ -30,15 +39,22 @@ fn sweep_removes_old_sandbox_folders_and_nothing_else() {
         names
     };
     // Folders younger than the age are kept: another test binary may be using them.
-    assert_eq!(common::sweep(&parent, Duration::from_hours(1)), 0);
-    assert_eq!(names(&parent).len(), 7);
-    assert_eq!(common::sweep(&parent, Duration::ZERO), 2);
+    common::sweep(&parent, Duration::from_hours(1));
+    assert_eq!(names(&parent).len(), 11);
+    // A delete that Windows refuses for a moment is tried again by the second sweep.
+    common::sweep(&parent, Duration::ZERO);
+    std::thread::sleep(Duration::from_millis(200));
+    common::sweep(&parent, Duration::ZERO);
     assert_eq!(
         names(&parent),
         [
             "hardcopy-0.1.0",
+            "hardcopy-1",
+            "hardcopy-2026-11-15",
+            "hardcopy-cli-",
             "hardcopy-file-1",
             "hardcopy-notes",
+            "hardcopy-pr-123",
             "hardcopy-v2",
             "other-1"
         ]
