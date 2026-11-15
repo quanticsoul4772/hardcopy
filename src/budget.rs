@@ -97,11 +97,18 @@ pub fn select(items: &[Item], variant: Variant) -> Vec<Item> {
         .filter(|(_, i)| i.kind != Kind::Next && allowed(i.kind))
         .collect();
     let mut keep = vec![false; items.len()];
+    // A section that could not fit an item takes no older one (spec FR-011).
+    let mut full: Vec<Kind> = Vec::new();
     let mut take = |index: usize, item: &Item, limit: usize, used: &mut usize| {
         let cost = line(item, &tz).chars().count() + 1;
-        if !keep[index] && *used + cost <= limit {
+        if full.contains(&item.kind) {
+            return;
+        }
+        if *used + cost <= limit {
             *used += cost;
             keep[index] = true;
+        } else {
+            full.push(item.kind);
         }
     };
     // First pass: the newest item of each section; then the rest in rank order (round robin by
