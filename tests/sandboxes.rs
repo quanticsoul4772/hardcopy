@@ -146,7 +146,7 @@ log("tmp");
 const NO_SANDBOX: [(&str, &str); 3] = [
     ("tests/common/mod.rs", "sweep_old_sandboxes"),
     ("src/paths.rs", "canonicalizes_paths_that_exist"),
-    ("tools/fixtures/tests/driver.rs", "run_root"),
+    ("tools/fixtures/tests/driver.rs", "sandbox_root"),
 ];
 
 /// Whether `statement` builds a sandbox name: holds a text beginning `"hardcopy-` with a

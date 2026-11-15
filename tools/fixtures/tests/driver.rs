@@ -21,22 +21,31 @@ fn claude_md_above(dir: &Path) -> bool {
         .any(|d| d.join("CLAUDE.md").exists() || d.join(".claude").join("CLAUDE.md").exists())
 }
 
-fn run_root() -> PathBuf {
+/// The folder the driver tests' sandboxes go in, swept on first use, and whether it is the
+/// fallback: `HARDCOPY_MEASURE_TEST_DIR` when set, else `RUNNER_TEMP` in CI, else the system temp
+/// folder.
+fn sandbox_root() -> (PathBuf, bool) {
     if let Some(root) =
         std::env::var_os("HARDCOPY_MEASURE_TEST_DIR").or_else(|| std::env::var_os("RUNNER_TEMP"))
     {
         let root = PathBuf::from(root);
         common::sweep_old_sandboxes_in(&root);
-        return root;
+        return (root, false);
     }
     common::sweep_old_sandboxes();
-    let temp = std::env::temp_dir();
+    (std::env::temp_dir(), true)
+}
+
+/// The folder a driver run goes in: the sandbox root, which as the fallback must have no
+/// `CLAUDE.md` above it, because the driver refuses that.
+fn run_root() -> PathBuf {
+    let (root, fallback) = sandbox_root();
     assert!(
-        !claude_md_above(&temp),
+        !fallback || !claude_md_above(&root),
         "{} has a CLAUDE.md above it, which the driver refuses; set HARDCOPY_MEASURE_TEST_DIR to a folder with none",
-        temp.display()
+        root.display()
     );
-    temp
+    root
 }
 
 /// The path of a new sandbox in `root`, with its marker written, so the sweep removes the folder
@@ -105,17 +114,19 @@ fn a_marker_goes_only_with_a_folder_that_is_gone() {
 
 #[test]
 fn the_guard_removes_its_folders_and_their_markers() {
-    let root = run_root();
-    let (out, stub) = (sandbox(&root), sandbox(&root));
-    for folder in [&out, &stub] {
+    let (root, _) = sandbox_root();
+    // The guard exists before anything is created, so a failure here leaves nothing behind.
+    let guard = Folders {
+        out: sandbox(&root),
+        stub: sandbox(&root),
+    };
+    let folders = [guard.out.clone(), guard.stub.clone()];
+    for folder in &folders {
         std::fs::create_dir_all(folder.join("inner")).expect("folder");
         assert!(common::marker(folder).is_file(), "no marker written");
     }
-    drop(Folders {
-        out: out.clone(),
-        stub: stub.clone(),
-    });
-    for folder in [&out, &stub] {
+    drop(guard);
+    for folder in &folders {
         assert!(!folder.exists(), "the folder stayed");
         assert!(!common::marker(folder).exists(), "the marker stayed");
     }
@@ -124,7 +135,15 @@ fn the_guard_removes_its_folders_and_their_markers() {
 impl Drop for Folders {
     fn drop(&mut self) {
         for folder in [&self.out, &self.stub] {
-            if gone(&std::fs::remove_dir_all(folder), &folder.try_exists()) {
+            // A delete that Windows refuses for a moment is tried once more.
+            let removed = std::fs::remove_dir_all(folder).or_else(|refused| {
+                if !folder.exists() {
+                    return Err(refused);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                std::fs::remove_dir_all(folder)
+            });
+            if gone(&removed, &folder.try_exists()) {
                 let _ = std::fs::remove_file(common::marker(folder));
             }
         }
