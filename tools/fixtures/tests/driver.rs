@@ -86,7 +86,9 @@ impl Drop for Folders {
     fn drop(&mut self) {
         for folder in [&self.out, &self.stub] {
             // A folder that cannot be removed keeps its marker, so the sweep takes it later.
-            if std::fs::remove_dir_all(folder).is_ok() || !folder.exists() {
+            if std::fs::remove_dir_all(folder).is_ok()
+                || folder.try_exists().is_ok_and(|there| !there)
+            {
                 let _ = std::fs::remove_file(common::marker(folder));
             }
         }
