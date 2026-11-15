@@ -39,7 +39,7 @@ $cases = @(
     @('post-compact', 'post-compact-manual')
 )
 
-$sandbox = Join-Path ([IO.Path]::GetTempPath()) ("hardcopy-latency-" + [guid]::NewGuid())
+$sandbox = Join-Path ([IO.Path]::GetTempPath()) ("hc-latency-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $sandbox | Out-Null
 
 try {
