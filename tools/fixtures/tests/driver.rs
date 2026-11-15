@@ -84,8 +84,12 @@ struct Folders {
 
 impl Drop for Folders {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.out);
-        let _ = std::fs::remove_dir_all(&self.stub);
+        for folder in [&self.out, &self.stub] {
+            // A folder that cannot be removed keeps its marker, so the sweep takes it later.
+            if std::fs::remove_dir_all(folder).is_ok() || !folder.exists() {
+                let _ = std::fs::remove_file(common::marker(folder));
+            }
+        }
     }
 }
 

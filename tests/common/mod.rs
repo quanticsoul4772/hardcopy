@@ -109,7 +109,7 @@ fn is_old(path: &Path, older_than: Duration) -> bool {
 }
 
 /// The marker file of the sandbox at `sandbox`: `<name>.sandbox` beside it.
-fn marker(sandbox: &Path) -> PathBuf {
+pub fn marker(sandbox: &Path) -> PathBuf {
     let mut name = sandbox.file_name().unwrap_or_default().to_os_string();
     name.push(".sandbox");
     sandbox.with_file_name(name)
