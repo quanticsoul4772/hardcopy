@@ -141,7 +141,7 @@ fn set_age(path: &std::path::Path, age: Duration) {
 #[cfg(windows)]
 #[test]
 fn a_sandbox_whose_contents_changed_lately_is_kept() {
-    let parent = std::env::temp_dir().join(format!("hardcopy-sweep-{}-age", std::process::id()));
+    let parent = std::env::temp_dir().join(format!("hardcopy-sweep-{}-1", std::process::id()));
     let _ = std::fs::remove_dir_all(&parent);
     let sandbox = parent.join("hardcopy-cli-1-0");
     let inner = sandbox.join("inner");
