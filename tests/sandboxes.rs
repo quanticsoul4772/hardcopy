@@ -16,6 +16,7 @@ fn sweep_removes_old_sandbox_folders_and_nothing_else() {
     let _ = std::fs::remove_dir_all(&parent);
     let swept = [
         "hardcopy-cli-1-0",
+        "hardcopy-cli-1-2-3",
         "hardcopy-ledger-it-home-22-7-3",
         "hardcopy-doctor-down-1-2",
     ];
@@ -53,12 +54,12 @@ fn sweep_removes_old_sandbox_folders_and_nothing_else() {
     };
     // Folders younger than the age are kept: another test binary may be using them.
     common::sweep(&parent, Duration::from_hours(1));
-    assert_eq!(names(&parent).len(), 33);
+    assert_eq!(names(&parent).len(), 35);
     // A delete that Windows refuses for a moment is tried again by the second sweep.
     common::sweep(&parent, Duration::ZERO);
     std::thread::sleep(Duration::from_millis(200));
     common::sweep(&parent, Duration::ZERO);
-    // The two sandboxes are gone, and their markers with them.
+    // The sandboxes are gone, and their markers with them.
     let mut left: Vec<String> = kept
         .into_iter()
         .flat_map(|name| [name.to_string(), format!("{name}.sandbox")])
