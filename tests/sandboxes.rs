@@ -37,6 +37,8 @@ fn sweep_removes_old_sandbox_folders_and_nothing_else() {
         "hardcopy-cli-1-x",
         "hardcopy-cli-down-1-2",
         "hardcopy-doctor-1-2",
+        "hardcopy-doctor-up2-1-2",
+        "hardcopy-doctor-no-repo-1-2",
     ];
     // Every folder has its marker file beside it, so only the name decides.
     for name in swept.into_iter().chain(kept) {
@@ -54,7 +56,7 @@ fn sweep_removes_old_sandbox_folders_and_nothing_else() {
     };
     // Folders younger than the age are kept: another test binary may be using them.
     common::sweep(&parent, Duration::from_hours(1));
-    assert_eq!(names(&parent).len(), 35);
+    assert_eq!(names(&parent).len(), 39);
     // A delete that Windows refuses for a moment is tried again by the second sweep.
     common::sweep(&parent, Duration::ZERO);
     std::thread::sleep(Duration::from_millis(200));
@@ -101,6 +103,37 @@ fn rust_files(folder: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
     }
 }
 
+/// The lines of `text` where the function `name` is called with anything other than literal text
+/// made of lowercase letters.
+fn odd_words(text: &str, name: &str) -> Vec<usize> {
+    let call = format!("{name}(");
+    text.match_indices(&call)
+        .filter(|(called, _)| {
+            // Not the definition, and not a longer name that ends the same way.
+            let before = &text[..*called];
+            !before.ends_with("fn ") && !before.ends_with(|c: char| c.is_alphanumeric() || c == '_')
+        })
+        .filter(|(called, _)| {
+            let word = text[called + call.len()..]
+                .strip_prefix('"')
+                .and_then(|rest| rest.split('"').next());
+            !word.is_some_and(|w| !w.is_empty() && w.bytes().all(|b| b.is_ascii_lowercase()))
+        })
+        .map(|(called, _)| text[..called].matches('\n').count() + 1)
+        .collect()
+}
+
+#[test]
+fn odd_words_lists_the_calls_the_sweep_would_not_accept() {
+    let text = r#"fn tmp(name: &str) {}
+let a = tmp("up");
+let b = tmp("no-repo");
+let c = tmp(word);
+stamp("X");
+"#;
+    assert_eq!(odd_words(text, "tmp"), [3, 4]);
+}
+
 /// The uses of the temp folder that make no sandbox, by file and function.
 const NO_SANDBOX: [(&str, &str); 3] = [
     ("tests/common/mod.rs", "sweep_old_sandboxes"),
@@ -121,6 +154,7 @@ fn every_place_that_makes_a_sandbox_calls_the_sweep() {
     let (mut missing, mut unmarked, mut unknown) = (Vec::new(), Vec::new(), Vec::new());
     let mut untimed = Vec::new();
     let mut exempt = [0; 3];
+    let mut unworded = Vec::new();
     for path in files {
         let file = path
             .strip_prefix(root)
@@ -190,11 +224,24 @@ fn every_place_that_makes_a_sandbox_calls_the_sweep() {
             if !known {
                 unknown.push(at);
             }
+            // A helper that takes a word of its own is called with lowercase letters only, the one
+            // form of word the sweep accepts.
+            if sandbox.is_some_and(|(_, tail)| !tail.starts_with('}')) {
+                unworded.extend(
+                    odd_words(&text, name)
+                        .into_iter()
+                        .map(|line| format!("{}:{line}", path.display())),
+                );
+            }
         }
     }
     assert!(missing.is_empty(), "no sweep call before: {missing:?}");
     assert!(unmarked.is_empty(), "no marker written after: {unmarked:?}");
     assert!(untimed.is_empty(), "no start time in the name: {untimed:?}");
+    assert!(
+        unworded.is_empty(),
+        "a word the sweep does not accept, or not literal text: {unworded:?}"
+    );
     assert!(
         unknown.is_empty(),
         "a kind the sweep does not know, a name of another shape, or no name to read: {unknown:?}"
