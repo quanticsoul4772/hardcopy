@@ -6,6 +6,10 @@
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+#[path = "../../../tests/common/mod.rs"]
+mod common;
 
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -21,8 +25,11 @@ fn run_root() -> PathBuf {
     if let Some(root) =
         std::env::var_os("HARDCOPY_MEASURE_TEST_DIR").or_else(|| std::env::var_os("RUNNER_TEMP"))
     {
-        return PathBuf::from(root);
+        let root = PathBuf::from(root);
+        common::sweep_old_sandboxes_in(&root);
+        return root;
     }
+    common::sweep_old_sandboxes();
     let temp = std::env::temp_dir();
     assert!(
         !claude_md_above(&temp),
@@ -32,12 +39,25 @@ fn run_root() -> PathBuf {
     temp
 }
 
+/// The path of a new sandbox in `root`, with its marker written, so the sweep removes the folder
+/// if a test leaves it. The counter keeps the tests apart: they run in parallel in one process.
+fn sandbox(root: &Path) -> PathBuf {
+    static N: AtomicU32 = AtomicU32::new(0);
+    let dir = root.join(format!(
+        "hardcopy-driver-{}-{}-{}",
+        std::process::id(),
+        common::started(),
+        N.fetch_add(1, Ordering::SeqCst)
+    ));
+    common::mark(&dir);
+    dir
+}
+
 /// A folder holding `claude.cmd`, which starts the stub with the driver's arguments, beside a
 /// `claude.ps1` that fails if run: npm installs both shims in CI, and `Get-Command claude` finds
 /// the `.ps1` first, which the driver's `Process.Start` cannot launch (006 review).
-fn stub_dir(root: &Path, shell: &str, tag: &str) -> PathBuf {
-    // One folder per test: tests run in parallel in one process, so the process id is shared.
-    let dir = root.join(format!("stub-{tag}-{shell}-{}", std::process::id()));
+fn stub_dir(root: &Path) -> PathBuf {
+    let dir = sandbox(root);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("stub dir");
     let cmd = format!("@\"{}\" stub-claude %*\r\n", env!("CARGO_BIN_EXE_fixtures"));
@@ -70,11 +90,11 @@ impl Drop for Folders {
 }
 
 /// Runs the driver for arm A, run 1, with `args`, and returns its folders.
-fn drive(shell: &str, tag: &str, args: &str) -> Folders {
+fn drive(shell: &str, args: &str) -> Folders {
     let root = run_root();
-    let out = root.join(format!("{tag}-{shell}-{}", std::process::id()));
+    let out = sandbox(&root);
     let _ = std::fs::remove_dir_all(&out);
-    let stub = stub_dir(&root, shell, tag);
+    let stub = stub_dir(&root);
     let path = format!(
         "{};{}",
         stub.display(),
@@ -113,7 +133,7 @@ fn environment(out: &Path) -> Value {
 }
 
 fn run_driver(shell: &str) {
-    let run = drive(shell, "driver", "-Rounds 4 -Filler 3");
+    let run = drive(shell, "-Rounds 4 -Filler 3");
     let out = run.out.clone();
     assert_eq!(
         environment(&out)["no_compact"],
@@ -237,7 +257,7 @@ fn filler_count_per_round_follows_the_scenario_list_in_powershell_7() {
 /// The no-compaction control (spec Clarifications 2026-11-13): no `/compact` is sent, and the
 /// recall and probes still run; `-Filler 0` is the small-size control.
 fn run_no_compact(shell: &str) {
-    let run = drive(shell, "nocompact", "-Rounds 1 -Filler 0 -NoCompact");
+    let run = drive(shell, "-Rounds 1 -Filler 0 -NoCompact");
     let out = run.out.clone();
     let mut names: Vec<String> = std::fs::read_dir(out.join("arm-A-run-1").join("calls"))
         .expect("calls")
@@ -283,10 +303,9 @@ fn alive(pid: &str) -> bool {
 /// killing only the shim left the node process running (006 handoff 4.5).
 fn run_failed_stops_the_tree(shell: &str) {
     let root = run_root();
-    let tag = "linger";
-    let out = root.join(format!("{tag}-{shell}-{}", std::process::id()));
+    let out = sandbox(&root);
     let _ = std::fs::remove_dir_all(&out);
-    let stub = stub_dir(&root, shell, tag);
+    let stub = stub_dir(&root);
     let pid_file = stub.join("stub.pid");
     let path = format!(
         "{};{}",

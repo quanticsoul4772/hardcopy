@@ -14,11 +14,12 @@ const KEEP: Duration = Duration::from_hours(1);
 
 /// The kinds of sandbox the tests make. A test that uses a new kind adds it here, or its folders
 /// are never swept; `tests/sandboxes.rs` checks that.
-pub const KINDS: [&str; 22] = [
+pub const KINDS: [&str; 23] = [
     "bom",
     "cli",
     "compaction",
     "concurrency",
+    "driver",
     "errlog",
     "fixtures",
     "guard-it",
@@ -156,8 +157,14 @@ pub fn sweep(parent: &Path, older_than: Duration) -> usize {
 
 /// Sweeps the system temp folder once per test binary, so sandboxes do not pile up there.
 pub fn sweep_old_sandboxes() {
+    sweep_old_sandboxes_in(&std::env::temp_dir());
+}
+
+/// Sweeps `parent` the first time a test binary calls this, for tests whose sandboxes are in a
+/// folder of their own; later calls do nothing.
+pub fn sweep_old_sandboxes_in(parent: &Path) {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        sweep(&std::env::temp_dir(), KEEP);
+        sweep(parent, KEEP);
     });
 }
