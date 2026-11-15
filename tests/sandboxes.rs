@@ -173,6 +173,9 @@ fn a_fixed_name_is_not_a_sandbox_name_being_built() {
     assert!(builds_a_name(
         r#"temp_dir().join("hardcopy-a").join(format!("hardcopy-cli-{}-{}", a, b))"#
     ));
+    assert!(builds_a_name(
+        r#"temp_dir().join(format!("hardcopy-cli-{}-{}", a, b)).join("hardcopy-a")"#
+    ));
 }
 
 /// What would leave unswept the sandbox whose name begins at `quote` in `text`: no sweep before it,
