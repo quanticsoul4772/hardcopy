@@ -1,21 +1,23 @@
 <!--
 Sync Impact Report
-- Version: 1.5.0 → 1.6.0 (MINOR: Principle V's provenance rule is stated for item lines, and the
-  opening line and the pointer line are named as not being items)
-- Modified sections: V. Injected Text Is Reference Data (every injected item line MUST carry its
-  provenance; the opening line, which carries the block's own date, and the pointer line, which
-  names the command that shows the full record and holds no recorded content, are not items)
+- Version: 1.6.0 → 1.7.0 (MINOR: Principles II, III and IV are worded to what is built)
+- Modified sections: II. Never Block, Fail Visibly (a fault is logged whenever the error log can
+  be written); III. Architecture Limits (append-only is stated for the trail and the error log,
+  with its exceptions: the error log trim, the removal of an incomplete last trail line and the
+  deletion of the oldest rotated trail file); IV. Declared Write
+  Locations ("its own hooks block" in place of "its own marked block")
 - Added sections: none
 - Removed sections: none
 - Templates: .specify/templates/plan-template.md, spec-template.md, tasks-template.md checked;
-  none restates the provenance rule, no change needed
-- Follow-up: none for this version; the brief, the README and spec 002 are amended in the same PR.
-  Still open from 1.4.0: the specs and README are amended in the feature PR that records shell
-  edits
-- Previous: 1.4.0 → 1.5.0 gave Principle VI a named exception for a side agent's note and named a
-  background task's notification as excluded; 1.3.0 → 1.4.0 gave Principle VI a named exception
-  for files changed by Bash and PowerShell tool calls; 1.2.0 → 1.3.0 gave it one for the user's
-  AskUserQuestion answers
+  none restates these rules, no change needed
+- Follow-up: none for this version; the brief and 001's data model are amended in the same PR.
+  Still open from 1.4.0: the specs and README are amended in
+  the feature PR that records shell edits
+- Previous: 1.5.0 → 1.6.0 stated Principle V's provenance rule for item lines and named the
+  opening line and the pointer line as not being items; 1.4.0 → 1.5.0 gave Principle VI a named
+  exception for a side agent's note and named a background task's notification as excluded;
+  1.3.0 → 1.4.0 gave Principle VI a named exception for files changed by Bash and PowerShell tool
+  calls; 1.2.0 → 1.3.0 gave it one for the user's AskUserQuestion answers
 -->
 # Hardcopy Constitution
 
@@ -39,7 +41,8 @@ between the brief and the code reopens decisions nobody approved.
 Hardcopy MUST NOT block a tool call, a prompt or a compaction: no exit code 2, no
 `permissionDecision` deny, and no non-zero exit that could block a tool call on Windows. Warnings
 travel only in `hookSpecificOutput.additionalContext`. Hardcopy's own faults MUST be shown to the
-user in the session, as a message inside its normal exit-0 output, and MUST also be logged.
+user in the session, as a message inside its normal exit-0 output, and MUST also be logged
+whenever the error log can be written.
 
 **Rationale**: a continuity tool that breaks the session is worse than none, and one that fails
 silently leaves the user believing their working state is protected when it is not.
@@ -47,10 +50,12 @@ silently leaves the user believing their working state is protected when it is n
 ### III. Architecture Limits
 
 The free tier MUST NOT run a resident process, make network calls, call a model, or use a
-database. Its state is append-only JSONL plus Markdown, and its capture is deterministic. The one
-exception is the error log, which is trimmed in place at its size cap (owner decision F16). Paid
-features MAY add a local SQLite index or an optional, off-by-default local model; each such
-addition MUST be justified in that feature's plan.
+database. Its state is JSONL, JSON and Markdown files, and its capture is deterministic. The
+trail and the error log are append-only, with these exceptions: the error log is trimmed in place
+at its size cap (owner decision F16), an incomplete last line of a trail file is removed before
+the next entry is appended, and the oldest rotated trail file is deleted when a rotation would
+keep more files than the limit. Paid features MAY add a local SQLite index or an optional,
+off-by-default local model; each such addition MUST be justified in that feature's plan.
 
 **Rationale**: "no daemon, zero tokens spent on capture" is the product's core claim against the
 incumbent; the paid tier keeps room to grow without weakening that claim for free users.
@@ -60,7 +65,7 @@ incumbent; the paid tier keeps room to grow without weakening that claim for fre
 Every location Hardcopy writes MUST be listed in one place: the README's "What it writes"
 section. The brief points to that list and does not copy it. Code MUST NOT write anywhere else,
 and a new location MUST be added to the list in the same PR that introduces it. Hardcopy MUST
-NOT write `CLAUDE.md`, `MEMORY.md`, any settings key outside its own marked block, or any user
+NOT write `CLAUDE.md`, `MEMORY.md`, any settings key outside its own hooks block, or any user
 source file.
 
 **Rationale**: users of memory tools fear tools that touch files they did not expect; a single
@@ -208,4 +213,4 @@ updates the Sync Impact Report and bumps the version:
 Compliance is checked in every plan's Constitution Check and by `/speckit-analyze`. Complexity
 that breaks Principle X MUST be justified in the plan's Complexity Tracking table or rejected.
 
-**Version**: 1.6.0 | **Ratified**: 2026-11-10 | **Last Amended**: 2026-11-14
+**Version**: 1.7.0 | **Ratified**: 2026-11-10 | **Last Amended**: 2026-11-14

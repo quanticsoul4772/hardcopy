@@ -17,13 +17,13 @@ Date: 2026-11-10. Status: decided, ready to build. Source research: `reports/Cla
 
 ## 2. What v1 does
 
-A session runs. Hardcopy's hooks append one line per event to a trail file: the user's prompt, each Edit and Write (path, removed text hash, added text hash), the user's answers to the assistant's AskUserQuestion calls (amended 2026-11-14, constitution 1.3.0), the final assistant message at Stop. From the trail it maintains two files in the repo: NOW.md (one next task, in-flight files, principles in force) and DECISIONS.md (one entry per detected or declared decision, and one per AskUserQuestion answer that picks offered options, amended 2026-11-14, with supersedes). Before compaction it writes a snapshot and prints a short instruction block telling the compactor what to keep verbatim. When the session comes back after compaction, `/clear` or resume, it injects the snapshot as a capped factual block. If an Edit re-adds lines that an earlier Edit in the same session removed, it says so before the edit lands. It never blocks anything.
+A session runs. Hardcopy's hooks append one line per event to a trail file: the user's prompt, each Edit and Write (path, removed text hash, added text hash), the user's answers to the assistant's AskUserQuestion calls (amended 2026-11-14, constitution 1.3.0), the final assistant message at Stop. From the trail it maintains two files in the repo: NOW.md (one next task, in-flight files, constraints in force; amended 2026-11-14, the brief first said principles) and DECISIONS.md (one entry per detected or declared decision, and one per AskUserQuestion answer that picks offered options, amended 2026-11-14, with supersedes). Before compaction it writes a snapshot and prints a short instruction block telling the compactor what to keep verbatim. When the session comes back after compaction, `/clear` or resume, it injects the snapshot as a capped factual block. If an Edit re-adds lines that an earlier Edit in the same session removed, it says so before the edit lands. It never blocks anything.
 
 What v1 is not: a memory store, a search index, a knowledge graph, an MCP server, a team governance tool, a CLAUDE.md or MEMORY.md writer.
 
 ## 3. Hooks
 
-All hooks are exec form pointing at the absolute path of `hardcopy.exe`, no `shell` field, explicit `timeout`, exit 0 on every path including Hardcopy's own faults. Faults are shown to the user in the session as a message inside the normal exit-0 output and are also written to the error log (constitution Principle II).
+All hooks are exec form pointing at the absolute path of `hardcopy.exe`, no `shell` field, explicit `timeout`, exit 0 on every path including Hardcopy's own faults. Faults are shown to the user in the session as a message inside the normal exit-0 output and are also written to the error log whenever it can be written (constitution Principle II).
 
 | Event | Matcher | Subcommand | Does | Mode |
 |---|---|---|---|---|
@@ -47,7 +47,7 @@ Where each file lives is listed only in the README's "What it writes" section (c
 |---|---|---|
 | Trail, one per session | One JSON line per event. Redact-on-write: Engram pattern set plus high-entropy string check. | Rotated at 10 MiB |
 | Snapshot, one per working directory | Latest pre-compaction snapshot: the full block's selection and the compact block's selection. | 800 tokens for each selection |
-| NOW.md | Pointer line, principles and constraints in force with exact values, in-flight files, current phase, one next task. | 60 lines |
+| NOW.md | Pointer line, constraints in force with exact values (amended 2026-11-14: no separate principles), in-flight files, current phase, one next task. | 60 lines |
 | DECISIONS.md | Entries: `id, kind decision\|constraint, at, by, decision, why, scope, supersedes, status proposed\|ratified\|superseded`. Append-only. Superseded entries keep their text. | 200 entries, oldest superseded moved to `DECISIONS.archive.md` |
 | Error log | Hardcopy's own faults. | 1 MiB |
 

@@ -90,7 +90,7 @@ across `/clear` (which issues a new `session_id`).
 - **Cap**: when an append would exceed 1 MiB, the oldest lines are dropped until the log is at
   most half the cap, then the line is appended (spec audit). One file only, so no new write
   location. The trim rewrites the file in place while holding an exclusive lock on the error log
-  file itself; constitution III names this as the one exception to append-only state.
+  file itself; constitution III names this among the exceptions to the append-only trail and error log.
 
 ## Hooks block
 
