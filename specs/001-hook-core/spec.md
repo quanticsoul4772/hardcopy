@@ -632,7 +632,8 @@ run uninstall and compare the settings file to its pre-install state.
 - **FR-015**: Hardcopy MUST NOT run a resident process, make network calls, call a model, use a
   database, or report usage anywhere. CI MUST enforce this statically: networking crates are
   banned in `deny.toml` and `clippy.toml` disallows the types `std::net::TcpStream`,
-  `std::net::TcpListener` and `std::net::UdpSocket` for the hardcopy crate.
+  `std::net::TcpListener` and `std::net::UdpSocket` and the method
+  `std::net::ToSocketAddrs::to_socket_addrs` (a name lookup) for the workspace.
 - **FR-016**: Hooks run in exec form with no shell. They MUST work when Claude Code is started
   from a PowerShell 5.1 terminal and from a PowerShell 7 terminal, with Git Bash present. The
   no-Git-Bash case is verified before each release and is delivered by feature 005.
