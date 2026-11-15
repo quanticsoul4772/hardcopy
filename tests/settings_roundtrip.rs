@@ -1,6 +1,8 @@
 //! T009: prove that jsonc-parser's CST can add and then remove Hardcopy's hook groups while
 //! leaving every other byte of a settings file unchanged (research.md, spec SC-005).
 
+mod common;
+
 use std::path::Path;
 
 const HARDCOPY: &str = r"C:\Users\example\AppData\Local\hardcopy\hardcopy.exe";
@@ -139,6 +141,7 @@ mod install {
 
     fn temp_dir() -> PathBuf {
         static N: AtomicU32 = AtomicU32::new(0);
+        crate::common::sweep_old_sandboxes();
         let dir = std::env::temp_dir().join(format!(
             "hardcopy-install-{}-{}",
             std::process::id(),
@@ -491,6 +494,7 @@ mod uninstall {
 
     fn temp_dir() -> PathBuf {
         static N: AtomicU32 = AtomicU32::new(0);
+        crate::common::sweep_old_sandboxes();
         let dir = std::env::temp_dir().join(format!(
             "hardcopy-uninstall-{}-{}",
             std::process::id(),

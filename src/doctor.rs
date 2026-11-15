@@ -601,6 +601,7 @@ mod tests {
     use super::*;
 
     fn tmp(name: &str) -> PathBuf {
+        crate::test_sweep::sweep_old_sandboxes();
         let d = std::env::temp_dir().join(format!("hardcopy-doctor-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d

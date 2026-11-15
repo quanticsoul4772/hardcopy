@@ -1,5 +1,7 @@
 //! Feature 005: the plugin templates and the packaging script.
 
+mod common;
+
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -104,6 +106,7 @@ fn warning_codes(text: &str) -> Vec<String> {
 }
 
 fn temp() -> PathBuf {
+    common::sweep_old_sandboxes();
     let dir = std::env::temp_dir().join(format!("hardcopy-pkg-it-{}", std::process::id()));
     // Windows reuses process ids: start from an empty folder.
     let _ = std::fs::remove_dir_all(&dir);

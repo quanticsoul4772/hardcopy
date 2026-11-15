@@ -75,6 +75,7 @@ mod tests {
 
     fn file(lines: &[serde_json::Value]) -> PathBuf {
         static N: AtomicU32 = AtomicU32::new(0);
+        crate::test_sweep::sweep_old_sandboxes();
         let dir = std::env::temp_dir().join(format!(
             "hardcopy-transcript-{}-{}",
             std::process::id(),

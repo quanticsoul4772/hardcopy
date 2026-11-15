@@ -10,6 +10,8 @@ mod compaction;
 mod measure;
 mod modules;
 mod stub_claude;
+#[cfg(test)]
+mod test_sweep;
 
 use serde_json::Value;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -779,6 +781,7 @@ mod tests {
 
     fn temp_dir() -> PathBuf {
         static N: AtomicU32 = AtomicU32::new(0);
+        crate::test_sweep::sweep_old_sandboxes();
         let dir = std::env::temp_dir().join(format!(
             "hardcopy-fixtures-{}-{}",
             std::process::id(),

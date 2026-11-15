@@ -816,6 +816,7 @@ mod tests {
 
     fn temp_dir() -> PathBuf {
         static N: AtomicU32 = AtomicU32::new(0);
+        crate::test_sweep::sweep_old_sandboxes();
         let dir = std::env::temp_dir().join(format!(
             "hardcopy-ledger-{}-{}",
             std::process::id(),
