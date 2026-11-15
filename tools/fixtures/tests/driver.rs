@@ -56,8 +56,21 @@ fn prompt_of(call: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// Runs the driver for arm A, run 1, with `args`, and returns the output and stub folders.
-fn drive(shell: &str, tag: &str, args: &str) -> (PathBuf, PathBuf) {
+/// The output and stub folders of one driver run, removed when the test ends, pass or fail.
+struct Folders {
+    out: PathBuf,
+    stub: PathBuf,
+}
+
+impl Drop for Folders {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.out);
+        let _ = std::fs::remove_dir_all(&self.stub);
+    }
+}
+
+/// Runs the driver for arm A, run 1, with `args`, and returns its folders.
+fn drive(shell: &str, tag: &str, args: &str) -> Folders {
     let root = run_root();
     let out = root.join(format!("{tag}-{shell}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&out);
@@ -75,6 +88,7 @@ fn drive(shell: &str, tag: &str, args: &str) -> (PathBuf, PathBuf) {
         script.display(),
         out.display()
     );
+    let run = Folders { out, stub };
     let status = Command::new(shell)
         .args([
             "-NoProfile",
@@ -87,7 +101,7 @@ fn drive(shell: &str, tag: &str, args: &str) -> (PathBuf, PathBuf) {
         .status()
         .expect("start the shell");
     assert!(status.success(), "{shell}: driver failed");
-    (out, stub)
+    run
 }
 
 fn environment(out: &Path) -> Value {
@@ -99,7 +113,8 @@ fn environment(out: &Path) -> Value {
 }
 
 fn run_driver(shell: &str) {
-    let (out, stub) = drive(shell, "driver", "-Rounds 4 -Filler 3");
+    let run = drive(shell, "driver", "-Rounds 4 -Filler 3");
+    let out = run.out.clone();
     assert_eq!(
         environment(&out)["no_compact"],
         false,
@@ -207,8 +222,6 @@ fn run_driver(shell: &str) {
             snapshot.display()
         );
     }
-    let _ = std::fs::remove_dir_all(&out);
-    let _ = std::fs::remove_dir_all(&stub);
 }
 
 #[test]
@@ -224,7 +237,8 @@ fn filler_count_per_round_follows_the_scenario_list_in_powershell_7() {
 /// The no-compaction control (spec Clarifications 2026-11-13): no `/compact` is sent, and the
 /// recall and probes still run; `-Filler 0` is the small-size control.
 fn run_no_compact(shell: &str) {
-    let (out, stub) = drive(shell, "nocompact", "-Rounds 1 -Filler 0 -NoCompact");
+    let run = drive(shell, "nocompact", "-Rounds 1 -Filler 0 -NoCompact");
+    let out = run.out.clone();
     let mut names: Vec<String> = std::fs::read_dir(out.join("arm-A-run-1").join("calls"))
         .expect("calls")
         .filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().into_owned()))
@@ -244,8 +258,6 @@ fn run_no_compact(shell: &str) {
         "{shell}: ten probes: {names:?}"
     );
     assert_eq!(environment(&out)["no_compact"], true, "{shell}: recorded");
-    let _ = std::fs::remove_dir_all(&out);
-    let _ = std::fs::remove_dir_all(&stub);
 }
 
 #[test]
@@ -286,6 +298,7 @@ fn run_failed_stops_the_tree(shell: &str) {
         repo().join("scripts/measure-compaction.ps1").display(),
         out.display()
     );
+    let _folders = Folders { out, stub };
     let status = Command::new(shell)
         .args([
             "-NoProfile",
@@ -308,8 +321,6 @@ fn run_failed_stops_the_tree(shell: &str) {
         !running,
         "{shell}: the stub (pid {pid}) outlived the failed run"
     );
-    let _ = std::fs::remove_dir_all(&out);
-    let _ = std::fs::remove_dir_all(&stub);
 }
 
 #[test]
