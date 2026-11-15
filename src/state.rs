@@ -1,7 +1,7 @@
 //! Working-state items from one session's trail (data-model.md "Working-state item").
 //!
-//! Constraints and options come from a keyword pass over prompts and final assistant messages
-//! (research.md R4); feature 003 replaces it with the corroborated decision detector.
+//! Constraints and options come from feature 003's corroborated decision detector and from a
+//! keyword pass for the sentences it does not take (002 FR-003).
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

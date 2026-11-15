@@ -33,6 +33,7 @@ them. Each was scored with Parallax and decided by the owner.
   dotted identifier, a known tool or library name, a flag, or a number with a unit (a port number
   counts with the word "port" beside it); a bare number or plain quoted text alone is not one.
   Precision and recall are re-measured on the labeled fixture (Parallax 82 vs 58).
+  (FR-001 holds the full list, which also names a version.)
 - Only a ratified entry supersedes; shared scope is a shared path or identifier, not a number or
   quoted text; restating a superseded decision records it again as a new ratified entry that
   supersedes the one that replaced it (92 vs 58).
@@ -136,7 +137,8 @@ Each answer was decided by the owner; where scores are given it was scored with 
 - Q: What does an AskUserQuestion answer add to the ledger? → A: Each picked option other than an
   approval answer becomes a ratified decision with `by: user`, worded "<answer>, for: <the
   question's first sentence>"; the detector runs on each typed answer, never on the question.
-  (2026-11-14, Parallax: 80 vs 74 vs 42.)
+  (2026-11-14, Parallax: 80 vs 74 vs 42.) Read with FR-001: an answer that picks several
+  offered options, joined by commas, is one decision, not one for each option.
 - Q: Is a background task's notification recorded in the ledger? → A: No. It can carry a
   subagent's or a command's output, so the detector is not run on it and it adds no entry. A side
   agent's note is still recorded with `by: side agent`. This replaces what the entries above say
@@ -240,20 +242,20 @@ A solo developer's ledger does not show up in `git status`; a team that wants to
 - **FR-002**: Constraints MUST be recorded even without a technical signal when the sentence, after leading markdown and a bold label, opens with "never", "don't", "do not", "always" or "no new", or contains "must" (brief section 3; Clarifications). Narrative uses such as "it was never pushed" are not constraints.
 - **FR-003**: A detected decision or constraint containing a hedge ("maybe", "might", "not sure", "perhaps", "probably") MUST be recorded with status proposed, and so MUST a constraint detected in the assistant's text or in a side agent's note, which is not in force and not shown in the compaction snapshot until the user promotes it, and a decision detected in a side agent's note, which is not in force until the user promotes it and is not shown in the compaction snapshot; when the user or the developer states the same sentence firmly, that statement is recorded as their own entry and the proposed one is superseded, and the assistant's own firm decision does the same to a side agent's proposed entry; others are ratified. These five are the only hedges (Clarifications, spec audit).
 - **FR-004**: Decisions MUST be captured only from the user's prompts, the user's AskUserQuestion answers, the assistant's own text and a side agent's note, never from a background task's notification or other tool output (constitution VI, 1.5.0; Clarifications), and only after redaction.
-- **FR-005**: Each DECISIONS.md entry MUST hold: `id` (D-001 upward, never reused), `at` (time), `by` (user, for a prompt or an AskUserQuestion answer; assistant, developer, or side agent for a side agent's note that Claude Code delivers as a prompt; Clarifications), `decision` (the sentence, exact values kept), `why` (the reason clause when one is given), `scope` (the paths and identifiers it names), `supersedes` (an earlier id or none), and `status` (proposed, ratified or superseded) (brief section 4).
+- **FR-005**: Each DECISIONS.md entry MUST hold: `id` (D-001 upward, never reused), `kind` (decision or constraint), `at` (time), `by` (user, for a prompt or an AskUserQuestion answer; assistant, developer, or side agent for a side agent's note that Claude Code delivers as a prompt; Clarifications), `decision` (the sentence, exact values kept), `why` (the reason clause when one is given), `scope` (the inline code, paths, identifiers and known tool names it names), `supersedes` (an earlier id or none), and `status` (proposed, ratified or superseded) (brief section 4).
 - **FR-006**: DECISIONS.md MUST be append-only for decision text: Hardcopy MUST NOT rewrite or remove an entry's text, except moving the oldest superseded entries to DECISIONS.archive.md when more than 200 entries are present.
 - **FR-007**: NOW.md MUST hold, within 60 lines: a pointer line, constraints in force with exact values, in-flight files, the current phase (the latest phase given to `hardcopy handoff`, with its time, kept by a handoff without a phase), and one next task (the last one recorded, kept until a session records a new one) (brief section 4), rewritten when a prompt, an AskUserQuestion answer, an edit or a turn end is recorded.
 - **FR-008**: `hardcopy decide` MUST append a ratified entry with `by` developer from the developer's text, with optional reason and scope, and print the new id. Without `--why`, the text's own earliest "because", "since" or "so that" clause is the reason; the text is capped at 300 characters; a text already recorded prints that entry's id (Clarifications, spec audit). A change phrase in the text supersedes nothing, and `decide` has no `--supersedes` flag; it marks an earlier entry superseded only when its text restates a superseded decision (the entry that replaced it) or is the same sentence as a proposed entry by the assistant or a side agent (FR-003).
 - **FR-009**: `hardcopy promote <id>` MUST change that entry's status from proposed to ratified, change nothing else in DECISIONS.md, and regenerate NOW.md; an unknown id or an entry that is not proposed exits 1 with a message.
 - **FR-010**: `hardcopy now` MUST print NOW.md, and `hardcopy handoff` MUST write a handoff block (next task, in-flight files, open proposals, constraints in force) to NOW.md and print it; the optional phase text it was given is stored apart from the block, shown in NOW.md's Phase section with the time it was set, and printed before the block, and a handoff without phase text keeps the latest phase (FR-007). The `/now` and `/handoff` slash commands that run them arrive with the plugin in feature 005 (Clarifications). When a trail file of a candidate session exists but cannot be read, `now`, `handoff`, `decide` and `promote` refuse with exit 1 and change nothing (analyze 2026-11-12).
-- **FR-011**: When Hardcopy first creates `.hardcopy/` in a repository, the folder MUST be ignored by git unless the developer opted in to sharing, by adding one `.hardcopy/` line to the clone's `.git/info/exclude` when it is not already there (Clarifications). `hardcopy share` opts a repository in and `hardcopy unshare` opts it back out (Clarifications).
+- **FR-011**: When Hardcopy first creates `.hardcopy/` in a repository, the folder MUST be ignored by git unless the developer opted in to sharing, by adding one `.hardcopy/` line to `<gitdir>/info/exclude` (`info/exclude` in the common git directory, usually `<repo>/.git/info/exclude`) when it is not already there (Clarifications). `hardcopy share` opts a repository in and `hardcopy unshare` opts it back out (Clarifications).
 - **FR-012**: The compaction snapshot from feature 002 MUST take its constraints and chosen or rejected options from the detector in FR-001 to FR-003, with 002's keyword pass kept for the sentences the detector does not take (002 spec audit, Parallax 82 vs 30).
 - **FR-013**: Every write to the ledger MUST go to locations listed in the README's "What it writes" section (constitution IV), MUST be serialized against other sessions writing the same repository, and every hook MUST exit 0 and show and log its faults (constitution II).
 - **FR-014**: The detector's precision and recall MUST be measured on a fixture of about 300 sentences sampled from the owner's local transcripts and labeled by the coding agent against a written rubric, kept local and untracked; only the numbers are published in the quickstart and the README, with the note that the labels were not independently reviewed (constitution VIII; Clarifications).
 
 ### Key Entities
 
-- **Decision entry**: one recorded decision or constraint: id, time, source, decision text, reason, scope, supersedes, status.
+- **Decision entry**: one recorded decision or constraint: id, kind, time, source, decision text, reason, scope, supersedes, status.
 - **DECISIONS.md**: the repository's append-only list of decision entries, capped at 200 with an archive for the oldest superseded ones.
 - **NOW.md**: a generated summary of where work stands: pointer line, constraints in force, in-flight files, current phase, next task, and the latest handoff block.
 - **Handoff block**: what the developer leaves for the next session: next task, in-flight files, open proposals, constraints in force, with its time.
@@ -263,9 +265,9 @@ A solo developer's ledger does not show up in `git status`; a team that wants to
 ### Measurable Outcomes
 
 - **SC-001**: The detector's precision and recall on the labeled fixture are measured and published with how the labels were made; no pass or fail target is set.
-- **SC-002**: Every corroborated decision, constraint and hedged proposal in the test set is recorded with the right status, and none of the casual-speech samples is.
+- **SC-002**: Every corroborated decision, constraint and hedged proposal in the detector's unit tests (`src/detect.rs`) and the hook tests in `tests/ledger.rs` (tasks T003 and T011) is recorded with the right status, and none of the casual-speech samples is.
 - **SC-003**: NOW.md never exceeds 60 lines, and always shows the next task when one exists.
-- **SC-004**: After `hardcopy decide`, `promote`, `now` and `handoff`, DECISIONS.md and NOW.md change exactly as specified, in every test.
+- **SC-004**: After `hardcopy decide`, `promote`, `now` and `handoff`, DECISIONS.md and NOW.md change exactly as specified, in every test of the `ledger_commands` module in `tests/cli.rs` (task T015).
 - **SC-005**: In a fresh git repository, `git status` shows nothing from Hardcopy after the ledger is created, unless sharing was opted in.
 - **SC-006**: No hook blocks a prompt, a tool call or a turn end in any fault test, and every fault is shown and logged.
 

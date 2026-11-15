@@ -55,7 +55,7 @@ Injection block order: pointer line; constraints with exact values; chosen versu
 
 `.hardcopy/` is kept out of git by one `.hardcopy/` line in the clone's `.git/info/exclude`, added when the ledger is first created (amended by feature 003: install is global, so the exclude happens per repository). `hardcopy promote D-014` flips `proposed` to `ratified`. `hardcopy share` tracks a repository's ledger instead and `hardcopy unshare` reverses it (amended by feature 003: sharing is a per-repository choice, not a global `install --shared`); off by default for solo use.
 
-Hardcopy writes only to the locations in the README's "What it writes" section. It never touches CLAUDE.md, MEMORY.md, settings outside its own marked block, or user source files.
+Hardcopy writes only to the locations in the README's "What it writes" section. It never touches CLAUDE.md, MEMORY.md, settings outside its own hooks block, or user source files.
 
 ## 5. Free and paid split
 

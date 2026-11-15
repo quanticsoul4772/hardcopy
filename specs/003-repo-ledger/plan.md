@@ -12,8 +12,8 @@ note, final assistant messages and the assistant's text written between tool cal
 just ended (from the transcript tail at Stop), and applies the corroborated rule: a commitment
 phrase with a technical signal, or two commitment phrases in one sentence; constraints count on
 their own; hedges make an entry proposed, as does a constraint in the assistant's text and
-anything in a side agent's note. A picked AskUserQuestion option other than an approval answer is
-recorded as a ratified decision by the user; nothing is captured from a background task's
+anything in a side agent's note. An AskUserQuestion answer that picks offered options, other than an approval answer, is
+recorded as one ratified decision by the user; nothing is captured from a background task's
 notification. Detected entries go to `<repo>/.hardcopy/DECISIONS.md` under a lock, with automatic
 supersede only on an explicit change phrase plus a shared scope; a firm statement also retires a
 proposed entry of the same sentence (spec FR-003). `NOW.md` is regenerated after each prompt,
@@ -31,7 +31,7 @@ and 002 (`trail`, `redact`, `paths`, `errlog` lock, `hook`, `state`, `kept`).
 
 **Storage**: Markdown files in `<repo>/.hardcopy/` (DECISIONS.md, DECISIONS.archive.md, NOW.md),
 plus `handoff.json`, a `shared` marker and a `.lock` file in the same folder; one line in
-`<repo>/.git/info/exclude`.
+`<gitdir>/info/exclude` (the common git directory, usually `<repo>/.git`).
 
 **Testing**: unit tests for the detector, ledger parsing and rendering; binary tests in temporary
 git repositories; a local, untracked labeled fixture measured by a `fixtures detect-eval` command.
@@ -57,7 +57,7 @@ hook overhead is re-measured and published.
 | I. Brief Fidelity | Implements brief sections 3 (detector on UserPromptSubmit and Stop, AskUserQuestion answers and NOW.md updates on PostToolUse), 4 (NOW.md and DECISIONS.md content and caps) and 5 (free-tier commands). The brief is amended with each hook or capture change, and states the capture of AskUserQuestion answers and side-agent notes, the exclusion of task notifications, the proposed entries (sections 2 and 3), the `.git/info/exclude` line and per-repository `share`/`unshare` (section 4). Named deviation, in the spec's Clarifications: `hardcopy now`/`handoff` CLI now with slash commands in 005. `decide --supersedes` stays paid and is not built. |
 | II. Never Block, Fail Visibly | Ledger faults in hooks are shown and logged through 001's wrapper; the trail entry is still recorded. |
 | III. Architecture Limits | Files only; no daemon, database or network. |
-| IV. Declared Write Locations | README: the `<repo>/.hardcopy/` row names every file; the `.gitignore` row becomes `<repo>/.git/info/exclude`. |
+| IV. Declared Write Locations | README: the `<repo>/.hardcopy/` row names every file; the `.gitignore` row becomes `<gitdir>/info/exclude`. |
 | V. Injected Text Is Reference Data | NOW.md and handoff blocks state they are maintained by Hardcopy, with times and ids; recorded decisions are data. |
 | VI. Capture Trusts Only the User and the Assistant | Detector input: redacted prompts, final messages, and assistant `text` blocks from the transcript, plus the constitution's two named exceptions: the user's AskUserQuestion answers (a picked option is recorded as it stands, typed text goes through the detector, and the detector never runs on the question) and a side agent's note delivered as a prompt. Nothing is captured from a background task's notification; `tool_result` and `tool_use` blocks are never read. |
 | VII. Windows First | Repository discovery handles `.git` files (worktrees) and backslash paths; tests on Windows. |
@@ -94,12 +94,15 @@ src/
 ├── transcript.rs   # new: assistant text blocks of the turn just ended, from the transcript tail
 ├── state.rs        # snapshot items take constraints and options from detect.rs
 ├── payload.rs      # reads transcript_path
+├── trail.rs        # `answer` entries hold each AskUserQuestion question, its answer and whether it picks offered options
 ├── hook.rs         # prompt, tool and stop update the ledger
 ├── show.rs         # session first entry and unreadable-file check, used to pick the session
 └── main.rs         # new user commands
 tests/
 ├── ledger.rs       # binary tests in temporary git repositories
 ├── cli.rs          # decide, promote, now, handoff, share and unshare
+├── snapshot.rs     # snapshot constraints and options come from the detector
+├── write_locations.rs  # the new commands write only to the listed locations
 tools/fixtures/src/main.rs  # detect-sample and detect-eval for the local labeled fixture
 ```
 

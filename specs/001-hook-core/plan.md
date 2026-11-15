@@ -35,7 +35,7 @@ scrubbed recorded payload fixtures.
 **Performance Goals**: stub spawn measured at 7 to 10 ms median; the finished hook is measured
 and published (SC-006). No numeric target beyond the hook timeouts.
 
-**Constraints**: exit 0 on every hook path; stdout is empty or exactly one JSON object; lock wait
+**Constraints**: exit 0 on every hook path; stdout is empty or exactly one JSON object, except `pre-compact`, which prints plain text (`specs/002-compaction-snapshot/contracts/hook-io.md`); lock wait
 at most 2 seconds; hook timeouts per the brief (5 seconds for SessionStart, UserPromptSubmit and
 PreToolUse, 10 seconds for Stop, PreCompact, PostToolUse and PostCompact); trail 10 MiB per file, five
 rotated files per session; error log 1 MiB; prompts over 16 KiB truncated head and tail.
@@ -50,7 +50,7 @@ runtime dependency justified in Complexity Tracking.*
 
 | Principle | How this plan complies |
 |---|---|
-| I. Brief Fidelity | Implements brief sections 3, 4 and 6 and the 001 row of the feature map in `docs/spec-kit-plan.md`. Deviation: one crate added (`jsonc-parser`), recorded below; the brief's approved crate list is amended in this PR. Later additions: `jiff` (Complexity Tracking). Deviation named: automatic compaction (`trigger: auto`, brief spike 4) is verified in feature 002, not here (owner decision G2). Deviation named: the brief's path normalizer expanded environment variables; this feature does not, because every input is already expanded (owner decision C2), and the brief is amended. |
+| I. Brief Fidelity | Implements brief sections 3, 4 and 6 and the 001 row of the feature map in `docs/spec-kit-plan.md`. Deviation: one crate added (`jsonc-parser`), recorded below; the brief's approved crate list is amended in this PR. Later additions: `jiff` and `windows-link` (Complexity Tracking). Deviation named: automatic compaction (`trigger: auto`, brief spike 4) is verified in feature 002, not here (owner decision G2). Deviation named: the brief's path normalizer expanded environment variables; this feature does not, because every input is already expanded (owner decision C2), and the brief is amended. |
 | II. Never Block, Fail Visibly | `contracts/hook-io.md`: exit 0 always, `systemMessage` on every fault, error log entry, no exit 2 or `permissionDecision`. |
 | III. Architecture Limits | Free tier only: no daemon, network, model or database. |
 | IV. Declared Write Locations | Writes only `~/.hardcopy/trail/` (trail, rotated, lock and in-progress marker files), `~/.hardcopy/errors.log`, the settings block, and the settings temporary file `settings.json.hardcopy-tmp`, in `~/.claude` or `CLAUDE_CONFIG_DIR`; all listed in the README. |
