@@ -4,3 +4,6 @@ disallowed-types = [
     { path = "std::net::TcpListener", reason = "Hardcopy makes no network calls (spec FR-015)" },
     { path = "std::net::UdpSocket", reason = "Hardcopy makes no network calls (spec FR-015)" },
 ]
+disallowed-methods = [
+    { path = "std::net::ToSocketAddrs::to_socket_addrs", reason = "Hardcopy makes no network calls (spec FR-015)" },
+]
