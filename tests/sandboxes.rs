@@ -10,10 +10,10 @@ fn sweep_removes_old_sandbox_folders_and_nothing_else() {
     let parent = std::env::temp_dir().join(format!("hardcopy-sweep-{}", std::process::id()));
     common::mark(&parent);
     let _ = std::fs::remove_dir_all(&parent);
-    let swept = ["hardcopy-cli-1-0", "hardcopy-ledger-it-home-22-7"];
-    // Not sandboxes: the name is not `hardcopy-<kind>-<number>` or
-    // `hardcopy-<kind>-<number>-<number>` with a kind the tests use (a third number, or a part
-    // that is not a number, is not one either), or it is a file.
+    let swept = ["hardcopy-cli-1-0", "hardcopy-ledger-it-home-22-7-3"];
+    // Not sandboxes: the name is not `hardcopy-<kind>-<number>-<number>` or
+    // `hardcopy-<kind>-<number>-<number>-<number>` with a kind the tests use (one number, four
+    // numbers, or a part that is not a number, is not one either), or it is a file.
     let kept = [
         "other-1",
         "hardcopy-notes",
@@ -23,7 +23,8 @@ fn sweep_removes_old_sandbox_folders_and_nothing_else() {
         "hardcopy-1",
         "hardcopy-2026-11-15",
         "hardcopy-cli-",
-        "hardcopy-cli-1-2-3",
+        "hardcopy-cli-1",
+        "hardcopy-cli-1-2-3-4",
         "hardcopy-cli-1-x",
     ];
     // Every folder has its marker file beside it, so only the name decides.
@@ -42,7 +43,7 @@ fn sweep_removes_old_sandbox_folders_and_nothing_else() {
     };
     // Folders younger than the age are kept: another test binary may be using them.
     common::sweep(&parent, Duration::from_hours(1));
-    assert_eq!(names(&parent).len(), 25);
+    assert_eq!(names(&parent).len(), 27);
     // A delete that Windows refuses for a moment is tried again by the second sweep.
     common::sweep(&parent, Duration::ZERO);
     std::thread::sleep(Duration::from_millis(200));
@@ -103,6 +104,7 @@ fn every_place_that_makes_a_sandbox_calls_the_sweep() {
         rust_files(&root.join(folder), &mut files);
     }
     let (mut missing, mut unmarked, mut unknown) = (Vec::new(), Vec::new(), Vec::new());
+    let mut untimed = Vec::new();
     for path in files {
         let file = path
             .strip_prefix(root)
@@ -130,6 +132,11 @@ fn every_place_that_makes_a_sandbox_calls_the_sweep() {
             if !rest[..rest.find("fn ").unwrap_or(rest.len())].contains("mark(") {
                 unmarked.push(at.clone());
             }
+            // The name carries the time this process started, so a reused process id cannot give
+            // the name of an old leftover.
+            if !rest[..rest.find(';').unwrap_or(rest.len())].contains("started()") {
+                untimed.push(at.clone());
+            }
             // The kind in the name is one the sweep knows. Where the name has a part of its own
             // after the kind (`doctor-{name}`), only the fixed part can be checked.
             let sandbox = rest[..rest.find(';').unwrap_or(rest.len())]
@@ -148,6 +155,7 @@ fn every_place_that_makes_a_sandbox_calls_the_sweep() {
     }
     assert!(missing.is_empty(), "no sweep call before: {missing:?}");
     assert!(unmarked.is_empty(), "no marker written after: {unmarked:?}");
+    assert!(untimed.is_empty(), "no start time in the name: {untimed:?}");
     assert!(
         unknown.is_empty(),
         "a kind the sweep does not know, or no name to read: {unknown:?}"
