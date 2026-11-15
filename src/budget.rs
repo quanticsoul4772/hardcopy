@@ -467,6 +467,28 @@ mod tests {
     }
 
     #[test]
+    fn an_older_item_is_not_kept_when_a_newer_one_of_its_section_did_not_fit() {
+        let at = "2026-11-11T13:41:00.000Z";
+        let rule = |n: usize, len: usize| {
+            item(
+                Kind::Constraint,
+                &format!("Rule {n} {}", "x".repeat(len)),
+                Source::Prompt,
+                at,
+            )
+        };
+        // Newest first: the second rule does not fit under the target, the third would.
+        let items = vec![rule(1, 600), rule(2, 500), rule(3, 10)];
+        for variant in [Variant::Full, Variant::Compact] {
+            let kept: Vec<String> = select(&items, variant)
+                .into_iter()
+                .map(|i| i.text[..6].to_string())
+                .collect();
+            assert_eq!(kept, ["Rule 1"], "{variant:?}");
+        }
+    }
+
+    #[test]
     fn a_128_character_session_id_never_pushes_out_the_next_task() {
         let tz = jiff::tz::TimeZone::UTC;
         let when = "2026-11-11T14:02:00.000Z";
