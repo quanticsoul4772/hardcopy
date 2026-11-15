@@ -843,3 +843,264 @@ fn a_long_session_keeps_now_md_within_60_lines() {
     assert!(text.lines().count() <= 60, "{}", text.lines().count());
     assert!(text.contains("ship it"));
 }
+
+// Promoted constraints in the snapshot (002 FR-003).
+
+fn promote(home: &Path, repo: &Path, id: &str) {
+    let out = Command::new(env!("CARGO_BIN_EXE_hardcopy"))
+        .args(["promote", id])
+        .env("USERPROFILE", home)
+        .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+        .current_dir(repo)
+        .output()
+        .expect("run hardcopy");
+    assert_eq!(out.status.code(), Some(0), "promote {id}");
+}
+
+fn pre_compact(home: &Path, repo: &Path, session: &str) -> String {
+    let out = run(
+        home,
+        "pre-compact",
+        &json!({"session_id": session, "cwd": cwd(repo), "trigger": "manual"}),
+    );
+    String::from_utf8_lossy(&out.stdout).to_string()
+}
+
+/// The session-start output: the injected block and the fault message, when present.
+fn session_start(home: &Path, repo: &Path, session: &str, source: &str) -> (String, String) {
+    let out = run(
+        home,
+        "session-start",
+        &json!({"session_id": session, "cwd": cwd(repo), "source": source}),
+    );
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
+    let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+    (
+        text(&v["hookSpecificOutput"]["additionalContext"]),
+        text(&v["systemMessage"]),
+    )
+}
+
+/// A constraint the assistant stated, in force without a promotion, as ledgers written before
+/// proposed constraints existed can hold.
+fn ratified_by_assistant(repo: &Path, text: &str) {
+    let found = hardcopy::ledger::find_repo(repo).expect("repo");
+    hardcopy::ledger::Ledger::new(&found)
+        .record(&[hardcopy::ledger::NewEntry {
+            kind: hardcopy::detect::Kind::Constraint,
+            status: hardcopy::detect::Status::Ratified,
+            at: "2026-11-11T10:00:00.000Z".to_string(),
+            by: "assistant".to_string(),
+            text: text.to_string(),
+            why: None,
+            scope: Vec::new(),
+            change: false,
+        }])
+        .expect("record");
+}
+
+#[test]
+fn a_promoted_constraint_is_shown_after_compaction_and_a_proposed_one_is_not() {
+    let (home, repo) = setup();
+    says(&home, &repo, "Never add new dependencies.");
+    says(&home, &repo, "Never push to main.");
+    promote(&home, &repo, "D-001");
+    prompt(&home, &repo, "s1", "Fix the parser.");
+    // The compactor is asked to keep it, the block shows it, and the dropped check compares it.
+    let asked = pre_compact(&home, &repo, "s1");
+    assert!(asked.contains("Never add new dependencies."), "{asked}");
+    assert!(!asked.contains("push to main"), "{asked}");
+    let (block, _) = session_start(&home, &repo, "s1", "compact");
+    assert!(
+        block
+            .lines()
+            .any(|l| l.starts_with("- Never add new dependencies. (from DECISIONS.md at ")),
+        "{block}"
+    );
+    assert!(!block.contains("push to main"), "{block}");
+    run(
+        &home,
+        "post-compact",
+        &json!({"session_id": "s1", "cwd": cwd(&repo), "trigger": "manual", "compact_summary": "x"}),
+    );
+    let trail = std::fs::read_to_string(home.join(".hardcopy/trail/s1.jsonl")).expect("trail");
+    let last: Value = serde_json::from_str(trail.lines().last().expect("entry")).expect("json");
+    assert_eq!(last["event"], "post_compact", "{last}");
+    assert!(
+        last["dropped"]
+            .to_string()
+            .contains("Never add new dependencies."),
+        "{last}"
+    );
+}
+
+#[test]
+fn a_block_built_from_the_trail_takes_the_promoted_constraint_and_no_other_ledger_entry() {
+    let (home, repo) = setup();
+    // An earlier session: the user's own rule and decision are in the ledger, in force.
+    prompt(&home, &repo, "s0", "The timeout must be 5 seconds.");
+    prompt(&home, &repo, "s0", "We'll use `sqlx` for the queue.");
+    says(&home, &repo, "Never add new dependencies.");
+    promote(&home, &repo, "D-003");
+    prompt(&home, &repo, "s1", "Fix the parser.");
+    // No snapshot yet: the block is built from the trail.
+    let (block, _) = session_start(&home, &repo, "s1", "resume");
+    assert!(
+        block.contains("- Never add new dependencies. (from DECISIONS.md at "),
+        "{block}"
+    );
+    assert!(!block.contains("5 seconds"), "{block}");
+    assert!(!block.contains("sqlx"), "{block}");
+    // A session with nothing recorded still gets no block.
+    let (block, _) = session_start(&home, &repo, "new", "resume");
+    assert_eq!(block, "");
+}
+
+#[test]
+fn a_constraint_in_the_trail_and_the_ledger_is_shown_once_after_the_sessions_own() {
+    let (home, repo) = setup();
+    ratified_by_assistant(&repo, "Never add new dependencies.");
+    ratified_by_assistant(&repo, "Always run the gate.");
+    prompt(&home, &repo, "s1", "Never add new dependencies.");
+    prompt(&home, &repo, "s1", "The timeout must be 5 seconds.");
+    pre_compact(&home, &repo, "s1");
+    let (block, _) = session_start(&home, &repo, "s1", "compact");
+    let lines: Vec<&str> = block.lines().collect();
+    let at = |needle: &str| {
+        let found: Vec<usize> = (0..lines.len())
+            .filter(|&i| lines[i].contains(needle))
+            .collect();
+        assert_eq!(found.len(), 1, "{needle}: {block}");
+        found[0]
+    };
+    assert!(
+        lines[at("Never add new dependencies.")].contains("(from your prompt at "),
+        "{block}"
+    );
+    assert!(
+        lines[at("Always run the gate.")].contains("(from DECISIONS.md at "),
+        "{block}"
+    );
+    assert!(at("5 seconds") < at("Always run the gate."), "{block}");
+}
+
+#[test]
+fn an_unreadable_decisions_file_is_a_fault_and_the_state_is_built_without_it() {
+    let (home, repo) = setup();
+    prompt(&home, &repo, "s1", "The timeout must be 5 seconds.");
+    // A folder in the file's place cannot be read as a file.
+    let file = repo.join(".hardcopy").join("DECISIONS.md");
+    std::fs::remove_file(&file).expect("remove");
+    std::fs::create_dir(&file).expect("folder");
+    let (block, fault) = session_start(&home, &repo, "s1", "resume");
+    assert!(block.contains("5 seconds"), "{block}");
+    assert!(fault.contains("ledger not readable"), "{fault}");
+    let asked = pre_compact(&home, &repo, "s1");
+    assert!(asked.contains("5 seconds"), "{asked}");
+    assert!(asked.contains("ledger not readable"), "{asked}");
+}
+
+#[test]
+fn a_promoted_constraints_list_marker_is_not_shown_and_does_not_hide_the_users_own() {
+    let (home, repo) = setup();
+    says(&home, &repo, "- Never add new dependencies.");
+    promote(&home, &repo, "D-001");
+    // An entry in force with a marker, and the user's own bare sentence in this session.
+    ratified_by_assistant(&repo, "> - [ ] Always run the gate.");
+    prompt(&home, &repo, "s1", "Always run the gate.");
+    let (block, _) = session_start(&home, &repo, "s1", "resume");
+    let lines =
+        |needle: &str| -> Vec<&str> { block.lines().filter(|l| l.contains(needle)).collect() };
+    let deps = lines("Never add new dependencies.");
+    assert_eq!(deps.len(), 1, "{block}");
+    assert!(
+        deps[0].starts_with("- Never add new dependencies. (from DECISIONS.md at "),
+        "{block}"
+    );
+    let gate = lines("Always run the gate.");
+    assert_eq!(gate.len(), 1, "{block}");
+    assert!(
+        gate[0].starts_with("- Always run the gate. (from your prompt at "),
+        "{block}"
+    );
+}
+
+#[test]
+fn a_ledger_entry_written_by_hand_is_redacted_and_cut_to_a_sentences_length() {
+    let (home, repo) = setup();
+    let key = concat!("AKIA", "IOSFODNN7EXAMPLE");
+    ratified_by_assistant(&repo, &format!("Never print the key {key} in logs."));
+    ratified_by_assistant(&repo, &format!("Never ship {}.", "x".repeat(400)));
+    prompt(&home, &repo, "s1", "Fix the parser.");
+    let (block, _) = session_start(&home, &repo, "s1", "resume");
+    assert!(!block.contains(key), "{block}");
+    assert!(block.contains("[REDACTED:aws]"), "{block}");
+    let long = block
+        .lines()
+        .find(|l| l.contains("Never ship"))
+        .expect("the long rule");
+    assert!(long.contains("… (from DECISIONS.md at "), "{long}");
+    assert!(long.chars().count() < 340, "{}", long.chars().count());
+}
+
+#[test]
+fn only_ratified_constraints_by_the_assistant_or_a_side_agent_are_carried_newest_first() {
+    let (home, repo) = setup();
+    // D-001: the assistant's decision, ratified, not a constraint.
+    says(&home, &repo, "We'll use `tokio` for the runtime.");
+    // D-002: a side agent's constraint, promoted.
+    prompt(
+        &home,
+        &repo,
+        "s1",
+        "Here is a note offered by a side agent:\n\nNever push to main.",
+    );
+    // D-003: promoted. D-004: left proposed. D-005: superseded by the user's own D-006.
+    says(&home, &repo, "Never add new dependencies.");
+    says(&home, &repo, "Never skip the review.");
+    says(&home, &repo, "Always run the gate.");
+    prompt(&home, &repo, "s0", "Always run the gate.");
+    promote(&home, &repo, "D-002");
+    promote(&home, &repo, "D-003");
+    let (block, _) = session_start(&home, &repo, "s1", "resume");
+    let from_ledger: Vec<&str> = block
+        .lines()
+        .filter(|l| l.contains("(from DECISIONS.md at "))
+        .collect();
+    assert_eq!(from_ledger.len(), 2, "{block}");
+    assert!(
+        from_ledger[0].contains("Never add new dependencies."),
+        "{block}"
+    );
+    assert!(from_ledger[1].contains("Never push to main."), "{block}");
+    assert!(!block.contains("skip the review"), "{block}");
+    assert!(!block.contains("run the gate"), "{block}");
+}
+
+#[test]
+fn promoted_constraints_alone_are_a_working_state() {
+    let (home, repo) = setup();
+    says(&home, &repo, "Never add new dependencies.");
+    promote(&home, &repo, "D-001");
+    prompt(&home, &repo, "s1", "Fix the parser.");
+    pre_compact(&home, &repo, "s1");
+    // Session s2 recorded nothing of its own; the folder's snapshot is s1's.
+    let asked = pre_compact(&home, &repo, "s2");
+    assert!(asked.contains("Never add new dependencies."), "{asked}");
+    let dir = home.join(".hardcopy").join("snapshot");
+    let files: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .expect("snapshot folder")
+        .map(|f| f.expect("file").path())
+        .collect();
+    assert_eq!(files.len(), 1, "{files:?}");
+    let saved: Value =
+        serde_json::from_str(&std::fs::read_to_string(&files[0]).expect("read")).expect("json");
+    assert_eq!(saved["session"], "s2", "{saved}");
+    // A session with a trail entry and no items of its own is shown them at session start.
+    session_start(&home, &repo, "s3", "startup");
+    let (block, _) = session_start(&home, &repo, "s3", "resume");
+    assert!(
+        block.contains("- Never add new dependencies. (from DECISIONS.md at "),
+        "{block}"
+    );
+}

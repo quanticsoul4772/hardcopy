@@ -293,6 +293,33 @@ impl Ledger {
         Ok(parse_entries(&read_or_empty(&self.file("DECISIONS.md"))?))
     }
 
+    /// The promoted constraints as working-state items, newest first: ratified constraints the
+    /// assistant or a side agent stated, which are in force only once the user promotes them
+    /// (002 FR-003). The file can be edited by hand or shared, so each text is redacted and cut
+    /// to a sentence's length here, and shown without its list or quote marker as trail items are.
+    ///
+    /// # Errors
+    /// Fails when the file exists but cannot be read.
+    pub fn promoted(&self) -> io::Result<Vec<crate::state::Item>> {
+        Ok(self
+            .entries()?
+            .into_iter()
+            .rev()
+            .filter(|e| {
+                e.status == Status::Ratified
+                    && e.kind == "constraint"
+                    && matches!(e.by.as_str(), "assistant" | "side agent")
+            })
+            .map(|e| crate::state::Item {
+                kind: crate::state::Kind::Constraint,
+                text: crate::state::cap(&crate::redact::redact(unmarked(&e.decision)).text),
+                source: crate::state::Source::Ledger,
+                ts: e.at,
+                reason: None,
+            })
+            .collect())
+    }
+
     /// Appends new entries (skipping a decision text already recorded), applies supersede and
     /// archiving, and returns the new ids.
     ///
