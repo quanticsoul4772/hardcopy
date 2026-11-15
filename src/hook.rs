@@ -1,7 +1,8 @@
 //! The seven hook subcommands (contracts/hook-io.md).
 //!
 //! Every invocation returns normally so the process exits 0 (constitution II). A [`Fault`] or a
-//! caught panic becomes a `systemMessage` on stdout and an error log line, every time.
+//! caught panic becomes a `systemMessage` on stdout, every time, and an error log line whenever
+//! the log can be written.
 
 use crate::budget::{self, Variant};
 use crate::detect;
