@@ -11,6 +11,7 @@ mod measure;
 mod modules;
 mod stub_claude;
 #[cfg(test)]
+#[path = "../../../tests/common/mod.rs"]
 mod test_sweep;
 
 use serde_json::Value;

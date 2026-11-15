@@ -22,6 +22,7 @@ pub mod show;
 pub mod snapshot;
 pub mod state;
 #[cfg(test)]
+#[path = "../tests/common/mod.rs"]
 mod test_sweep;
 pub mod time;
 pub mod trail;
