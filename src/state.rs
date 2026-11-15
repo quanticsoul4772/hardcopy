@@ -74,14 +74,14 @@ pub fn is_task_notification(text: &str) -> bool {
 }
 
 /// `items` with the ledger's `promoted` constraints after its own constraints; one whose text a
-/// constraint already holds is not repeated (002 FR-003).
+/// constraint already holds, with or without a leading marker, is not repeated (002 FR-003).
 #[must_use]
 pub fn with_promoted(mut items: Vec<Item>, promoted: Vec<Item>) -> Vec<Item> {
     let own = |i: &Item| i.kind == Kind::Constraint;
     let mut held: HashSet<String> = items
         .iter()
         .filter(|i| own(i))
-        .map(|i| i.text.clone())
+        .map(|i| crate::ledger::unmarked(&i.text).to_string())
         .collect();
     let new: Vec<Item> = promoted
         .into_iter()
@@ -1404,6 +1404,21 @@ mod tests {
             format!("<task-notification>\n<result>\n{body}\n</result>\n</task-notification>");
         let items = from_entries(&[prompt("t1", &task)]);
         assert!(items.is_empty(), "{items:?}");
+    }
+
+    #[test]
+    fn a_promoted_constraint_the_session_holds_with_a_marker_is_not_repeated() {
+        let constraint =
+            |text: &str, source: Source| Item::new(Kind::Constraint, text.into(), source, "t");
+        // The session's own item keeps "1) " and a quote marker; the ledger's comes without.
+        for own in ["1) Never push to main.", "> Never push to main."] {
+            let items = with_promoted(
+                vec![constraint(own, Source::Prompt)],
+                vec![constraint("Never push to main.", Source::Ledger)],
+            );
+            assert_eq!(items.len(), 1, "{own}: {items:?}");
+            assert_eq!(items[0].source, Source::Prompt);
+        }
     }
 
     #[test]

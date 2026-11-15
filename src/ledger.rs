@@ -296,7 +296,7 @@ impl Ledger {
     /// The promoted constraints as working-state items, newest first: ratified constraints the
     /// assistant or a side agent stated, which are in force only once the user promotes them
     /// (002 FR-003). The file can be edited by hand or shared, so each text is redacted and cut
-    /// to a sentence's length here, and shown without its list or quote marker as trail items are.
+    /// to a sentence's length here, and shown without its quote marker, list marker or checkbox.
     ///
     /// # Errors
     /// Fails when the file exists but cannot be read.
@@ -670,13 +670,21 @@ fn proposed_twins(entries: &[Entry], new: &NewEntry, decision: &str) -> Vec<u32>
         .collect()
 }
 
-/// A decision's text without a leading quote marker, list marker or checkbox.
-fn unmarked(decision: &str) -> &str {
+/// A decision's text without a leading quote marker, list marker (`-`, `*`, `+`, `1.` or `1)`,
+/// each followed by a space) or checkbox.
+pub(crate) fn unmarked(decision: &str) -> &str {
     let rest = decision.trim_start_matches(|c: char| c == '>' || c.is_whitespace());
-    let rest = rest
-        .strip_prefix(['-', '*', '+'])
+    let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let after = rest.strip_prefix(['-', '*', '+']).or_else(|| {
+        (digits > 0)
+            .then(|| &rest[digits..])
+            .and_then(|r| r.strip_prefix(['.', ')']))
+    });
+    // A marker is followed by a space: "--force", "-1" and "1.38" are text.
+    let rest = after
+        .filter(|r| r.starts_with(char::is_whitespace))
         .map_or(rest, str::trim_start);
-    ["[ ]", "[x]"]
+    ["[ ]", "[x]", "[X]"]
         .iter()
         .find_map(|b| rest.strip_prefix(b))
         .map_or(rest, str::trim_start)
@@ -995,6 +1003,35 @@ mod tests {
             ledger.entries().expect("entries")[1].status,
             Status::Ratified
         );
+    }
+
+    #[test]
+    fn unmarked_strips_only_a_real_quote_list_or_checkbox_marker() {
+        for (text, bare) in [
+            ("- Never push to main.", "Never push to main."),
+            ("> * [ ] Never push to main.", "Never push to main."),
+            ("- [x] Never push to main.", "Never push to main."),
+            ("1. Never push to main.", "Never push to main."),
+            ("12) Never push to main.", "Never push to main."),
+            ("- [X] Never push to main.", "Never push to main."),
+            ("*bold* must stay.", "*bold* must stay."),
+            // Not markers: a flag, a negative number, a version, a year.
+            (
+                "--force must never be passed.",
+                "--force must never be passed.",
+            ),
+            ("-1 must never be returned.", "-1 must never be returned."),
+            (
+                "1.38 must stay the pinned version.",
+                "1.38 must stay the pinned version.",
+            ),
+            (
+                "2026 must stay in the header.",
+                "2026 must stay in the header.",
+            ),
+        ] {
+            assert_eq!(unmarked(text), bare, "{text}");
+        }
     }
 
     #[test]
