@@ -107,9 +107,9 @@ const NO_SANDBOX: [(&str, &str); 3] = [
     ("tools/fixtures/tests/driver.rs", "run_root"),
 ];
 
-/// Every use of the temp folder in the test code, apart from `NO_SANDBOX`, starts the sweep first
-/// and writes the sandbox's marker file, in the same function, so no kind of test run leaves its
-/// folders to pile up.
+/// Every use of the temp folder in the test code, apart from `NO_SANDBOX`, starts the sweep first,
+/// names its sandbox the way the sweep accepts and writes the sandbox's marker file, in the same
+/// function, so no kind of test run leaves its folders to pile up.
 #[test]
 fn every_place_that_makes_a_sandbox_calls_the_sweep() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -119,6 +119,7 @@ fn every_place_that_makes_a_sandbox_calls_the_sweep() {
     }
     let (mut missing, mut unmarked, mut unknown) = (Vec::new(), Vec::new(), Vec::new());
     let mut untimed = Vec::new();
+    let mut exempt = [0; 3];
     for path in files {
         let file = path
             .strip_prefix(root)
@@ -133,7 +134,12 @@ fn every_place_that_makes_a_sandbox_calls_the_sweep() {
         for (place, _) in text.match_indices("env::temp_dir()") {
             let function = text[..place].rfind("fn ").unwrap_or(0);
             let name = text[function..place].trim_start_matches("fn ");
-            if NO_SANDBOX.contains(&(file.as_str(), name.split('(').next().unwrap_or(name))) {
+            let name = name.split('(').next().unwrap_or(name);
+            if let Some(entry) = NO_SANDBOX
+                .iter()
+                .position(|no| *no == (file.as_str(), name))
+            {
+                exempt[entry] += 1;
                 continue;
             }
             let line = text[..place].matches('\n').count() + 1;
@@ -141,9 +147,19 @@ fn every_place_that_makes_a_sandbox_calls_the_sweep() {
             if !text[function..place].contains("sweep_old_sandboxes()") {
                 missing.push(at.clone());
             }
-            // The marker is written once the name is known: after the place, in the same function.
+            // The marker is written as soon as the name is known: the statement after the one that
+            // builds the path is `mark(&<that path>)`.
             let rest = &text[place..];
-            if !rest[..rest.find("fn ").unwrap_or(rest.len())].contains("mark(") {
+            let variable = text[..place]
+                .rsplit_once("let ")
+                .and_then(|(_, binding)| binding.split_once(' '))
+                .map_or("", |(variable, _)| variable);
+            let marked = rest
+                .split(';')
+                .nth(1)
+                .and_then(|next| next.trim().strip_suffix(&format!("mark(&{variable})")))
+                .is_some_and(|path| path.is_empty() || path.ends_with("::"));
+            if !marked {
                 unmarked.push(at.clone());
             }
             // The name carries the time this process started, so a reused process id cannot give
@@ -151,17 +167,23 @@ fn every_place_that_makes_a_sandbox_calls_the_sweep() {
             if !rest[..rest.find(';').unwrap_or(rest.len())].contains("started()") {
                 untimed.push(at.clone());
             }
-            // The kind in the name is one the sweep knows. Where the name has a word of its own
+            // The kind in the name is one the sweep knows, and the rest of the name is the
+            // process id, the time and for most a counter. Where the name has a word of its own
             // after the kind (`doctor-{name}`), the kind is one that takes a word.
             let sandbox = rest[..rest.find(';').unwrap_or(rest.len())]
                 .split_once("\"hardcopy-")
                 .and_then(|(_, sandbox)| sandbox.split_once('{'));
             let known = sandbox.is_some_and(|(kind, tail)| {
                 let kind = kind.trim_end_matches('-');
+                let shape = tail.split('"').next().unwrap_or(tail);
+                let numbers = |shape: &str| matches!(shape, "}-{}" | "}-{}-{}");
                 if tail.starts_with('}') {
-                    common::KINDS.contains(&kind)
+                    common::KINDS.contains(&kind) && numbers(shape)
                 } else {
                     common::NAMED.contains(&kind)
+                        && shape.split_once("}-{").is_some_and(|(own, rest)| {
+                            own.chars().all(char::is_alphanumeric) && numbers(rest)
+                        })
                 }
             });
             if !known {
@@ -174,7 +196,11 @@ fn every_place_that_makes_a_sandbox_calls_the_sweep() {
     assert!(untimed.is_empty(), "no start time in the name: {untimed:?}");
     assert!(
         unknown.is_empty(),
-        "a kind the sweep does not know, or no name to read: {unknown:?}"
+        "a kind the sweep does not know, a name of another shape, or no name to read: {unknown:?}"
+    );
+    assert_eq!(
+        exempt, [1; 3],
+        "uses of the temp folder in each `NO_SANDBOX` function"
     );
 }
 
