@@ -235,7 +235,7 @@ Parallax and decided by the owner.
   room, and N counts bytes of the original text not shown: the cut in the redacted text maps back
   through redaction, a marker cut through counting its whole secret as not shown.
 - Fingerprints trim all Unicode trailing whitespace and split lines on `\n` and `\r\n`.
-- `tool` records nothing for tools other than Edit and Write.
+- `tool` records nothing for tools other than Edit, Write and AskUserQuestion.
 - Release builds unwind on panic (C3).
 - From the feature 004 review: a `tool` payload missing `old_string` or `new_string` (Edit) or
   `content` (Write) is a malformed payload, a visible logged fault, and records no edit
@@ -483,7 +483,7 @@ run uninstall and compare the settings file to its pre-install state.
 
 ### Functional Requirements
 
-- **FR-001**: The install command MUST add Hardcopy's own marked hooks block for the seven events
+- **FR-001**: The install command MUST add Hardcopy's own hooks block, one matcher group for each of the seven events
   (SessionStart, UserPromptSubmit, PreToolUse on Edit and Write, PostToolUse on Edit, Write and AskUserQuestion,
   Stop, PreCompact, PostCompact) to the user's Claude Code settings, preserving all other content,
   and MUST be safe to run more than once. A missing or empty settings file MUST be treated as
@@ -511,7 +511,9 @@ run uninstall and compare the settings file to its pre-install state.
   MUST append one entry to the trail for that session with the
   time, event, session, normalized working directory and the event's content: prompt text;
   edited file path, its `path_key`, and fingerprints of removed and added lines; final assistant message;
-  compaction trigger; compaction summary; session start source. Write calls record the file path
+  compaction trigger; compaction summary; session start source; for an AskUserQuestion call, an
+  `answer` entry holding each question's text, the user's answer text and whether the answer is a
+  picked option. Write calls record the file path
   and fingerprints of the written lines as added lines. A prompt over 16 KiB MUST be stored with
   its beginning and end kept and the entry marked truncated; the 16 KiB limit applies to the final
   stored text including the truncation marker, and cuts fall on UTF-8 character boundaries.
@@ -520,7 +522,8 @@ run uninstall and compare the settings file to its pre-install state.
   nothing is recorded. The subcommand Claude Code passes decides the handler; an unknown
   subcommand records nothing, shows nothing and exits 0 whenever stdin is not a console (a
   pipe, a file or empty), and is a usage error only when stdin is a console. A payload without `session_id` is a fault. The same 16 KiB
-  stored-text rule applies to final assistant messages and compaction summaries. PreToolUse
+  stored-text rule applies to final assistant messages, compaction summaries, and each question
+  text and answer text of an `answer` entry. PreToolUse
   (`guard`) records nothing in this feature: it exits 0 at once without reading its payload, so
   the payload faults above do not apply to it until feature 004. (On main, feature 004 replaces
   this: `guard` reads its payload and may give the reversion warning; see
@@ -530,8 +533,9 @@ run uninstall and compare the settings file to its pre-install state.
   known secret patterns and high-entropy strings; the README MUST state that redaction is
   best-effort. The known pattern set is the list recorded in `plan.md` ("Redaction"), which covers
   Engram's documented set, and is repeated in the README. Redaction scans free-text and path
-  fields (prompt, final message and compaction summary text, file paths, `cwd`, and the error
-  log's detail); generated fields (`cwd_key`, `path_key`, fingerprints, session id, times, counts) are never
+  fields (prompt, final message and compaction summary text, the question and answer text of an
+  `answer` entry, file paths, `cwd`, and the error
+  log's detail); generated fields (`cwd_key`, `path_key`, fingerprints, session id, times, counts, `picked`) are never
   scanned. `source` and `trigger` are redacted and kept, lowercase, only when they are a
   documented value in any case, otherwise stored as `other` with no redaction counted. Token
   characters for the entropy check in free text are letters, digits, `+`, `/`, `=`, `_` and `-`.
@@ -588,7 +592,8 @@ run uninstall and compare the settings file to its pre-install state.
   With no arguments, the show command MUST list the current working directory's sessions with
   id, start time and entry count. Given a session id, it MUST read the rotated files oldest first
   and then the active file, and print one line per entry: local time, event, and a summary. The
-  summary is at most 80 characters of the text for prompt and stop entries; the edited path with
+  summary is at most 80 characters of the text for prompt and stop entries; the answer texts
+  joined by ` | `, at most 80 characters in all, for answer entries; the edited path with
   removed and added counts for tool entries; the source for session_start; the trigger for
   pre_compact; the trigger and at most 80 characters of the summary for post_compact; and
   `since`, `until`, `faults` and `cut_off` for gap entries. Entry counts include rotated files.
@@ -639,8 +644,9 @@ run uninstall and compare the settings file to its pre-install state.
   linked to a normalized working directory.
 - **Trail entry**: one recorded event: time, event type, session, working directory, and the
   event's redacted content.
-- **Hooks block**: Hardcopy's own marked section of the Claude Code settings that registers the
-  seven events.
+- **Hooks block**: Hardcopy's own matcher groups in the Claude Code settings, one for each of the
+  seven events. A group is Hardcopy's when every hook in it runs a binary named `hardcopy` or
+  `hardcopy.exe` with a Hardcopy subcommand as its first argument.
 - **Error log entry**: one Hardcopy fault: time, session, event, and what failed.
 - **Gap entry**: a trail entry recording that events were missed between two times, and how many
   faults or cut-off invocations caused it.
@@ -678,8 +684,8 @@ run uninstall and compare the settings file to its pre-install state.
 - Install writes to the user-level Claude Code settings file (brief section 3).
 - Snapshots, NOW.md and DECISIONS.md, and the reversion warning are out of scope; they are
   features 002, 003 and 004.
-- Installing as a Claude Code plugin and the paid installer are out of scope; they belong to
-  features 005 and 006.
+- Installing as a Claude Code plugin is out of scope; it belongs to feature 005. The paid
+  installer is out of scope; no feature under `specs/` delivers it.
 - The five platform spikes in brief section 7 are answered in this feature's plan research, not
   in this spec.
 - CI running the constitution's quality gate, the payload scrubber script and the fixture leak

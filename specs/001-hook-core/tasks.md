@@ -103,6 +103,7 @@ one entry per event in order with a planted test secret absent.
 - [x] T037 [US1] Implement `src/trail.rs`: entry building with the data-model fields, lock, partial-line repair, single-write append, rotation and retention
 - [x] T038 [US1] Implement the six recording subcommands and the `guard` no-op in `src/hook.rs`, including session-id validation, truncation, the unknown-subcommand and Stop-continuation cases
 - [x] T039 [US1] Implement `hardcopy install` in `src/settings.rs`, printing the settings file used
+- [x] T058 [US1] Record the user's AskUserQuestion answers as an `answer` entry: PostToolUse matcher `Edit|Write|AskUserQuestion` in `src/settings.rs` and `packaging/marketplace/plugins/hardcopy/hooks/hooks.json`; `tool_response.answers` and each question's option labels in `src/payload.rs`; the `answers` field with `question`, `answer` and `picked` in `src/trail.rs`; the entry built, redacted and truncated in `src/hook.rs`; its `show` summary in `src/show.rs`; tests in `tests/settings_roundtrip.rs`, `tests/ledger.rs`, `tests/snapshot.rs` and `src/show.rs` (PRs #53 and #57)
 
 **Checkpoint**: US1 tests pass; a live install records a real session.
 

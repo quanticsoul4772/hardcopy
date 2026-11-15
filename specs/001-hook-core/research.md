@@ -96,7 +96,7 @@ constitution names for CI.
   within a millisecond) appending to one file with multiple writes produced mangled lines. The
   trail needs a lock (decision below).
 - **Headless runs bill the API key.** `claude -p` used the `ANTHROPIC_API_KEY` in the environment,
-  not the claude.ai plan. Measurement scripts in feature 005 must say which account they bill.
+  not the claude.ai plan. Measurement scripts in feature 006 must say which account they bill.
 
 ## Technical decisions made by the owner during planning
 

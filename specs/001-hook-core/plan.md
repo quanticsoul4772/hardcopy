@@ -55,7 +55,7 @@ runtime dependency justified in Complexity Tracking.*
 | III. Architecture Limits | Free tier only: no daemon, network, model or database. |
 | IV. Declared Write Locations | Writes only `~/.hardcopy/trail/` (trail, rotated, lock and in-progress marker files), `~/.hardcopy/errors.log`, the settings block, and the settings temporary file `settings.json.hardcopy-tmp`, in `~/.claude` or `CLAUDE_CONFIG_DIR`; all listed in the README. |
 | V. Injected Text Is Reference Data | Not applicable: 001 injects nothing. |
-| VI. Capture Trusts Only the User and the Assistant | Records prompts, final assistant messages, compaction text and Edit/Write paths with fingerprints; never reads `tool_response`; redacts before every write. |
+| VI. Capture Trusts Only the User and the Assistant | Records prompts, final assistant messages, compaction text, Edit/Write paths with fingerprints, and the user's AskUserQuestion answers with their questions; of `tool_response` reads only AskUserQuestion's `answers`, and of that call's `tool_input` only each question's text and option labels, to mark an answer as picked; redacts before every write. |
 | VII. Windows First | Built and verified on this Windows 11 machine under PowerShell 5.1 and 7; no-Git-Bash check is per release (feature 005). |
 | VIII. Tests on Real Payloads | Fixtures recorded from real sessions, scrubbed by the `fixtures` helper crate, stamped with Claude Code version; its leak check in CI reads identity values from a secret; failing test first for each behavior. |
 | IX. Free and Paid Boundary | Everything here is on the brief's free list. |

@@ -26,7 +26,7 @@ the exclude line in `<gitdir>/info/exclude`.
 | by | `user` (prompt or AskUserQuestion answer), `side agent` (a side agent's note delivered as a prompt), `assistant` (final message or mid-turn text) or `developer` (`hardcopy decide`) |
 | decision | the redacted sentence, up to 300 characters, exact values kept |
 | why | the reason clause, or `none` |
-| scope | exact values in backticks, comma separated, or `none` |
+| scope | the inline code, paths, identifiers and known tool names the sentence names (for `decide --scope`, the values given), each in backticks, comma separated, or `none`; numbers and quoted text are left out |
 | supersedes | an earlier id, or `none` |
 
 - The file opens with `# Decisions` and a line saying Hardcopy appends to it and that entry text
@@ -39,8 +39,9 @@ the exclude line in `<gitdir>/info/exclude`.
 
 ## NOW.md
 
-Regenerated after each recorded prompt, edit and turn end, and by `hardcopy handoff`. At most 60
-lines; when content is longer, each list keeps its newest items and the next task stays.
+Regenerated after each recorded prompt, AskUserQuestion answer, edit and turn end, and by
+`hardcopy now`, `decide`, `promote` and `handoff`. At most 60 lines; when content is longer, each
+list keeps its newest items and the next task stays.
 
 ```markdown
 # NOW
@@ -66,7 +67,8 @@ Building the queue (set 2026-11-11 13:30)
 Constraints in force are the ratified constraint entries, newest first. Next task and in-flight
 files come from the current session (feature 002's builder); when that session has recorded no
 next task, the next task NOW.md already shows is kept (spec audit). Phase and the handoff block
-come from `handoff.json`.
+come from `handoff.json`. An empty Next task section says `- none recorded`; an empty Constraints
+in force or In flight section says `- none`.
 
 ## handoff.json
 

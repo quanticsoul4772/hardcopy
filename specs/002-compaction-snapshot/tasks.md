@@ -205,3 +205,16 @@ committed on its own before its fix.
 - [x] B035 The marker fault on the double-fault path is logged as not losing the event
 - [x] B036 An unreadable trail file of the session stops PreCompact's snapshot write with a fault
 - [x] B013 Full gate, independent review, `/speckit-analyze`, live check in `D:\Projects\kurodyne\hc-live`
+
+## Amendments 2026-11-13 and 2026-11-14
+
+Decisions are in spec.md Clarifications, "Decided behaviors" and "Sessions 2026-11-13 and
+2026-11-14". Each failing test is committed on its own before its fix.
+
+- [x] C001 AskUserQuestion answers are a source: a typed answer goes through the keyword pass as a prompt does, a picked option is a chosen option shown with the question's first sentence, and its item line reads "from your answer" (`src/payload.rs`, `src/trail.rs`, `src/hook.rs`, `src/state.rs`, `src/budget.rs`, `tests/ledger.rs`, `tests/snapshot.rs`; PRs #53, #57)
+- [x] C002 Stricter rules for assistant final messages and side agents' notes: quoted or backticked text never counts, a rule only in command form, a choice only with "we" or "I" as its subject, and the detector's reply pass (`src/state.rs`, `src/detect.rs`, `src/hook.rs`, `tests/ledger.rs`; PR #55)
+- [x] C003 Next task from the user's latest typed answer when it came after the latest prompt, and none from prompts or answers while a picked option is the latest (`src/state.rs`, `tests/snapshot.rs`; PRs #53, #57, #60, #64)
+- [x] C004 An approval answer ("Approve" alone or with one more word, or "Decline", with no comma) is not recorded and leaves the next task as it was (`src/state.rs`, `src/hook.rs`, `tests/ledger.rs`; PR #61)
+- [x] C005 Nothing is captured from a background task's notification: no constraint, no option and no next task (`src/state.rs`, `src/hook.rs`, `tests/ledger.rs`, `tests/snapshot.rs`; PRs #50, #65)
+- [x] C006 A constraint from a reply, and a constraint or an option from a side agent's note, is left out of the snapshot, the instruction block, the dropped check and the injected block; a snapshot file that holds one gives way to the trail (`src/state.rs`, `src/snapshot.rs`, `src/hook.rs`, `tests/ledger.rs`, `tests/snapshot.rs`; PRs #62, #66)
+- [x] C007 Promoted constraints from the repository's `DECISIONS.md`: read at PreCompact and when the block is built from the trail, shown as "from DECISIONS.md", and a working state on their own (`src/ledger.rs`, `src/state.rs`, `src/hook.rs`, `src/budget.rs`, `tests/ledger.rs`, `contracts/hook-io.md`; PR #67)
