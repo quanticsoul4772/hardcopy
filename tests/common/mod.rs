@@ -14,23 +14,17 @@ const KEEP: Duration = Duration::from_hours(1);
 
 /// The kinds of sandbox the tests make. A test that uses a new kind adds it here, or its folders
 /// are never swept; `tests/sandboxes.rs` checks that.
-pub const KINDS: [&str; 28] = [
+pub const KINDS: [&str; 22] = [
     "bom",
     "cli",
     "compaction",
     "concurrency",
-    "doctor-norepo",
-    "doctor-stop",
-    "doctor-up",
     "errlog",
     "fixtures",
     "guard-it",
     "hooks",
     "install",
     "ledger",
-    "ledger-it-home",
-    "ledger-it-plain",
-    "ledger-it-repo",
     "measure",
     "pkg-it",
     "recovery",
@@ -57,24 +51,36 @@ pub fn started() -> u128 {
     })
 }
 
+/// The kinds whose names carry one lowercase word of the test's own after the kind, as in
+/// `hardcopy-doctor-up-<pid>-<time>`. Any word is swept.
+pub const NAMED: [&str; 2] = ["doctor", "ledger-it"];
+
 /// Whether `name` is `hardcopy-<kind>-<pid>-<time>` or `hardcopy-<kind>-<pid>-<time>-<counter>`,
-/// all three numbers, with a kind from [`KINDS`].
+/// all three numbers, with a kind from [`KINDS`], or with a kind from [`NAMED`] and one lowercase
+/// word after it.
 fn is_sandbox(name: &str) -> bool {
     let number = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    let numbers = |tail: &str| {
+        let mut parts = tail.split('-');
+        parts.next().is_some_and(number)
+            && parts.next().is_some_and(number)
+            && parts.next().is_none_or(number)
+            && parts.next().is_none()
+    };
+    let word = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_lowercase());
     let Some(rest) = name.strip_prefix("hardcopy-") else {
         return false;
     };
-    KINDS.iter().any(|kind| {
-        rest.strip_prefix(kind)
+    let after = |kind: &&str| {
+        rest.strip_prefix(*kind)
             .and_then(|tail| tail.strip_prefix('-'))
-            .is_some_and(|numbers| {
-                let mut parts = numbers.split('-');
-                parts.next().is_some_and(number)
-                    && parts.next().is_some_and(number)
-                    && parts.next().is_none_or(number)
-                    && parts.next().is_none()
-            })
-    })
+    };
+    KINDS.iter().any(|kind| after(kind).is_some_and(numbers))
+        || NAMED.iter().any(|kind| {
+            after(kind)
+                .and_then(|tail| tail.split_once('-'))
+                .is_some_and(|(own, tail)| word(own) && numbers(tail))
+        })
 }
 
 /// Whether `meta` was last modified at least `older_than` ago.

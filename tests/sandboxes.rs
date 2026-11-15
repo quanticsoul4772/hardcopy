@@ -151,16 +151,18 @@ fn every_place_that_makes_a_sandbox_calls_the_sweep() {
             if !rest[..rest.find(';').unwrap_or(rest.len())].contains("started()") {
                 untimed.push(at.clone());
             }
-            // The kind in the name is one the sweep knows. Where the name has a part of its own
-            // after the kind (`doctor-{name}`), only the fixed part can be checked.
+            // The kind in the name is one the sweep knows. Where the name has a word of its own
+            // after the kind (`doctor-{name}`), the kind is one that takes a word.
             let sandbox = rest[..rest.find(';').unwrap_or(rest.len())]
                 .split_once("\"hardcopy-")
                 .and_then(|(_, sandbox)| sandbox.split_once('{'));
             let known = sandbox.is_some_and(|(kind, tail)| {
-                let (kind, fixed) = (kind.trim_end_matches('-'), tail.starts_with('}'));
-                common::KINDS
-                    .iter()
-                    .any(|k| *k == kind || (!fixed && k.starts_with(&format!("{kind}-"))))
+                let kind = kind.trim_end_matches('-');
+                if tail.starts_with('}') {
+                    common::KINDS.contains(&kind)
+                } else {
+                    common::NAMED.contains(&kind)
+                }
             });
             if !known {
                 unknown.push(at);
