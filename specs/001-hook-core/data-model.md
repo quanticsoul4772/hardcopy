@@ -55,7 +55,7 @@ One JSON object per line, UTF-8, written in a single write call under the lock.
 | `gap` | object | `gap` | `since` and `until` (RFC 3339 times bounding the missed span), `faults` (count from the error log), `cut_off` (count of stale in-progress markers) |
 | `redactions` | integer | always | Count of redactions applied to this entry |
 
-No entry ever holds tool output (spec FR-004), apart from the user's AskUserQuestion answers in an `answer` entry.
+No entry ever holds tool output read from a tool payload (spec FR-004), apart from the user's AskUserQuestion answers in an `answer` entry. A `prompt` entry holds whatever Claude Code delivered as the prompt, so a background task's notification, which can carry a subagent's or a command's output, is stored there after redaction.
 
 **Truncation**: applies to prompt, final message, compaction summary, and AskUserQuestion question and answer text. When the redacted
 text is over 16 KiB, the stored text is the beginning and the end
