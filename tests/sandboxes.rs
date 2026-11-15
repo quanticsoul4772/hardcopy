@@ -86,9 +86,16 @@ fn rust_files(folder: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
     }
 }
 
-/// Every place that makes a sandbox folder in the temp folder starts the sweep first and writes the
-/// sandbox's marker file, in the same function, so no kind of test run leaves its folders to pile
-/// up.
+/// The uses of the temp folder that make no sandbox, by file and function.
+const NO_SANDBOX: [(&str, &str); 3] = [
+    ("tests/common/mod.rs", "sweep_old_sandboxes"),
+    ("src/paths.rs", "canonicalizes_paths_that_exist"),
+    ("tools/fixtures/tests/driver.rs", "run_root"),
+];
+
+/// Every use of the temp folder in the test code, apart from `NO_SANDBOX`, starts the sweep first
+/// and writes the sandbox's marker file, in the same function, so no kind of test run leaves its
+/// folders to pile up.
 #[test]
 fn every_place_that_makes_a_sandbox_calls_the_sweep() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -98,20 +105,24 @@ fn every_place_that_makes_a_sandbox_calls_the_sweep() {
     }
     let (mut missing, mut unmarked) = (Vec::new(), Vec::new());
     for path in files {
+        let file = path
+            .strip_prefix(root)
+            .expect("under the root")
+            .to_string_lossy()
+            .replace('\\', "/");
         // This file's tests make their own parent folders in order to test the sweep.
-        if path.ends_with("tests/sandboxes.rs") {
+        if file == "tests/sandboxes.rs" {
             continue;
         }
         let text = std::fs::read_to_string(&path).expect("source file");
-        for (place, _) in text.match_indices("temp_dir()") {
-            // A helper that is itself named `temp_dir` is not a place.
-            let after: String = text[place..].chars().take(120).collect();
-            if text[..place].ends_with("fn ") || !after.contains("\"hardcopy-") {
+        for (place, _) in text.match_indices("env::temp_dir()") {
+            let function = text[..place].rfind("fn ").unwrap_or(0);
+            let name = text[function..place].trim_start_matches("fn ");
+            if NO_SANDBOX.contains(&(file.as_str(), name.split('(').next().unwrap_or(name))) {
                 continue;
             }
             let line = text[..place].matches('\n').count() + 1;
             let at = format!("{}:{line}", path.display());
-            let function = text[..place].rfind("fn ").unwrap_or(0);
             if !text[function..place].contains("sweep_old_sandboxes()") {
                 missing.push(at.clone());
             }
