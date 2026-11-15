@@ -149,6 +149,25 @@ const NO_SANDBOX: [(&str, &str); 3] = [
     ("tools/fixtures/tests/driver.rs", "run_root"),
 ];
 
+/// Whether `statement` builds a sandbox name: holds a text beginning `"hardcopy-` with a
+/// placeholder in it. A fixed name is not one the sweep accepts.
+fn builds_a_name(statement: &str) -> bool {
+    statement.split("\"hardcopy-").skip(1).any(|name| {
+        name.split('"')
+            .next()
+            .is_some_and(|name| name.contains('{'))
+    })
+}
+
+#[test]
+fn a_fixed_name_is_not_a_sandbox_name_being_built() {
+    assert!(builds_a_name(
+        r#"temp_dir().join(format!("hardcopy-cli-{}-{}", a, b))"#
+    ));
+    assert!(!builds_a_name(r#"temp_dir().join("hardcopy-scratch")"#));
+    assert!(!builds_a_name("temp_dir()"));
+}
+
 /// What would leave unswept the sandbox whose name begins at `quote` in `text`: no sweep before it,
 /// no marker written straight after it, no start time in the name, or a kind or shape the sweep
 /// does not accept.
@@ -212,8 +231,32 @@ fn faults(text: &str, quote: usize) -> Vec<&'static str> {
     faults
 }
 
+/// The faults of one made-up place in the temp folder: `sweep` is the line before the statement
+/// that builds the path, `name` and `time` go into that statement, and `next` is the statement
+/// after it. Another function in the same text calls the sweep, which must not count.
+fn sample(sweep: &str, name: &str, time: &str, next: &str) -> Vec<&'static str> {
+    let text = r#"fn other() { common::sweep_old_sandboxes(); }
+fn temp() -> PathBuf {
+    SWEEP
+    let dir = std::env::temp_dir().join(format!("hardcopy-NAME", std::process::id(), TIME));
+    NEXT;
+    dir
+}
+"#
+    .replace("SWEEP", sweep)
+    .replace("NAME", name)
+    .replace("TIME", time)
+    .replace("NEXT", next);
+    faults(&text, text.find("\"hardcopy-").expect("name"))
+}
+
 #[test]
+#[expect(
+    clippy::literal_string_with_formatting_args,
+    reason = "the braces are the input under test"
+)]
 fn faults_names_what_would_leave_a_sandbox_unswept() {
+    // A sandbox in a folder of the test's own: the sweep call is anywhere in the file.
     let good = r#"fn run_root() { common::sweep_old_sandboxes_in(&root); }
 fn sandbox(root: &Path) -> PathBuf {
     let dir = root.join(format!("hardcopy-driver-{}-{}-{}", std::process::id(), common::started(), n));
@@ -226,6 +269,34 @@ fn sandbox(root: &Path) -> PathBuf {
     dir
 }"#;
     assert_eq!(faults(bad, bad.find("\"hardcopy-").expect("name")).len(), 4);
+    // A sandbox in the temp folder: the sweep call is in the same function.
+    let sweep = "common::sweep_old_sandboxes();";
+    let (plain, time, mark) = ("cli-{}-{}", "common::started()", "common::mark(&dir)");
+    assert!(sample(sweep, plain, time, mark).is_empty());
+    assert!(sample(sweep, "cli-{}-{}-{}", time, mark).is_empty());
+    assert!(sample(sweep, "doctor-{name}-{}-{}", time, mark).is_empty());
+    assert_eq!(sample("", plain, time, mark), ["no sweep call before"]);
+    assert_eq!(
+        sample(sweep, plain, time, "dir.clone()"),
+        ["no marker written after"]
+    );
+    assert_eq!(
+        sample(sweep, plain, "n", mark),
+        ["no start time in the name"]
+    );
+    for name in [
+        "nope-{}-{}",
+        "cli-{name}-{}-{}",
+        "doctor-{}-{}",
+        "cli-{}",
+        "cli-{}-{}-{}-{}",
+    ] {
+        assert_eq!(
+            sample(sweep, name, time, mark),
+            ["a kind the sweep does not know, or a name of another shape"],
+            "{name}"
+        );
+    }
 }
 
 /// Every name built for a sandbox in the test code has none of the `faults`, and every use of the
@@ -287,9 +358,9 @@ fn every_place_that_makes_a_sandbox_calls_the_sweep() {
                 continue;
             }
             let rest = &text[place..];
-            if !rest[..rest.find(';').unwrap_or(rest.len())].contains("\"hardcopy-") {
+            if !builds_a_name(&rest[..rest.find(';').unwrap_or(rest.len())]) {
                 problems.push(format!(
-                    "{}: a use of the temp folder that names no sandbox",
+                    "{}: a use of the temp folder that builds no sandbox name",
                     at(place)
                 ));
             }
