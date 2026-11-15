@@ -104,23 +104,27 @@ fn rust_files(folder: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
     }
 }
 
-/// The lines of `text` where the function `name` is called with anything other than literal text
-/// made of lowercase letters.
+/// The lines of `text` where the function `name` is used in any way other than a direct call with
+/// one literal word of lowercase letters, as in `tmp("up")`. Its definition and the bare word in
+/// quotes are not uses.
 fn odd_words(text: &str, name: &str) -> Vec<usize> {
-    let call = format!("{name}(");
-    text.match_indices(&call)
-        .filter(|(called, _)| {
-            // Not the definition, and not a longer name that ends the same way.
-            let before = &text[..*called];
-            !before.ends_with("fn ") && !before.ends_with(|c: char| c.is_alphanumeric() || c == '_')
+    let in_a_name = |c: char| c.is_alphanumeric() || c == '_';
+    text.match_indices(name)
+        .filter(|(at, _)| {
+            let (before, after) = (&text[..*at], &text[at + name.len()..]);
+            let whole = !before.ends_with(in_a_name) && !after.starts_with(in_a_name);
+            let quoted = before.ends_with('"') && after.starts_with('"');
+            let word = after
+                .strip_prefix("(\"")
+                .and_then(|rest| rest.split_once("\")"));
+            whole
+                && !quoted
+                && !before.ends_with("fn ")
+                && !word.is_some_and(|(w, _)| {
+                    !w.is_empty() && w.bytes().all(|b| b.is_ascii_lowercase())
+                })
         })
-        .filter(|(called, _)| {
-            let word = text[called + call.len()..]
-                .strip_prefix('"')
-                .and_then(|rest| rest.split('"').next());
-            !word.is_some_and(|w| !w.is_empty() && w.bytes().all(|b| b.is_ascii_lowercase()))
-        })
-        .map(|(called, _)| text[..called].matches('\n').count() + 1)
+        .map(|(at, _)| text[..at].matches('\n').count() + 1)
         .collect()
 }
 
@@ -131,8 +135,11 @@ let a = tmp("up");
 let b = tmp("no-repo");
 let c = tmp(word);
 stamp("X");
+let d = tmp("up".to_uppercase().as_str());
+items.map(tmp);
+log("tmp");
 "#;
-    assert_eq!(odd_words(text, "tmp"), [3, 4]);
+    assert_eq!(odd_words(text, "tmp"), [3, 4, 6, 7]);
 }
 
 /// The uses of the temp folder that make no sandbox, by file and function.
@@ -170,7 +177,7 @@ fn every_place_that_makes_a_sandbox_calls_the_sweep() {
         for (place, _) in text.match_indices("env::temp_dir()") {
             let function = text[..place].rfind("fn ").unwrap_or(0);
             let name = text[function..place].trim_start_matches("fn ");
-            let name = name.split('(').next().unwrap_or(name);
+            let name = name.split(['(', '<']).next().unwrap_or(name);
             if let Some(entry) = NO_SANDBOX
                 .iter()
                 .position(|no| *no == (file.as_str(), name))
