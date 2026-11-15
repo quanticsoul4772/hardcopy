@@ -115,10 +115,15 @@ pub fn marker(sandbox: &Path) -> PathBuf {
     sandbox.with_file_name(name)
 }
 
-/// Writes the marker file of the sandbox at `sandbox`, whether or not the folder exists yet.
-/// Every place that makes a sandbox calls this; a sandbox without its marker is never swept.
+/// Writes the marker file of the sandbox at `sandbox`, whether or not the folder exists yet,
+/// creating the folder the marker goes in if that is missing. Every place that makes a sandbox
+/// calls this; a sandbox without its marker is never swept.
 pub fn mark(sandbox: &Path) {
-    std::fs::write(marker(sandbox), "").expect("sandbox marker");
+    let marker = marker(sandbox);
+    if let Some(parent) = marker.parent() {
+        std::fs::create_dir_all(parent).expect("sandbox parent");
+    }
+    std::fs::write(marker, "").expect("sandbox marker");
 }
 
 /// Removes the sandbox folders in `parent` that have their marker and are at least `older_than`
