@@ -65,26 +65,48 @@ fn sweep_removes_old_sandbox_folders_and_nothing_else() {
     std::fs::remove_dir_all(&parent).expect("clean up");
 }
 
-/// Every file that makes a sandbox folder in the temp folder also starts the sweep, so no kind
-/// of test run leaves its folders to pile up.
+/// The `.rs` files in `folder` and its subfolders.
+fn rust_files(folder: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+    for entry in std::fs::read_dir(folder).expect("folder") {
+        let path = entry.expect("entry").path();
+        if path.is_dir() {
+            rust_files(&path, out);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+/// Every place that makes a sandbox folder in the temp folder starts the sweep first, in the same
+/// function, so no kind of test run leaves its folders to pile up.
 #[test]
-fn every_file_that_makes_a_sandbox_calls_the_sweep() {
+fn every_place_that_makes_a_sandbox_calls_the_sweep() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    for folder in ["tests", "src", "tools/fixtures/src", "tools/fixtures/tests"] {
+        rust_files(&root.join(folder), &mut files);
+    }
     let mut missing = Vec::new();
-    for folder in ["tests", "src", "tools/fixtures/src"] {
-        for entry in std::fs::read_dir(root.join(folder)).expect("folder") {
-            let path = entry.expect("entry").path();
-            if path.extension().is_none_or(|e| e != "rs") {
+    for path in files {
+        // This file's tests make their own parent folders in order to test the sweep.
+        if path.ends_with("tests/sandboxes.rs") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).expect("source file");
+        for (place, _) in text.match_indices("temp_dir()") {
+            // A helper that is itself named `temp_dir` is not a place.
+            let after: String = text[place..].chars().take(120).collect();
+            if text[..place].ends_with("fn ") || !after.contains("\"hardcopy-") {
                 continue;
             }
-            let text = std::fs::read_to_string(&path).expect("source file");
-            let makes_a_sandbox = text.contains("temp_dir()") && text.contains("\"hardcopy-");
-            if makes_a_sandbox && !text.contains("sweep_old_sandboxes()") {
-                missing.push(path);
+            let function = text[..place].rfind("fn ").unwrap_or(0);
+            if !text[function..place].contains("sweep_old_sandboxes()") {
+                let line = text[..place].matches('\n').count() + 1;
+                missing.push(format!("{}:{line}", path.display()));
             }
         }
     }
-    assert!(missing.is_empty(), "no sweep call in: {missing:?}");
+    assert!(missing.is_empty(), "no sweep call before: {missing:?}");
 }
 
 /// A sandbox is as old as the newest of the folder itself and the entries directly inside it,
