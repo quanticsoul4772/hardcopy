@@ -82,13 +82,27 @@ struct Folders {
     stub: PathBuf,
 }
 
+/// Whether a sandbox folder is gone, so that its marker can go too: the delete succeeded, or the
+/// folder is confirmed not to be there. A folder that cannot be read may still exist, and keeps
+/// its marker so the sweep takes it later.
+const fn gone(removed: &std::io::Result<()>, there: &std::io::Result<bool>) -> bool {
+    removed.is_ok() || matches!(there, Ok(false))
+}
+
+#[test]
+fn a_marker_goes_only_with_a_folder_that_is_gone() {
+    let failed = || Err(std::io::Error::other("refused"));
+    let unreadable = Err(std::io::Error::other("unreadable"));
+    assert!(gone(&Ok(()), &Ok(true)), "the delete succeeded");
+    assert!(gone(&failed(), &Ok(false)), "the folder was never made");
+    assert!(!gone(&failed(), &Ok(true)), "the folder is still there");
+    assert!(!gone(&failed(), &unreadable), "the folder cannot be read");
+}
+
 impl Drop for Folders {
     fn drop(&mut self) {
         for folder in [&self.out, &self.stub] {
-            // A folder that cannot be removed keeps its marker, so the sweep takes it later.
-            if std::fs::remove_dir_all(folder).is_ok()
-                || folder.try_exists().is_ok_and(|there| !there)
-            {
+            if gone(&std::fs::remove_dir_all(folder), &folder.try_exists()) {
                 let _ = std::fs::remove_file(common::marker(folder));
             }
         }
