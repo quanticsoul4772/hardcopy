@@ -98,7 +98,7 @@ Before Claude Code compacts a session, Hardcopy saves that session's working sta
 | `/clear` or fork | Everything below, from the folder's most recent earlier session |
 | A fresh start | Nothing |
 
-The full block holds, in order: constraints with their exact values, chosen and rejected options, edits that were later undone, files being edited, and one next task. Every line says where it came from and when ("from your prompt at 13:41"). The block targets about 400 tokens and never exceeds 800. After compaction, `hardcopy show <session-id>` lists any saved items the compactor's summary left out.
+The full block holds, in order: constraints with their exact values, chosen and rejected options, edits that were later undone, files being edited, and one next task. Every item line says where it came from and when ("from your prompt at 13:41"). The block targets about 400 tokens and never exceeds 800. After compaction, `hardcopy show <session-id>` lists any saved items the compactor's summary left out.
 
 Limits:
 

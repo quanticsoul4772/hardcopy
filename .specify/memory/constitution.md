@@ -1,19 +1,21 @@
 <!--
 Sync Impact Report
-- Version: 1.4.0 → 1.5.0 (MINOR: Principle VI gains a named exception for a side agent's note and
-  names a background task's notification as excluded)
-- Modified sections: VI. Capture Trusts Only the User and the Assistant (a side agent's note, which
-  Claude Code delivers as a prompt, MAY be captured like the assistant's own messages; a background
-  task's notification, which can carry a subagent's or a command's output, stays excluded)
+- Version: 1.5.0 → 1.6.0 (MINOR: Principle V's provenance rule is stated for item lines, and the
+  opening line and the pointer line are named as not being items)
+- Modified sections: V. Injected Text Is Reference Data (every injected item line MUST carry its
+  provenance; the opening line, which carries the block's own date, and the pointer line, which
+  names the command that shows the full record and holds no recorded content, are not items)
 - Added sections: none
 - Removed sections: none
 - Templates: .specify/templates/plan-template.md, spec-template.md, tasks-template.md checked;
-  none restates the capture rule, no change needed
-- Follow-up: none for this version; the brief, specs 002-003 and the README are amended in the
-  same PR. Still open from 1.4.0: the specs and README are amended in the feature PR that records
-  shell edits
-- Previous: 1.3.0 → 1.4.0 gave Principle VI a named exception for files changed by Bash and
-  PowerShell tool calls; 1.2.0 → 1.3.0 gave it one for the user's AskUserQuestion answers
+  none restates the provenance rule, no change needed
+- Follow-up: none for this version; the brief, the README and spec 002 are amended in the same PR.
+  Still open from 1.4.0: the specs and README are amended in the feature PR that records shell
+  edits
+- Previous: 1.4.0 → 1.5.0 gave Principle VI a named exception for a side agent's note and named a
+  background task's notification as excluded; 1.3.0 → 1.4.0 gave Principle VI a named exception
+  for files changed by Bash and PowerShell tool calls; 1.2.0 → 1.3.0 gave it one for the user's
+  AskUserQuestion answers
 -->
 # Hardcopy Constitution
 
@@ -67,9 +69,10 @@ list keeps the promise checkable without going stale in two places.
 ### V. Injected Text Is Reference Data
 
 Every block Hardcopy injects MUST open with a dated, factual line that identifies it as recorded
-reference data, not instructions. Every injected line MUST carry its provenance: where it came
-from and when. Total injection MUST stay under a hard cap whose value is set in the brief and
-enforced in code.
+reference data, not instructions. Every injected item line MUST carry its provenance: where it
+came from and when. The opening line, and a pointer line that names the command showing the full
+record and holds no recorded content, are not items. Total injection MUST stay under a hard cap
+whose value is set in the brief and enforced in code.
 
 **Rationale**: Claude Code asks for injected context to be factual statements, and framing plus
 provenance lets the agent and the user judge stale or wrong entries.
@@ -205,4 +208,4 @@ updates the Sync Impact Report and bumps the version:
 Compliance is checked in every plan's Constitution Check and by `/speckit-analyze`. Complexity
 that breaks Principle X MUST be justified in the plan's Complexity Tracking table or rejected.
 
-**Version**: 1.5.0 | **Ratified**: 2026-11-10 | **Last Amended**: 2026-11-14
+**Version**: 1.6.0 | **Ratified**: 2026-11-10 | **Last Amended**: 2026-11-14
