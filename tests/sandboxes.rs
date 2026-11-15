@@ -16,8 +16,10 @@ fn sweep_removes_old_sandbox_folders_and_nothing_else() {
     ] {
         std::fs::create_dir_all(parent.join(name).join("inner")).expect("folder");
     }
-    // Not sandboxes: no trailing number, and a file.
-    std::fs::create_dir_all(parent.join("hardcopy-notes")).expect("folder");
+    // Not sandboxes: the name does not end in a dash and a number, or it is a file.
+    for name in ["hardcopy-notes", "hardcopy-0.1.0", "hardcopy-v2"] {
+        std::fs::create_dir_all(parent.join(name)).expect("folder");
+    }
     std::fs::write(parent.join("hardcopy-file-1"), "x").expect("file");
     let names = |parent: &std::path::Path| {
         let mut names: Vec<String> = std::fs::read_dir(parent)
@@ -29,11 +31,17 @@ fn sweep_removes_old_sandbox_folders_and_nothing_else() {
     };
     // Folders younger than the age are kept: another test binary may be using them.
     assert_eq!(common::sweep(&parent, Duration::from_hours(1)), 0);
-    assert_eq!(names(&parent).len(), 5);
+    assert_eq!(names(&parent).len(), 7);
     assert_eq!(common::sweep(&parent, Duration::ZERO), 2);
     assert_eq!(
         names(&parent),
-        ["hardcopy-file-1", "hardcopy-notes", "other-1"]
+        [
+            "hardcopy-0.1.0",
+            "hardcopy-file-1",
+            "hardcopy-notes",
+            "hardcopy-v2",
+            "other-1"
+        ]
     );
     // The real sweep runs once and leaves this run's folders alone.
     common::sweep_old_sandboxes();
