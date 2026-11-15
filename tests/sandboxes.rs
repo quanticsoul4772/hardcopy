@@ -9,17 +9,12 @@ use std::time::Duration;
 fn sweep_removes_old_sandbox_folders_and_nothing_else() {
     let parent = std::env::temp_dir().join(format!("hardcopy-sweep-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&parent);
-    for name in [
-        "hardcopy-cli-1-0",
-        "hardcopy-ledger-it-home-22-7",
-        "other-1",
-    ] {
-        std::fs::create_dir_all(parent.join(name).join("inner")).expect("folder");
-    }
+    let swept = ["hardcopy-cli-1-0", "hardcopy-ledger-it-home-22-7"];
     // Not sandboxes: the name is not `hardcopy-<kind>-<number>` or
     // `hardcopy-<kind>-<number>-<number>` with a kind the tests use (a third number, or a part
     // that is not a number, is not one either), or it is a file.
-    for name in [
+    let kept = [
+        "other-1",
         "hardcopy-notes",
         "hardcopy-0.1.0",
         "hardcopy-v2",
@@ -29,8 +24,11 @@ fn sweep_removes_old_sandbox_folders_and_nothing_else() {
         "hardcopy-cli-",
         "hardcopy-cli-1-2-3",
         "hardcopy-cli-1-x",
-    ] {
-        std::fs::create_dir_all(parent.join(name)).expect("folder");
+    ];
+    // Every folder has its marker file beside it, so only the name decides.
+    for name in swept.into_iter().chain(kept) {
+        std::fs::create_dir_all(parent.join(name).join("inner")).expect("folder");
+        std::fs::write(parent.join(format!("{name}.sandbox")), "").expect("marker");
     }
     std::fs::write(parent.join("hardcopy-file-1"), "x").expect("file");
     let names = |parent: &std::path::Path| {
@@ -43,34 +41,30 @@ fn sweep_removes_old_sandbox_folders_and_nothing_else() {
     };
     // Folders younger than the age are kept: another test binary may be using them.
     common::sweep(&parent, Duration::from_hours(1));
-    assert_eq!(names(&parent).len(), 13);
+    assert_eq!(names(&parent).len(), 25);
     // A delete that Windows refuses for a moment is tried again by the second sweep.
     common::sweep(&parent, Duration::ZERO);
     std::thread::sleep(Duration::from_millis(200));
     common::sweep(&parent, Duration::ZERO);
-    assert_eq!(
-        names(&parent),
-        [
-            "hardcopy-0.1.0",
-            "hardcopy-1",
-            "hardcopy-2026-11-15",
-            "hardcopy-cli-",
-            "hardcopy-cli-1-2-3",
-            "hardcopy-cli-1-x",
-            "hardcopy-file-1",
-            "hardcopy-notes",
-            "hardcopy-pr-123",
-            "hardcopy-v2",
-            "other-1"
-        ]
-    );
+    // The two sandboxes are gone, and their markers with them.
+    let mut left: Vec<String> = kept
+        .into_iter()
+        .flat_map(|name| [name.to_string(), format!("{name}.sandbox")])
+        .collect();
+    left.push("hardcopy-file-1".to_string());
+    left.sort();
+    assert_eq!(names(&parent), left);
     // A file with a sandbox's name is not a sandbox.
     let second = std::env::temp_dir().join(format!("hardcopy-sweep-{}-2", std::process::id()));
     let _ = std::fs::remove_dir_all(&second);
     std::fs::create_dir_all(&second).expect("folder");
     std::fs::write(second.join("hardcopy-cli-1-0"), "x").expect("file");
+    std::fs::write(second.join("hardcopy-cli-1-0.sandbox"), "").expect("marker");
     common::sweep(&second, Duration::ZERO);
-    assert_eq!(names(&second), ["hardcopy-cli-1-0"]);
+    assert_eq!(
+        names(&second),
+        ["hardcopy-cli-1-0", "hardcopy-cli-1-0.sandbox"]
+    );
     std::fs::remove_dir_all(&second).expect("clean up");
     // The real sweep runs once and leaves this run's folders alone.
     common::sweep_old_sandboxes();
@@ -90,8 +84,9 @@ fn rust_files(folder: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
     }
 }
 
-/// Every place that makes a sandbox folder in the temp folder starts the sweep first, in the same
-/// function, so no kind of test run leaves its folders to pile up.
+/// Every place that makes a sandbox folder in the temp folder starts the sweep first and writes the
+/// sandbox's marker file, in the same function, so no kind of test run leaves its folders to pile
+/// up.
 #[test]
 fn every_place_that_makes_a_sandbox_calls_the_sweep() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -99,7 +94,7 @@ fn every_place_that_makes_a_sandbox_calls_the_sweep() {
     for folder in ["tests", "src", "tools/fixtures/src", "tools/fixtures/tests"] {
         rust_files(&root.join(folder), &mut files);
     }
-    let mut missing = Vec::new();
+    let (mut missing, mut unmarked) = (Vec::new(), Vec::new());
     for path in files {
         // This file's tests make their own parent folders in order to test the sweep.
         if path.ends_with("tests/sandboxes.rs") {
@@ -112,14 +107,21 @@ fn every_place_that_makes_a_sandbox_calls_the_sweep() {
             if text[..place].ends_with("fn ") || !after.contains("\"hardcopy-") {
                 continue;
             }
+            let line = text[..place].matches('\n').count() + 1;
+            let at = format!("{}:{line}", path.display());
             let function = text[..place].rfind("fn ").unwrap_or(0);
             if !text[function..place].contains("sweep_old_sandboxes()") {
-                let line = text[..place].matches('\n').count() + 1;
-                missing.push(format!("{}:{line}", path.display()));
+                missing.push(at.clone());
+            }
+            // The marker is written once the name is known: after the place, in the same function.
+            let rest = &text[place..];
+            if !rest[..rest.find("fn ").unwrap_or(rest.len())].contains("mark(") {
+                unmarked.push(at);
             }
         }
     }
     assert!(missing.is_empty(), "no sweep call before: {missing:?}");
+    assert!(unmarked.is_empty(), "no marker written after: {unmarked:?}");
 }
 
 /// Sets the modified time of the file or folder at `path` to `age` ago.
@@ -146,6 +148,8 @@ fn a_sandbox_whose_contents_changed_lately_is_kept() {
     let sandbox = parent.join("hardcopy-cli-1-0");
     let inner = sandbox.join("inner");
     std::fs::create_dir_all(&inner).expect("folder");
+    let marker = parent.join("hardcopy-cli-1-0.sandbox");
+    std::fs::write(&marker, "").expect("marker");
     let (keep, old) = (Duration::from_hours(1), Duration::from_hours(2));
     set_age(&sandbox, old);
     common::sweep(&parent, keep);
@@ -157,5 +161,24 @@ fn a_sandbox_whose_contents_changed_lately_is_kept() {
     set_age(&sandbox, old);
     common::sweep(&parent, keep);
     assert!(!sandbox.exists(), "kept though all of it is old");
+    assert!(!marker.exists(), "the marker outlived its sandbox");
+    std::fs::remove_dir_all(&parent).expect("clean up");
+}
+
+/// The marker file beside a sandbox is what ties it to the tests: a folder without one is not
+/// touched, and a marker whose folder is gone is removed once it is old.
+#[test]
+fn a_folder_without_a_marker_is_kept_and_a_lone_marker_is_removed() {
+    let parent = std::env::temp_dir().join(format!("hardcopy-sweep-{}-3", std::process::id()));
+    let _ = std::fs::remove_dir_all(&parent);
+    let folder = parent.join("hardcopy-cli-1-0");
+    let marker = parent.join("hardcopy-cli-2-0.sandbox");
+    std::fs::create_dir_all(&folder).expect("folder");
+    std::fs::write(&marker, "").expect("marker");
+    common::sweep(&parent, Duration::from_hours(1));
+    assert!(marker.exists(), "a new marker was removed");
+    common::sweep(&parent, Duration::ZERO);
+    assert!(folder.exists(), "a folder with no marker was removed");
+    assert!(!marker.exists(), "an old marker with no folder was kept");
     std::fs::remove_dir_all(&parent).expect("clean up");
 }
