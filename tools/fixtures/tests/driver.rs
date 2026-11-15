@@ -94,9 +94,31 @@ fn a_marker_goes_only_with_a_folder_that_is_gone() {
     let failed = || Err(std::io::Error::other("refused"));
     let unreadable = Err(std::io::Error::other("unreadable"));
     assert!(gone(&Ok(()), &Ok(true)), "the delete succeeded");
+    assert!(
+        gone(&Ok(()), &unreadable),
+        "the delete succeeded, whatever the check says"
+    );
     assert!(gone(&failed(), &Ok(false)), "the folder was never made");
     assert!(!gone(&failed(), &Ok(true)), "the folder is still there");
     assert!(!gone(&failed(), &unreadable), "the folder cannot be read");
+}
+
+#[test]
+fn the_guard_removes_its_folders_and_their_markers() {
+    let root = run_root();
+    let (out, stub) = (sandbox(&root), sandbox(&root));
+    for folder in [&out, &stub] {
+        std::fs::create_dir_all(folder.join("inner")).expect("folder");
+        assert!(common::marker(folder).is_file(), "no marker written");
+    }
+    drop(Folders {
+        out: out.clone(),
+        stub: stub.clone(),
+    });
+    for folder in [&out, &stub] {
+        assert!(!folder.exists(), "the folder stayed");
+        assert!(!common::marker(folder).exists(), "the marker stayed");
+    }
 }
 
 impl Drop for Folders {
