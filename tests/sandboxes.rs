@@ -86,3 +86,24 @@ fn every_file_that_makes_a_sandbox_calls_the_sweep() {
     }
     assert!(missing.is_empty(), "no sweep call in: {missing:?}");
 }
+
+/// A sandbox is as old as the newest of the folder itself and the entries directly inside it,
+/// so one whose test is still writing files is not swept.
+#[test]
+fn a_sandbox_whose_contents_changed_lately_is_kept() {
+    let parent = std::env::temp_dir().join(format!("hardcopy-sweep-{}-age", std::process::id()));
+    let _ = std::fs::remove_dir_all(&parent);
+    let sandbox = parent.join("hardcopy-cli-1-0");
+    std::fs::create_dir_all(sandbox.join("inner")).expect("folder");
+    std::thread::sleep(Duration::from_millis(400));
+    std::fs::write(sandbox.join("inner").join("file"), "x").expect("file");
+    common::sweep(&parent, Duration::from_millis(200));
+    assert!(sandbox.exists(), "swept while its contents were changing");
+    std::thread::sleep(Duration::from_millis(300));
+    common::sweep(&parent, Duration::from_millis(200));
+    assert!(
+        !sandbox.exists(),
+        "kept after its contents stopped changing"
+    );
+    std::fs::remove_dir_all(&parent).expect("clean up");
+}
