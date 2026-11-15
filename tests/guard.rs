@@ -1,6 +1,8 @@
 //! Feature 004 binary tests: the `PreToolUse` reversion warning, driven by recorded Edit and Write
 //! payloads with only the file and text fields changed.
 
+mod common;
+
 use serde_json::{Value, json};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -9,6 +11,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 fn temp() -> PathBuf {
     static N: AtomicU32 = AtomicU32::new(0);
+    common::sweep_old_sandboxes();
     let dir = std::env::temp_dir().join(format!(
         "hardcopy-guard-it-{}-{}",
         std::process::id(),

@@ -28,7 +28,7 @@ fn sweep_removes_old_sandbox_folders_and_nothing_else() {
         names
     };
     // Folders younger than the age are kept: another test binary may be using them.
-    assert_eq!(common::sweep(&parent, Duration::from_secs(3600)), 0);
+    assert_eq!(common::sweep(&parent, Duration::from_hours(1)), 0);
     assert_eq!(names(&parent).len(), 5);
     assert_eq!(common::sweep(&parent, Duration::ZERO), 2);
     assert_eq!(

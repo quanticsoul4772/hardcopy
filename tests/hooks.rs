@@ -1,6 +1,8 @@
 //! T032, T033: hook subcommands against the recorded payloads (tests/fixtures/payloads), run as
 //! the real binary with a temporary `USERPROFILE`.
 
+mod common;
+
 use serde_json::Value;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -11,6 +13,7 @@ const MAX_TEXT: usize = 16 * 1024;
 
 fn sandbox() -> PathBuf {
     static N: AtomicU32 = AtomicU32::new(0);
+    common::sweep_old_sandboxes();
     let dir = std::env::temp_dir().join(format!(
         "hardcopy-hooks-{}-{}",
         std::process::id(),

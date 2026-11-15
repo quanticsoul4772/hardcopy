@@ -2,6 +2,8 @@
 //! silently; bad arguments to a user command are a usage error. Every run uses a temporary
 //! `USERPROFILE` and `CLAUDE_CONFIG_DIR`, so no test touches real data.
 
+mod common;
+
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
@@ -9,6 +11,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 fn sandbox() -> PathBuf {
     static N: AtomicU32 = AtomicU32::new(0);
+    common::sweep_old_sandboxes();
     let dir = std::env::temp_dir().join(format!(
         "hardcopy-cli-{}-{}",
         std::process::id(),

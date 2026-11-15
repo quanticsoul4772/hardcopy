@@ -1,6 +1,8 @@
 //! Feature 002 binary tests: snapshot, instruction block, injection and dropped items, run as the
 //! real binary against a temporary `USERPROFILE`.
 
+mod common;
+
 use serde_json::{Value, json};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -11,6 +13,7 @@ const CWD: &str = r"C:\work\proj";
 
 fn sandbox() -> PathBuf {
     static N: AtomicU32 = AtomicU32::new(0);
+    common::sweep_old_sandboxes();
     let dir = std::env::temp_dir().join(format!(
         "hardcopy-snap-{}-{}",
         std::process::id(),
