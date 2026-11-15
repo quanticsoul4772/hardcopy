@@ -14,7 +14,11 @@ fn sweep_removes_old_sandbox_folders_and_nothing_else() {
     ));
     common::mark(&parent);
     let _ = std::fs::remove_dir_all(&parent);
-    let swept = ["hardcopy-cli-1-0", "hardcopy-ledger-it-home-22-7-3"];
+    let swept = [
+        "hardcopy-cli-1-0",
+        "hardcopy-ledger-it-home-22-7-3",
+        "hardcopy-doctor-down-1-2",
+    ];
     // Not sandboxes: the name is not `hardcopy-<kind>-<number>-<number>` or
     // `hardcopy-<kind>-<number>-<number>-<number>` with a kind the tests use (one number, four
     // numbers, or a part that is not a number, is not one either), or it is a file.
@@ -30,6 +34,8 @@ fn sweep_removes_old_sandbox_folders_and_nothing_else() {
         "hardcopy-cli-1",
         "hardcopy-cli-1-2-3-4",
         "hardcopy-cli-1-x",
+        "hardcopy-cli-down-1-2",
+        "hardcopy-doctor-1-2",
     ];
     // Every folder has its marker file beside it, so only the name decides.
     for name in swept.into_iter().chain(kept) {
@@ -47,7 +53,7 @@ fn sweep_removes_old_sandbox_folders_and_nothing_else() {
     };
     // Folders younger than the age are kept: another test binary may be using them.
     common::sweep(&parent, Duration::from_hours(1));
-    assert_eq!(names(&parent).len(), 27);
+    assert_eq!(names(&parent).len(), 33);
     // A delete that Windows refuses for a moment is tried again by the second sweep.
     common::sweep(&parent, Duration::ZERO);
     std::thread::sleep(Duration::from_millis(200));
