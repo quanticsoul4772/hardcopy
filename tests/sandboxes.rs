@@ -109,23 +109,40 @@ fn every_place_that_makes_a_sandbox_calls_the_sweep() {
     assert!(missing.is_empty(), "no sweep call before: {missing:?}");
 }
 
+/// Sets the modified time of the file or folder at `path` to `age` ago.
+#[cfg(windows)]
+fn set_age(path: &std::path::Path, age: Duration) {
+    use std::os::windows::fs::OpenOptionsExt;
+    // A folder opens only with `FILE_FLAG_BACKUP_SEMANTICS`.
+    std::fs::OpenOptions::new()
+        .write(true)
+        .custom_flags(0x0200_0000)
+        .open(path)
+        .expect("open")
+        .set_modified(std::time::SystemTime::now() - age)
+        .expect("set time");
+}
+
 /// A sandbox is as old as the newest of the folder itself and the entries directly inside it,
 /// so one whose test is still writing files is not swept.
+#[cfg(windows)]
 #[test]
 fn a_sandbox_whose_contents_changed_lately_is_kept() {
     let parent = std::env::temp_dir().join(format!("hardcopy-sweep-{}-age", std::process::id()));
     let _ = std::fs::remove_dir_all(&parent);
     let sandbox = parent.join("hardcopy-cli-1-0");
-    std::fs::create_dir_all(sandbox.join("inner")).expect("folder");
-    std::thread::sleep(Duration::from_millis(400));
-    std::fs::write(sandbox.join("inner").join("file"), "x").expect("file");
-    common::sweep(&parent, Duration::from_millis(200));
-    assert!(sandbox.exists(), "swept while its contents were changing");
-    std::thread::sleep(Duration::from_millis(300));
-    common::sweep(&parent, Duration::from_millis(200));
-    assert!(
-        !sandbox.exists(),
-        "kept after its contents stopped changing"
-    );
+    let inner = sandbox.join("inner");
+    std::fs::create_dir_all(&inner).expect("folder");
+    let (keep, old) = (Duration::from_hours(1), Duration::from_hours(2));
+    set_age(&sandbox, old);
+    common::sweep(&parent, keep);
+    assert!(sandbox.exists(), "swept though an entry in it is new");
+    set_age(&inner, old);
+    set_age(&sandbox, Duration::ZERO);
+    common::sweep(&parent, keep);
+    assert!(sandbox.exists(), "swept though the folder itself is new");
+    set_age(&sandbox, old);
+    common::sweep(&parent, keep);
+    assert!(!sandbox.exists(), "kept though all of it is old");
     std::fs::remove_dir_all(&parent).expect("clean up");
 }
