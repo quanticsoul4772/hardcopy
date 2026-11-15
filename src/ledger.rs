@@ -296,7 +296,7 @@ impl Ledger {
     /// The promoted constraints as working-state items, newest first: ratified constraints the
     /// assistant or a side agent stated, which are in force only once the user promotes them
     /// (002 FR-003). The file can be edited by hand or shared, so each text is redacted and cut
-    /// to a sentence's length here, and shown without its list or quote marker as trail items are.
+    /// to a sentence's length here, and shown without its quote marker, list marker or checkbox.
     ///
     /// # Errors
     /// Fails when the file exists but cannot be read.
@@ -672,7 +672,7 @@ fn proposed_twins(entries: &[Entry], new: &NewEntry, decision: &str) -> Vec<u32>
 
 /// A decision's text without a leading quote marker, list marker (`-`, `*`, `+`, `1.` or `1)`,
 /// each followed by a space) or checkbox.
-fn unmarked(decision: &str) -> &str {
+pub(crate) fn unmarked(decision: &str) -> &str {
     let rest = decision.trim_start_matches(|c: char| c == '>' || c.is_whitespace());
     let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
     let after = rest.strip_prefix(['-', '*', '+']).or_else(|| {
@@ -684,7 +684,7 @@ fn unmarked(decision: &str) -> &str {
     let rest = after
         .filter(|r| r.starts_with(char::is_whitespace))
         .map_or(rest, str::trim_start);
-    ["[ ]", "[x]"]
+    ["[ ]", "[x]", "[X]"]
         .iter()
         .find_map(|b| rest.strip_prefix(b))
         .map_or(rest, str::trim_start)
