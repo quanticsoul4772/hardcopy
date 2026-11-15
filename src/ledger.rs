@@ -998,6 +998,33 @@ mod tests {
     }
 
     #[test]
+    fn unmarked_strips_only_a_real_quote_list_or_checkbox_marker() {
+        for (text, bare) in [
+            ("- Never push to main.", "Never push to main."),
+            ("> * [ ] Never push to main.", "Never push to main."),
+            ("- [x] Never push to main.", "Never push to main."),
+            ("1. Never push to main.", "Never push to main."),
+            ("12) Never push to main.", "Never push to main."),
+            // Not markers: a flag, a negative number, a version, a year.
+            (
+                "--force must never be passed.",
+                "--force must never be passed.",
+            ),
+            ("-1 must never be returned.", "-1 must never be returned."),
+            (
+                "1.38 must stay the pinned version.",
+                "1.38 must stay the pinned version.",
+            ),
+            (
+                "2026 must stay in the header.",
+                "2026 must stay in the header.",
+            ),
+        ] {
+            assert_eq!(unmarked(text), bare, "{text}");
+        }
+    }
+
+    #[test]
     fn a_proposed_entry_supersedes_nothing() {
         let (_, ledger) = repo();
         ledger
