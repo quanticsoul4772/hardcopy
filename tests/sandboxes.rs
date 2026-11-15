@@ -103,7 +103,7 @@ fn every_place_that_makes_a_sandbox_calls_the_sweep() {
     for folder in ["tests", "src", "tools/fixtures/src", "tools/fixtures/tests"] {
         rust_files(&root.join(folder), &mut files);
     }
-    let (mut missing, mut unmarked) = (Vec::new(), Vec::new());
+    let (mut missing, mut unmarked, mut unknown) = (Vec::new(), Vec::new(), Vec::new());
     for path in files {
         let file = path
             .strip_prefix(root)
@@ -129,12 +129,30 @@ fn every_place_that_makes_a_sandbox_calls_the_sweep() {
             // The marker is written once the name is known: after the place, in the same function.
             let rest = &text[place..];
             if !rest[..rest.find("fn ").unwrap_or(rest.len())].contains("mark(") {
-                unmarked.push(at);
+                unmarked.push(at.clone());
+            }
+            // The kind in the name is one the sweep knows. Where the name has a part of its own
+            // after the kind (`doctor-{name}`), only the fixed part can be checked.
+            let sandbox = rest[..rest.find(';').unwrap_or(rest.len())]
+                .split_once("\"hardcopy-")
+                .and_then(|(_, sandbox)| sandbox.split_once('{'));
+            let known = sandbox.is_some_and(|(kind, tail)| {
+                let (kind, fixed) = (kind.trim_end_matches('-'), tail.starts_with('}'));
+                common::KINDS
+                    .iter()
+                    .any(|k| *k == kind || (!fixed && k.starts_with(&format!("{kind}-"))))
+            });
+            if !known {
+                unknown.push(at);
             }
         }
     }
     assert!(missing.is_empty(), "no sweep call before: {missing:?}");
     assert!(unmarked.is_empty(), "no marker written after: {unmarked:?}");
+    assert!(
+        unknown.is_empty(),
+        "a kind the sweep does not know, or no name to read: {unknown:?}"
+    );
 }
 
 /// Sets the modified time of the file or folder at `path` to `age` ago.
