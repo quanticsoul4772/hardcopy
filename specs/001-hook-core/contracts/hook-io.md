@@ -55,6 +55,7 @@ rules below are 001's and hold for every other subcommand.
   "could not record <event>" is used when the fault kept the entry from being written. A fault
   beside a recorded entry names the step instead: "could not save the snapshot during <event>",
   "could not read the snapshot during <event>", "could not save the ledger during <event>",
+  "could not read the ledger during <event>",
   "could not read the trail during <event>", "could not read the edited file during <event>",
   "could not read the transcript during <event>" (feature 003), or
   "recorded <event> without its folder" for an empty `cwd` (feature 002, after

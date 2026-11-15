@@ -496,7 +496,8 @@ run uninstall and compare the settings file to its pre-install state.
   keys the user added, it says which keys it dropped. The settings file is
   `settings.json` in `CLAUDE_CONFIG_DIR` when that variable is set, otherwise in `~/.claude`;
   install and the `hardcopy doctor` command print which file they used.
-- **FR-002**: The uninstall command MUST remove exactly Hardcopy's block and nothing else. It
+- **FR-002**: The uninstall command MUST remove exactly Hardcopy's block and nothing else, apart
+  from an event array or `hooks` object the removal leaves empty (the first SC-005 exception). It
   MUST NOT delete recorded data, and MUST print the settings file it edited or checked, where the
   recorded data is, and the purge command that deletes it. When Hardcopy's command sits in a group
   that also holds other commands, uninstall MUST NOT edit the file: it names the event and group,
@@ -514,7 +515,7 @@ run uninstall and compare the settings file to its pre-install state.
   compaction trigger; compaction summary; session start source; for an AskUserQuestion call, an
   `answer` entry holding each question's text, the user's answer text and whether the answer is a
   picked option. Write calls record the file path
-  and fingerprints of the written lines as added lines. A prompt over 16 KiB MUST be stored with
+  and fingerprints of the written lines as added lines. A prompt whose redacted text is over 16 KiB MUST be stored with
   its beginning and end kept and the entry marked truncated; the 16 KiB limit applies to the final
   stored text including the truncation marker, and cuts fall on UTF-8 character boundaries.
   Truncation applies only to the stored copy; later features may read the full redacted prompt
@@ -603,7 +604,9 @@ run uninstall and compare the settings file to its pre-install state.
   scope is given. A directory scope matches sessions whose first entry's normalized directory is
   exactly that directory, not its subdirectories, compared by `cwd_key`. For each session in scope, purge deletes the active and rotated trail files,
   the lock file only when no process holds it, and in-progress markers older than 30 seconds.
-  `--all` also deletes the error log and everything else Hardcopy wrote under `~/.hardcopy`, and
+  `--all` also deletes the error log and everything else Hardcopy wrote under `~/.hardcopy`,
+  except a lock file a process holds, in-progress markers 30 seconds old or younger and snapshot
+  temporary files modified in the last 30 seconds, and
   says that repository ledgers are not touched. A session scope with an unknown id exits 1.
 - **FR-013**: The `hardcopy doctor` command MUST report whether Hardcopy's block is present and current
   (every group matches exactly what this binary's install would write),
@@ -628,7 +631,8 @@ run uninstall and compare the settings file to its pre-install state.
   section.
 - **FR-015**: Hardcopy MUST NOT run a resident process, make network calls, call a model, use a
   database, or report usage anywhere. CI MUST enforce this statically: networking crates are
-  banned in `deny.toml` and `std::net` is a disallowed type for the hardcopy crate.
+  banned in `deny.toml` and `clippy.toml` disallows the types `std::net::TcpStream`,
+  `std::net::TcpListener` and `std::net::UdpSocket` for the hardcopy crate.
 - **FR-016**: Hooks run in exec form with no shell. They MUST work when Claude Code is started
   from a PowerShell 5.1 terminal and from a PowerShell 7 terminal, with Git Bash present. The
   no-Git-Bash case is verified before each release and is delivered by feature 005.

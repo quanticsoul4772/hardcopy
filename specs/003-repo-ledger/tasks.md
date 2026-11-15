@@ -31,7 +31,7 @@ samples stay split so `tests/no_secrets.rs` passes.
 
 ### Tests (write first, must fail)
 
-- [x] T003 [P] Unit tests in `src/detect.rs` per research.md R1: a commitment phrase with a technical signal is a ratified decision; two different commitment phrases without a signal are one; one phrase without a signal is nothing ("let's go with lunch"); a suppressor ("go with your suggestion", "switching to the test file") and two debugging words cancel a match; constraint words ("never", "don't", "do not", "must not", "no new", "must", "always") give a constraint without needing a signal; a hedge ("maybe", "might", "not sure", "perhaps", "probably", "could", "i think") makes it proposed; `why` is the clause after "because", "since" or "so that"; `scope` is `kept::exact_values` of the sentence; a change phrase ("instead of", "switch from", "no longer", "replace … with", "drop", "stop using") is flagged
+- [x] T003 [P] Unit tests in `src/detect.rs` per research.md R1: a commitment phrase with a technical signal is a ratified decision; two different commitment phrases without a signal are one; one phrase without a signal is nothing ("let's go with lunch"); a suppressor ("go with your suggestion", "switching to the test file") and two debugging words cancel a match; constraint words ("never", "don't", "do not", "must not", "no new", "must", "always") give a constraint without needing a signal; a hedge ("maybe", "might", "not sure", "perhaps", "probably", "could", "i think") makes it proposed; `why` is the clause after "because", "since" or "so that"; `scope` is `kept::exact_values` of the sentence; a change phrase ("instead of", "switch from", "no longer", "replace … with", "drop", "stop using") is flagged (superseded in part by A002 and A003: the hedges are FR-003's five, without "could" and "i think", and `scope` follows data-model.md, not `kept::exact_values`)
 - [x] T004 [P] Unit tests in `src/transcript.rs` per research.md R2 on synthetic transcript lines: returns the `text` blocks of `assistant` entries after the last `user` entry with string content and `origin.kind` `human`, without the last one; ignores `tool_use`, `tool_result`, `thinking`, sidechain and meta entries; reads at most the last 2 MiB; a missing file or no human prompt returns nothing
 - [x] T005 [P] Unit tests in `src/ledger.rs`: repository discovery finds `.git` as a folder or as a file with a `gitdir:` line and returns none outside a repository; an entry renders as data-model.md shows and parses back; ids continue past the highest id in DECISIONS.md and DECISIONS.archive.md; promote changes only the heading status and refuses unknown or non-proposed ids; supersede marks the most recent ratified entry sharing a scope item when the new entry has a change phrase; an already recorded decision text is not added again; past 200 entries the oldest superseded ones move unchanged to the archive; NOW.md renders within 60 lines keeping the next task; the exclude line is added once, not added when `shared` exists, and removed by share
 - [x] T006 [P] Update the snapshot tests in `src/state.rs` and `tests/snapshot.rs` so constraints and options come from the detector (research.md R5): sample decisions carry a technical signal (for example `serde` in backticks), and a proposed entry is prefixed "Proposed: "
@@ -132,13 +132,13 @@ committed on its own before its fix. This branch stacks on the 002 repair (PR #2
 - [x] B011 Tests: stop and tool ledger work on recorded payloads; decision-and-constraint sentence; handoff block cut to 60 lines; hook write locations for tool and stop
 - [x] B012 Detector precision and recall rerun with the current rules and republished: 0.70 and 0.10, unchanged (commit 333375c)
 - [x] B013 Docs: FR-012, plan, R5 and T010 cite 002's kept keyword pass; the Assumptions' supersede example matches the Clarifications
+- [x] B014 Full gate, independent review, `/speckit-analyze`, live check in `D:\Projects\kurodyne\hc-live`
 - [x] B015 Ledger commands refuse with exit 1 when a trail file is unreadable
 - [x] B016 "since earlier" and "since last" start a reason
 - [x] B017 `--scope` redacted whole before splitting
 - [x] B018 `decide` and `promote` check the trail before writing; refusal tested for all four commands
 - [x] B019 A candidate session with an unreadable trail file makes the commands refuse
 - [x] B020 Docs: time words in R1; data-model duplicate rule; FR-010 and README refusal and subfolder limit; plan tree; research row
-- [x] B014 Full gate, independent review, `/speckit-analyze`, live check in `D:\Projects\kurodyne\hc-live`
 
 ## Capture amendments (2026-11-13 and 2026-11-14)
 
@@ -146,7 +146,7 @@ Decisions are in spec.md Clarifications, "Sessions 2026-11-13 and 2026-11-14" an
 behaviors". Each fix has its failing test committed before it.
 
 - [x] C001 A side agent's note delivered as a prompt is recorded with `by: side agent` (`src/hook.rs`, `src/state.rs`, `tests/ledger.rs`; PR #51)
-- [x] C002 AskUserQuestion answers recorded: each answer that picks offered options, other than an approval answer, is one ratified decision with `by: user`, and the detector runs on each typed answer (`src/hook.rs`, `src/payload.rs`, `src/state.rs`, `src/trail.rs`, `tests/ledger.rs`; PRs #53 and #57)
+- [x] C002 AskUserQuestion answers recorded: each answer that picks offered options, other than an approval answer, is one ratified decision with `by: user`, and the detector runs on each typed answer (`src/hook.rs`, `src/payload.rs`, `src/state.rs`, `src/trail.rs`, `tests/ledger.rs`, where test `the_users_question_tool_answers_are_recorded_as_the_users` covers the NOW.md rewrite after an answer; PRs #53 and #57)
 - [x] C003 A picked approval answer is not recorded (`src/hook.rs`, `src/state.rs`, `tests/ledger.rs`; PR #61)
 - [x] C004 A constraint in the assistant's text or a side agent's note is recorded as proposed; the user's or the developer's firm statement of the same sentence is recorded as their own entry and the proposed twin is marked superseded (`src/detect.rs`, `src/hook.rs`, `src/ledger.rs`, `tests/ledger.rs`; PR #62)
 - [x] C005 Nothing is captured from a background task's notification (`src/hook.rs`, `src/state.rs`, `tests/ledger.rs`; PR #65)

@@ -178,7 +178,8 @@ nowhere in the trail file, and no error log was written.
 payload on stdin from the release build. Medians were 5.2 to 7.9 ms from Windows PowerShell 5.1
 and 8.0 to 10.5 ms from PowerShell 7, with p95 at most 17.3 and 20.2 ms; the full table is in
 the README (SC-006). `hardcopy install` into an empty config folder took 21.8 ms from
-PowerShell 5.1 and 51.8 ms from PowerShell 7, far under the one-minute target (SC-001).
+PowerShell 5.1 and 51.8 ms from PowerShell 7, far under the one-minute target (SC-001). These
+are the figures measured when this task ran; the README table holds the current measurement.
 
 ## T056: Quickstart end to end
 

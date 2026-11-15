@@ -1,7 +1,7 @@
 # Data Model: Hook Core
 
 All locations below are the ones listed in the README's "What it writes" section; `<data>` is
-`%USERPROFILE%\.hardcopy` for a settings-file install.
+`%USERPROFILE%\.hardcopy` for a settings-file install and for a plugin install.
 
 Sizes are binary: 1 KiB = 1,024 bytes, so 16 KiB = 16,384 bytes, 10 MiB = 10,485,760 bytes and
 1 MiB = 1,048,576 bytes.

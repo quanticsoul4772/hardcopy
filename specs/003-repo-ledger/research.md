@@ -18,8 +18,9 @@ a structure-only scan of a local transcript on 2026-11-11.
 - **Decision**: a sentence with a commitment phrase and a technical signal in that sentence; or
   a sentence with a commitment phrase when the message holds two different commitment phrases
   (spec FR-001). "use ... instead of" counts as a commitment phrase.
-- **Constraint**: a sentence that, after leading markdown (whitespace, `>`, `|`, `-`, `#`, `◆`) and
-  a bold label such as `**Rule:**`, opens with never, don't, do not, always or no new, or that
+- **Constraint**: a sentence that, after leading markdown (whitespace, `>`, `|`, `-`, `#`, `◆`, `•`),
+  a bold label such as `**Rule:**` and any `*` or `:` left after them, opens with never, don't,
+  do not, always or no new, or that
   contains "must" anywhere; recorded without needing a technical signal (spec FR-002). The first
   version matched these words anywhere and measured precision 0.19 on the labeled fixture, because
   most hits were narrative ("it was never pushed", "I don't know"); the owner chose this stricter
