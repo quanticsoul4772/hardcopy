@@ -166,6 +166,13 @@ fn a_fixed_name_is_not_a_sandbox_name_being_built() {
     ));
     assert!(!builds_a_name(r#"temp_dir().join("hardcopy-scratch")"#));
     assert!(!builds_a_name("temp_dir()"));
+    // The placeholder is in the name itself, not somewhere else in the statement.
+    assert!(!builds_a_name(
+        r#"temp_dir().join("hardcopy-scratch").join(format!("{}", n))"#
+    ));
+    assert!(builds_a_name(
+        r#"temp_dir().join("hardcopy-a").join(format!("hardcopy-cli-{}-{}", a, b))"#
+    ));
 }
 
 /// What would leave unswept the sandbox whose name begins at `quote` in `text`: no sweep before it,
