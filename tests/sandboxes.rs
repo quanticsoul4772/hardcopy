@@ -321,3 +321,19 @@ fn a_folder_without_a_marker_is_kept_and_a_lone_marker_is_removed() {
     assert!(!marker.exists(), "an old marker with no folder was kept");
     std::fs::remove_dir_all(&parent).expect("clean up");
 }
+
+/// A marker can be written before anything has created the folder it goes in.
+#[test]
+fn mark_creates_a_missing_parent_folder() {
+    let parent = std::env::temp_dir().join(format!(
+        "hardcopy-sweep-{}-{}-4",
+        std::process::id(),
+        common::started()
+    ));
+    common::mark(&parent);
+    let _ = std::fs::remove_dir_all(&parent);
+    let sandbox = parent.join("missing").join("hardcopy-cli-1-2");
+    common::mark(&sandbox);
+    assert!(common::marker(&sandbox).is_file());
+    std::fs::remove_dir_all(&parent).expect("clean up");
+}
