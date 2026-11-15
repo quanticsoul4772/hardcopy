@@ -61,6 +61,26 @@ fn is_sandbox(name: &str) -> bool {
     })
 }
 
+/// Whether the folder at `path` and every entry directly inside it were last modified at least
+/// `older_than` ago, read from disk now. A sandbox whose test is still writing in it is not old,
+/// and neither is one another run recreated a moment ago. A link is not a folder here.
+fn is_old(path: &Path, older_than: Duration) -> bool {
+    let old = |m: std::fs::Metadata| {
+        m.modified()
+            .ok()
+            .and_then(|at| at.elapsed().ok())
+            .is_some_and(|age| age >= older_than)
+    };
+    // A directory listing can hold an entry's time from before its last change, so each entry is
+    // read itself.
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir() && old(m))
+        && std::fs::read_dir(path).is_ok_and(|inside| {
+            inside
+                .flatten()
+                .all(|e| std::fs::symlink_metadata(e.path()).is_ok_and(old))
+        })
+}
+
 /// Removes the sandbox folders in `parent` that are at least `older_than` old; returns how many.
 /// A sandbox is a folder whose name `is_sandbox` accepts; no other folder is touched.
 pub fn sweep(parent: &Path, older_than: Duration) -> usize {
@@ -69,16 +89,9 @@ pub fn sweep(parent: &Path, older_than: Duration) -> usize {
     };
     entries
         .flatten()
-        .filter(|entry| {
-            is_sandbox(&entry.file_name().to_string_lossy())
-                && entry.metadata().is_ok_and(|m| {
-                    m.is_dir()
-                        && m.modified()
-                            .ok()
-                            .and_then(|at| at.elapsed().ok())
-                            .is_some_and(|age| age >= older_than)
-                })
-        })
+        .filter(|entry| is_sandbox(&entry.file_name().to_string_lossy()))
+        // The age is read just before the delete, one folder at a time.
+        .filter(|entry| is_old(&entry.path(), older_than))
         .filter(|entry| std::fs::remove_dir_all(entry.path()).is_ok())
         .count()
 }
