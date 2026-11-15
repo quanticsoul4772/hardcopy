@@ -16,8 +16,9 @@ fn sweep_removes_old_sandbox_folders_and_nothing_else() {
     ] {
         std::fs::create_dir_all(parent.join(name).join("inner")).expect("folder");
     }
-    // Not sandboxes: the name is not `hardcopy-<kind>-<number>` with a kind the tests use, or it
-    // is a file.
+    // Not sandboxes: the name is not `hardcopy-<kind>-<number>` or
+    // `hardcopy-<kind>-<number>-<number>` with a kind the tests use (a third number, or a part
+    // that is not a number, is not one either), or it is a file.
     for name in [
         "hardcopy-notes",
         "hardcopy-0.1.0",
@@ -26,6 +27,8 @@ fn sweep_removes_old_sandbox_folders_and_nothing_else() {
         "hardcopy-1",
         "hardcopy-2026-11-15",
         "hardcopy-cli-",
+        "hardcopy-cli-1-2-3",
+        "hardcopy-cli-1-x",
     ] {
         std::fs::create_dir_all(parent.join(name)).expect("folder");
     }
@@ -40,7 +43,7 @@ fn sweep_removes_old_sandbox_folders_and_nothing_else() {
     };
     // Folders younger than the age are kept: another test binary may be using them.
     common::sweep(&parent, Duration::from_hours(1));
-    assert_eq!(names(&parent).len(), 11);
+    assert_eq!(names(&parent).len(), 13);
     // A delete that Windows refuses for a moment is tried again by the second sweep.
     common::sweep(&parent, Duration::ZERO);
     std::thread::sleep(Duration::from_millis(200));
@@ -52,6 +55,8 @@ fn sweep_removes_old_sandbox_folders_and_nothing_else() {
             "hardcopy-1",
             "hardcopy-2026-11-15",
             "hardcopy-cli-",
+            "hardcopy-cli-1-2-3",
+            "hardcopy-cli-1-x",
             "hardcopy-file-1",
             "hardcopy-notes",
             "hardcopy-pr-123",
@@ -59,6 +64,14 @@ fn sweep_removes_old_sandbox_folders_and_nothing_else() {
             "other-1"
         ]
     );
+    // A file with a sandbox's name is not a sandbox.
+    let second = std::env::temp_dir().join(format!("hardcopy-sweep-{}-2", std::process::id()));
+    let _ = std::fs::remove_dir_all(&second);
+    std::fs::create_dir_all(&second).expect("folder");
+    std::fs::write(second.join("hardcopy-cli-1-0"), "x").expect("file");
+    common::sweep(&second, Duration::ZERO);
+    assert_eq!(names(&second), ["hardcopy-cli-1-0"]);
+    std::fs::remove_dir_all(&second).expect("clean up");
     // The real sweep runs once and leaves this run's folders alone.
     common::sweep_old_sandboxes();
     assert!(parent.exists());
