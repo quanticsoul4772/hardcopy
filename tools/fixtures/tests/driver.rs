@@ -132,17 +132,73 @@ fn the_guard_removes_its_folders_and_their_markers() {
     }
 }
 
+/// Runs `delete`; when that is refused and `there` says the folder is still there, runs `wait` and
+/// then `delete` once more. Returns the result of the last try.
+fn delete_twice(
+    mut delete: impl FnMut() -> std::io::Result<()>,
+    there: impl Fn() -> bool,
+    wait: impl Fn(),
+) -> std::io::Result<()> {
+    delete().or_else(|refused| {
+        if !there() {
+            return Err(refused);
+        }
+        wait();
+        delete()
+    })
+}
+
+#[test]
+fn a_refused_delete_is_tried_once_more() {
+    use std::cell::Cell;
+    let refused = || Err(std::io::Error::other("refused"));
+    // Refused once, then it works: two tries, one wait, success.
+    let (tries, waits) = (Cell::new(0), Cell::new(0));
+    let result = delete_twice(
+        || {
+            tries.set(tries.get() + 1);
+            if tries.get() == 1 { refused() } else { Ok(()) }
+        },
+        || true,
+        || waits.set(waits.get() + 1),
+    );
+    assert!(result.is_ok(), "the second try worked");
+    assert_eq!((tries.get(), waits.get()), (2, 1));
+    // Refused twice: the refusal is reported.
+    let tries = Cell::new(0);
+    let result = delete_twice(
+        || {
+            tries.set(tries.get() + 1);
+            refused()
+        },
+        || true,
+        || (),
+    );
+    assert!(result.is_err(), "both tries were refused");
+    assert_eq!(tries.get(), 2);
+    // A folder that is not there: one try, no wait.
+    let (tries, waits) = (Cell::new(0), Cell::new(0));
+    let result = delete_twice(
+        || {
+            tries.set(tries.get() + 1);
+            refused()
+        },
+        || false,
+        || waits.set(waits.get() + 1),
+    );
+    assert!(result.is_err(), "nothing to delete");
+    assert_eq!((tries.get(), waits.get()), (1, 0));
+}
+
 impl Drop for Folders {
     fn drop(&mut self) {
         for folder in [&self.out, &self.stub] {
             // A delete that Windows refuses for a moment is tried once more.
-            let removed = std::fs::remove_dir_all(folder).or_else(|refused| {
-                if !folder.exists() {
-                    return Err(refused);
-                }
-                std::thread::sleep(std::time::Duration::from_millis(200));
-                std::fs::remove_dir_all(folder)
-            });
+            let removed = delete_twice(
+                || std::fs::remove_dir_all(folder),
+                || folder.exists(),
+                || std::thread::sleep(std::time::Duration::from_millis(200)),
+            );
             if gone(&removed, &folder.try_exists()) {
                 let _ = std::fs::remove_file(common::marker(folder));
             }
