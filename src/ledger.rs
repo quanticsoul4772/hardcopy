@@ -670,11 +670,19 @@ fn proposed_twins(entries: &[Entry], new: &NewEntry, decision: &str) -> Vec<u32>
         .collect()
 }
 
-/// A decision's text without a leading quote marker, list marker or checkbox.
+/// A decision's text without a leading quote marker, list marker (`-`, `*`, `+`, `1.` or `1)`,
+/// each followed by a space) or checkbox.
 fn unmarked(decision: &str) -> &str {
     let rest = decision.trim_start_matches(|c: char| c == '>' || c.is_whitespace());
-    let rest = rest
-        .strip_prefix(['-', '*', '+'])
+    let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let after = rest.strip_prefix(['-', '*', '+']).or_else(|| {
+        (digits > 0)
+            .then(|| &rest[digits..])
+            .and_then(|r| r.strip_prefix(['.', ')']))
+    });
+    // A marker is followed by a space: "--force", "-1" and "1.38" are text.
+    let rest = after
+        .filter(|r| r.starts_with(char::is_whitespace))
         .map_or(rest, str::trim_start);
     ["[ ]", "[x]"]
         .iter()
