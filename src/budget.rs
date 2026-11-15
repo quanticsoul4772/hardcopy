@@ -493,6 +493,14 @@ mod tests {
                 .collect();
             assert_eq!(kept, ["Rule 1"], "{variant:?}");
         }
+        // Another section still takes its older items, and the selection selects to itself.
+        let mut items = items;
+        items.push(item(Kind::Chosen, "We chose serde.", Source::Prompt, at));
+        items.push(item(Kind::Chosen, "We chose jiff.", Source::Prompt, at));
+        let kept = select(&items, Variant::Full);
+        let count = |kind: Kind| kept.iter().filter(|i| i.kind == kind).count();
+        assert_eq!((count(Kind::Constraint), count(Kind::Chosen)), (1, 2));
+        assert_eq!(select(&kept, Variant::Full), kept);
     }
 
     #[test]
