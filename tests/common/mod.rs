@@ -63,7 +63,8 @@ fn is_sandbox(name: &str) -> bool {
 
 /// Whether the folder at `path` and every entry directly inside it were last modified at least
 /// `older_than` ago, read from disk now. A sandbox whose test is still writing in it is not old,
-/// and neither is one another run recreated a moment ago. A link is not a folder here.
+/// and neither is one another run recreated a moment ago. A link is not a folder here, and an
+/// entry that cannot be listed is not old.
 fn is_old(path: &Path, older_than: Duration) -> bool {
     let old = |m: std::fs::Metadata| {
         m.modified()
@@ -74,10 +75,8 @@ fn is_old(path: &Path, older_than: Duration) -> bool {
     // A directory listing can hold an entry's time from before its last change, so each entry is
     // read itself.
     std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir() && old(m))
-        && std::fs::read_dir(path).is_ok_and(|inside| {
-            inside
-                .flatten()
-                .all(|e| std::fs::symlink_metadata(e.path()).is_ok_and(old))
+        && std::fs::read_dir(path).is_ok_and(|mut inside| {
+            inside.all(|e| e.is_ok_and(|e| std::fs::symlink_metadata(e.path()).is_ok_and(old)))
         })
 }
 
