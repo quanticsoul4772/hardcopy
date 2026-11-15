@@ -7,13 +7,18 @@
 ## Summary
 
 Add a deterministic decision detector and a per-repository ledger to the existing hook binary.
-The detector reads prompts, final assistant messages and the assistant's text written between tool
-calls in the turn just ended (from the transcript tail at Stop), and applies the corroborated rule:
-a commitment phrase with a technical signal, or two commitment phrases; negative constraints count
-on their own; hedges make an entry proposed. Detected entries go to `<repo>/.hardcopy/DECISIONS.md`
-under a lock, with automatic supersede only on an explicit change phrase plus a shared scope.
-`NOW.md` is regenerated after each prompt, edit and turn end. New user commands: `decide`,
-`promote`, `now`, `handoff`, `share`, `unshare`. Feature 002's snapshot takes constraints and
+The detector reads prompts, the typed text of the user's AskUserQuestion answers, a side agent's
+note, final assistant messages and the assistant's text written between tool calls in the turn
+just ended (from the transcript tail at Stop), and applies the corroborated rule: a commitment
+phrase with a technical signal, or two commitment phrases in one sentence; constraints count on
+their own; hedges make an entry proposed, as does a constraint in the assistant's text and
+anything in a side agent's note. A picked AskUserQuestion option other than an approval answer is
+recorded as a ratified decision by the user; nothing is captured from a background task's
+notification. Detected entries go to `<repo>/.hardcopy/DECISIONS.md` under a lock, with automatic
+supersede only on an explicit change phrase plus a shared scope; a firm statement also retires a
+proposed entry of the same sentence (spec FR-003). `NOW.md` is regenerated after each prompt,
+AskUserQuestion answer, edit and turn end. New user commands: `decide`, `promote`, `now`,
+`handoff`, `share`, `unshare`. Feature 002's snapshot takes constraints and
 options from the detector, keeping its keyword pass for sentences the detector does not take
 (002 spec audit). No new dependency.
 
@@ -49,12 +54,12 @@ hook overhead is re-measured and published.
 
 | Principle | How this plan complies |
 |---|---|
-| I. Brief Fidelity | Implements brief sections 3 (detector on UserPromptSubmit and Stop, NOW.md updates on PostToolUse), 4 (NOW.md and DECISIONS.md content and caps) and 5 (free-tier commands). Named deviations, each in the spec's Clarifications: `hardcopy now`/`handoff` CLI now with slash commands in 005; `.git/info/exclude` instead of `.gitignore`; per-repository `share`/`unshare` instead of `install --shared`. `decide --supersedes` stays paid and is not built. |
+| I. Brief Fidelity | Implements brief sections 3 (detector on UserPromptSubmit and Stop, AskUserQuestion answers and NOW.md updates on PostToolUse), 4 (NOW.md and DECISIONS.md content and caps) and 5 (free-tier commands). The brief is amended with each hook or capture change, and states the capture of AskUserQuestion answers and side-agent notes, the exclusion of task notifications, the proposed entries (sections 2 and 3), the `.git/info/exclude` line and per-repository `share`/`unshare` (section 4). Named deviation, in the spec's Clarifications: `hardcopy now`/`handoff` CLI now with slash commands in 005. `decide --supersedes` stays paid and is not built. |
 | II. Never Block, Fail Visibly | Ledger faults in hooks are shown and logged through 001's wrapper; the trail entry is still recorded. |
 | III. Architecture Limits | Files only; no daemon, database or network. |
 | IV. Declared Write Locations | README: the `<repo>/.hardcopy/` row names every file; the `.gitignore` row becomes `<repo>/.git/info/exclude`. |
 | V. Injected Text Is Reference Data | NOW.md and handoff blocks state they are maintained by Hardcopy, with times and ids; recorded decisions are data. |
-| VI. Capture Trusts Only the User and the Assistant | Detector input: redacted prompts, final messages, and assistant `text` blocks from the transcript; `tool_result` and `tool_use` blocks are never read. |
+| VI. Capture Trusts Only the User and the Assistant | Detector input: redacted prompts, final messages, and assistant `text` blocks from the transcript, plus the constitution's two named exceptions: the user's AskUserQuestion answers (a picked option is recorded as it stands, typed text goes through the detector, and the detector never runs on the question) and a side agent's note delivered as a prompt. Nothing is captured from a background task's notification; `tool_result` and `tool_use` blocks are never read. |
 | VII. Windows First | Repository discovery handles `.git` files (worktrees) and backslash paths; tests on Windows. |
 | VIII. Tests on Real Payloads | Detector measured on a fixture sampled from real local transcripts; binary tests use 001's recorded payloads. |
 | IX. Free and Paid Boundary | All free tier; the paid `decide --supersedes` is not built. |

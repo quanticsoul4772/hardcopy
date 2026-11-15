@@ -47,7 +47,8 @@ For each event, one matcher group appended to that event's array, creating the a
 ```
 
 - `matcher` is omitted for events without one (UserPromptSubmit, Stop, PreCompact, PostCompact)
-  and is `startup|resume|clear|compact|fork` for SessionStart.
+  and is `startup|resume|clear|compact|fork` for SessionStart, `Edit|Write` for PreToolUse and
+  `Edit|Write|AskUserQuestion` for PostToolUse.
 - Timeouts follow the brief: `"timeout": 5` for SessionStart, UserPromptSubmit and PreToolUse;
   `"timeout": 10` for Stop, PreCompact, PostToolUse and PostCompact.
 - Every hook is synchronous; no hook carries `"async"`. The T008 spike showed that an async hook's
@@ -71,7 +72,9 @@ run, and exits 1 (analyze 2026-11-12).
   binary path, subcommand, matcher and timeout for all seven events, and no `async` flag. Doctor uses the
   same comparison.
 - Install when current groups exist: no change.
-- Install when groups exist with an old binary path or timeouts: those groups are replaced.
+- Install when any event's Hardcopy group is missing, repeated or different from what install
+  would write: every Hardcopy group is removed from all seven events and one new group is
+  appended to each event's array, including events whose group was already current.
 - Uninstall: removes Hardcopy's groups, then any event array and `hooks` object left empty.
   Round trip install then uninstall MUST give a byte-identical file (spec SC-005).
 - Known exception: an event array or `hooks` object that was already empty before install is

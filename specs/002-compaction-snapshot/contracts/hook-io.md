@@ -5,11 +5,13 @@ the `systemMessage` template, guard unchanged. This file lists what 002 adds.
 
 ## session-start
 
-- Records the `session_start` entry first, as in 001.
+- Builds the block before it records the `session_start` entry, so a current snapshot is not
+  seen as stale; the entry is recorded as in 001.
 - Source `startup`: nothing more; stdout stays empty unless there is a fault.
 - Sources `compact`, `resume`, `clear`, `fork`: finds the session that feeds the state
   (research.md R7), takes its snapshot when current or builds from its trail (R8) and the
-  folder's promoted constraints (spec FR-003), and, when there is at least one item, prints:
+  folder's promoted constraints (spec FR-003), and, when the block's variant keeps at least one
+  item, prints:
 
 ```json
 { "hookSpecificOutput": { "hookEventName": "SessionStart", "additionalContext": "<block>" } }
@@ -17,6 +19,9 @@ the `systemMessage` template, guard unchanged. This file lists what 002 adds.
 
 - A fault while building adds `"systemMessage"` to the same object; if no block could be built,
   the object holds only `systemMessage`, as in 001.
+- A snapshot that holds a constraint from an assistant message, or a constraint or an option
+  from a side agent's note, is not taken: the block is built from the trail, and when that
+  session has no trail entries the snapshot is used without those items (spec Clarifications).
 - Nothing recorded for that session: no output. A session with a trail entry and no items of its
   own still gets the folder's promoted constraints.
 

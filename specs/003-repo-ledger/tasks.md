@@ -139,3 +139,17 @@ committed on its own before its fix. This branch stacks on the 002 repair (PR #2
 - [x] B019 A candidate session with an unreadable trail file makes the commands refuse
 - [x] B020 Docs: time words in R1; data-model duplicate rule; FR-010 and README refusal and subfolder limit; plan tree; research row
 - [x] B014 Full gate, independent review, `/speckit-analyze`, live check in `D:\Projects\kurodyne\hc-live`
+
+## Capture amendments (2026-11-13 and 2026-11-14)
+
+Decisions are in spec.md Clarifications, "Sessions 2026-11-13 and 2026-11-14" and "Decided
+behaviors". Each fix has its failing test committed before it.
+
+- [x] C001 A side agent's note delivered as a prompt is recorded with `by: side agent` (`src/hook.rs`, `src/state.rs`, `tests/ledger.rs`; PR #51)
+- [x] C002 AskUserQuestion answers recorded: each answer that picks offered options, other than an approval answer, is one ratified decision with `by: user`, and the detector runs on each typed answer (`src/hook.rs`, `src/payload.rs`, `src/state.rs`, `src/trail.rs`, `tests/ledger.rs`; PRs #53 and #57)
+- [x] C003 A picked approval answer is not recorded (`src/hook.rs`, `src/state.rs`, `tests/ledger.rs`; PR #61)
+- [x] C004 A constraint in the assistant's text or a side agent's note is recorded as proposed; the user's or the developer's firm statement of the same sentence is recorded as their own entry and the proposed twin is marked superseded (`src/detect.rs`, `src/hook.rs`, `src/ledger.rs`, `tests/ledger.rs`; PR #62)
+- [x] C005 Nothing is captured from a background task's notification (`src/hook.rs`, `src/state.rs`, `tests/ledger.rs`; PR #65)
+- [x] C006 A decision in a side agent's note is recorded as proposed, and the assistant's firm decision retires the note's proposed twin (`src/hook.rs`, `src/ledger.rs`, `tests/ledger.rs`; PR #66)
+- [x] C007 The detector's reply pass, with double-quoted text set aside, is applied to a side agent's note as it is to assistant text (`src/hook.rs`, `tests/ledger.rs`; PR #55)
+- [x] C008 `detect-eval --rerun --reply` in the fixtures tool measures the reply rules on the labeled sample (`tools/fixtures/src/main.rs`; PR #62)

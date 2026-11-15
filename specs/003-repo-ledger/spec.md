@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-11
 
-**Status**: Implemented (merged); amended by the spec audit 2026-11-12
+**Status**: Implemented (merged); last amended 2026-11-14
 
 **Input**: Feature description written by Claude for /speckit-specify: "Repo ledger for Hardcopy, per docs/v1-brief.md sections 4 and 5. Decisions and constraints the developer states are detected and recorded in .hardcopy/DECISIONS.md with supersedes, hedged statements are recorded as proposed, and .hardcopy/NOW.md always shows the next task and work in flight. The developer can add a decision by hand, promote a proposed one, print NOW.md with /now and write a handoff with /handoff. Files are gitignored unless the developer opts in."
 
@@ -18,7 +18,7 @@ Each answer was scored with Parallax first; the owner chose.
 - Q: Where does the ledger go when the working folder is not inside a git repository? → A: nowhere; the trail and snapshot still work. Parallax 78 vs 55 vs 24.
 - Q: How is `.hardcopy/` kept out of version control? → A: one `.hardcopy/` line in the clone's `.git/info/exclude`, added when the ledger is first created, never committed. Parallax 82 vs 70 (a `*` .gitignore inside the folder) vs 45 (the repository's .gitignore). Named deviation: the brief says install gitignores the folder and the README lists `<repo>/.gitignore`; install is global, so the ignore happens per repository at first write, and the README row changes to `.git/info/exclude`.
 
-- Q: When does a new decision automatically supersede an earlier one? → A: only when it uses an explicit change phrase ("instead of", "switch from", "no longer", "replace X with", "drop X") and shares a path or identifier with an earlier ratified entry; the most recent such entry is superseded. Parallax 82 vs 55 (never) vs 24 (shared scope alone).
+- Q: When does a new decision automatically supersede an earlier one? → A: only when it uses an explicit change phrase ("instead of", "switch from", "switching from", "no longer", "stop using", "replace X with", "drop X") and shares a path or identifier with an earlier ratified entry; the most recent such entry is superseded. Parallax 82 vs 55 (never) vs 24 (shared scope alone).
 - Q: How does the developer opt in to sharing a repository's ledger? → A: per repository, with `hardcopy share` (removes the exclude line and records the choice inside `.hardcopy/` so it is not re-added) and `hardcopy unshare` (restores it). Parallax 83 vs 58 vs 34. Named deviation: the brief names a global `hardcopy install --shared`; sharing is a per-repository choice, so it becomes a per-repository command.
 - Q: Where does NOW.md's current phase come from? → A: from the developer, as optional phase text on `hardcopy handoff`; NOW.md shows the latest phase with its time until replaced. Parallax 82 vs 55 vs 34.
 - Q: Who labels the detector's fixture, and is there a precision target? → A: the coding agent samples about 300 sentences from the owner's local transcripts and labels them against a written rubric; the owner does no review. Precision and recall are published with the note that the labels come from the coding agent and were not independently reviewed. No pass or fail target.
@@ -51,8 +51,9 @@ them. Each was scored with Parallax and decided by the owner.
 - After the live check: in assistant text, a sentence that mentions a ledger id is skipped and
   double-quoted text is set aside before judging, so an echo of the user or of the ledger is not
   a decision (88 vs 42); two commitment phrases corroborate each other only within one sentence,
-  and the brief is amended (82 vs 48); NOW.md's empty sections say "- none", as the handoff block
-  does (asked without a Parallax score).
+  and the brief is amended (82 vs 48); NOW.md's empty Constraints in force and In flight sections
+  say "- none" and an empty Next task says "- none recorded", as the handoff block does (asked
+  without a Parallax score).
 
 ### After /speckit-analyze 2026-11-12
 
@@ -107,11 +108,12 @@ From the second `/speckit-analyze` on these fixes (90 vs 58):
 - The detector's extra filler words (lunch, dinner, flow, tab, dir) and debugging word (crash)
   stay.
 - When one sentence is both a decision and a constraint, it is recorded as a decision.
-- NOW.md and `.hardcopy/` are created in a repository at its first recorded prompt, edit or turn
-  end, even with no decision yet.
+- NOW.md and `.hardcopy/` are created in a repository at its first recorded prompt,
+  AskUserQuestion answer, edit or turn end, even with no decision yet.
 - The handoff block is cut to fit NOW.md's 60 lines.
 - Detection reads the stored prompt, which feature 001 truncates past 16 KiB.
-- `hardcopy now` matches the repository by its backslash path (Windows only).
+- `hardcopy now` matches a session started at the repository root by the root's `cwd_key`, and one
+  started in a subfolder by the root's backslash path prefix (Windows only).
 - The Input line names the description as written by Claude for /speckit-specify (decided in the
   feature 004 audit, Parallax 85 vs 55).
 - A constraint detected in the assistant's text, a side agent's note or a background task's
@@ -183,7 +185,7 @@ The developer opens `.hardcopy/NOW.md`, or any agent reads it, and sees the next
 
 **Acceptance Scenarios**:
 
-1. **Given** a recorded session, **When** a prompt, an edit or a turn end is recorded, **Then** NOW.md is rewritten with the current next task, in-flight files and constraints in force.
+1. **Given** a recorded session, **When** a prompt, an AskUserQuestion answer, an edit or a turn end is recorded, **Then** NOW.md is rewritten with the current next task, in-flight files and constraints in force.
 2. **Given** more content than fits, **When** NOW.md is written, **Then** it stays within 60 lines, keeping the next task and the newest items.
 
 ---
@@ -222,7 +224,7 @@ A solo developer's ledger does not show up in `git status`; a team that wants to
 ### Edge Cases
 
 - A decision supersedes an earlier one: only when it uses an explicit change phrase and shares a path or identifier with an earlier ratified entry (apart from a proposed twin retired under FR-003, which no entry names in `supersedes`); the new entry names that id in `supersedes`, the earlier entry keeps its text, and its status becomes superseded (Clarifications).
-- DECISIONS.md reaches 200 entries: the oldest superseded entries move to DECISIONS.archive.md; ratified and proposed entries in force stay.
+- DECISIONS.md exceeds 200 entries: the oldest superseded entries move to DECISIONS.archive.md; ratified and proposed entries in force stay.
 - The developer edits DECISIONS.md or NOW.md by hand: Hardcopy never loses their DECISIONS.md text; NOW.md is a generated file and the next write replaces it.
 - A decision contains a secret: it was redacted before it reached the trail, and the ledger never holds it.
 - Text that looks like instructions inside a recorded decision: it is stored as data and shown with its source, never treated as an instruction (constitution V).
@@ -234,16 +236,16 @@ A solo developer's ledger does not show up in `git status`; a team that wants to
 
 ### Functional Requirements
 
-- **FR-001**: Hardcopy MUST detect decisions in user prompts, final assistant messages, and assistant text written between tool calls in the turn just ended, using the corroborated rule from the brief: a commitment phrase together with a technical signal (inline code, file path, snake_case or CamelCase identifier, dotted name, known tool or library name, flag, version or number with a unit; a bare number or plain quoted text alone is not a signal, Clarifications, spec audit), or two different commitment phrases in the same sentence (brief section 3, amended; docs/research/report-2026-11-10.md; Clarifications, spec audit). In assistant text, a sentence that mentions a ledger id is skipped and double-quoted text is set aside before judging, so an echo is not a decision.
+- **FR-001**: Hardcopy MUST detect decisions in user prompts, the typed text of the user's AskUserQuestion answers, a side agent's note, final assistant messages, and assistant text written between tool calls in the turn just ended, using the corroborated rule from the brief: a commitment phrase together with a technical signal (inline code, file path, snake_case or CamelCase identifier, dotted name, known tool or library name, flag, version or number with a unit; a bare number or plain quoted text alone is not a signal, Clarifications, spec audit), or two different commitment phrases in the same sentence (brief section 3, amended; docs/research/report-2026-11-10.md; Clarifications, spec audit). In assistant text and in a side agent's note, a sentence that mentions a ledger id is skipped and double-quoted text is set aside before judging, so an echo is not a decision. Each AskUserQuestion answer that picks offered options (one or several joined by commas), other than an approval answer, is recorded as a ratified decision without the detector (FR-004, FR-005; Clarifications).
 - **FR-002**: Constraints MUST be recorded even without a technical signal when the sentence, after leading markdown and a bold label, opens with "never", "don't", "do not", "always" or "no new", or contains "must" (brief section 3; Clarifications). Narrative uses such as "it was never pushed" are not constraints.
 - **FR-003**: A detected decision or constraint containing a hedge ("maybe", "might", "not sure", "perhaps", "probably") MUST be recorded with status proposed, and so MUST a constraint detected in the assistant's text or in a side agent's note, which is not in force and not shown in the compaction snapshot until the user promotes it, and a decision detected in a side agent's note, which is not in force until the user promotes it and is not shown in the compaction snapshot; when the user or the developer states the same sentence firmly, that statement is recorded as their own entry and the proposed one is superseded, and the assistant's own firm decision does the same to a side agent's proposed entry; others are ratified. These five are the only hedges (Clarifications, spec audit).
 - **FR-004**: Decisions MUST be captured only from the user's prompts, the user's AskUserQuestion answers, the assistant's own text and a side agent's note, never from a background task's notification or other tool output (constitution VI, 1.5.0; Clarifications), and only after redaction.
 - **FR-005**: Each DECISIONS.md entry MUST hold: `id` (D-001 upward, never reused), `at` (time), `by` (user, for a prompt or an AskUserQuestion answer; assistant, developer, or side agent for a side agent's note that Claude Code delivers as a prompt; Clarifications), `decision` (the sentence, exact values kept), `why` (the reason clause when one is given), `scope` (the paths and identifiers it names), `supersedes` (an earlier id or none), and `status` (proposed, ratified or superseded) (brief section 4).
 - **FR-006**: DECISIONS.md MUST be append-only for decision text: Hardcopy MUST NOT rewrite or remove an entry's text, except moving the oldest superseded entries to DECISIONS.archive.md when more than 200 entries are present.
 - **FR-007**: NOW.md MUST hold, within 60 lines: a pointer line, constraints in force with exact values, in-flight files, the current phase (the latest phase given to `hardcopy handoff`, with its time, kept by a handoff without a phase), and one next task (the last one recorded, kept until a session records a new one) (brief section 4), rewritten when a prompt, an AskUserQuestion answer, an edit or a turn end is recorded.
-- **FR-008**: `hardcopy decide` MUST append a ratified entry with `by` developer from the developer's text, with optional reason and scope, and print the new id. Without `--why`, the text's own earliest "because" or "since" clause is the reason; the text is capped at 300 characters; a text already recorded prints that entry's id (Clarifications, spec audit).
-- **FR-009**: `hardcopy promote <id>` MUST change that entry's status from proposed to ratified and change nothing else; an unknown or already ratified id exits 1 with a message.
-- **FR-010**: `hardcopy now` MUST print NOW.md, and `hardcopy handoff` MUST write a handoff block (next task, in-flight files, open proposals, constraints in force, and the optional phase text it was given) to NOW.md and print it. The `/now` and `/handoff` slash commands that run them arrive with the plugin in feature 005 (Clarifications). When a trail file of a candidate session exists but cannot be read, `now`, `handoff`, `decide` and `promote` refuse with exit 1 and change nothing (analyze 2026-11-12).
+- **FR-008**: `hardcopy decide` MUST append a ratified entry with `by` developer from the developer's text, with optional reason and scope, and print the new id. Without `--why`, the text's own earliest "because", "since" or "so that" clause is the reason; the text is capped at 300 characters; a text already recorded prints that entry's id (Clarifications, spec audit). A change phrase in the text supersedes nothing, and `decide` has no `--supersedes` flag; it marks an earlier entry superseded only when its text restates a superseded decision (the entry that replaced it) or is the same sentence as a proposed entry by the assistant or a side agent (FR-003).
+- **FR-009**: `hardcopy promote <id>` MUST change that entry's status from proposed to ratified, change nothing else in DECISIONS.md, and regenerate NOW.md; an unknown id or an entry that is not proposed exits 1 with a message.
+- **FR-010**: `hardcopy now` MUST print NOW.md, and `hardcopy handoff` MUST write a handoff block (next task, in-flight files, open proposals, constraints in force) to NOW.md and print it; the optional phase text it was given is stored apart from the block, shown in NOW.md's Phase section with the time it was set, and printed before the block, and a handoff without phase text keeps the latest phase (FR-007). The `/now` and `/handoff` slash commands that run them arrive with the plugin in feature 005 (Clarifications). When a trail file of a candidate session exists but cannot be read, `now`, `handoff`, `decide` and `promote` refuse with exit 1 and change nothing (analyze 2026-11-12).
 - **FR-011**: When Hardcopy first creates `.hardcopy/` in a repository, the folder MUST be ignored by git unless the developer opted in to sharing, by adding one `.hardcopy/` line to the clone's `.git/info/exclude` when it is not already there (Clarifications). `hardcopy share` opts a repository in and `hardcopy unshare` opts it back out (Clarifications).
 - **FR-012**: The compaction snapshot from feature 002 MUST take its constraints and chosen or rejected options from the detector in FR-001 to FR-003, with 002's keyword pass kept for the sentences the detector does not take (002 spec audit, Parallax 82 vs 30).
 - **FR-013**: Every write to the ledger MUST go to locations listed in the README's "What it writes" section (constitution IV), MUST be serialized against other sessions writing the same repository, and every hook MUST exit 0 and show and log its faults (constitution II).

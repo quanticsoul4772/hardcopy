@@ -317,7 +317,7 @@ pub struct Detected {
     pub text: String,
     /// The clause after "because", "since" or "so that".
     pub why: Option<String>,
-    /// The sentence's exact values (paths, identifiers, numbers, quoted text).
+    /// What the sentence names: inline code, paths, identifiers and known tool names.
     pub scope: Vec<String>,
     /// Whether it uses a change phrase ("instead of", "no longer", ...).
     pub change: bool,

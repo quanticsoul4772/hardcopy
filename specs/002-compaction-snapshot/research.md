@@ -73,7 +73,7 @@ phrase. Options are chosen or rejected: rejected when the sentence says `rejecte
 after `because` or `since`, or a leading "Because …," / "Since …," clause up to its comma, read
 after any list marker is removed (analyze 2026-11-12).
 Sentences from one message keep their order; messages come newest first. The ledger (003) uses the
-detector only.
+detector only. The current capture rules are in spec FR-003 and Clarifications.
 
 ## R5: How is a reverted edit found?
 

@@ -120,6 +120,7 @@ casual speech.
 | Imperative opening or "must" (shipped) | 767 | 300 | 0.67 | 0.10 |
 | Spec audit rules (2026-11-12), same 300 labels judged again, weighted by the original strata (`fixtures detect-eval <file> --rerun`) | n/a | 300 | 0.70 | 0.10 |
 | After the 003 analyze repair (2026-11-12, commit 333375c: one-sentence corroboration and determiner rules), same labels; later reason-clause changes ("since") do not affect detection | n/a | 300 | 0.70 | 0.10 |
+| Rules for the assistant's text (2026-11-14, `fixtures detect-eval <file> --rerun --reply`), same labels; the rules for prompts judged the same day (`--rerun`) give 0.70 and 0.10; the sample mixes prompts and assistant text without marking which, so neither pair measures one source alone | n/a | 300 | 0.72 | 0.10 |
 
 Each fixture holds up to 150 hits and 150 non-hits, drawn with a fixed seed from about 99,000
 prose sentences; recall scales each half back to its population. The second fixture was redrawn

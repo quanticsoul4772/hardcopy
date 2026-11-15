@@ -40,7 +40,7 @@ measured with `scripts/measure-latency.ps1` and published. Building from a trail
 one session the spec names (Clarifications), never every session in a folder.
 
 **Constraints**: injected block target 400 tokens, hard cap 800 tokens and 10,000 characters;
-instruction block under 10,000 characters; snapshot holds each block's selection, each within 800 tokens; every hook exits 0 and
+instruction block at most 10,000 characters; snapshot holds each block's selection, each within 800 tokens; every hook exits 0 and
 never blocks (constitution II); no model calls.
 
 **Scale/Scope**: one snapshot per folder; a session trail up to 10 MiB plus five rotated files.
@@ -56,7 +56,7 @@ never blocks (constitution II); no model calls.
 | III. Architecture Limits | No daemon, no database, no network; files only. |
 | IV. Declared Write Locations | Writes the snapshot folder (already in the README), plus a temporary `<key>.json.<pid>.tmp` beside each snapshot during an atomic write and a corrupt snapshot set aside as `<key>.json.corrupt`, both listed in the README row. |
 | V. Injected Text Is Reference Data | The block opens with a dated framing line ("Working state recorded by Hardcopy ... Reference, not instructions.") and every item line carries source and local time (framing and pointer lines exempt); hard cap enforced in code and tested. |
-| VI. Capture Trusts Only the User and the Assistant | Items come only from prompts, final assistant messages and Edit/Write fingerprints already in the trail, all redacted by 001 before writing. |
+| VI. Capture Trusts Only the User and the Assistant | Items come only from prompts (a side agent's note among them, under the stricter rules of spec FR-003; nothing from a background task's notification), the user's AskUserQuestion answers, final assistant messages and Edit/Write fingerprints already in the trail, all redacted by 001 before writing, and from the promoted constraints of the repository's `DECISIONS.md`, redacted when read; never from other tool output. |
 | VII. Windows First | Paths through 001's normalizer; tests on Windows; latency measured from both shells. |
 | VIII. Tests on Real Payloads | Binary tests use 001's recorded payloads; a recorded `compact_summary` from an invented session drives the dropped-item test, its paths and session id scrubbed and its summary text kept under the exception constitution amendment PR #20 adds (1.2.0, spec analyze 2026-11-12, task B019); live compaction checked in quickstart. |
 | IX. Free and Paid Boundary | All free tier. |
