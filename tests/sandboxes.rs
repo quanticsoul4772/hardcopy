@@ -48,3 +48,25 @@ fn sweep_removes_old_sandbox_folders_and_nothing_else() {
     assert!(parent.exists());
     std::fs::remove_dir_all(&parent).expect("clean up");
 }
+
+/// Every file that makes a sandbox folder in the temp folder also starts the sweep, so no kind
+/// of test run leaves its folders to pile up.
+#[test]
+fn every_file_that_makes_a_sandbox_calls_the_sweep() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut missing = Vec::new();
+    for folder in ["tests", "src", "tools/fixtures/src"] {
+        for entry in std::fs::read_dir(root.join(folder)).expect("folder") {
+            let path = entry.expect("entry").path();
+            if path.extension().is_none_or(|e| e != "rs") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).expect("source file");
+            let makes_a_sandbox = text.contains("temp_dir()") && text.contains("\"hardcopy-");
+            if makes_a_sandbox && !text.contains("sweep_old_sandboxes()") {
+                missing.push(path);
+            }
+        }
+    }
+    assert!(missing.is_empty(), "no sweep call in: {missing:?}");
+}
