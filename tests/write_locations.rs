@@ -52,6 +52,7 @@ fn fixture(name: &str) -> Vec<u8> {
 fn install_and_hooks_write_only_to_listed_locations() {
     common::sweep_old_sandboxes();
     let home = std::env::temp_dir().join(format!("hardcopy-writes-{}", std::process::id()));
+    common::mark(&home);
     // Windows reuses process ids: start from an empty folder.
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(home.join(".claude")).expect("home");
@@ -110,6 +111,7 @@ fn install_and_hooks_write_only_to_listed_locations() {
 fn show_and_purge_write_nothing_and_delete_only_trail_files() {
     common::sweep_old_sandboxes();
     let home = std::env::temp_dir().join(format!("hardcopy-writes-sp-{}", std::process::id()));
+    common::mark(&home);
     // Windows reuses process ids: start from an empty folder.
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(home.join(".claude")).expect("home");
@@ -155,6 +157,7 @@ fn show_and_purge_write_nothing_and_delete_only_trail_files() {
 fn ledger_commands_write_only_to_the_ledger_and_the_exclude_file() {
     common::sweep_old_sandboxes();
     let home = std::env::temp_dir().join(format!("hardcopy-writes-ledger-{}", std::process::id()));
+    common::mark(&home);
     // Windows reuses process ids: start from an empty folder.
     let _ = std::fs::remove_dir_all(&home);
     let repo = home.join("repo");

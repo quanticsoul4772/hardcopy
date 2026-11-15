@@ -1,7 +1,10 @@
 //! Shared by the integration tests. The unit tests and the fixtures tool load this same file by
 //! path, for test builds only.
+//!
+//! A sandbox is a folder in the system temp folder with a marker file beside it. The marker is
+//! what ties the folder to the tests: the sweep deletes no folder without one.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Once;
 use std::time::Duration;
 
@@ -61,17 +64,20 @@ fn is_sandbox(name: &str) -> bool {
     })
 }
 
+/// Whether `meta` was last modified at least `older_than` ago.
+fn aged(meta: &std::fs::Metadata, older_than: Duration) -> bool {
+    meta.modified()
+        .ok()
+        .and_then(|at| at.elapsed().ok())
+        .is_some_and(|age| age >= older_than)
+}
+
 /// Whether the folder at `path` and every entry directly inside it were last modified at least
 /// `older_than` ago, read from disk now. A sandbox whose test is still writing in it is not old,
 /// and neither is one another run recreated a moment ago. A link is not a folder here, and an
 /// entry that cannot be listed is not old.
 fn is_old(path: &Path, older_than: Duration) -> bool {
-    let old = |m: std::fs::Metadata| {
-        m.modified()
-            .ok()
-            .and_then(|at| at.elapsed().ok())
-            .is_some_and(|age| age >= older_than)
-    };
+    let old = |m: std::fs::Metadata| aged(&m, older_than);
     // A directory listing can hold an entry's time from before its last change, so each entry is
     // read itself.
     std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir() && old(m))
@@ -80,19 +86,47 @@ fn is_old(path: &Path, older_than: Duration) -> bool {
         })
 }
 
-/// Removes the sandbox folders in `parent` that are at least `older_than` old; returns how many.
-/// A sandbox is a folder whose name `is_sandbox` accepts; no other folder is touched.
+/// The marker file of the sandbox at `sandbox`: `<name>.sandbox` beside it.
+fn marker(sandbox: &Path) -> PathBuf {
+    let mut name = sandbox.file_name().unwrap_or_default().to_os_string();
+    name.push(".sandbox");
+    sandbox.with_file_name(name)
+}
+
+/// Writes the marker file of the sandbox at `sandbox`, whether or not the folder exists yet.
+/// Every place that makes a sandbox calls this; a sandbox without its marker is never swept.
+pub fn mark(sandbox: &Path) {
+    std::fs::write(marker(sandbox), "").expect("sandbox marker");
+}
+
+/// Removes the sandbox folders in `parent` that have their marker and are at least `older_than`
+/// old; returns how many. A sandbox is a folder whose name `is_sandbox` accepts and whose marker
+/// file is beside it; no other folder is touched. A marker goes with its folder, and a marker
+/// whose folder is gone goes once it is that old itself.
 pub fn sweep(parent: &Path, older_than: Duration) -> usize {
     let Ok(entries) = std::fs::read_dir(parent) else {
         return 0;
     };
-    entries
-        .flatten()
-        .filter(|entry| is_sandbox(&entry.file_name().to_string_lossy()))
-        // The age is read just before the delete, one folder at a time.
-        .filter(|entry| is_old(&entry.path(), older_than))
-        .filter(|entry| std::fs::remove_dir_all(entry.path()).is_ok())
-        .count()
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some(sandbox) = name.strip_suffix(".sandbox").filter(|n| is_sandbox(n)) else {
+            continue;
+        };
+        let (marker, sandbox) = (entry.path(), parent.join(sandbox));
+        let gone = if sandbox.symlink_metadata().is_ok() {
+            // The age is read just before the delete, one folder at a time.
+            let swept = is_old(&sandbox, older_than) && std::fs::remove_dir_all(&sandbox).is_ok();
+            removed += usize::from(swept);
+            swept
+        } else {
+            std::fs::symlink_metadata(&marker).is_ok_and(|m| m.is_file() && aged(&m, older_than))
+        };
+        if gone {
+            let _ = std::fs::remove_file(&marker);
+        }
+    }
+    removed
 }
 
 /// Sweeps the system temp folder once per test binary, so sandboxes do not pile up there.

@@ -84,6 +84,7 @@ fn round_trip_empty_object() {
 fn a_settings_file_with_a_byte_order_mark_installs_and_keeps_the_mark() {
     common::sweep_old_sandboxes();
     let dir = std::env::temp_dir().join(format!("hardcopy-bom-{}", std::process::id()));
+    common::mark(&dir);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("dir");
     let path = dir.join("settings.json");
@@ -148,6 +149,7 @@ mod install {
             std::process::id(),
             N.fetch_add(1, Ordering::SeqCst)
         ));
+        crate::common::mark(&dir);
         // Windows reuses process ids: start from an empty folder.
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp dir");
@@ -501,6 +503,7 @@ mod uninstall {
             std::process::id(),
             N.fetch_add(1, Ordering::SeqCst)
         ));
+        crate::common::mark(&dir);
         // Windows reuses process ids: start from an empty folder.
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp dir");

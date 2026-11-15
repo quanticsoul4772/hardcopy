@@ -108,6 +108,7 @@ fn warning_codes(text: &str) -> Vec<String> {
 fn temp() -> PathBuf {
     common::sweep_old_sandboxes();
     let dir = std::env::temp_dir().join(format!("hardcopy-pkg-it-{}", std::process::id()));
+    common::mark(&dir);
     // Windows reuses process ids: start from an empty folder.
     let _ = std::fs::remove_dir_all(&dir);
     dir
