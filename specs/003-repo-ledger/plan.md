@@ -54,7 +54,7 @@ hook overhead is re-measured and published.
 
 | Principle | How this plan complies |
 |---|---|
-| I. Brief Fidelity | Implements brief sections 3 (detector on UserPromptSubmit and Stop, AskUserQuestion answers and NOW.md updates on PostToolUse), 4 (NOW.md and DECISIONS.md content and caps) and 5 (free-tier commands). The brief is amended with each hook or capture change, and states the capture of AskUserQuestion answers and side-agent notes, the exclusion of task notifications, the proposed entries (sections 2 and 3), the `.git/info/exclude` line and per-repository `share`/`unshare` (section 4). Named deviations: `hardcopy now`/`handoff` CLI now with slash commands in 005 (spec Clarifications); NOW.md lists constraints in force and has no separate principles section, where brief section 4 names principles and constraints (spec FR-007). `decide --supersedes` stays paid and is not built. |
+| I. Brief Fidelity | Implements brief sections 3 (detector on UserPromptSubmit and Stop, AskUserQuestion answers and NOW.md updates on PostToolUse), 4 (NOW.md and DECISIONS.md content and caps) and 5 (free-tier commands). The brief is amended with each hook or capture change, and states the capture of AskUserQuestion answers and side-agent notes, the exclusion of task notifications, the proposed entries (sections 2 and 3), the `.git/info/exclude` line and per-repository `share`/`unshare` (section 4). Named deviation, in the spec's Clarifications: `hardcopy now`/`handoff` CLI now with slash commands in 005. `decide --supersedes` stays paid and is not built. |
 | II. Never Block, Fail Visibly | Ledger faults in hooks are shown and logged through 001's wrapper; the trail entry is still recorded. |
 | III. Architecture Limits | Files only; no daemon, database or network. |
 | IV. Declared Write Locations | README: the `<repo>/.hardcopy/` row names every file; the `.gitignore` row becomes `<gitdir>/info/exclude`. |
@@ -102,7 +102,7 @@ tests/
 ├── ledger.rs       # binary tests in temporary git repositories
 ├── cli.rs          # decide, promote, now, handoff, share and unshare
 ├── snapshot.rs     # snapshot constraints and options come from the detector
-├── write_locations.rs  # the new commands and hook ledger writes stay in the listed locations
+├── write_locations.rs  # the new commands write only to the listed locations
 tools/fixtures/src/main.rs  # detect-sample and detect-eval for the local labeled fixture
 ```
 

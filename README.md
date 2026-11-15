@@ -63,7 +63,7 @@ This is the only list of places Hardcopy writes. Code writes nowhere else, and a
 | `~/.hardcopy/errors.log` | Hardcopy's own faults | Free |
 | `<repo>/.hardcopy/` | NOW.md, DECISIONS.md, DECISIONS.archive.md, handoff.json, a `shared` marker when the repository opts in to sharing, and a `.lock` file used while writing | Free |
 | `<gitdir>/info/exclude` (usually `<repo>/.git/info/exclude`) | One `.hardcopy/` line, added when a repository's ledger is first created unless the repository is shared; removed by `hardcopy share` | Free |
-| `~/.claude/settings.json`, or `settings.json` in `CLAUDE_CONFIG_DIR` when set | Hardcopy's own hooks block (one matcher group for each of the seven events, recognized by the `hardcopy` binary name), added by `install` and removed by `uninstall` | Free |
+| `~/.claude/settings.json`, or `settings.json` in `CLAUDE_CONFIG_DIR` when set | Hardcopy's own hooks block (one matcher group for each of the seven events, recognized by the `hardcopy` binary name and a Hardcopy subcommand as its first argument), added by `install` and removed by `uninstall` | Free |
 | `settings.json.hardcopy-tmp` beside that settings file | A temporary copy that exists only while install, uninstall or `doctor --fix` writes the settings file, then replaces it | Free |
 | `%LOCALAPPDATA%\hardcopy\` | The binary, placed by the paid installer | Paid |
 

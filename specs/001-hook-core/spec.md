@@ -497,7 +497,7 @@ run uninstall and compare the settings file to its pre-install state.
   `settings.json` in `CLAUDE_CONFIG_DIR` when that variable is set, otherwise in `~/.claude`;
   install and the `hardcopy doctor` command print which file they used.
 - **FR-002**: The uninstall command MUST remove exactly Hardcopy's block and nothing else, apart
-  from an event array or `hooks` object the removal leaves empty (the first SC-005 exception). It
+  from empty event arrays and a `hooks` object left empty (the first SC-005 exception). It
   MUST NOT delete recorded data, and MUST print the settings file it edited or checked, where the
   recorded data is, and the purge command that deletes it. When Hardcopy's command sits in a group
   that also holds other commands, uninstall MUST NOT edit the file: it names the event and group,
