@@ -75,7 +75,8 @@ fn aged(meta: &std::fs::Metadata, older_than: Duration) -> bool {
 /// Whether the folder at `path` and every entry directly inside it were last modified at least
 /// `older_than` ago, read from disk now. A sandbox whose test is still writing in it is not old,
 /// and neither is one another run recreated a moment ago. A link is not a folder here, and an
-/// entry that cannot be listed is not old.
+/// entry that cannot be listed is not old. Entries deeper down are not read: a sandbox written
+/// only at deeper levels for longer than `older_than` counts as old.
 fn is_old(path: &Path, older_than: Duration) -> bool {
     let old = |m: std::fs::Metadata| aged(&m, older_than);
     // A directory listing can hold an entry's time from before its last change, so each entry is
