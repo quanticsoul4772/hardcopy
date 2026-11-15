@@ -120,7 +120,11 @@ pub fn sweep(parent: &Path, older_than: Duration) -> usize {
             removed += usize::from(swept);
             swept
         } else {
-            std::fs::symlink_metadata(&marker).is_ok_and(|m| m.is_file() && aged(&m, older_than))
+            // Only a folder that is not there counts as gone; one that cannot be read may still
+            // exist, so its marker stays.
+            sandbox.try_exists().is_ok_and(|there| !there)
+                && std::fs::symlink_metadata(&marker)
+                    .is_ok_and(|m| m.is_file() && aged(&m, older_than))
         };
         if gone {
             let _ = std::fs::remove_file(&marker);
