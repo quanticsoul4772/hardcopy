@@ -19,8 +19,12 @@ pub fn sweep(parent: &Path, older_than: Duration) -> usize {
         .filter(|entry| {
             let name = entry.file_name();
             let name = name.to_string_lossy();
+            // The part after the last dash is a process id or a counter: digits and nothing else.
             name.starts_with("hardcopy-")
-                && name.ends_with(|c: char| c.is_ascii_digit())
+                && name
+                    .rsplit('-')
+                    .next()
+                    .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
                 && entry.metadata().is_ok_and(|m| {
                     m.is_dir()
                         && m.modified()
