@@ -19,6 +19,7 @@ fn sweep_removes_old_sandbox_folders_and_nothing_else() {
         "hardcopy-cli-1-2-3",
         "hardcopy-ledger-it-home-22-7-3",
         "hardcopy-doctor-down-1-2",
+        "hardcopy-driver-1-2-3",
     ];
     // Not sandboxes: the name is not `hardcopy-<kind>-<number>-<number>` or
     // `hardcopy-<kind>-<number>-<number>-<number>` with a kind the tests use (one number, four
@@ -56,7 +57,7 @@ fn sweep_removes_old_sandbox_folders_and_nothing_else() {
     };
     // Folders younger than the age are kept: another test binary may be using them.
     common::sweep(&parent, Duration::from_hours(1));
-    assert_eq!(names(&parent).len(), 39);
+    assert_eq!(names(&parent).len(), 41);
     // A delete that Windows refuses for a moment is tried again by the second sweep.
     common::sweep(&parent, Duration::ZERO);
     std::thread::sleep(Duration::from_millis(200));
