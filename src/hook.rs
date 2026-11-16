@@ -1185,7 +1185,13 @@ mod tests {
 
     #[test]
     fn a_panicking_handler_becomes_a_logged_fault() {
-        let dir = std::env::temp_dir().join(format!("hardcopy-wrapper-{}", std::process::id()));
+        crate::test_sweep::sweep_old_sandboxes();
+        let dir = std::env::temp_dir().join(format!(
+            "hardcopy-wrapper-{}-{}",
+            std::process::id(),
+            crate::test_sweep::started()
+        ));
+        crate::test_sweep::mark(&dir);
         // Windows reuses process ids: start from an empty folder.
         let _ = std::fs::remove_dir_all(&dir);
         let out = invoke(Event::Prompt, Some(dir.clone()), |_, ctx| {

@@ -1,6 +1,8 @@
 //! T009: prove that jsonc-parser's CST can add and then remove Hardcopy's hook groups while
 //! leaving every other byte of a settings file unchanged (research.md, spec SC-005).
 
+mod common;
+
 use std::path::Path;
 
 const HARDCOPY: &str = r"C:\Users\example\AppData\Local\hardcopy\hardcopy.exe";
@@ -80,7 +82,13 @@ fn round_trip_empty_object() {
 
 #[test]
 fn a_settings_file_with_a_byte_order_mark_installs_and_keeps_the_mark() {
-    let dir = std::env::temp_dir().join(format!("hardcopy-bom-{}", std::process::id()));
+    common::sweep_old_sandboxes();
+    let dir = std::env::temp_dir().join(format!(
+        "hardcopy-bom-{}-{}",
+        std::process::id(),
+        common::started()
+    ));
+    common::mark(&dir);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("dir");
     let path = dir.join("settings.json");
@@ -139,11 +147,14 @@ mod install {
 
     fn temp_dir() -> PathBuf {
         static N: AtomicU32 = AtomicU32::new(0);
+        crate::common::sweep_old_sandboxes();
         let dir = std::env::temp_dir().join(format!(
-            "hardcopy-install-{}-{}",
+            "hardcopy-install-{}-{}-{}",
             std::process::id(),
+            crate::common::started(),
             N.fetch_add(1, Ordering::SeqCst)
         ));
+        crate::common::mark(&dir);
         // Windows reuses process ids: start from an empty folder.
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp dir");
@@ -491,11 +502,14 @@ mod uninstall {
 
     fn temp_dir() -> PathBuf {
         static N: AtomicU32 = AtomicU32::new(0);
+        crate::common::sweep_old_sandboxes();
         let dir = std::env::temp_dir().join(format!(
-            "hardcopy-uninstall-{}-{}",
+            "hardcopy-uninstall-{}-{}-{}",
             std::process::id(),
+            crate::common::started(),
             N.fetch_add(1, Ordering::SeqCst)
         ));
+        crate::common::mark(&dir);
         // Windows reuses process ids: start from an empty folder.
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp dir");

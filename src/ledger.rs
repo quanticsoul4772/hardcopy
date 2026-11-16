@@ -816,11 +816,14 @@ mod tests {
 
     fn temp_dir() -> PathBuf {
         static N: AtomicU32 = AtomicU32::new(0);
+        crate::test_sweep::sweep_old_sandboxes();
         let dir = std::env::temp_dir().join(format!(
-            "hardcopy-ledger-{}-{}",
+            "hardcopy-ledger-{}-{}-{}",
             std::process::id(),
+            crate::test_sweep::started(),
             N.fetch_add(1, Ordering::SeqCst)
         ));
+        crate::test_sweep::mark(&dir);
         // Windows reuses process ids: start from an empty folder.
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp dir");

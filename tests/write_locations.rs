@@ -1,6 +1,8 @@
 //! T035 (spec FR-014): install and every hook subcommand write only to the locations the
 //! README's "What it writes" section lists.
 
+mod common;
+
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -48,7 +50,13 @@ fn fixture(name: &str) -> Vec<u8> {
 
 #[test]
 fn install_and_hooks_write_only_to_listed_locations() {
-    let home = std::env::temp_dir().join(format!("hardcopy-writes-{}", std::process::id()));
+    common::sweep_old_sandboxes();
+    let home = std::env::temp_dir().join(format!(
+        "hardcopy-writes-{}-{}",
+        std::process::id(),
+        common::started()
+    ));
+    common::mark(&home);
     // Windows reuses process ids: start from an empty folder.
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(home.join(".claude")).expect("home");
@@ -105,7 +113,13 @@ fn install_and_hooks_write_only_to_listed_locations() {
 
 #[test]
 fn show_and_purge_write_nothing_and_delete_only_trail_files() {
-    let home = std::env::temp_dir().join(format!("hardcopy-writes-sp-{}", std::process::id()));
+    common::sweep_old_sandboxes();
+    let home = std::env::temp_dir().join(format!(
+        "hardcopy-writes-sp-{}-{}",
+        std::process::id(),
+        common::started()
+    ));
+    common::mark(&home);
     // Windows reuses process ids: start from an empty folder.
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(home.join(".claude")).expect("home");
@@ -149,7 +163,13 @@ fn show_and_purge_write_nothing_and_delete_only_trail_files() {
 
 #[test]
 fn ledger_commands_write_only_to_the_ledger_and_the_exclude_file() {
-    let home = std::env::temp_dir().join(format!("hardcopy-writes-ledger-{}", std::process::id()));
+    common::sweep_old_sandboxes();
+    let home = std::env::temp_dir().join(format!(
+        "hardcopy-writes-ledger-{}-{}",
+        std::process::id(),
+        common::started()
+    ));
+    common::mark(&home);
     // Windows reuses process ids: start from an empty folder.
     let _ = std::fs::remove_dir_all(&home);
     let repo = home.join("repo");

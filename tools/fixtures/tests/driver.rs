@@ -6,6 +6,10 @@
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+#[path = "../../../tests/common/mod.rs"]
+mod common;
 
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -17,27 +21,52 @@ fn claude_md_above(dir: &Path) -> bool {
         .any(|d| d.join("CLAUDE.md").exists() || d.join(".claude").join("CLAUDE.md").exists())
 }
 
-fn run_root() -> PathBuf {
+/// The folder the driver tests' sandboxes go in, swept on first use, and whether it is the
+/// fallback: `HARDCOPY_MEASURE_TEST_DIR` when set, else `RUNNER_TEMP` in CI, else the system temp
+/// folder.
+fn sandbox_root() -> (PathBuf, bool) {
     if let Some(root) =
         std::env::var_os("HARDCOPY_MEASURE_TEST_DIR").or_else(|| std::env::var_os("RUNNER_TEMP"))
     {
-        return PathBuf::from(root);
+        let root = PathBuf::from(root);
+        common::sweep_old_sandboxes_in(&root);
+        return (root, false);
     }
-    let temp = std::env::temp_dir();
+    common::sweep_old_sandboxes();
+    (std::env::temp_dir(), true)
+}
+
+/// The folder a driver run goes in: the sandbox root, which as the fallback must have no
+/// `CLAUDE.md` above it, because the driver refuses that.
+fn run_root() -> PathBuf {
+    let (root, fallback) = sandbox_root();
     assert!(
-        !claude_md_above(&temp),
+        !fallback || !claude_md_above(&root),
         "{} has a CLAUDE.md above it, which the driver refuses; set HARDCOPY_MEASURE_TEST_DIR to a folder with none",
-        temp.display()
+        root.display()
     );
-    temp
+    root
+}
+
+/// The path of a new sandbox in `root`, with its marker written, so the sweep removes the folder
+/// if a test leaves it. The counter keeps the tests apart: they run in parallel in one process.
+fn sandbox(root: &Path) -> PathBuf {
+    static N: AtomicU32 = AtomicU32::new(0);
+    let dir = root.join(format!(
+        "hardcopy-driver-{}-{}-{}",
+        std::process::id(),
+        common::started(),
+        N.fetch_add(1, Ordering::SeqCst)
+    ));
+    common::mark(&dir);
+    dir
 }
 
 /// A folder holding `claude.cmd`, which starts the stub with the driver's arguments, beside a
 /// `claude.ps1` that fails if run: npm installs both shims in CI, and `Get-Command claude` finds
 /// the `.ps1` first, which the driver's `Process.Start` cannot launch (006 review).
-fn stub_dir(root: &Path, shell: &str, tag: &str) -> PathBuf {
-    // One folder per test: tests run in parallel in one process, so the process id is shared.
-    let dir = root.join(format!("stub-{tag}-{shell}-{}", std::process::id()));
+fn stub_dir(root: &Path) -> PathBuf {
+    let dir = sandbox(root);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("stub dir");
     let cmd = format!("@\"{}\" stub-claude %*\r\n", env!("CARGO_BIN_EXE_fixtures"));
@@ -56,12 +85,133 @@ fn prompt_of(call: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// Runs the driver for arm A, run 1, with `args`, and returns the output and stub folders.
-fn drive(shell: &str, tag: &str, args: &str) -> (PathBuf, PathBuf) {
+/// The output and stub folders of one driver run, removed when the test ends, pass or fail.
+struct Folders {
+    out: PathBuf,
+    stub: PathBuf,
+}
+
+/// Whether a sandbox folder is gone, so that its marker can go too: the delete succeeded, or the
+/// folder is confirmed not to be there. A folder that cannot be read may still exist, and keeps
+/// its marker so the sweep takes it later.
+const fn gone(removed: &std::io::Result<()>, there: &std::io::Result<bool>) -> bool {
+    removed.is_ok() || matches!(there, Ok(false))
+}
+
+#[test]
+fn a_marker_goes_only_with_a_folder_that_is_gone() {
+    let failed = || Err(std::io::Error::other("refused"));
+    let unreadable = Err(std::io::Error::other("unreadable"));
+    assert!(gone(&Ok(()), &Ok(true)), "the delete succeeded");
+    assert!(
+        gone(&Ok(()), &unreadable),
+        "the delete succeeded, whatever the check says"
+    );
+    assert!(gone(&failed(), &Ok(false)), "the folder was never made");
+    assert!(!gone(&failed(), &Ok(true)), "the folder is still there");
+    assert!(!gone(&failed(), &unreadable), "the folder cannot be read");
+}
+
+#[test]
+fn the_guard_removes_its_folders_and_their_markers() {
+    let (root, _) = sandbox_root();
+    // The guard exists before anything is created, so a failure here leaves nothing behind.
+    let guard = Folders {
+        out: sandbox(&root),
+        stub: sandbox(&root),
+    };
+    let folders = [guard.out.clone(), guard.stub.clone()];
+    for folder in &folders {
+        std::fs::create_dir_all(folder.join("inner")).expect("folder");
+        assert!(common::marker(folder).is_file(), "no marker written");
+    }
+    drop(guard);
+    for folder in &folders {
+        assert!(!folder.exists(), "the folder stayed");
+        assert!(!common::marker(folder).exists(), "the marker stayed");
+    }
+}
+
+/// Runs `delete`; when that is refused and `there` says the folder is still there, runs `wait` and
+/// then `delete` once more. Returns the result of the last try.
+fn delete_twice(
+    mut delete: impl FnMut() -> std::io::Result<()>,
+    there: impl Fn() -> bool,
+    wait: impl Fn(),
+) -> std::io::Result<()> {
+    delete().or_else(|refused| {
+        if !there() {
+            return Err(refused);
+        }
+        wait();
+        delete()
+    })
+}
+
+#[test]
+fn a_refused_delete_is_tried_once_more() {
+    use std::cell::Cell;
+    let refused = || Err(std::io::Error::other("refused"));
+    // Refused once, then it works: two tries, one wait, success.
+    let (tries, waits) = (Cell::new(0), Cell::new(0));
+    let result = delete_twice(
+        || {
+            tries.set(tries.get() + 1);
+            if tries.get() == 1 { refused() } else { Ok(()) }
+        },
+        || true,
+        || waits.set(waits.get() + 1),
+    );
+    assert!(result.is_ok(), "the second try worked");
+    assert_eq!((tries.get(), waits.get()), (2, 1));
+    // Refused twice: the refusal is reported.
+    let tries = Cell::new(0);
+    let result = delete_twice(
+        || {
+            tries.set(tries.get() + 1);
+            refused()
+        },
+        || true,
+        || (),
+    );
+    assert!(result.is_err(), "both tries were refused");
+    assert_eq!(tries.get(), 2);
+    // A folder that is not there: one try, no wait.
+    let (tries, waits) = (Cell::new(0), Cell::new(0));
+    let result = delete_twice(
+        || {
+            tries.set(tries.get() + 1);
+            refused()
+        },
+        || false,
+        || waits.set(waits.get() + 1),
+    );
+    assert!(result.is_err(), "nothing to delete");
+    assert_eq!((tries.get(), waits.get()), (1, 0));
+}
+
+impl Drop for Folders {
+    fn drop(&mut self) {
+        for folder in [&self.out, &self.stub] {
+            // A delete that Windows refuses for a moment is tried once more.
+            let removed = delete_twice(
+                || std::fs::remove_dir_all(folder),
+                || folder.exists(),
+                || std::thread::sleep(std::time::Duration::from_millis(200)),
+            );
+            if gone(&removed, &folder.try_exists()) {
+                let _ = std::fs::remove_file(common::marker(folder));
+            }
+        }
+    }
+}
+
+/// Runs the driver for arm A, run 1, with `args`, and returns its folders.
+fn drive(shell: &str, args: &str) -> Folders {
     let root = run_root();
-    let out = root.join(format!("{tag}-{shell}-{}", std::process::id()));
+    let out = sandbox(&root);
     let _ = std::fs::remove_dir_all(&out);
-    let stub = stub_dir(&root, shell, tag);
+    let stub = stub_dir(&root);
     let path = format!(
         "{};{}",
         stub.display(),
@@ -75,6 +225,7 @@ fn drive(shell: &str, tag: &str, args: &str) -> (PathBuf, PathBuf) {
         script.display(),
         out.display()
     );
+    let run = Folders { out, stub };
     let status = Command::new(shell)
         .args([
             "-NoProfile",
@@ -87,7 +238,7 @@ fn drive(shell: &str, tag: &str, args: &str) -> (PathBuf, PathBuf) {
         .status()
         .expect("start the shell");
     assert!(status.success(), "{shell}: driver failed");
-    (out, stub)
+    run
 }
 
 fn environment(out: &Path) -> Value {
@@ -99,7 +250,8 @@ fn environment(out: &Path) -> Value {
 }
 
 fn run_driver(shell: &str) {
-    let (out, stub) = drive(shell, "driver", "-Rounds 4 -Filler 3");
+    let run = drive(shell, "-Rounds 4 -Filler 3");
+    let out = run.out.clone();
     assert_eq!(
         environment(&out)["no_compact"],
         false,
@@ -207,8 +359,6 @@ fn run_driver(shell: &str) {
             snapshot.display()
         );
     }
-    let _ = std::fs::remove_dir_all(&out);
-    let _ = std::fs::remove_dir_all(&stub);
 }
 
 #[test]
@@ -224,7 +374,8 @@ fn filler_count_per_round_follows_the_scenario_list_in_powershell_7() {
 /// The no-compaction control (spec Clarifications 2026-11-13): no `/compact` is sent, and the
 /// recall and probes still run; `-Filler 0` is the small-size control.
 fn run_no_compact(shell: &str) {
-    let (out, stub) = drive(shell, "nocompact", "-Rounds 1 -Filler 0 -NoCompact");
+    let run = drive(shell, "-Rounds 1 -Filler 0 -NoCompact");
+    let out = run.out.clone();
     let mut names: Vec<String> = std::fs::read_dir(out.join("arm-A-run-1").join("calls"))
         .expect("calls")
         .filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().into_owned()))
@@ -244,8 +395,6 @@ fn run_no_compact(shell: &str) {
         "{shell}: ten probes: {names:?}"
     );
     assert_eq!(environment(&out)["no_compact"], true, "{shell}: recorded");
-    let _ = std::fs::remove_dir_all(&out);
-    let _ = std::fs::remove_dir_all(&stub);
 }
 
 #[test]
@@ -271,10 +420,9 @@ fn alive(pid: &str) -> bool {
 /// killing only the shim left the node process running (006 handoff 4.5).
 fn run_failed_stops_the_tree(shell: &str) {
     let root = run_root();
-    let tag = "linger";
-    let out = root.join(format!("{tag}-{shell}-{}", std::process::id()));
+    let out = sandbox(&root);
     let _ = std::fs::remove_dir_all(&out);
-    let stub = stub_dir(&root, shell, tag);
+    let stub = stub_dir(&root);
     let pid_file = stub.join("stub.pid");
     let path = format!(
         "{};{}",
@@ -286,6 +434,7 @@ fn run_failed_stops_the_tree(shell: &str) {
         repo().join("scripts/measure-compaction.ps1").display(),
         out.display()
     );
+    let _folders = Folders { out, stub };
     let status = Command::new(shell)
         .args([
             "-NoProfile",
@@ -308,8 +457,6 @@ fn run_failed_stops_the_tree(shell: &str) {
         !running,
         "{shell}: the stub (pid {pid}) outlived the failed run"
     );
-    let _ = std::fs::remove_dir_all(&out);
-    let _ = std::fs::remove_dir_all(&stub);
 }
 
 #[test]

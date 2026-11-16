@@ -10,6 +10,9 @@ mod compaction;
 mod measure;
 mod modules;
 mod stub_claude;
+#[cfg(test)]
+#[path = "../../../tests/common/mod.rs"]
+mod test_sweep;
 
 use serde_json::Value;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -779,11 +782,14 @@ mod tests {
 
     fn temp_dir() -> PathBuf {
         static N: AtomicU32 = AtomicU32::new(0);
+        crate::test_sweep::sweep_old_sandboxes();
         let dir = std::env::temp_dir().join(format!(
-            "hardcopy-fixtures-{}-{}",
+            "hardcopy-fixtures-{}-{}-{}",
             std::process::id(),
+            crate::test_sweep::started(),
             N.fetch_add(1, Ordering::SeqCst)
         ));
+        crate::test_sweep::mark(&dir);
         // Windows reuses process ids: start from an empty folder.
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp dir");

@@ -1,6 +1,8 @@
 //! T034: trail appends under parallel processes, rotation, the bounded lock wait and partial-line
 //! repair.
 
+mod common;
+
 use hardcopy::trail::{Entry, Trail};
 use std::fs::File;
 use std::io::Write;
@@ -11,11 +13,14 @@ use std::time::{Duration, Instant};
 
 fn temp_dir() -> PathBuf {
     static N: AtomicU32 = AtomicU32::new(0);
+    common::sweep_old_sandboxes();
     let dir = std::env::temp_dir().join(format!(
-        "hardcopy-concurrency-{}-{}",
+        "hardcopy-concurrency-{}-{}-{}",
         std::process::id(),
+        common::started(),
         N.fetch_add(1, Ordering::SeqCst)
     ));
+    common::mark(&dir);
     // Windows reuses process ids: start from an empty folder.
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("temp dir");

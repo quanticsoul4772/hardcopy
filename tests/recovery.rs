@@ -1,5 +1,7 @@
 //! T041: gap entries after faults and cut-off markers, and each invocation's own marker.
 
+mod common;
+
 use hardcopy::errlog::{Entry as LogEntry, ErrLog};
 use serde_json::Value;
 use std::io::Write;
@@ -12,11 +14,14 @@ const SESSION: &str = "recovery-session";
 
 fn sandbox() -> PathBuf {
     static N: AtomicU32 = AtomicU32::new(0);
+    common::sweep_old_sandboxes();
     let dir = std::env::temp_dir().join(format!(
-        "hardcopy-recovery-{}-{}",
+        "hardcopy-recovery-{}-{}-{}",
         std::process::id(),
+        common::started(),
         N.fetch_add(1, Ordering::SeqCst)
     ));
+    common::mark(&dir);
     // Windows reuses process ids: start from an empty folder.
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join(".hardcopy").join("trail")).expect("sandbox");

@@ -1,6 +1,8 @@
 //! Feature 003 binary tests: hooks recording decisions to DECISIONS.md and keeping NOW.md current,
 //! in a temporary repository with a temporary `USERPROFILE`.
 
+mod common;
+
 use serde_json::{Value, json};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -9,11 +11,14 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 fn temp(name: &str) -> PathBuf {
     static N: AtomicU32 = AtomicU32::new(0);
+    common::sweep_old_sandboxes();
     let dir = std::env::temp_dir().join(format!(
-        "hardcopy-ledger-it-{name}-{}-{}",
+        "hardcopy-ledger-it-{name}-{}-{}-{}",
         std::process::id(),
+        common::started(),
         N.fetch_add(1, Ordering::SeqCst)
     ));
+    common::mark(&dir);
     // Windows reuses process ids: start from an empty folder.
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("temp");
