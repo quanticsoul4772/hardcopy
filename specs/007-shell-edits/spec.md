@@ -6,12 +6,15 @@
 
 **Status**: Draft
 
-**Input**: User description: "Record files changed by Claude Code's Bash and PowerShell tool calls, so NOW.md's in-flight files and the reversion warning (feature 004) cover shell edits as they cover Edit and Write. Found in the first real use of Hardcopy (2026-11-13): edits made through shell commands (Python, sed, PowerShell) left NOW.md showing "In flight: none" and gave the reversion warning nothing to compare. Owner decision (Parallax decide: git before/after 82, git after only 61, parse command text 28): compare the repository's git working tree before the call (PreToolUse on Bash|PowerShell) and after it (PostToolUse on Bash|PowerShell), and record each changed file's path and the fingerprints of its removed and added lines, like an Edit. Constitution 1.4.0 (PR #54) allows these facts; the command's output is never read. Only inside a git repository. Must fit the hook timeouts (PreToolUse 5 s, PostToolUse 10 s) with the per-call cost measured. Trace to docs/v1-brief.md and name the deviation if the brief does not cover shell edits."
+**Input**: User description: "Record files changed by Claude Code's Bash and PowerShell tool calls, so NOW.md's in-flight files and the reversion warning (feature 004) cover shell edits as they cover Edit and Write. Found in the first real use of Hardcopy (2026-11-13): edits made through shell commands (Python, sed, PowerShell) left NOW.md showing "In flight: none" and gave the reversion warning nothing to compare. Compare the repository's git working tree before the call (PreToolUse on Bash|PowerShell) and after it (PostToolUse on Bash|PowerShell), and record each changed file's path and the fingerprints of its removed and added lines, like an Edit. Constitution 1.4.0 (PR #54) allows these facts; the command's output is never read. Only inside a git repository. Must fit the hook timeouts (PreToolUse 5 s, PostToolUse 10 s) with the per-call cost measured. Trace to docs/v1-brief.md and name the deviation if the brief does not cover shell edits."
 
 ## Clarifications
 
 ### Session 2026-11-13
 
+- Base decision: How are the files a shell call changed found? → A: compare the repository's git
+  working tree before and after the call. Parallax decide 82 vs 61 (git after only) vs 28 (parse
+  the command text); owner chose git before and after.
 - Q1: When a shell call re-adds lines an earlier edit removed, what happens? → A: a reversion notice
   after the call, naming the file, the removal time and the number of returning lines, recorded in
   the trail. Parallax decide 85 vs 25 (record only); owner chose the notice.
@@ -36,8 +39,8 @@
 
 `docs/v1-brief.md` section 2 lists "any Bash or PowerShell matcher" under "Not used", and its
 PostToolUse row records Edit and Write only. This feature adds PreToolUse and PostToolUse on Bash
-and PowerShell. Reason: in the first real use (2026-11-13) the agent changed files through shell
-commands, and NOW.md and the reversion warning saw none of it. The brief's section 2 is amended in
+and PowerShell. Reason: on 2026-11-13, in a session Hardcopy was recording, the agent changed files
+through shell commands, and NOW.md and the reversion warning saw none of it. The brief's section 2 is amended in
 this feature's PR (constitution I). Constitution 1.4.0 (VI) allows the recorded facts.
 
 ## User Scenarios & Testing *(mandatory)*
@@ -48,7 +51,7 @@ The agent changes files with a shell command (a script, `sed`, `Set-Content`, a 
 developer, or the next session, opens NOW.md and sees those files under in-flight files, as if the
 agent had used Edit or Write.
 
-**Why this priority**: in real use most of one session's file changes went through the shell, and
+**Why this priority**: on 2026-11-13 most of one session's file changes went through the shell, and
 NOW.md showed "In flight: none". The in-flight list is the core of NOW.md and of the injected
 block's in-flight section.
 

@@ -43,8 +43,9 @@ decision; no command text or output read.
 |---|---|
 | I. Brief Fidelity | Deviation named in the spec ("Brief deviation"): the brief's section 2 rules out a Bash or PowerShell matcher. The brief is amended in this feature's PR. |
 | II. Exit 0, faults shown | Every fault exits 0 with a `systemMessage` and an error log line (contract). |
-| III-IV | Unchanged by this feature. |
-| V. Reference, not instructions | The notice opens with 004's dated framing line. |
+| III. Architecture limits | Unchanged by this feature. |
+| IV. Declared write locations | One new location: the before-state folder `%USERPROFILE%\.hardcopy\shell\` (spec FR-008). It is added to the README's "What it writes" section and 001's data model in this feature's PR (T026). |
+| V. Reference, not instructions | The notice opens with 004's dated framing line, and its item line carries its provenance: the file, and the time of the most recent matching removal as the trail recorded it (spec FR-010). |
 | VI. Capture trusts only the user and the assistant | 1.4.0 exception (PR #54): paths and line hashes of files a shell call changed, found through git; no command text or output read. |
 | VII. Windows first | Tests run under PowerShell 5.1 and 7; Git Bash present on the development machine. |
 | VIII. Tests on real payloads | Bash and PowerShell PreToolUse and PostToolUse payloads recorded from Claude Code, scrubbed, stamped with the version (task). |
