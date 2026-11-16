@@ -13,7 +13,7 @@ passes `cargo fmt` and fails only for the missing code it names), then the code 
 ## Phase 1: Setup
 
 - [ ] T001 Record real hook payloads from Claude Code for a Bash call and a PowerShell call (PreToolUse and PostToolUse each, same call) with a temporary capture hook in the owner's live session (a PreToolUse and PostToolUse hook on `Bash|PowerShell` that copies stdin to a file in the scratch folder; free, no billed run), removed right after and the settings file checked against its backup, scrubbed with the project's payload scrubber and stamped with the Claude Code version, into `tests/fixtures/payloads/shell-before-bash.json`, `tool-bash.json`, `shell-before-powershell.json`, `tool-powershell.json`; confirm both pairs carry the same `tool_use_id` (spec Assumptions, constitution VIII). If they do not, stop and report to the owner.
-- [ ] T002 Run the full gate once on the rebased branch to confirm a clean start (the branch was rebased onto main at `23ee31e` on 2026-11-15).
+- [x] T002 Run the full gate once on the rebased branch to confirm a clean start (the branch was rebased onto main at `23ee31e` on 2026-11-15).
 
 ## Phase 2: Foundational (blocks both stories)
 
