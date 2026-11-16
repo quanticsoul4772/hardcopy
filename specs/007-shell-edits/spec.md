@@ -35,6 +35,22 @@
   repository bounds, the notice recorded as a `guard` entry, NOW.md regeneration, write locations,
   the brief amendment text (FR-012), the cap values and order, and measurable SC-001 and SC-005.
 
+### Session 2026-11-16
+
+- Q5: What happens when a shell call moves HEAD? → A: the before-state stores HEAD's commit id,
+  and when it differs after the call, files are also compared against that earlier commit.
+  Parallax decide 74 vs 66 (record only a note) vs 55 (state the limit); owner chose the comparison.
+- Q6: A repository with no commit yet? → A: an empty HEAD is stored, and a first commit counts as
+  a move from an empty commit. Parallax decide 82 vs 55 (today's method only) vs 28 (record
+  nothing); owner chose the move.
+- Q7: The earlier commit cannot be read after the call? → A: one fault; files whose baseline is in
+  the before-state are still recorded. Parallax decide 88 vs 55 (record nothing) vs 18 (use the new
+  HEAD); owner chose the partial record.
+- After `/speckit-analyze` (2026-11-16), decided by the owner after Parallax: a folder in git's
+  status is skipped (88 vs 52 vs 18); a shell edit's removal time is its trail entry's time (68 vs
+  55 vs 30); the notice's 2,000-character cap is stated in FR-010 (88 vs 62 vs 28); the worst case
+  of the caps is measured before a byte budget is considered (80 vs 72 vs 28).
+
 ## Brief deviation
 
 `docs/v1-brief.md` section 2 lists "any Bash or PowerShell matcher" under "Not used", and its
@@ -106,6 +122,13 @@ file and the time of the shell call.
   left out is recorded with the call (Clarifications Q2; FR-011).
 - A commit (`git commit`) changes no file content: nothing is recorded, since recording compares
   content, not git's status letters.
+- A call that moves HEAD (it commits its own edit, switches branch, resets, rebases): files are
+  compared against the commit that was HEAD before the call. An edit committed in the same call is
+  recorded; a branch switch or hard reset records the files whose content now differs, up to the
+  cap; a soft reset, which changes no content, records nothing. A repository's first commit counts
+  as a move from an empty commit. If the earlier commit cannot be read after the call, one fault is
+  shown and logged, files that were not clean before the call are still compared from the
+  before-state, and files that would need the earlier commit are left out (Clarifications Q5-Q7).
 - A file deleted by the call: recorded with every line removed.
 - A rename without staging shows as a deleted old path and a new path; both are recorded as such.
   A staged rename (git status `R`) is recorded the same way: the old path with every line removed,
@@ -118,7 +141,9 @@ file and the time of the shell call.
   file it cannot read.
 - Files git ignores (build output): never recorded.
 - Files outside the repository that holds the session's working folder, including files inside a
-  submodule or another repository the command changes: not covered.
+  submodule or another repository the command changes: not covered. A path in git's status that
+  is a folder (a nested repository, a submodule) is skipped: no trail entry, no fault, and it does
+  not count against the caps.
 - Two shell calls running at once in one session: each PostToolUse compares against its own
   before-state, paired by the call's id. A file changed by a shell call and an Edit at the same
   moment is recorded by both, in trail order; which one a later warning names follows 004's
@@ -142,10 +167,15 @@ file and the time of the shell call.
   renames, untracked files), except ignored files. At most 500 files are kept, in the order git
   lists them; the left-out files are remembered by path key only, changes to them are not recorded
   for that call, and the number left out is recorded in the call's `shell` trail entry (Clarifications Q3; research R4).
+  The before-state also holds HEAD's commit id at that moment, empty when the repository has no
+  commit yet.
 - **FR-002**: After the call, Hardcopy MUST compare every file that git lists as not clean, or that
-  the before-state holds, except the files FR-001 left out of the before-state, and record one `tool` trail entry for each file whose line fingerprints
-  changed: before lines from the before-state when the file was not clean before, otherwise from
-  its committed content (none for a file not in the last commit); after lines from the file on disk
+  the before-state holds, and, when HEAD's commit id differs from the one in the before-state,
+  every file that differs between that earlier commit and the working tree, except the files FR-001
+  left out of the before-state, and record one `tool` trail entry for each file whose line
+  fingerprints changed: before lines from the before-state when the file was not clean before,
+  otherwise from its content in the commit that was HEAD before the call (none for a file not in
+  that commit, and none when the repository had no commit); after lines from the file on disk
   (none for a deleted file). The entry carries the path, redacted and normalized as for Edit and
   Write, the path key, the fingerprints of the lines removed and added counted as feature 004 FR-002
   counts them, and the tool name (`Bash` or `PowerShell`). Fingerprints ignore trailing whitespace
@@ -165,12 +195,13 @@ file and the time of the shell call.
   in-flight section exactly as Edit and Write files do, and a shell PostToolUse that records any
   file MUST regenerate NOW.md, as 003's contract does for an Edit.
 - **FR-005**: Lines a shell call removed MUST count as removals for feature 004's guard, with the
-  call's time as the removal time. For 004's move rule, a shell edit entry counts as an Edit or
+  time of the shell edit's trail entry, written after the call, as the removal time. For 004's move rule, a shell edit entry counts as an Edit or
   Write on the same file: lines it removed and the next edit of that file in the same turn adds
   back are a move.
 - **FR-006**: Outside a git repository Hardcopy MUST run no git command for the call and record
   nothing. Inside one, every fault (git missing or failing, a before-state that cannot be written
-  or is missing at PostToolUse, a changed file that cannot be read) MUST be shown and logged as in
+  or is missing at PostToolUse, a changed file that cannot be read, an earlier HEAD that cannot be
+  read) MUST be shown and logged as in
   feature 001, leave the call allowed and exit 0.
 - **FR-007**: The installer and the plugin MUST register PreToolUse on `Bash|PowerShell` and add
   `Bash|PowerShell` to the PostToolUse matcher, keeping every tool it already matches; `doctor`
@@ -187,8 +218,8 @@ file and the time of the shell call.
   removed earlier in the same session, Hardcopy MUST give the agent a reversion notice after the
   call as reference text, opening with a dated framing line (constitution V), naming the file, the
   time of the most recent matching removal and the number of returning lines, with feature 004's
-  line rules (FR-002, FR-003), its move rule (FR-005 above), its at-most-once rule per removal and
-  its never-block rule. The notice MUST be recorded as a `guard` trail entry with 004's `warning`
+  line rules (FR-002, FR-003), its move rule (FR-005 above), its at-most-once rule per removal, its
+  never-block rule and its 2,000-character cap. The notice MUST be recorded as a `guard` trail entry with 004's `warning`
   fields and no line text, so 004's guard and later notices share one at-most-once record. It
   gives the count only: a shell call has no text of its own to quote (Clarifications Q1).
 - **FR-011**: Per call, at most 500 changed files MUST be recorded, in the order git lists them;
@@ -202,8 +233,8 @@ file and the time of the shell call.
 ### Key Entities
 
 - **Before-state**: per Bash or PowerShell call, up to 500 not-clean files, each with its redacted
-  path, path key and line fingerprints (none for a binary or over-10-MiB file), and the count left
-  out. Never holds line text.
+  path, path key and line fingerprints (none for a binary or over-10-MiB file), the path keys of
+  the files left out, and HEAD's commit id. Never holds line text.
 - **Shell edit entry**: a `tool` trail entry shaped like an Edit's (path, path key, removed and
   added line fingerprints), with `tool` `Bash` or `PowerShell`, and the time.
 - **Shell entry**: a `shell` trail entry per call that left files out, with the before and after
@@ -232,7 +263,8 @@ file and the time of the shell call.
   same `tool_use_id` in both payloads. The recorded PostToolUse Edit payload carries it and the hook
   reference shows it for PreToolUse (research R1); a recorded Bash and PowerShell payload pair
   confirms it before implementation (constitution VIII).
-- git 2.15 or later is on PATH (porcelain status with `-z`, `cat-file --batch`, and
+- git 2.15 or later is on PATH (porcelain status with `-z`, `cat-file --batch`, `rev-parse`,
+  `diff --name-only -z`, and
   `--no-optional-locks` so status takes no lock).
 - Edit and Write outside a repository keep working as today.
 - Other file-changing tools (NotebookEdit, MCP tools) are out of scope.

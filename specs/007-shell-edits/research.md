@@ -36,6 +36,15 @@
   counting and the existing fingerprint and file-reading code.
 - Alternatives considered: parsing `git diff` output (a second line-counting rule beside 004's);
   hashing whole files only (no line fingerprints for the guard).
+- HEAD moves (added 2026-11-16; spec Clarifications Q5-Q7): PreToolUse also stores
+  `git rev-parse --verify -q HEAD` in the before-state (empty when there is no commit). At
+  PostToolUse, when HEAD differs, `git --no-optional-locks diff --name-only -z <earlier commit>`
+  lists the tracked files whose working-tree content differs from that commit; they are compared
+  too, and the baseline for a file that was clean before the call is read from the earlier commit
+  (`<commit>:<path>` through the same `cat-file --batch` process), not from the new HEAD. With no
+  earlier commit the baseline is empty and `git ls-tree -r --name-only -z HEAD` lists the files.
+  When the earlier commit cannot be read: one fault, and only files with a baseline in the
+  before-state are compared.
 
 ## R4. Timings and caps (FR-001, FR-011, SC-004)
 
@@ -57,6 +66,8 @@ Measured 2026-11-13 on the development machine (Windows 11, PowerShell 7, median
   built binary.
 - Alternatives considered: a time budget instead of a count (results would vary run to run and
   could not be tested deterministically).
+- Not measured (2026-11-16): `rev-parse` on every call, and, when HEAD moved, `diff --name-only`
+  plus blob reads from the earlier commit. Task T027 measures them.
 
 ## R5. Where the before-state lives (FR-008)
 

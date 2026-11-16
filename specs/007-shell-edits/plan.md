@@ -8,7 +8,7 @@
 
 Record files changed by Bash and PowerShell calls as Edit-shaped trail entries, by comparing the
 repository's working tree through git before (new `shell-before` subcommand on PreToolUse) and
-after (the `tool` subcommand on PostToolUse) each call, capped at 500 files per side; binary and over-10-MiB files are recorded by path only, and
+after (the `tool` subcommand on PostToolUse) each call, and against the commit that was HEAD before the call when HEAD moved, capped at 500 files per side; binary and over-10-MiB files are recorded by path only, and
 git runs with `--no-optional-locks`. In-flight
 files and 004's guard pick the entries up unchanged; a PostToolUse notice reports lines a shell
 call brought back (research R1-R7).
@@ -51,6 +51,8 @@ decision; no command text or output read.
 | VIII. Tests on real payloads | Bash and PowerShell PreToolUse and PostToolUse payloads recorded from Claude Code, scrubbed, stamped with the version (task). |
 | IX | Unchanged. |
 | X. Simplicity | No crate added; reuses `revert::net`, `fingerprint::lines`, `revert::file_text`, the trail and the guard. |
+| XI. Licensing | No dependency is added. git runs as a separate program found on PATH; it is not linked, bundled or shipped. |
+| XII. No telemetry | Nothing leaves the machine: the git commands used (`status`, `cat-file`, `rev-parse`, `diff`, `ls-tree`) read the local repository only. |
 | Quality gates | fmt, clippy pedantic and nursery, tests, deny, leak check; failing test committed first. |
 
 Post-design re-check: no violation. Complexity Tracking stays empty.

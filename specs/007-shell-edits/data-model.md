@@ -9,6 +9,7 @@
 |---|---|
 | `v` | 1 |
 | `ts` | RFC 3339 UTC time of the PreToolUse run |
+| `head` | HEAD's commit id at the PreToolUse run; an empty string when the repository has no commit yet |
 | `files` | up to 500 objects: `path` (redacted and normalized as the trail stores Edit paths), `path_key` (as 001's), `lines` (line fingerprints; empty for a binary, over-10-MiB or unreadable file), `fingerprinted` (bool: false when `lines` was not computed) |
 | `left_out` | path keys of the not-clean files beyond the cap (no paths, no fingerprints); PostToolUse skips them (spec FR-002) |
 
