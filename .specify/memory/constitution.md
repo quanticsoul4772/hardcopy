@@ -1,19 +1,19 @@
 <!--
 Sync Impact Report
-- Version: 1.6.0 → 1.7.0 (MINOR: Principles II, III and IV are worded to what is built)
-- Modified sections: II. Never Block, Fail Visibly (a fault is logged whenever the error log can
-  be written); III. Architecture Limits (append-only is stated for the trail and the error log,
-  with its exceptions: the error log trim, the removal of an incomplete last trail line and the
-  deletion of the oldest rotated trail file); IV. Declared Write
-  Locations ("its own hooks block" in place of "its own marked block")
+- Version: 1.7.0 → 1.8.0 (MINOR: Principle VI is widened for the before-state of a shell call)
+- Modified sections: VI. Capture Trusts Only the User and the Assistant (paths and line hashes of
+  files that were already not clean before a Bash or PowerShell call may be held in a
+  before-state, which holds no line text and is deleted once the call is recorded, or by the
+  first shell hook that runs more than one day later, and by purge)
 - Added sections: none
 - Removed sections: none
-- Templates: .specify/templates/plan-template.md, spec-template.md, tasks-template.md checked;
-  none restates these rules, no change needed
-- Follow-up: none for this version; the brief and 001's data model are amended in the same PR.
-  Still open from 1.4.0: the specs and README are amended in
-  the feature PR that records shell edits
-- Previous: 1.5.0 → 1.6.0 stated Principle V's provenance rule for item lines and named the
+- Templates: .specify/templates/plan-template.md, spec-template.md, tasks-template.md restated
+  none of these rules at 1.7.0; not rechecked for this version
+- Follow-up: the before-state is built in the feature PR that records shell edits (007). Still
+  open from 1.4.0: the specs and README are amended in that PR
+- Previous: 1.6.0 → 1.7.0 worded Principles II, III and IV to what is built (a fault is logged
+  whenever the error log can be written; append-only with its exceptions; "its own hooks
+  block"); 1.5.0 → 1.6.0 stated Principle V's provenance rule for item lines and named the
   opening line and the pointer line as not being items; 1.4.0 → 1.5.0 gave Principle VI a named
   exception for a side agent's note and named a background task's notification as excluded;
   1.3.0 → 1.4.0 gave Principle VI a named exception for files changed by Bash and PowerShell tool
@@ -96,7 +96,11 @@ Structured
 facts from Edit and Write calls, such as file paths and line hashes, MAY be recorded for the
 in-flight list and the reversion warning. The same facts MAY be recorded for files a Bash or
 PowerShell call changed, found by comparing the repository's git working tree before and after the
-call; the command's output is never read. Everything Hardcopy writes MUST pass redaction of known
+call; the command's output is never read. To make that comparison, the paths and line hashes of
+files that were already not clean before the call MAY be held in a before-state in Hardcopy's data
+folder. A before-state holds no line text. It MUST be deleted once its call is recorded; one that
+is left behind MUST be deleted by the first shell hook that runs more than one day later, and by
+purge. Everything Hardcopy writes MUST pass redaction of known
 secret patterns and high-entropy strings first, and the README MUST state that redaction is
 best-effort.
 
@@ -213,4 +217,4 @@ updates the Sync Impact Report and bumps the version:
 Compliance is checked in every plan's Constitution Check and by `/speckit-analyze`. Complexity
 that breaks Principle X MUST be justified in the plan's Complexity Tracking table or rejected.
 
-**Version**: 1.7.0 | **Ratified**: 2026-11-10 | **Last Amended**: 2026-11-14
+**Version**: 1.8.0 | **Ratified**: 2026-11-10 | **Last Amended**: 2026-11-17
