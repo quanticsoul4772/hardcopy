@@ -121,6 +121,15 @@ impl From<InstallError> for Error {
 /// # Errors
 /// Fails when the text is not strict JSON, has an unexpected shape, or holds a mixed group.
 pub fn install_text(text: &str, exe: &str) -> Result<Option<String>, InstallError> {
+    install_with(text, exe, &EVENTS)
+}
+
+/// One line of the hooks table: (event, matcher, subcommand, timeout in seconds).
+type Entry = (&'static str, Option<&'static str>, &'static str, u32);
+
+/// [`install_text`] for any table. An event may have several lines; its groups are written in
+/// the table's order.
+fn install_with(text: &str, exe: &str, table: &[Entry]) -> Result<Option<String>, InstallError> {
     let text = if text.trim().is_empty() { "{}" } else { text };
     let value: Value = serde_json::from_str(text).map_err(|e| InstallError::InvalidJson {
         line: e.line(),
@@ -145,9 +154,17 @@ pub fn install_text(text: &str, exe: &str) -> Result<Option<String>, InstallErro
         Some(_) => return Err(InstallError::NotAnObject("a hooks value")),
     };
 
+    // The table's events in its order, each once.
+    let mut events: Vec<&str> = Vec::new();
+    for &(event, ..) in table {
+        if !events.contains(&event) {
+            events.push(event);
+        }
+    }
+
     let mut current = true;
     let mut ours: Vec<Vec<usize>> = Vec::new();
-    for (event, matcher, sub, timeout) in EVENTS {
+    for &event in &events {
         let groups: &[Value] = match hooks.and_then(|h| h.get(event)) {
             None => &[],
             Some(Value::Array(a)) => a,
@@ -166,8 +183,13 @@ pub fn install_text(text: &str, exe: &str) -> Result<Option<String>, InstallErro
                 Kind::Other => {}
             }
         }
-        let expected = expected_value(matcher, sub, timeout, exe);
-        current &= mine.len() == 1 && groups[mine[0]] == expected;
+        let expected: Vec<Value> = table
+            .iter()
+            .filter(|(e, ..)| *e == event)
+            .map(|&(_, matcher, sub, timeout)| expected_value(matcher, sub, timeout, exe))
+            .collect();
+        current &= mine.len() == expected.len()
+            && mine.iter().zip(&expected).all(|(&i, e)| groups[i] == *e);
         ours.push(mine);
     }
     if current {
@@ -175,14 +197,17 @@ pub fn install_text(text: &str, exe: &str) -> Result<Option<String>, InstallErro
     }
 
     let hooks = cst.object_value_or_set().object_value_or_set("hooks");
-    for ((event, matcher, sub, timeout), mine) in EVENTS.into_iter().zip(ours) {
+    for (event, mine) in events.into_iter().zip(ours) {
         let array = hooks.array_value_or_set(event);
         let elements = array.elements();
-        // The CST elements are in the same order as the serde array classified above.
+        // The CST elements are in the same order as the serde array classified above; every
+        // index is taken from the array as it stood before the first removal.
         for index in mine {
             elements[index].clone().remove();
         }
-        array.append(group_input(matcher, sub, timeout, exe));
+        for &(_, matcher, sub, timeout) in table.iter().filter(|(e, ..)| *e == event) {
+            array.append(group_input(matcher, sub, timeout, exe));
+        }
     }
     Ok(Some(cst.to_string()))
 }
