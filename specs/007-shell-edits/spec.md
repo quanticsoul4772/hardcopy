@@ -107,8 +107,8 @@
 - F17: How often is a fault shown? → A: at most one message per shell call (after a failed
   before-step the after-step stays silent); shell faults are logged and are not marked as lost
   events. Parallax 82 vs 55 vs 34 vs 30; owner chose it.
-- F20: Free or paid? → A: free; the brief's free list says "all hooks listed above". Parallax 90 vs
-  72 vs 8; owner chose it.
+- F20: Free or paid? → A: free. Parallax 90 vs 72 vs 8; owner chose it. The free-list wording
+  first recorded here was a misquote of the brief; see C04 in the second review.
 - F24: Do shell edits take part in 002's "was undone" items? → A: one way. A shell call's removals
   can mark an earlier Edit or Write as undone; shell edit entries are never themselves reported as
   undone. Parallax 78 vs 55 vs 32; owner chose it.
@@ -142,6 +142,161 @@
   built, tests first. The core is not installed or released before the limits are in. Parallax 82
   vs 62 (a stand-alone measuring script before any code) vs 57 (provisional numbers now); owner
   chose it.
+- Q11 (2026-11-17): One call both moves HEAD to commits that already existed and edits a file, or
+  edits a file and amends the last commit; what is recorded? → A: after a move to existing commits,
+  files that git lists as not clean after the call are still compared (against the new HEAD's
+  content when the file was clean before the call, against the before-state when it was not) and
+  recorded; files changed only by the move are clean and stay unrecorded. An amend counts as the
+  call's own commit: when the new HEAD was made after the before-state and has the same parent as
+  the earlier commit, files are compared against the earlier commit. A rebase does not match that
+  test. Parallax 74 vs 68 (uncommitted edits only) vs 25 (nothing, as F12 was written); owner
+  chose it.
+
+### Second independent review 2026-11-17
+
+A fresh reader of the rebuilt documents reported 37 findings (2 critical, 6 high, 18 medium, 11
+low). Decisions, in the order taken:
+
+- K01: The task list committed 16 failing test tasks before 9 code tasks, against the gate (one
+  failing-test commit, then a commit that passes the whole gate). → A: the tasks are regrouped by
+  behavior into small pairs; each pair is one commit with that group's failing tests, then one
+  code commit after which the whole gate passes. This also settles T03 (code tasks that claimed
+  tests needing later tasks). Parallax 82 vs 58 (one pair per phase) vs 47 (amend the
+  constitution); owner chose it.
+- T01: git's commit times are whole seconds and the before-state's time has milliseconds, so "made
+  after the before-state" misjudged a fast edit-and-commit. → A: git's log of HEAD moves (the
+  reflog) decides first. The before-state stores the number of entries in HEAD's log; after the
+  call the entries added since are read, and the move is the call's own only when every one is a
+  commit, an amend or a first commit; any pull, checkout, reset, rebase or other entry makes it a
+  move to existing commits. Where the repository keeps no such log, the fallback is the time
+  test with the before-state's time cut to the whole second and the comparison inclusive, with
+  Q11's same-parent test for an amend. Parallax 82 vs 74 (the log only) vs 42 (whole seconds
+  only); owner chose it.
+- C01: The research notes and the contract compared every file after the call's own commit
+  against the earlier commit, and after a first commit against nothing, against FR-002. → A: a
+  wording correction, no new decision: a file the before-state holds is compared against the
+  before-state; the earlier commit, or an empty baseline after a first commit, is used only for
+  files that were clean before the call or that the call created. Owner chose the correction.
+- C04: F20 quoted the brief's free list wrongly, and FR-012's new wording dropped the brief's
+  exception for the DECISIONS.md scope check in `guard`, which would have made that paid check
+  free. → A: the exception is kept. Shell edits are free; the scope check stays paid. Owner chose
+  it.
+- C02: Does examining stop at the 500th recorded file? → A: no. Candidates are examined up to the
+  candidate limit. The first 500 changed files are recorded with line fingerprints; each further
+  changed file found is recorded with its path only and counted with the path-only files; the
+  number of candidates not examined is stored. The cap of 500 is a cap on entries with
+  fingerprints. Parallax 85 vs 72 (two counts, no path-only entries) vs 25 (stop at the 500th);
+  owner chose it.
+- T02: The registration was built before the decision on failed and interrupted calls that can
+  change it. → A: an ordering correction: that decision comes before the first registration test.
+  Owner chose it.
+- G01: PreToolUse ran outside any repository and the call then created or entered one, so
+  PostToolUse found a repository with neither before-state nor fault marker and showed a fault
+  for a normal call. → A: outside a repository the PreToolUse hook leaves a second kind of empty
+  marker for the call ("no repository"). PostToolUse, finding it, records nothing, shows nothing
+  and deletes it. A fault is shown only when there is no before-state and no marker of either
+  kind. Outside a repository the hooks therefore write that marker and nothing else, and still
+  start no git process. Parallax 72 vs 55 (keep the fault, state the limit) vs 28 (silent, log
+  only); owner chose it.
+- G02: A not-clean file cannot be read when the before-state is taken (for example held open by
+  another program). → A: not a fault of the call. The file is stored without fingerprints, the
+  before-state is written as usual, one line goes to the error log, no message is shown, and the
+  call's `shell` entry carries the number of files that could not be read before the call. The
+  other files are recorded normally. Parallax 82 vs 70 (error-log line only) vs 45 (one message
+  per call); owner chose it.
+- G03: One call brings removed lines back in several files. → A: one notice. After the dated
+  opening line it has one line per file (the file, the time of the most recent matching removal,
+  the number of returning lines) for as many files as fit in 2,000 characters, in git's order,
+  then a closing line with the number of files not listed. One `guard` entry is recorded for each
+  listed file; a file that did not fit is not marked as reported, so a later warning or notice
+  for it remains possible. Open point: the closing line names no file, like the "(and N more)"
+  line of 004's warning. Parallax 88 vs 28 (every file marked) vs 15 (one file named, all
+  marked); owner chose it.
+- Sixteen medium findings, adopted by the owner as a batch of proposals:
+  - C03: a shell call shows one fault message wherever a marker can be written; when the data
+    folder cannot be written or the call id is unusable, each hook reports once.
+  - C05: a wording correction in the research notes. FR-002a stands, with its accepted limit for
+    junctions and short names: shell paths use the repository root as the session's folder gives
+    it. The notes no longer say the root is found "as today", since today's lookup resolves the
+    folder first; NOW.md is regenerated through the existing lookup.
+  - C06: a rebase, and a reset followed by a commit, are moves to existing commits under T01's
+    rule (a reset or rebase entry in HEAD's log); uncommitted edits are still recorded.
+  - U01: `purge` finds before-states and markers by file name in the before-state folder, for
+    every scope, also for a session that has no trail.
+  - U02: tests for a file over 10 MiB and for an unreadable file.
+  - T03: settled by K01.
+  - T04: the per-file budget counts the removed plus added line fingerprints of the entry to be
+    written, not the file's length.
+  - T05, S01: 004's warning has no size limit in code. Only the dated opening line is shared;
+    the notice stays under 2,000 characters by listing only what fits; 004's warning gets no new
+    truncation.
+  - T06: the test for "before-state not writable, marker writable" blocks the before-state's
+    file name with a folder; an unwritable data folder is C03's two-message case.
+  - K02: git 2.15 or later is a required program at run time; the plan's Complexity Tracking
+    justifies it and the brief amendment lists it.
+  - G04: the before-state is written under a temporary name and renamed; one that cannot be
+    parsed or has another version is one fault, nothing is recorded, and the file is deleted.
+  - G06: the NOW.md regenerated is the stored repository's, the one that was compared.
+  - G07: several faults in one hook run are joined into one message, with one error-log line
+    each.
+  - G08: a file deleted before the call counts as fingerprinted with no lines, so a call that
+    re-creates it records every line as added.
+  - G09: a call moved to the background after it started carries no flag as far as is known;
+    T001 tries to record one; until then it is a known limit.
+  - G10: the notice is computed before the call's own entries are appended to the trail.
+- K03: The before-state holds line hashes of every not-clean file, changed by the call or not,
+  while principle VI names files a shell call changed. → A: the constitution is amended, in its
+  own pull request with a version bump, before this feature's code: principle VI allows line
+  hashes of files that were already not clean before a shell call, held only in the before-state,
+  which is deleted once the call is recorded or after one day. The wording is put to the owner
+  first. Parallax 82 vs 63 (whole-file hashes, path-only records) vs 28 (rule that the present
+  wording covers it); owner chose it.
+- K04: The PostToolUse hook is stopped at 10 seconds partway through. → A: two measures. The hook
+  has its own deadline: at a set point before the 10 seconds it stops examining files, writes
+  what it has and counts the rest as not examined; the point is a number the owner sets after
+  the built core is measured. And when the hook starts it renames the before-state to mark that
+  recording has begun, and deletes it at the end; if the hook is stopped anyway, the next shell
+  hook finds the leftover file, shows one message that an earlier call's recording was cut off,
+  logs it and deletes the file. No lost-event mark. Parallax 95 vs 82 (leftover detection only)
+  vs 55 (own deadline only) vs 35 (001's cut-off marker); owner chose it.
+- G05: Nothing bounded the before-state's size. → A: two bounds. A file with more lines than the
+  per-file budget of FR-013 (the same number, counted here on the file's lines) is stored in the
+  before-state without fingerprints; and files are fingerprinted in git's order until the
+  before-state reaches a set total size, the rest stored without fingerprints. The total size is
+  one more number the owner sets after the built core is measured. In the core already: a trail
+  entry refused for being over 10 MiB is written again with its path only. Parallax 85 vs 55 (total
+  only) vs 48 (per file only); owner chose it.
+- Seventeen low findings, adopted by the owner as a batch of proposals:
+  - C07: settled by G01; markers are looked for before the repository.
+  - C08: a reset is a move to existing commits under T01's rule: no `tool` entry for the move and
+    `head_moved` true.
+  - C09: FR-003's list of what is read from git gains HEAD's commit id, HEAD's log of moves,
+    ancestry, commit times and a commit's file list.
+  - C10: the task list maps every requirement, edge case and success criterion to a test task;
+    the coverage check at the end confirms it.
+  - U03, U04, U06: tests for a rename without staging, for git failing at PostToolUse, for two
+    removals of the same line (the latest time is named), and for a shell call and an Edit side
+    by side.
+  - U05: `doctor` reports git missing or older than 2.15; in the hooks an older git gives the
+    ordinary git fault.
+  - T07: the stand-in `git.exe` is a one-file program the test compiles into its temporary
+    folder; it is not part of the package and is never shipped.
+  - T08: the gate is run again, as its own task, after the rebase onto main with both
+    prerequisite pull requests.
+  - T09: the registration tasks describe groups and matchers, not names in today's code.
+  - S02: `show` already prints a line for an unknown entry; the research note is corrected and
+    the test asserts the counts in the line.
+  - S03: a line counts with at least 8 non-space characters and at least one letter or digit, as
+    004's code counts.
+  - S04: known limit: where Hardcopy finds `.git` and git rejects the folder, the ordinary git
+    fault is shown, once per call.
+  - G11: T001 checks the shape of a shell tool's `tool_response`; if it is not an object the
+    payload reader is changed first, test first.
+  - G12: known limit: files changed by the user or another program while a shell call runs are
+    recorded as that call's edits.
+  - G13: known limit: for files under git filters (LFS, `working-tree-encoding`) the committed
+    content is not the working-tree text, so a clean such file changed by a call records the
+    stored lines as removed and the real lines as added.
 
 ## Brief deviation
 
@@ -212,16 +367,26 @@ file and the time of the shell call.
 ### Edge Cases
 
 - A call that changes many files at once (a formatter over the whole repository, `git stash`):
-  changed files are recorded up to a fixed cap per call, candidates are examined up to a second
-  cap, and the number not examined is recorded with the call (Clarifications Q2; FR-011; review
-  F08).
+  changed files are recorded with line fingerprints up to a fixed cap per call and by path only
+  beyond it, candidates are examined up to a second cap, and the number not examined is recorded
+  with the call (Clarifications Q2; FR-011; review F08; second review C02).
 - A commit (`git commit`) changes no file content: nothing is recorded, since recording compares
-  content, not git's status letters.
-- A call that moves HEAD. When the earlier commit is an ancestor of the new HEAD and the new
-  commits were made after the before-state was taken (the call committed its own edit), files are
-  compared against the earlier commit, so that edit is recorded. When HEAD moved to commits that
-  already existed (a pull, a branch switch, a reset, a rebase onto existing commits), no file is
-  recorded and one `shell` entry notes that HEAD moved. A repository's first commit counts as a
+  content, not git's status letters. That holds for work staged or changed before the call too:
+  such a file is in the before-state and is compared against it (second review C01).
+- A call that moves HEAD. When the move was the call's own (it committed or amended its own
+  edit), files that were clean before the call are compared against the earlier commit, so that
+  edit is recorded; files the before-state holds are compared against the before-state. Whose
+  move it was is read from git's log of HEAD moves: the move is the call's own when every entry
+  added during the call is a commit, an amend or a first commit. Where the repository keeps no
+  such log, the fallback is the time test: the earlier commit is an ancestor of the new HEAD and
+  the new commits were made at or after the before-state's time cut to the whole second, or, for
+  an amend, the new HEAD has such a time and the same parent as the earlier commit (second
+  review T01). When HEAD moved to commits that already existed (a pull, a branch switch, a reset, a
+  rebase onto existing commits), one `shell` entry notes that HEAD moved and files changed only by
+  the move are not recorded; files that git lists as not clean after the call are still compared
+  (against the new HEAD's content when the file was clean before the call, against the
+  before-state when it was not) and recorded, so an edit made in the same call beside the move is
+  kept (Clarifications Q11). A repository's first commit counts as a
   move from an empty commit. If the earlier commit cannot be read after the call, one fault is
   shown and logged, files that were not clean before the call are still compared from the
   before-state, and files that would need the earlier commit are left out (Clarifications Q5-Q7;
@@ -233,6 +398,10 @@ file and the time of the shell call.
   (review F28).
 - A file with no fingerprints (binary, over 10 MiB or unreadable) that was already not clean before
   the call: not recorded for that call (review F07).
+- A not-clean file that cannot be read when the before-state is taken (held open by another
+  program): not a fault of the call. It is stored without fingerprints, the before-state is
+  written, one line goes to the error log, no message is shown, and the call's `shell` entry
+  holds the number of such files (second review G02).
 - A rename staged before the call, or a file deleted before it: the before-state holds both paths
   as git lists them, so a later call does not record them again (review F15).
 - Files under the repository's `.hardcopy` folder: never recorded, whether or not git ignores them
@@ -258,9 +427,17 @@ file and the time of the shell call.
   moment is recorded by both, in trail order; which one a later warning names follows 004's
   most-recent-removal rule.
 - The before-state is missing at PostToolUse. When the PreToolUse hook faulted and left its marker:
-  nothing is shown and nothing is recorded. When there is neither marker nor before-state (the
+  nothing is shown and nothing is recorded. When the PreToolUse hook ran outside a repository and
+  left its "no repository" marker (the call then created or entered a repository): the same
+  (second review G01). When there is no before-state and no marker of either kind (the
   PreToolUse hook timed out or never ran): one fault is shown and logged as in feature 001, and
   nothing is recorded for the call (Clarifications Q9).
+- The PostToolUse hook runs short of time. At its own deadline, [NEEDS CLARIFICATION: point
+  before the 10 seconds, set by the owner after the measurement of the built core], it stops
+  examining files, writes what it has and counts the rest as not examined in the `shell` entry;
+  no message. If the hook is stopped by Claude Code anyway, the before-state, renamed when
+  recording began, is left behind; the next shell hook shows one fault that an earlier call's
+  recording was cut off, logs it and deletes the file (second review K04).
 - A call denied at the permission prompt, or ended before PostToolUse runs: its before-state stays
   until the one-day cleanup (FR-008); nothing is recorded.
 - A call that fails, times out or is interrupted: [NEEDS CLARIFICATION: which hook event Claude
@@ -282,7 +459,8 @@ file and the time of the shell call.
   lists them; the left-out files are remembered by path key only, changes to them are not recorded
   for that call, and the number left out is recorded in the call's `shell` trail entry (Clarifications Q3; research R4).
   The before-state also holds HEAD's commit id at that moment, empty when the repository has no
-  commit yet, and the repository's root folder (review F05). For a rename staged before the call it
+  commit yet, the number of entries in git's log of HEAD moves (second review T01), and the
+  repository's root folder (review F05). For a rename staged before the call it
   holds both paths, and for a file deleted before the call its path, as git lists them (review
   F15). A call whose input has `run_in_background` set gets no before-state (review F06).
 - **FR-002**: After the call, Hardcopy MUST compare, in the repository stored in the before-state
@@ -291,8 +469,8 @@ file and the time of the shell call.
   path: the repository found from the payload's folder is used when its key matches, else the
   stored root when redaction left it unaltered, else nothing is recorded for the call and one fault
   is shown (Clarifications Q8). Compared is every file that git lists as
-  not clean, or that the before-state holds, and, when HEAD moved to commits made during the call
-  (Edge Cases; review F12), every file that differs between the earlier commit and the working
+  not clean, or that the before-state holds, and, when HEAD moved to commits made during the call,
+  an amend included (Edge Cases; review F12; Clarifications Q11), every file that differs between the earlier commit and the working
   tree, except the files FR-001 left out of the before-state, files under the repository's
   `.hardcopy` folder (review F29), and files with no fingerprints that were already not clean
   before the call (review F07), and record one `tool` trail entry for each file from which the call
@@ -311,8 +489,9 @@ file and the time of the shell call.
   junction or short name can give a different key from an Edit that names the resolved path; that
   limit is accepted.
 - **FR-003**: Hardcopy MUST NOT read the command text or the command's output (constitution VI,
-  1.4.0). It reads only the repository: git's status, the committed content of changed files, and
-  the files on disk, all as fingerprints; reading the repository through git is not tool output. No
+  1.4.0). It reads only the repository: git's status, HEAD's commit id, HEAD's log of moves,
+  the ancestry and commit times of commits, a commit's file list, the committed content of changed
+  files, and the files on disk, file content only as fingerprints (second review C09); reading the repository through git is not tool output. No
   line text is stored. Paths from git's output and from the before-state are redacted before they
   are stored. Of the call's input it reads the `tool_use_id` and one flag, `run_in_background`; a
   call with that flag set gets no before-state and no comparison (review F06). The `tool_use_id`
@@ -326,15 +505,23 @@ file and the time of the shell call.
   Write on the same file: lines it removed and the next edit of that file in the same turn adds
   back are a move.
 - **FR-006**: Outside a git repository Hardcopy MUST run no git command for the call and record
-  nothing. Inside one, every fault (git missing or failing, a before-state that cannot be written
-  or is missing at PostToolUse, a changed file that cannot be read, an earlier HEAD that cannot be
-  read) MUST be shown and logged as in
-  feature 001, leave the call allowed and exit 0. A shell call shows at most one fault message:
+  nothing; the PreToolUse hook writes one empty "no repository" marker for the call and nothing
+  else, and the PostToolUse hook, finding that marker, deletes it and shows nothing, also when
+  the call created or entered a repository (second review G01). Inside one, every fault (git missing or failing, a before-state that cannot be written
+  or is missing at PostToolUse, a changed file that cannot be read after the call, an earlier HEAD
+  that cannot be read; not a file that cannot be read for the before-state, second review G02)
+  MUST be shown and logged as in
+  feature 001, leave the call allowed and exit 0. Several faults in one hook run are joined into
+  one message, with one error-log line each (second review G07). Wherever a marker can be
+  written, a shell call shows at most one fault message; when the data folder cannot be written
+  or the call id is unusable, each hook reports once (second review C03):
   when its PreToolUse hook faulted, its PostToolUse hook stays silent. A PreToolUse hook that
   faults leaves a marker for the call; PostToolUse stays silent when it finds the marker and shows
-  one fault when it finds neither marker nor before-state (Clarifications Q9). Shell faults are not marked
+  one fault when it finds no before-state and no marker of either kind (Clarifications Q9; second
+  review G01). Shell faults are not marked
   in the trail as lost events (review F17). "No git command outside a repository" is proven by two
-  tests: with no git on PATH no fault is shown and nothing is written, and a compiled stand-in
+  tests: with no git on PATH no fault is shown and nothing but the "no repository" marker is
+  written, and a compiled stand-in
   `git.exe` built by the test tooling leaves no marker (review F13).
 - **FR-007**: The installer and the plugin MUST register PreToolUse on `Bash|PowerShell` and add
   `Bash|PowerShell` to the PostToolUse matcher, keeping every tool it already matches; `doctor`
@@ -343,8 +530,12 @@ file and the time of the shell call.
   this feature, in its own pull request (review F01).
 - **FR-008**: The before-state MUST be stored only under Hardcopy's data folder, keyed by session
   and call, and deleted after the PostToolUse for that call has recorded it; a before-state older
-  than one day is deleted by the next run of either shell hook (review F26). `hardcopy purge` also
-  deletes the before-states of the sessions it purges (review F25). The folder is added to
+  than one day is deleted by the next run of either shell hook (review F26). It is written under a
+  temporary name and renamed; one that cannot be parsed or has another version is one fault,
+  nothing is recorded for the call, and the file is deleted (second review G04). `hardcopy purge`
+  also deletes the before-states and markers of the sessions it purges, found by file name in the
+  before-state folder for every purge scope, also for a session that has no trail (review F25;
+  second review U01). The folder is added to
   Hardcopy's documented write locations, which the README's "What it writes" section alone lists
   (constitution IV; review F30).
 - **FR-009**: The per-call overhead of the PreToolUse and PostToolUse hooks MUST be measured on
@@ -362,28 +553,48 @@ file and the time of the shell call.
   never-block rule and its 2,000-character cap. The notice MUST be recorded as a `guard` trail entry with 004's `warning`
   fields and no line text, so 004's guard and later notices share one at-most-once record. It
   gives the count only: a shell call has no text of its own to quote (Clarifications Q1). Its dated
-  opening line and its size limit come from the same code as 004's warning, which is split for
-  that purpose; 004's warning text and its tests do not change (review F10). A re-add in the same
+  opening line comes from the same code as 004's warning, which is split for that purpose; 004's
+  warning text and its tests do not change (review F10). 004's warning has no size limit in code;
+  the notice stays under its cap by listing only what fits, and 004's warning gets no new
+  truncation (second review T05). The notice is computed before the call's own entries are
+  appended to the trail (second review G10). A re-add in the same
   turn as the removal is a move and gets no notice; lines under 8 non-space characters do not
-  count; a removal 004's guard already warned about gets no notice (review F14).
-- **FR-011**: Per call, at most 500 changed files MUST be recorded, in the order git lists them,
-  and at most [NEEDS CLARIFICATION: number, set by the owner after the measurement of the built
-  core, before the limit is built (Clarifications Q10)] candidate
-  files examined; when candidates remain unexamined, their number MUST be recorded in the call's
-  `shell` trail entry (Clarifications Q2; research R4; review F08).
+  count; a removal 004's guard already warned about gets no notice (review F14). When one call
+  brings lines back in several files, there is one notice: one line per file (the file, the time
+  of the most recent matching removal, the count) for as many files as fit under the cap, in the
+  order git lists them, then a closing line with the number of files not listed. One `guard`
+  entry is recorded per listed file; a file that did not fit is not recorded as reported (second
+  review G03).
+- **FR-011**: Per call, at most 500 changed files MUST be recorded with line fingerprints, in the
+  order git lists them, and at most [NEEDS CLARIFICATION: number, set by the owner after the
+  measurement of the built core, before the limit is built (Clarifications Q10)] candidate
+  files examined. Examining does not stop at the 500th recorded file: each further changed file
+  found MUST be recorded with its path only and counted with the path-only files in the call's
+  `shell` trail entry. When candidates remain unexamined, their number MUST be recorded there too
+  (Clarifications Q2; research R4; review F08; second review C02).
 - **FR-012**: `docs/v1-brief.md` MUST be amended in this feature's PR in four places (constitution
   I; review F09). Section 3 (Hooks): the "Not used" line drops "any Bash or PowerShell matcher",
   the PostToolUse row adds `Bash|PowerShell` with "records files a shell call changed (feature
   007)", and a PreToolUse row for `Bash|PowerShell` (`shell-before`) is added. Section 2: the
   sentence on what is recorded names shell calls beside Edit and Write. Section 5: the free list
-  says "all hooks listed above" (review F20). Section 6: the sample settings block shows the new
+  keeps its exception and loses its count: "all hooks above except the DECISIONS.md scope check in
+  `guard`" (review F20; second review C04). Section 6: the sample settings block shows the new
   group and the widened matcher. The same PR corrects 001's event list and tool names and 005's
-  "all seven hooks" (review F31).
+  "all seven hooks" (review F31). The brief's list of what Hardcopy needs at run time gains git
+  2.15 or later on PATH, used only by the shell hooks inside a repository (constitution X; second
+  review K02).
 - **FR-013**: Per file, at most [NEEDS CLARIFICATION: number, set by the owner after the
   measurement of the built core] line fingerprints are stored; a file over that is recorded with
   its path only. Per call, once the entries written reach [NEEDS CLARIFICATION: size, set by the
   owner after the measurement of the built core], the remaining changed files are recorded with
-  their paths only and counted in the call's `shell` entry (review F02). These two budgets and
+  their paths only and counted in the call's `shell` entry (review F02). The per-file budget
+  counts the removed plus added line fingerprints of the entry to be written, not the file's
+  length (second review T04). The before-state is bounded too: a file with more lines than the
+  per-file number is stored there without fingerprints, and once the before-state reaches
+  [NEEDS CLARIFICATION: total size, set by the owner after the measurement of the built core] the
+  remaining files are stored without fingerprints. A trail entry refused for being over 10 MiB
+  is written again with its path only; that fallback is part of the core (second review G05).
+  These two budgets, the before-state's bounds and
   FR-011's candidate limit are built after that measurement, tests first; the feature is not
   installed or released without them (Clarifications Q10).
 - **FR-014**: `hardcopy show` MUST print the tool's name for a shell edit entry and one line for a
@@ -418,8 +629,10 @@ file and the time of the shell call.
   exceeds 5 seconds for PreToolUse or 10 seconds for PostToolUse, and the slowest 5 in 100 runs
   stay under [NEEDS CLARIFICATION: targets, set by the owner after the first measurement of the
   built feature]; the median and these values are published (review F11).
-- **SC-005**: When a call changes more than 500 files, exactly 500 `tool` entries are recorded and
-  the `shell` entry holds the number of candidates not examined (review F08).
+- **SC-005**: When a call changes more than 500 files, exactly 500 `tool` entries have line
+  fingerprints, every further changed file among the candidates examined has a `tool` entry with
+  its path only, and the `shell` entry holds the number of path-only files and the number of
+  candidates not examined (review F08; second review C02).
 - **SC-006**: A file written by PowerShell 5.1's `Out-File` (UTF-16 with a byte-order mark) and
   then changed by a shell call is recorded with line fingerprints.
 
@@ -433,6 +646,18 @@ file and the time of the shell call.
   `diff --name-only -z`, and
   `--no-optional-locks` so status takes no lock).
 - Edit and Write outside a repository keep working as today.
+- A line counts for the warning and the notice when it has at least 8 non-space characters and at
+  least one letter or digit, as 004's code counts; where this spec says "at least 8 non-space
+  characters" it means that (second review S03).
+- `doctor` reports git missing or older than 2.15; in the hooks an older git gives the ordinary
+  git fault (second review U05).
+- Known limits (second review S04, G09, G12, G13): where Hardcopy finds `.git` and git rejects the
+  folder, the ordinary git fault is shown once per call; a call that Claude Code moves to the
+  background after it started is treated as an ordinary call; files changed by the user or
+  another program while a shell call runs are recorded as that call's edits; for files under git
+  filters (LFS, `working-tree-encoding`) the committed content is not the working-tree text, so a
+  clean such file changed by a call records the stored lines as removed and the real lines as
+  added.
 - Other file-changing tools (NotebookEdit, MCP tools) are out of scope.
 - The installer and `doctor` handle several Hardcopy groups on one event before this feature's
   code is written (FR-007; review F01).

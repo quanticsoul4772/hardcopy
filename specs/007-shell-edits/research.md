@@ -46,19 +46,42 @@ spec's Clarifications, "Independent review 2026-11-16".
   F07).
 - A rename staged before the call puts both paths in the before-state, and a file deleted before
   the call its path, as git lists them, so a later call does not record them again (review F15).
-- HEAD moves (spec Clarifications Q5-Q7; review F12). PreToolUse stores
-  `git rev-parse --verify -q HEAD` (empty when there is no commit). At PostToolUse, when HEAD
-  differs:
-  - The call committed its own work when the earlier commit is an ancestor of the new HEAD
-    (`git merge-base --is-ancestor`) and every commit between them was made after the before-state
-    was taken (committer times from `git log`). Then
+- HEAD moves (spec Clarifications Q5-Q7, Q11; review F12; second review T01, C01). PreToolUse
+  stores `git rev-parse --verify -q HEAD` (empty when there is no commit) and the number of
+  entries in HEAD's log of moves (`git log -g --format=%gs HEAD`, counted; zero when the
+  repository keeps no such log). At PostToolUse, when HEAD differs:
+  - Whose move it was is read from that log first (T01). The entries added since the before-state
+    are read; the move is the call's own when every one of them is a commit, an amend or a first
+    commit (git's entry texts begin `commit:`, `commit (amend):`, `commit (initial):`). Any other
+    entry (pull, checkout, reset, rebase, merge, cherry-pick and the rest) makes it a move to
+    existing commits. The entry texts are git's own wording, not a documented interface; the
+    tests pin them for the installed git.
+  - Where the repository keeps no such log (none before the call and none after), the fallback
+    is the time test: the earlier commit is an ancestor of the new HEAD
+    (`git merge-base --is-ancestor`) and every commit between them has a committer time at or
+    after the before-state's time cut to the whole second; or, for an amend, the new HEAD has such
+    a time and the same parent as the earlier commit (`git rev-parse <commit>^@` for both; a
+    rebase does not match). Known limits of the fallback: a commit made by someone else in that
+    same second, and clocks that are off or set by hand.
+  - When the move was the call's own,
     `git --no-optional-locks diff --name-only -z <earlier commit>` lists the tracked files whose
-    working-tree content differs from that commit; they are compared too, with the earlier commit
-    as baseline (`<commit>:<path>` through the same `cat-file --batch` process).
+    working-tree content differs from that commit; they are compared too. The baseline follows
+    FR-002 (C01): a file the before-state holds is compared against the before-state; only a file
+    that was clean before the call is compared against the earlier commit (`<commit>:<path>`
+    through the same `cat-file --batch` process). So a plain commit of work that was staged or
+    changed before the call records nothing.
   - Otherwise HEAD moved to commits that already existed (a pull, a branch switch, a reset, a
-    rebase onto existing commits): no file is recorded and the `shell` entry notes that HEAD moved.
+    rebase onto existing commits): the `shell` entry notes that HEAD moved, and files changed only
+    by the move, which are clean afterwards, are not recorded. Files that git lists as not clean
+    after the call are compared as on any call, with the new HEAD's content as baseline for a
+    file that was clean before the call and the before-state for one that was not, so an edit
+    made beside the move is recorded (Q11). Known limit: a file that was not clean before the
+    move and was carried across it is compared against a before-state taken on the other commit,
+    so its entry can include lines the move changed.
   - With no earlier commit, a first commit counts as a move from an empty commit:
-    `git ls-tree -r --name-only -z HEAD` lists the files, each with an empty baseline.
+    `git ls-tree -r --name-only -z HEAD` lists the files. A file the before-state holds is
+    compared against the before-state; only a file the call itself created has an empty baseline
+    (C01).
   - When the earlier commit cannot be read: one fault, and only files with a baseline in the
     before-state are compared.
 - Rationale: compares content, not git's status letters; reuses 004's counting and the existing
@@ -83,8 +106,11 @@ of ordinary source size; the sizes were not recorded:
 
 - Decision: at PreToolUse at most 500 not-clean files are fingerprinted; the rest are remembered by
   path key and not compared after the call (FR-001). At PostToolUse at most 500 changed files are
-  recorded and at most a set number of candidates examined; the number of candidates not examined
-  is recorded (FR-011; review F08).
+  recorded with line fingerprints and at most a set number of candidates examined. Examining does
+  not stop at the 500th: each further changed file found is recorded by path only, so it still
+  shows as in flight, and is counted with the path-only files; the number of candidates not
+  examined is recorded (FR-011; review F08; second review C02). Until the candidate limit is
+  built, the core examines every candidate.
 - Decision: two budgets bound what one call writes to the trail (FR-013; review F02). A file with
   more line fingerprints than a set number is recorded by path only; once a call's entries reach a
   set total size, its remaining changed files are recorded by path only and counted. Reason: a
@@ -101,8 +127,28 @@ of ordinary source size; the sizes were not recorded:
   commands for a moved HEAD, the worst case of the caps (500 not-clean files near 10 MiB each), and
   a status with very many untracked files. The measurement of the built core covers them and
   states the file sizes used; the measurement of the finished feature repeats them for the README.
+- The before-state's size (spec, second review G05). It is written on every shell call and
+  held up to 500 files' fingerprints with no bound on the total. Two bounds: the per-file budget
+  applies to it (counted on the file's lines), and a total size after which the remaining files
+  are stored without fingerprints; the total is set by the owner after the core is measured. A
+  file left without fingerprints that was already not clean is not recorded for that call (review
+  F07), so both bounds cost records for very large files only. In the core already: a trail entry
+  refused for being over 10 MiB is written again by path only. Alternatives considered: the total
+  alone (one huge early file uses up the allowance); the per-file bound alone (500 files just
+  under it still add up).
+- Running short of time (spec, second review K04). Claude Code stops a hook at its timeout and
+  the hook cannot react. Two measures: PostToolUse has its own deadline, a point before the 10
+  seconds that the owner sets with the other numbers after the built core is measured, at which
+  it stops examining files, writes what it has and counts the rest as not examined; and it
+  renames the before-state to `.recording` while it works, so a hook that is stopped anyway
+  leaves a file the next shell hook reports once and deletes. The counts stay the main bound and
+  are what the tests assert; the deadline is the guard for what counts do not bound (a slow disk,
+  a scan, one slow git command), and its test uses an injected clock. A `.recording` file counts
+  as left behind only when older than one minute, so a parallel call's hook still at work is not
+  reported. Alternatives considered: the deadline alone (a stop inside one slow operation leaves
+  no trace); leftover detection alone; 001's cut-off marker (marks a lost event, against F17).
 - Alternatives considered: a time budget instead of counts (results would vary run to run and
-  could not be tested deterministically); fixed speed targets before any measurement of the built
+  could not be tested deterministically; a deadline now exists beside the counts, K04); fixed speed targets before any measurement of the built
   feature (review F11); a stand-alone measuring script before any code (measures git and file
   reads, not the feature's own work); provisional numbers set now from the 2026-11-13 timings (no
   file sizes were recorded with them).
@@ -140,7 +186,8 @@ of ordinary source size; the sizes were not recorded:
   as undone, in 002's wording; a shell edit entry is never itself reported as undone. This needs a
   change in `state.rs`, which today reads every `tool` entry alike.
 - `hardcopy show` prints the tool's name for a shell edit and one line for a `shell` entry (FR-014;
-  review F19); today it prints path and counts only and nothing for an unknown event.
+  review F19); today it prints path and counts only, and for an unknown event the time and the event's name
+  with an empty summary (second review S02), so the new line adds the counts and the note.
 - Rationale: `state.rs` (in-flight files), `revert.rs` (standing removals) and the guard already
   read every `tool` entry, so FR-004 and FR-005 need no reader of a new event.
 - Alternatives considered: a new `shell_edit` event (every reader would need a new case).
@@ -149,7 +196,10 @@ of ordinary source size; the sizes were not recorded:
 
 - Decision: run the `git` found on PATH, as a child process, with no shell. Missing git or a
   failing git command inside a repository is one fault, shown and logged (FR-006). Outside a
-  repository no git process is started; the repository is found by looking for `.git`, as today.
+  repository no git process is started; the repository is found by looking for `.git` at or
+  above the session's working folder as given, without resolving it first, so that shell paths
+  follow spec FR-002a (today's ledger lookup resolves the folder first and is used only to
+  regenerate NOW.md, for the repository that was compared; second review C05, G06).
 - Rationale: this adds the program, not a crate, so constitution X's dependency table is
   unchanged; git is not linked, bundled or shipped (constitution XI).
 
@@ -199,16 +249,43 @@ of ordinary source size; the sizes were not recorded:
 - Alternatives considered: always a fault when the before-state is missing (two messages whenever
   PreToolUse failed to write); always silent (a PreToolUse hook that timed out leaves the call
   unrecorded with no message).
+- Decision (spec, second review G01): a call can begin outside any repository and end inside one
+  (`git init`, or a change of folder into a repository). PostToolUse would then see a repository
+  with no before-state and no fault marker, and show a fault for a normal call. So outside a
+  repository PreToolUse leaves a second kind of empty marker, `<session>.<tool_use_id>.norepo`;
+  PostToolUse deletes it and stays silent. Outside a repository the hooks write that marker and
+  nothing else, and start no git process. PostToolUse looks for markers before it looks for a
+  repository, so a marker is also removed when the call left the repository.
+- Decision (spec, second review G02): a not-clean file that cannot be read at PreToolUse, such
+  as one another program holds open, is not a fault of the call. It is stored without
+  fingerprints, the before-state is written, one error-log line is written, no message is shown,
+  and the call's `shell` entry holds the number of such files. Reason: such a file usually stays
+  held open for the whole session; as a fault it would leave a fault marker, switch recording off
+  and show a message on every shell call. Alternatives considered: the log line alone; one
+  message per call with recording continuing.
+- Alternatives considered for G01: keeping the fault with a clearer text (a wrong signal on every call
+  that enters a repository from a session started above it); no message and a log line only
+  (also hides a PreToolUse hook that timed out).
 
 ## R12. The notice's text (FR-010; review F10, F14)
 
-- Decision: `revert::warning` is split so that its dated opening line and its 2,000-character
-  limit are one shared piece used by 004's warning and by the notice. 004's warning text and its
-  tests do not change. The notice names the file, the time of the most recent matching removal and
+- Decision: `revert::warning` is split so that its dated opening line is one shared piece used by
+  004's warning and by the notice. 004's warning text and its tests do not change. 004's warning
+  has no size limit in code (it is bounded by a 300-character path and at most five quotes of 200
+  characters); the notice keeps under 2,000 characters by listing only the files that fit, and
+  004's warning gets no new truncation (second review T05). The notice is computed before the
+  call's own entries are appended, since otherwise the call's own entry would count as the latest
+  edit of the file and no notice would ever be given (second review G10). The notice names the file, the time of the most recent matching removal and
   the number of returning lines, and quotes no line.
 - The notice follows 004's rules: a re-add in the same turn as the removal is a move and gets no
   notice; lines under 8 non-space characters do not count; a removal the guard already warned
   about gets no notice.
+- Several files in one call (spec, second review G03): a hook returns one notice per call, and a
+  stash restore or a checkout can bring lines back in many files. The notice lists one line per
+  file for as many as fit under the cap, then a closing line with the number not listed. Only
+  listed files get a `guard` entry, so nothing is marked as reported that the agent was not
+  shown. Open point: the closing line names no file, like the "(and N more)" line of 004's
+  warning (constitution V). Alternatives considered: marking every file; naming one file only.
 - Alternatives considered: repeating the wording in the new module (two wordings to keep in step).
 
 ## R13. The installer (FR-007; review F01)
@@ -226,9 +303,11 @@ of ordinary source size; the sizes were not recorded:
 ## R14. Test tooling (review F13, F32)
 
 - Decision: "no git process outside a repository" is proven by two tests: with no git on PATH no
-  fault is shown and nothing is written; and a compiled stand-in `git.exe`, built by the test
+  fault is shown and nothing but the "no repository" marker is written; and a compiled stand-in `git.exe`, built by the test
   tooling and placed first on PATH, leaves no marker file. A script stand-in is not used: a
-  program started by its bare name on Windows resolves only an `.exe`.
+  program started by its bare name on Windows resolves only an `.exe`. The stand-in is a one-file
+  Rust program that the test compiles with `rustc` into its temporary folder; it is not a binary
+  of the package and is never shipped (second review T07).
 - Decision: one test checks that python, sed (Git Bash), `powershell` (5.1) and `pwsh` (7) are
   present and fails naming every missing one; the tests that use them assume they are there.
 

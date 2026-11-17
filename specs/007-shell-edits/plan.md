@@ -38,9 +38,11 @@ Open, each set by the owner from a measurement: the cap on candidate files exami
 (FR-011), the line-fingerprint budget per file and the size budget per call (FR-013), and the
 targets for the slowest 5 in 100 runs (SC-004).
 
-**Build order** (spec Clarifications Q10): the comparison before and after a call is built and
-tested first without the candidate cap and the two budgets; that core is measured with FR-009's
-method; the owner sets the three numbers; the three limits are then built, tests first. The
+**Build order** (spec Clarifications Q10; second review K04, G05): the comparison before and
+after a call is built and tested first without the candidate cap, the two budgets, the
+before-state's size bounds and PostToolUse's own deadline; that core is measured with FR-009's
+method; the owner sets the five numbers (candidates examined, fingerprints per file, entry size
+per call, before-state size, the deadline's point); those limits are then built, tests first. The
 targets of SC-004 are set from the measurement of the finished feature. Nothing is installed or
 released before the limits are in.
 
@@ -51,8 +53,9 @@ decision; no command text or output read; at most one fault message per shell ca
 counted 2026-11-13).
 
 **Prerequisite work**: the installer and `doctor` handle several Hardcopy groups on one event,
-delivered first in its own pull request (spec FR-007, research R13). No code of this feature is
-written before it merges.
+delivered first in its own pull request (spec FR-007, research R13). A second pull request amends
+constitution principle VI for the before-state's line hashes (spec, second review K03). No code
+of this feature is written before both merge.
 
 **Open, from recordings**: which hook event Claude Code sends for a failed, timed-out or
 interrupted shell call (spec Edge Cases, research R9). T001 records such calls; what is registered
@@ -67,10 +70,10 @@ is decided then.
 | III. Architecture limits | No resident process (git runs as a child per call and exits), no network call, no model, no database; the before-state is a JSON file. |
 | IV. Declared write locations | One new location: the before-state folder `%USERPROFILE%\.hardcopy\shell\` (spec FR-008). It is added to the README's "What it writes" section, the one list, in this feature's PR. |
 | V. Reference, not instructions | The notice opens with the dated framing line it shares with 004's warning, and its item line carries its provenance: the file, and the time of the most recent matching removal as the trail recorded it (spec FR-010). |
-| VI. Capture trusts only the user and the assistant | 1.4.0 exception: paths and line hashes of files a shell call changed, found through git. No command text or output is read; of the call's input only `tool_use_id` and the `run_in_background` flag (spec FR-003). Every stored path passes redaction. |
+| VI. Capture trusts only the user and the assistant | 1.4.0 exception: paths and line hashes of files a shell call changed, found through git. No command text or output is read; of the call's input only `tool_use_id` and the `run_in_background` flag (spec FR-003). Every stored path passes redaction. The before-state also holds line hashes of files that were not clean before the call, which the principle's present wording does not name: the constitution is amended for that in its own pull request before this feature's code (spec, second review K03). |
 | VII. Windows first | Tests run under PowerShell 5.1 and 7 with Git Bash present; one test fails naming any missing program among python, sed, `powershell` and `pwsh`. |
 | VIII. Tests on real payloads | Bash and PowerShell PreToolUse and PostToolUse payloads, including a failing and an interrupted call, recorded from Claude Code with throwaway commands, scrubbed (the scrubber is first confirmed to replace command text and output) and stamped with the version (T001). Each behavior starts with a failing test. |
-| IX. Free and paid boundary | The feature is in the free tier; the brief's free list is amended to "all hooks listed above". |
+| IX. Free and paid boundary | The feature is in the free tier; the brief's free list keeps its exception for the DECISIONS.md scope check in `guard` and loses its count, so the scope check stays paid (spec, second review C04). |
 | X. Simplicity | No crate added; reuses `revert::net`, `fingerprint::lines`, `revert::file_text`, the trail and the guard. The stand-in `git.exe` is test tooling, not a runtime dependency. |
 | XI. Licensing | No dependency is added. git runs as a separate program found on PATH; it is not linked, bundled or shipped. |
 | XII. No telemetry | Nothing leaves the machine: the git commands used (`status`, `cat-file`, `rev-parse`, `diff`, `ls-tree`, `merge-base`, `log`) read the local repository only. |
@@ -80,7 +83,7 @@ Post-design re-check: no violation. Two points where principles met were put to 
 decided (spec Clarifications Q8, Q9): a stored repository root that redaction altered is handled
 by a key check with a visible fault in the one case it cannot resolve (VI kept whole), and a
 PreToolUse hook that faults leaves a marker so that PostToolUse neither repeats the message nor
-fails silently (II). Complexity Tracking stays empty.
+fails silently (II). Complexity Tracking holds one row, for git as a required program (X).
 
 ## Project Structure
 
@@ -131,4 +134,6 @@ brought to the files the code touched at the end of the feature.
 
 ## Complexity Tracking
 
-None.
+| Addition | Why needed | Simpler alternative rejected because |
+|---|---|---|
+| git 2.15 or later on PATH as a program the shell hooks run (not a crate; not linked, bundled or shipped) | The files a shell call changed are found by comparing the repository before and after the call (spec, base decision of 2026-11-13); `--no-optional-locks` needs 2.15 | Parsing the command text (Parallax 28 at the base decision); reading `.git` directly would re-implement git's index, ignore rules and object store. Listed in the brief by FR-012 (second review K02). |

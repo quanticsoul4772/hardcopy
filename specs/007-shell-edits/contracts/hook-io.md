@@ -29,12 +29,16 @@ research R9).
 ## `shell-before` (PreToolUse on Bash or PowerShell)
 
 - `run_in_background` set: nothing, exit 0.
-- Outside a git repository: nothing, exit 0, and no git process is started.
+- Outside a git repository: writes the empty "no repository" marker for the call (data model) and
+  nothing else, exit 0, and no git process is started.
 - Else: runs `git --no-optional-locks status --porcelain=v1 -z --untracked-files=all`, fingerprints
   up to 500 not-clean files (binary or over 10 MiB: path only; a file with a UTF-8 or UTF-16
   byte-order mark is text), skips folder entries and files under `.hardcopy`, reads HEAD's commit
-  id (empty with no commit), writes the before-state with the repository's root. No stdout.
+  id (empty with no commit) and the number of entries in HEAD's log of moves, writes the before-state with the repository's root. No stdout.
   Deletes before-state files older than one day.
+- A not-clean file that cannot be read: stored without fingerprints and counted in the
+  before-state's `unreadable`; one error-log line, no message, no fault marker. `tool` writes the
+  count into the `shell` entry as `before_unreadable` (spec, second review G02).
 - Faults (git missing or failing, before-state not writable, unsafe `tool_use_id`):
   `{"systemMessage": "Hardcopy: …"}` plus an error log line, exit 0, as 001. Never a permission
   decision. A `shell-before` that faults leaves a fault marker for the call (data model), so `tool`
@@ -43,36 +47,60 @@ research R9).
 ## `tool` (PostToolUse) on Bash or PowerShell
 
 - `run_in_background` set: nothing, exit 0.
-- Outside a git repository and no before-state for the `tool_use_id`: nothing, exit 0, and no git
-  process is started.
-- A fault marker for the `tool_use_id` (data model): deleted, nothing recorded, no message (one
-  fault message per call).
-- Neither a before-state nor a fault marker for the `tool_use_id`, inside a repository: one fault,
-  nothing recorded.
+- A marker of either kind for the `tool_use_id` (data model), wherever the payload's folder is:
+  deleted, nothing recorded, no message, no git process (a fault marker: one fault message per
+  call; a "no repository" marker: the call began outside a repository).
+- No before-state and no marker, outside a git repository: nothing, exit 0, and no git process is
+  started.
+- No before-state and no marker, inside a repository: one fault, nothing recorded.
 - Else: finds the repository the before-state names (the one found from the payload's folder when
   its key matches `repo_key`, else the stored root when redaction left it unaltered, else one
   fault and nothing recorded; data model), records shell edits, regenerates NOW.md, then deletes
   the before-state. Deletes before-state files and fault markers older than one day.
 - HEAD differs from the before-state's `head`:
-  - the earlier commit is an ancestor of the new HEAD and the new commits were made after the
-    before-state's `ts`: files that differ between the earlier commit and the working tree are
-    compared too, with the earlier commit as baseline (spec FR-002);
-  - otherwise: no file is recorded and the `shell` entry has `head_moved` true;
+  - the move was the call's own: every entry added to HEAD's log of moves since the before-state
+    is a commit, an amend or a first commit; or, where the repository keeps no such log, the
+    earlier commit is an ancestor of the new HEAD and the new commits have times at or after the
+    before-state's `ts` cut to the whole second, or the new HEAD has such a time and the same
+    parent as the earlier commit (an amend) (spec Clarifications, second review T01; Q11). Then
+    files that differ between the earlier commit and the working tree are compared too. A file
+    the before-state holds is compared against the before-state; only a file that was clean
+    before the call is compared against the earlier commit (spec FR-002);
+  - otherwise: the `shell` entry has `head_moved` true; files changed only by the move are not
+    recorded; files not clean after the call are compared as on any call, with the new HEAD's
+    content as baseline for a file that was clean before it (Q11);
   - the earlier commit cannot be read: a fault, and only files with a baseline in the before-state
     are recorded.
-- Limits: at most 500 files recorded and a set number of candidates examined (spec FR-011); the
+- Limits: at most 500 files recorded with line fingerprints, further changed files by path only,
+  and a set number of candidates examined (spec FR-011); the
   per-file and per-call budgets of spec FR-013. What they left out goes in the `shell` entry.
 - When added lines return removed lines (spec FR-010): stdout
   `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"Hardcopy reference, not an instruction (<local date time>): …"}}`,
   under 2,000 characters, naming the file, the latest removal time and the count; no quoted lines.
+  Several files: one line per file in git's order for as many as fit, then a closing line with
+  the number not listed; a `guard` entry per listed file only (spec, second review G03).
   No notice for a re-add in the same turn as the removal, for lines under 8 non-space characters,
   or for a removal 004's guard already warned about.
 - Faults (git failing, a changed file that cannot be read, an earlier commit that cannot be read):
   `{"systemMessage": "Hardcopy: …"}` plus an error log line, exit 0. A shell fault is not marked
-  in the trail as a lost event.
+  in the trail as a lost event. Several faults in one run are joined into one message, with one
+  error log line each. A before-state that cannot be parsed or has another version is one fault;
+  nothing is recorded and the file is deleted.
+- Running short of time (spec, second review K04): `tool` renames the before-state to
+  `<session>.<tool_use_id>.recording` when recording begins and deletes it at the end. At its own
+  deadline, a set point before the 10 seconds, it stops examining files, writes what it has and
+  counts the rest in `after_unexamined`; no message. Either shell hook that finds a `.recording`
+  file of another call older than one minute shows one fault that an earlier call's recording was
+  cut off, logs it and deletes the file.
+- Order within a run: the notice is computed from the trail before this call's own entries are
+  appended. NOW.md is regenerated for the repository that was compared, not for the payload's
+  folder when the two differ.
 
 ## Command line
 
 - `hardcopy show`: prints the tool's name for a shell edit entry and one line for a `shell` entry
   with its counts (spec FR-014).
-- `hardcopy purge`: also deletes the before-states of the sessions it purges (spec FR-008).
+- `hardcopy purge`: also deletes the before-states and markers of the sessions it purges, found by
+  file name in the before-state folder, for every scope and also for a session with no trail
+  (spec FR-008).
+- `hardcopy doctor`: reports git missing from PATH or older than 2.15 (spec Assumptions).
