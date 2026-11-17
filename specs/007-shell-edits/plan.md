@@ -1,17 +1,20 @@
 # Implementation Plan: Shell edits
 
-**Branch**: `007-shell-edits` | **Date**: 2026-11-13 | **Spec**: [spec.md](spec.md)
+**Branch**: `007-shell-edits` | **Date**: 2026-11-16 | **Spec**: [spec.md](spec.md)
 
-**Input**: Feature specification from `specs/007-shell-edits/spec.md`
+**Input**: Feature specification from `specs/007-shell-edits/spec.md`, as amended on 2026-11-16
+with the decisions of the independent review (spec Clarifications, F01 to F32).
 
 ## Summary
 
 Record files changed by Bash and PowerShell calls as Edit-shaped trail entries, by comparing the
-repository's working tree through git before (new `shell-before` subcommand on PreToolUse) and
-after (the `tool` subcommand on PostToolUse) each call, and against the commit that was HEAD before the call when HEAD moved, capped at 500 files per side; binary and over-10-MiB files are recorded by path only, and
-git runs with `--no-optional-locks`. In-flight
-files and 004's guard pick the entries up unchanged; a PostToolUse notice reports lines a shell
-call brought back (research R1-R7).
+repository's working tree through git before each call (new `shell-before` subcommand on
+PreToolUse) and after it (the `tool` subcommand on PostToolUse). The before-state stores the
+repository's root and HEAD's commit id; when the call committed its own edit, files are also
+compared against the earlier commit. In-flight files and 004's guard pick the entries up; a
+PostToolUse notice reports lines a shell call brought back. Background calls, files without
+fingerprints that were already not clean, reordered-only files and Hardcopy's own files are not
+recorded (research R1-R15).
 
 ## Technical Context
 
@@ -23,39 +26,61 @@ call brought back (research R1-R7).
 entries as 001.
 
 **Testing**: `cargo test --locked`; binary tests in `tests/shell.rs` against scratch git
-repositories and recorded Bash and PowerShell hook payloads (constitution VIII).
+repositories and recorded Bash and PowerShell hook payloads (constitution VIII); a compiled
+stand-in `git.exe` built by the test tooling (research R14).
 
 **Target Platform**: Windows 11, PowerShell 5.1 and 7, Git Bash present (constitution VII).
 
 **Project Type**: CLI binary run as Claude Code hooks.
 
-**Performance Goals**: at most 500 files per side; measured costs in research R4; hook latency
-published (FR-009).
+**Performance Goals**: at most 500 files fingerprinted before a call and 500 recorded after it.
+Open, each set by the owner from a measurement: the cap on candidate files examined after a call
+(FR-011), the line-fingerprint budget per file and the size budget per call (FR-013), and the
+targets for the slowest 5 in 100 runs (SC-004).
+
+**Build order** (spec Clarifications Q10): the comparison before and after a call is built and
+tested first without the candidate cap and the two budgets; that core is measured with FR-009's
+method; the owner sets the three numbers; the three limits are then built, tests first. The
+targets of SC-004 are set from the measurement of the finished feature. Nothing is installed or
+released before the limits are in.
 
 **Constraints**: PreToolUse 5 s, PostToolUse 10 s; exit 0 on every path; never a permission
-decision; no command text or output read.
+decision; no command text or output read; at most one fault message per shell call.
 
-**Scale/Scope**: repositories up to several thousand tracked files (this one: 6,557).
+**Scale/Scope**: repositories up to several thousand tracked files (this one: 6,557 tracked files,
+counted 2026-11-13).
+
+**Prerequisite work**: the installer and `doctor` handle several Hardcopy groups on one event,
+delivered first in its own pull request (spec FR-007, research R13). No code of this feature is
+written before it merges.
+
+**Open, from recordings**: which hook event Claude Code sends for a failed, timed-out or
+interrupted shell call (spec Edge Cases, research R9). T001 records such calls; what is registered
+is decided then.
 
 ## Constitution Check
 
 | Principle | Status |
 |---|---|
-| I. Brief Fidelity | Deviation named in the spec ("Brief deviation"): the brief's section 2 rules out a Bash or PowerShell matcher. The brief is amended in this feature's PR. |
-| II. Exit 0, faults shown | Every fault exits 0 with a `systemMessage` and an error log line (contract). |
-| III. Architecture limits | Unchanged by this feature. |
-| IV. Declared write locations | One new location: the before-state folder `%USERPROFILE%\.hardcopy\shell\` (spec FR-008). It is added to the README's "What it writes" section and 001's data model in this feature's PR (T026). |
-| V. Reference, not instructions | The notice opens with 004's dated framing line, and its item line carries its provenance: the file, and the time of the most recent matching removal as the trail recorded it (spec FR-010). |
-| VI. Capture trusts only the user and the assistant | 1.4.0 exception (PR #54): paths and line hashes of files a shell call changed, found through git; no command text or output read. |
-| VII. Windows first | Tests run under PowerShell 5.1 and 7; Git Bash present on the development machine. |
-| VIII. Tests on real payloads | Bash and PowerShell PreToolUse and PostToolUse payloads recorded from Claude Code, scrubbed, stamped with the version (task). |
-| IX | Unchanged. |
-| X. Simplicity | No crate added; reuses `revert::net`, `fingerprint::lines`, `revert::file_text`, the trail and the guard. |
+| I. Brief Fidelity | Deviation named in the spec ("Brief deviation"): the brief's section 3 rules out a Bash or PowerShell matcher. The brief is amended in this feature's PR in the four places FR-012 names. |
+| II. Never block, fail visibly | Every fault exits 0 with a `systemMessage` and an error log line (contract); at most one message per shell call; never a permission decision. |
+| III. Architecture limits | No resident process (git runs as a child per call and exits), no network call, no model, no database; the before-state is a JSON file. |
+| IV. Declared write locations | One new location: the before-state folder `%USERPROFILE%\.hardcopy\shell\` (spec FR-008). It is added to the README's "What it writes" section, the one list, in this feature's PR. |
+| V. Reference, not instructions | The notice opens with the dated framing line it shares with 004's warning, and its item line carries its provenance: the file, and the time of the most recent matching removal as the trail recorded it (spec FR-010). |
+| VI. Capture trusts only the user and the assistant | 1.4.0 exception: paths and line hashes of files a shell call changed, found through git. No command text or output is read; of the call's input only `tool_use_id` and the `run_in_background` flag (spec FR-003). Every stored path passes redaction. |
+| VII. Windows first | Tests run under PowerShell 5.1 and 7 with Git Bash present; one test fails naming any missing program among python, sed, `powershell` and `pwsh`. |
+| VIII. Tests on real payloads | Bash and PowerShell PreToolUse and PostToolUse payloads, including a failing and an interrupted call, recorded from Claude Code with throwaway commands, scrubbed (the scrubber is first confirmed to replace command text and output) and stamped with the version (T001). Each behavior starts with a failing test. |
+| IX. Free and paid boundary | The feature is in the free tier; the brief's free list is amended to "all hooks listed above". |
+| X. Simplicity | No crate added; reuses `revert::net`, `fingerprint::lines`, `revert::file_text`, the trail and the guard. The stand-in `git.exe` is test tooling, not a runtime dependency. |
 | XI. Licensing | No dependency is added. git runs as a separate program found on PATH; it is not linked, bundled or shipped. |
-| XII. No telemetry | Nothing leaves the machine: the git commands used (`status`, `cat-file`, `rev-parse`, `diff`, `ls-tree`) read the local repository only. |
+| XII. No telemetry | Nothing leaves the machine: the git commands used (`status`, `cat-file`, `rev-parse`, `diff`, `ls-tree`, `merge-base`, `log`) read the local repository only. |
 | Quality gates | fmt, clippy pedantic and nursery, tests, deny, leak check; failing test committed first. |
 
-Post-design re-check: no violation. Complexity Tracking stays empty.
+Post-design re-check: no violation. Two points where principles met were put to the owner and
+decided (spec Clarifications Q8, Q9): a stored repository root that redaction altered is handled
+by a key check with a visible fault in the one case it cannot resolve (VI kept whole), and a
+PreToolUse hook that faults leaves a marker so that PostToolUse neither repeats the message nor
+fails silently (II). Complexity Tracking stays empty.
 
 ## Project Structure
 
@@ -75,23 +100,34 @@ specs/007-shell-edits/
 
 ```text
 src/
-├── shell.rs        # new: git status, before-state write/read, comparison, caps
+├── shell.rs        # new: git status, before-state write/read, comparison, caps, budgets
 ├── hook.rs         # shell-before subcommand; tool on Bash/PowerShell; notice output
-├── settings.rs     # new PreToolUse group, widened PostToolUse matcher
-├── payload.rs      # tool_use_id
-└── revert.rs       # reused: net, file_text, standing_removals, qualifies
+├── settings.rs     # new PreToolUse group, widened PostToolUse matcher (after the installer rework)
+├── payload.rs      # tool_use_id, run_in_background
+├── revert.rs       # warning split: shared dated opening line and size limit (004 text unchanged)
+├── trail.rs        # the shell entry
+├── state.rs        # 002's "was undone" items: shell entries never reported as undone
+├── show.rs         # tool name for a shell edit; a line for the shell entry
+└── purge.rs        # also deletes before-states of purged sessions
 
 tests/
 ├── shell.rs        # new binary tests
 ├── settings_roundtrip.rs
+├── packaging.rs
+├── cli.rs          # show and purge cases
 └── fixtures/payloads/  # recorded shell payloads
 
+tools/fixtures/     # test tooling: the stand-in git.exe
+scripts/measure-latency.ps1
 packaging/marketplace/plugins/hardcopy/hooks/hooks.json
-docs/v1-brief.md    # section 2 amended
-README.md           # what is recorded; hook overhead table
+docs/v1-brief.md    # sections 2, 3, 5 and 6 amended
+README.md           # what is recorded; "What it writes"; hook overhead table
+specs/001-hook-core/data-model.md, specs/003-repo-ledger/contracts/hook-io.md,
+specs/004-reversion-warning/spec.md, specs/005-plugin-release/spec.md   # stale text corrected
 ```
 
-**Structure Decision**: single Rust crate as today; one new module, `src/shell.rs`.
+**Structure Decision**: single Rust crate as today; one new module, `src/shell.rs`. This list is
+brought to the files the code touched at the end of the feature.
 
 ## Complexity Tracking
 

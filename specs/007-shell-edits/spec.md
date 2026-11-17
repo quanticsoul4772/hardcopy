@@ -124,6 +124,24 @@
 - F32: A machine without python, sed, PowerShell 5.1 or PowerShell 7? → A: one test checks that all
   four are present and fails naming every missing one; the tests that use them assume they are
   there. Parallax 82 vs 68 vs 15; owner chose it.
+- Q8 (from `/speckit-plan`, 2026-11-16): The before-state's repository root was altered by
+  redaction; how is the repository found after the call? → A: the before-state stores the redacted
+  root and a key of the real one. PostToolUse uses the repository found from its working folder
+  only when its key matches, falls back to the stored root when redaction left it unaltered, and
+  otherwise records nothing for the call and shows one fault. Parallax 82 vs 60 (unredacted root,
+  constitution amended) vs 55 (no fault); owner chose it.
+- Q9 (from `/speckit-plan`, 2026-11-16): PostToolUse finds no before-state and cannot tell whether
+  PreToolUse already showed a fault; what does it do? → A: a PreToolUse hook that faults leaves a
+  marker for the call. PostToolUse stays silent when it finds the marker and shows one fault when
+  it finds neither marker nor before-state. Parallax 88 vs 40 (always a fault) vs 35 (always
+  silent); owner chose it.
+- Q10 (2026-11-17): Tests come before code and a test for a limit needs its number; when do the
+  candidate limit (FR-011) and the two budgets (FR-013) get theirs? → A: the comparison before and
+  after a call is built and tested first without these three limits; that core is then measured
+  with FR-009's method; the owner sets the three numbers from the measurement; the limits are then
+  built, tests first. The core is not installed or released before the limits are in. Parallax 82
+  vs 62 (a stand-alone measuring script before any code) vs 57 (provisional numbers now); owner
+  chose it.
 
 ## Brief deviation
 
@@ -239,8 +257,10 @@ file and the time of the shell call.
   before-state, paired by the call's id. A file changed by a shell call and an Edit at the same
   moment is recorded by both, in trail order; which one a later warning names follows 004's
   most-recent-removal rule.
-- The before-state is missing at PostToolUse (the PreToolUse hook faulted or timed out): one fault
-  is shown and logged as in feature 001, and nothing is recorded for the call.
+- The before-state is missing at PostToolUse. When the PreToolUse hook faulted and left its marker:
+  nothing is shown and nothing is recorded. When there is neither marker nor before-state (the
+  PreToolUse hook timed out or never ran): one fault is shown and logged as in feature 001, and
+  nothing is recorded for the call (Clarifications Q9).
 - A call denied at the permission prompt, or ended before PostToolUse runs: its before-state stays
   until the one-day cleanup (FR-008); nothing is recorded.
 - A call that fails, times out or is interrupted: [NEEDS CLARIFICATION: which hook event Claude
@@ -267,6 +287,10 @@ file and the time of the shell call.
   F15). A call whose input has `run_in_background` set gets no before-state (review F06).
 - **FR-002**: After the call, Hardcopy MUST compare, in the repository stored in the before-state
   whatever working folder the PostToolUse payload gives (review F05), every file that git lists as
+  not clean there. The stored root is redacted like every stored path and carries a key of the real
+  path: the repository found from the payload's folder is used when its key matches, else the
+  stored root when redaction left it unaltered, else nothing is recorded for the call and one fault
+  is shown (Clarifications Q8). Compared is every file that git lists as
   not clean, or that the before-state holds, and, when HEAD moved to commits made during the call
   (Edge Cases; review F12), every file that differs between the earlier commit and the working
   tree, except the files FR-001 left out of the before-state, files under the repository's
@@ -306,7 +330,9 @@ file and the time of the shell call.
   or is missing at PostToolUse, a changed file that cannot be read, an earlier HEAD that cannot be
   read) MUST be shown and logged as in
   feature 001, leave the call allowed and exit 0. A shell call shows at most one fault message:
-  when its PreToolUse hook faulted, its PostToolUse hook stays silent. Shell faults are not marked
+  when its PreToolUse hook faulted, its PostToolUse hook stays silent. A PreToolUse hook that
+  faults leaves a marker for the call; PostToolUse stays silent when it finds the marker and shows
+  one fault when it finds neither marker nor before-state (Clarifications Q9). Shell faults are not marked
   in the trail as lost events (review F17). "No git command outside a repository" is proven by two
   tests: with no git on PATH no fault is shown and nothing is written, and a compiled stand-in
   `git.exe` built by the test tooling leaves no marker (review F13).
@@ -341,7 +367,8 @@ file and the time of the shell call.
   turn as the removal is a move and gets no notice; lines under 8 non-space characters do not
   count; a removal 004's guard already warned about gets no notice (review F14).
 - **FR-011**: Per call, at most 500 changed files MUST be recorded, in the order git lists them,
-  and at most [NEEDS CLARIFICATION: number, set by the owner after T027's measurement] candidate
+  and at most [NEEDS CLARIFICATION: number, set by the owner after the measurement of the built
+  core, before the limit is built (Clarifications Q10)] candidate
   files examined; when candidates remain unexamined, their number MUST be recorded in the call's
   `shell` trail entry (Clarifications Q2; research R4; review F08).
 - **FR-012**: `docs/v1-brief.md` MUST be amended in this feature's PR in four places (constitution
@@ -352,11 +379,13 @@ file and the time of the shell call.
   says "all hooks listed above" (review F20). Section 6: the sample settings block shows the new
   group and the widened matcher. The same PR corrects 001's event list and tool names and 005's
   "all seven hooks" (review F31).
-- **FR-013**: Per file, at most [NEEDS CLARIFICATION: number, set by the owner after T027's
-  measurement] line fingerprints are stored; a file over that is recorded with its path only. Per
-  call, once the entries written reach [NEEDS CLARIFICATION: size, set by the owner after T027's
-  measurement], the remaining changed files are recorded with their paths only and counted in the
-  call's `shell` entry (review F02).
+- **FR-013**: Per file, at most [NEEDS CLARIFICATION: number, set by the owner after the
+  measurement of the built core] line fingerprints are stored; a file over that is recorded with
+  its path only. Per call, once the entries written reach [NEEDS CLARIFICATION: size, set by the
+  owner after the measurement of the built core], the remaining changed files are recorded with
+  their paths only and counted in the call's `shell` entry (review F02). These two budgets and
+  FR-011's candidate limit are built after that measurement, tests first; the feature is not
+  installed or released without them (Clarifications Q10).
 - **FR-014**: `hardcopy show` MUST print the tool's name for a shell edit entry and one line for a
   `shell` entry with its counts (review F19).
 - **FR-015**: In 002's "was undone" items, a shell call's removals MAY mark an earlier Edit or
