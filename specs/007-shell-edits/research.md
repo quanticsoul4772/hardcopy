@@ -1,0 +1,321 @@
+# Research: Shell edits
+
+Rebuilt 2026-11-16 from the spec as amended by the independent review. "Review Fnn" refers to the
+spec's Clarifications, "Independent review 2026-11-16".
+
+## R1. Pairing PreToolUse and PostToolUse
+
+- Decision: pair the two hooks of one call by `tool_use_id`. The id is checked like a session id (1
+  to 128 letters, digits, `_` and `-`) before it is used in a file name; a missing or unsafe id is
+  one fault and nothing is recorded (review F16).
+- Rationale: Claude Code's hook reference shows `tool_use_id` in the PreToolUse input, and the
+  recorded PostToolUse payload `tests/fixtures/payloads/tool-edit.json` carries it. Parallel calls
+  in one session each get their own id (spec edge case).
+- Alternatives considered: the session id alone (breaks with parallel calls); the newest
+  before-state (same).
+- Not yet confirmed: that a Bash and a PowerShell call carry the same id in both payloads. T001's
+  recordings confirm it before implementation.
+
+## R2. Delivering the shell reversion notice
+
+- Decision: PostToolUse prints `hookSpecificOutput.additionalContext` with `hookEventName`
+  `PostToolUse`, as 004's guard does for PreToolUse.
+- Rationale: the hook reference (code.claude.com/docs/en/hooks, read 2026-11-13): "The
+  `additionalContext` field passes a string from your hook into Claude's context window"; for
+  PostToolUse it appears next to the tool result. Over 10,000 characters it is moved to a file, so
+  the notice keeps 004's 2,000-character cap.
+- Alternatives considered: `systemMessage` (001 spike 6: it does not reach the session).
+
+## R3. Finding changes
+
+- Decision: `git --no-optional-locks status --porcelain=v1 -z --untracked-files=all` (takes no
+  index lock) at PreToolUse lists the not-clean files; each is read and fingerprinted
+  (`fingerprint::lines` over `revert::file_text`) into the before-state. At PostToolUse the same
+  status runs again, in the repository the before-state names. Every file not clean after the call,
+  or listed in the before-state, is compared: before lines from the before-state when the file was
+  not clean before, else from its committed content (`git cat-file --batch`, one process for all
+  such files; a file absent from the commit has no lines); after lines from the file on disk (a
+  deleted file has none). `revert::net(before, after)` gives removed and added, counted as 004
+  FR-002 counts them.
+- A file is recorded only when the call removed or added at least one line. A commit, `git add`, a
+  change of line order alone, and a change of trailing whitespace or line endings alone record
+  nothing (review F28). `fingerprint::line` trims trailing whitespace and `str::lines` splits CRLF.
+- Not compared: files left out of the before-state by its cap; files under the repository's
+  `.hardcopy` folder (review F29); a path in git's status that is a folder (a nested repository or
+  a submodule); a file with no fingerprints that was already not clean before the call (review
+  F07).
+- A rename staged before the call puts both paths in the before-state, and a file deleted before
+  the call its path, as git lists them, so a later call does not record them again (review F15).
+- HEAD moves (spec Clarifications Q5-Q7, Q11; review F12; second review T01, C01). PreToolUse
+  stores `git rev-parse --verify -q HEAD` (empty when there is no commit) and the number of
+  entries in HEAD's log of moves (`git log -g --format=%gs HEAD`, counted; zero when the
+  repository keeps no such log). At PostToolUse, when HEAD differs:
+  - Whose move it was is read from that log first (T01). The entries added since the before-state
+    are read; the move is the call's own when every one of them is a commit, an amend or a first
+    commit (git's entry texts begin `commit:`, `commit (amend):`, `commit (initial):`). Any other
+    entry (pull, checkout, reset, rebase, merge, cherry-pick and the rest) makes it a move to
+    existing commits. The entry texts are git's own wording, not a documented interface; the
+    tests pin them for the installed git.
+  - Where the repository keeps no such log (none before the call and none after), the fallback
+    is the time test: the earlier commit is an ancestor of the new HEAD
+    (`git merge-base --is-ancestor`) and every commit between them has a committer time at or
+    after the before-state's time cut to the whole second; or, for an amend, the new HEAD has such
+    a time and the same parent as the earlier commit (`git rev-parse <commit>^@` for both; a
+    rebase does not match). Known limits of the fallback: a commit made by someone else in that
+    same second, and clocks that are off or set by hand.
+  - When the move was the call's own,
+    `git --no-optional-locks diff --name-only -z <earlier commit>` lists the tracked files whose
+    working-tree content differs from that commit; they are compared too. The baseline follows
+    FR-002 (C01): a file the before-state holds is compared against the before-state; only a file
+    that was clean before the call is compared against the earlier commit (`<commit>:<path>`
+    through the same `cat-file --batch` process). So a plain commit of work that was staged or
+    changed before the call records nothing.
+  - Otherwise HEAD moved to commits that already existed (a pull, a branch switch, a reset, a
+    rebase onto existing commits): the `shell` entry notes that HEAD moved, and files changed only
+    by the move, which are clean afterwards, are not recorded. Files that git lists as not clean
+    after the call are compared as on any call, with the new HEAD's content as baseline for a
+    file that was clean before the call and the before-state for one that was not, so an edit
+    made beside the move is recorded (Q11). Known limit: a file that was not clean before the
+    move and was carried across it is compared against a before-state taken on the other commit,
+    so its entry can include lines the move changed.
+  - With no earlier commit, a first commit counts as a move from an empty commit:
+    `git ls-tree -r --name-only -z HEAD` lists the files. A file the before-state holds is
+    compared against the before-state; only a file the call itself created has an empty baseline
+    (C01).
+  - When the earlier commit cannot be read: one fault, and only files with a baseline in the
+    before-state are compared.
+- Rationale: compares content, not git's status letters; reuses 004's counting and the existing
+  fingerprint and file-reading code; records an edit the agent commits in the same call without
+  recording other people's commits as the agent's edits.
+- Alternatives considered: parsing `git diff` output (a second line-counting rule beside 004's);
+  hashing whole files only (no line fingerprints for the guard); comparing against the earlier
+  commit on every HEAD move (records up to 500 files after a pull, review F12); recording only a
+  note on every HEAD move (loses an edit committed in the same call).
+
+## R4. Timings, caps and budgets (FR-001, FR-009, FR-011, FR-013, SC-004)
+
+Measured 2026-11-13 on the development machine (Windows 11, PowerShell 7, median of 5), with files
+of ordinary source size; the sizes were not recorded:
+
+| Step | Repository | Median |
+|---|---|---|
+| `git status` (porcelain, all untracked) | this repository, 6,557 tracked files | 44 ms |
+| `git status` | 1,000 tracked, 300 modified, 200 untracked | 27 ms |
+| `git cat-file --batch`, 300 committed blobs | same | 314 ms |
+| read 500 not-clean files | same | 81 ms (one cold run 2,820 ms) |
+
+- Decision: at PreToolUse at most 500 not-clean files are fingerprinted; the rest are remembered by
+  path key and not compared after the call (FR-001). At PostToolUse at most 500 changed files are
+  recorded with line fingerprints and at most a set number of candidates examined. Examining does
+  not stop at the 500th: each further changed file found is recorded by path only, so it still
+  shows as in flight, and is counted with the path-only files; the number of candidates not
+  examined is recorded (FR-011; review F08; second review C02). Until the candidate limit is
+  built, the core examines every candidate.
+- Decision: two budgets bound what one call writes to the trail (FR-013; review F02). A file with
+  more line fingerprints than a set number is recorded by path only; once a call's entries reach a
+  set total size, its remaining changed files are recorded by path only and counted. Reason: a
+  trail file holds at most 10 MiB, an entry over that is refused, and only five rotated files are
+  kept, so one large call could otherwise push a session's earlier entries out.
+- Decision on when the numbers are set (spec Clarifications Q10): tests come before code and a
+  test for a limit needs its number. The comparison before and after a call is built and tested
+  first without the candidate limit and the two budgets; that core is measured; the owner sets the
+  three numbers; the limits are then built, tests first. The targets for the slowest 5 in 100 runs
+  (SC-004; review F11) are set from the measurement of the finished feature. Nothing is installed
+  or released before the limits are in.
+- Not measured yet (review F18): the whole step end to end (process start, fingerprinting, writing
+  and reading the before-state, up to 500 trail appends under the lock, NOW.md regeneration), the
+  commands for a moved HEAD, the worst case of the caps (500 not-clean files near 10 MiB each), and
+  a status with very many untracked files. The measurement of the built core covers them and
+  states the file sizes used; the measurement of the finished feature repeats them for the README.
+- The before-state's size (spec, second review G05). It is written on every shell call and
+  held up to 500 files' fingerprints with no bound on the total. Two bounds: the per-file budget
+  applies to it (counted on the file's lines), and a total size after which the remaining files
+  are stored without fingerprints; the total is set by the owner after the core is measured. A
+  file left without fingerprints that was already not clean is not recorded for that call (review
+  F07), so both bounds cost records for very large files only. In the core already: a trail entry
+  refused for being over 10 MiB is written again by path only. Alternatives considered: the total
+  alone (one huge early file uses up the allowance); the per-file bound alone (500 files just
+  under it still add up).
+- Running short of time (spec, second review K04). Claude Code stops a hook at its timeout and
+  the hook cannot react. Two measures: PostToolUse has its own deadline, a point before the 10
+  seconds that the owner sets with the other numbers after the built core is measured, at which
+  it stops examining files, writes what it has and counts the rest as not examined; and it
+  renames the before-state to `.recording` while it works, so a hook that is stopped anyway
+  leaves a file the next shell hook reports once and deletes. The counts stay the main bound and
+  are what the tests assert; the deadline is the guard for what counts do not bound (a slow disk,
+  a scan, one slow git command), and its test uses an injected clock. A `.recording` file counts
+  as left behind only when older than one minute, so a parallel call's hook still at work is not
+  reported. Alternatives considered: the deadline alone (a stop inside one slow operation leaves
+  no trace); leftover detection alone; 001's cut-off marker (marks a lost event, against F17).
+- Alternatives considered: a time budget instead of counts (results would vary run to run and
+  could not be tested deterministically; a deadline now exists beside the counts, K04); fixed speed targets before any measurement of the built
+  feature (review F11); a stand-alone measuring script before any code (measures git and file
+  reads, not the feature's own work); provisional numbers set now from the 2026-11-13 timings (no
+  file sizes were recorded with them).
+
+## R5. Where the before-state lives (FR-008)
+
+- Decision: one file per call, `%USERPROFILE%\.hardcopy\shell\<session>.<tool_use_id>.json`,
+  written at PreToolUse, read at PostToolUse and deleted after the call is recorded; any file there
+  older than one day is deleted by the next run of either shell hook (review F26). `hardcopy purge`
+  deletes the before-states of the sessions it purges (review F25). It holds paths, path keys and
+  line fingerprints, never line text.
+- Rationale: inside Hardcopy's existing data folder; keyed so parallel calls stay apart. The folder
+  is a new write location and is added to the README's "What it writes" section, the one list
+  (constitution IV; review F30).
+- Alternatives considered: inside the repository (the ledger's write locations are listed and this
+  is not one).
+- Finding the repository after the call (spec Clarifications Q8; review F05): the before-state
+  stores the repository's root, redacted like every stored path, and a key of the real path.
+  PostToolUse uses the repository found from its payload's working folder when its key matches;
+  otherwise the stored root when redaction left it unaltered; otherwise it records nothing for the
+  call and shows one fault. Alternatives considered: storing the root unredacted by an amendment
+  to the constitution; the same key check with no fault.
+- The fault marker of R11 is a second kind of file in the same folder,
+  `<session>.<tool_use_id>.fault`, with the same one-day cleanup and the same purge.
+
+## R6. Recording
+
+- Decision: each changed file becomes a trail entry with `event` `tool` and an `edit` whose `tool`
+  is `Bash` or `PowerShell`, the same shape as Edit and Write. One `shell` entry per call holds
+  what the call left out or noted: files left out before the call, candidates not examined after
+  it, files recorded by path only under the budgets, and a HEAD that moved to existing commits. A
+  notice is a `guard` entry with the `warning` field, which `revert.rs` already reads for 004's
+  at-most-once rule.
+- 002's "was undone" items (review F24): a shell call's removals can mark an earlier Edit or Write
+  as undone, in 002's wording; a shell edit entry is never itself reported as undone. This needs a
+  change in `state.rs`, which today reads every `tool` entry alike.
+- `hardcopy show` prints the tool's name for a shell edit and one line for a `shell` entry (FR-014;
+  review F19); today it prints path and counts only, and for an unknown event the time and the event's name
+  with an empty summary (second review S02), so the new line adds the counts and the note.
+- Rationale: `state.rs` (in-flight files), `revert.rs` (standing removals) and the guard already
+  read every `tool` entry, so FR-004 and FR-005 need no reader of a new event.
+- Alternatives considered: a new `shell_edit` event (every reader would need a new case).
+
+## R7. git as an external program
+
+- Decision: run the `git` found on PATH, as a child process, with no shell. Missing git or a
+  failing git command inside a repository is one fault, shown and logged (FR-006). Outside a
+  repository no git process is started; the repository is found by looking for `.git` at or
+  above the session's working folder as given, without resolving it first, so that shell paths
+  follow spec FR-002a (today's ledger lookup resolves the folder first and is used only to
+  regenerate NOW.md, for the repository that was compared; second review C05, G06).
+- Rationale: this adds the program, not a crate, so constitution X's dependency table is
+  unchanged; git is not linked, bundled or shipped (constitution XI).
+
+## R8. Text and binary files (review F04)
+
+- Decision: a file that begins with a UTF-8 or UTF-16 byte-order mark is text; it is decoded by
+  `revert::file_text`, which already handles those marks, and fingerprinted. Any other file with a
+  NUL byte in its first 8,000 bytes is binary. A binary file or a file over 10 MiB is recorded by
+  path only.
+- Rationale: PowerShell 5.1 writes UTF-16 with a mark by default when output goes to a file; every
+  ordinary character then carries a NUL byte, so testing for NUL first would call such files
+  binary, on a platform the constitution requires.
+- Alternatives considered: also guessing UTF-16 without a mark from its byte pattern (can misjudge
+  real binary files); keeping the NUL test first and stating the limit.
+
+## R9. Calls that fail, time out or are interrupted (review F03)
+
+- Open. The hook reference lists a separate `PostToolUseFailure` event with `error` and
+  `is_interrupt`, sent only for calls that started executing. No file in the project says which
+  event a shell call gets when it runs to the end and exits with an error.
+- Decision so far: T001 records a failing and an interrupted call for Bash and for PowerShell; what
+  the feature registers is decided from those payloads.
+- Alternatives considered: registering the failure event now (commits the design before the fact
+  is known); stating that such calls are not recorded (loses the edits of a command that edits and
+  then fails).
+
+## R10. Background calls (review F06)
+
+- Decision: a call whose input has `run_in_background` set gets no before-state and no comparison.
+  Changes it makes after it was started are seen by a later call's comparison or not at all.
+- Rationale: its PostToolUse runs while the command is still working, so a comparison would miss
+  later changes and a later, unrelated call would be given them.
+- Alternatives considered: stating the limit without reading the flag (the false comparison stays).
+
+## R11. Faults (FR-006; review F17)
+
+- Decision: a shell call shows at most one fault message; when its PreToolUse hook faulted, its
+  PostToolUse hook stays silent. Shell faults are logged and are not marked in the trail as lost
+  events.
+- Rationale: with git missing, every shell call would otherwise show two messages; a failed shell
+  step loses a file record, not a prompt, a reply or a stated rule.
+- Decision (spec Clarifications Q9): a PreToolUse hook that faults leaves an empty marker file for
+  the call, even when it could not write the before-state. PostToolUse stays silent when it finds
+  the marker and shows one fault when it finds neither marker nor before-state (the PreToolUse
+  hook timed out or never ran). Two messages can appear only when not even the marker can be
+  written.
+- Alternatives considered: always a fault when the before-state is missing (two messages whenever
+  PreToolUse failed to write); always silent (a PreToolUse hook that timed out leaves the call
+  unrecorded with no message).
+- Decision (spec, second review G01): a call can begin outside any repository and end inside one
+  (`git init`, or a change of folder into a repository). PostToolUse would then see a repository
+  with no before-state and no fault marker, and show a fault for a normal call. So outside a
+  repository PreToolUse leaves a second kind of empty marker, `<session>.<tool_use_id>.norepo`;
+  PostToolUse deletes it and stays silent. Outside a repository the hooks write that marker and
+  nothing else, and start no git process. PostToolUse looks for markers before it looks for a
+  repository, so a marker is also removed when the call left the repository.
+- Decision (spec, second review G02): a not-clean file that cannot be read at PreToolUse, such
+  as one another program holds open, is not a fault of the call. It is stored without
+  fingerprints, the before-state is written, one error-log line is written, no message is shown,
+  and the call's `shell` entry holds the number of such files. Reason: such a file usually stays
+  held open for the whole session; as a fault it would leave a fault marker, switch recording off
+  and show a message on every shell call. Alternatives considered: the log line alone; one
+  message per call with recording continuing.
+- Alternatives considered for G01: keeping the fault with a clearer text (a wrong signal on every call
+  that enters a repository from a session started above it); no message and a log line only
+  (also hides a PreToolUse hook that timed out).
+
+## R12. The notice's text (FR-010; review F10, F14)
+
+- Decision: `revert::warning` is split so that its dated opening line is one shared piece used by
+  004's warning and by the notice. 004's warning text and its tests do not change. 004's warning
+  has no size limit in code (it is bounded by a 300-character path and at most five quotes of 200
+  characters); the notice keeps under 2,000 characters by listing only the files that fit, and
+  004's warning gets no new truncation (second review T05). The notice is computed before the
+  call's own entries are appended, since otherwise the call's own entry would count as the latest
+  edit of the file and no notice would ever be given (second review G10). The notice names the file, the time of the most recent matching removal and
+  the number of returning lines, and quotes no line.
+- The notice follows 004's rules: a re-add in the same turn as the removal is a move and gets no
+  notice; lines under 8 non-space characters do not count; a removal the guard already warned
+  about gets no notice.
+- Several files in one call (spec, second review G03): a hook returns one notice per call, and a
+  stash restore or a checkout can bring lines back in many files. The notice lists one line per
+  file for as many as fit under the cap, then a closing line with the number not listed. Only
+  listed files get a `guard` entry, so nothing is marked as reported that the agent was not
+  shown. Open point: the closing line names no file, like the "(and N more)" line of 004's
+  warning (constitution V). Alternatives considered: marking every file; naming one file only.
+- Alternatives considered: repeating the wording in the new module (two wordings to keep in step).
+
+## R13. The installer (FR-007; review F01)
+
+- Finding: `settings::install_text` expects exactly one Hardcopy group per event. With two entries
+  for one event it never reads the block as current, removes groups by positions counted before
+  its own changes, and can read past the end of the list; `doctor` calls the same function.
+- Decision: the installer and `doctor` are reworked to hold several Hardcopy groups on one event,
+  with tests for a fresh install, an upgrade from the current block that keeps `guard` and leaves
+  other programs' groups alone, a repeat install that changes nothing, and `doctor`. This is its
+  own pull request and merges before any code of this feature.
+- Alternatives considered: the rework inside this feature's pull request; one widened group with a
+  command that picks by tool name.
+
+## R14. Test tooling (review F13, F32)
+
+- Decision: "no git process outside a repository" is proven by two tests: with no git on PATH no
+  fault is shown and nothing but the "no repository" marker is written; and a compiled stand-in `git.exe`, built by the test
+  tooling and placed first on PATH, leaves no marker file. A script stand-in is not used: a
+  program started by its bare name on Windows resolves only an `.exe`. The stand-in is a one-file
+  Rust program that the test compiles with `rustc` into its temporary folder; it is not a binary
+  of the package and is never shipped (second review T07).
+- Decision: one test checks that python, sed (Git Bash), `powershell` (5.1) and `pwsh` (7) are
+  present and fails naming every missing one; the tests that use them assume they are there.
+
+## R15. Recording the payloads (T001; review F03, F21)
+
+- Decision: the payloads come from throwaway commands in a scratch repository, and include a
+  failing and an interrupted call for each tool. Before any is committed, the payload scrubber is
+  confirmed to replace `tool_input.command` and `tool_response`; if it does not, it is extended
+  first, test first.
+- Where the temporary recording hook is placed (the user's settings or this project's own) is
+  decided by the owner before T001 starts.
