@@ -121,6 +121,16 @@ impl From<InstallError> for Error {
 /// # Errors
 /// Fails when the text is not strict JSON, has an unexpected shape, or holds a mixed group.
 pub fn install_text(text: &str, exe: &str) -> Result<Option<String>, InstallError> {
+    install_with(text, exe, &EVENTS)
+}
+
+/// One line of the hooks table: (event, matcher, subcommand, timeout in seconds).
+type Entry = (&'static str, Option<&'static str>, &'static str, u32);
+
+/// [`install_text`] for any table. An event may have several lines; its groups are written in
+/// the table's order. Every subcommand in `table` must also be in [`EVENTS`]: a group is known
+/// as Hardcopy's by the subcommands listed there.
+fn install_with(text: &str, exe: &str, table: &[Entry]) -> Result<Option<String>, InstallError> {
     let text = if text.trim().is_empty() { "{}" } else { text };
     let value: Value = serde_json::from_str(text).map_err(|e| InstallError::InvalidJson {
         line: e.line(),
@@ -145,9 +155,17 @@ pub fn install_text(text: &str, exe: &str) -> Result<Option<String>, InstallErro
         Some(_) => return Err(InstallError::NotAnObject("a hooks value")),
     };
 
+    // The table's events in its order, each once.
+    let mut events: Vec<&str> = Vec::new();
+    for &(event, ..) in table {
+        if !events.contains(&event) {
+            events.push(event);
+        }
+    }
+
     let mut current = true;
     let mut ours: Vec<Vec<usize>> = Vec::new();
-    for (event, matcher, sub, timeout) in EVENTS {
+    for &event in &events {
         let groups: &[Value] = match hooks.and_then(|h| h.get(event)) {
             None => &[],
             Some(Value::Array(a)) => a,
@@ -166,8 +184,13 @@ pub fn install_text(text: &str, exe: &str) -> Result<Option<String>, InstallErro
                 Kind::Other => {}
             }
         }
-        let expected = expected_value(matcher, sub, timeout, exe);
-        current &= mine.len() == 1 && groups[mine[0]] == expected;
+        let expected: Vec<Value> = table
+            .iter()
+            .filter(|(e, ..)| *e == event)
+            .map(|&(_, matcher, sub, timeout)| expected_value(matcher, sub, timeout, exe))
+            .collect();
+        current &= mine.len() == expected.len()
+            && mine.iter().zip(&expected).all(|(&i, e)| groups[i] == *e);
         ours.push(mine);
     }
     if current {
@@ -175,14 +198,17 @@ pub fn install_text(text: &str, exe: &str) -> Result<Option<String>, InstallErro
     }
 
     let hooks = cst.object_value_or_set().object_value_or_set("hooks");
-    for ((event, matcher, sub, timeout), mine) in EVENTS.into_iter().zip(ours) {
+    for (event, mine) in events.into_iter().zip(ours) {
         let array = hooks.array_value_or_set(event);
         let elements = array.elements();
-        // The CST elements are in the same order as the serde array classified above.
+        // The CST elements are in the same order as the serde array classified above; every
+        // index is taken from the array as it stood before the first removal.
         for index in mine {
             elements[index].clone().remove();
         }
-        array.append(group_input(matcher, sub, timeout, exe));
+        for &(_, matcher, sub, timeout) in table.iter().filter(|(e, ..)| *e == event) {
+            array.append(group_input(matcher, sub, timeout, exe));
+        }
     }
     Ok(Some(cst.to_string()))
 }
@@ -557,4 +583,155 @@ fn group_input(matcher: Option<&str>, sub: &str, timeout: u32, exe: &str) -> Cst
     }
     fields.push(("hooks".into(), CstInputValue::Array(vec![hook])));
     CstInputValue::Object(fields)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const EXE: &str = r"C:\tools\hardcopy.exe";
+
+    /// Another program's group on `PreToolUse`, laid out as the CST writes a settings file.
+    const WITH_OTHER: &str = "{\n  \"hooks\": {\n    \"PreToolUse\": [\n      { \"hooks\": [{ \"type\": \"command\", \"command\": \"user-cmd\" }] }\n    ]\n  },\n  \"model\": \"x\"\n}";
+
+    /// Today's table with a second group on `PreToolUse`.
+    fn two_on_one_event() -> Vec<(&'static str, Option<&'static str>, &'static str, u32)> {
+        let mut table = EVENTS.to_vec();
+        table.insert(3, ("PreToolUse", Some("Bash|PowerShell"), "guard", 5));
+        table
+    }
+
+    fn expected_pre_tool_use() -> Vec<Value> {
+        vec![
+            expected_value(Some("Edit|Write"), "guard", 5, EXE),
+            expected_value(Some("Bash|PowerShell"), "guard", 5, EXE),
+        ]
+    }
+
+    /// Hardcopy's groups on `event`, in the order they stand in the array.
+    fn hardcopy_groups(text: &str, event: &str) -> Vec<Value> {
+        let v: Value = serde_json::from_str(text).expect("json");
+        v["hooks"][event]
+            .as_array()
+            .expect("array")
+            .iter()
+            .filter(|g| matches!(classify(g), Kind::Hardcopy))
+            .cloned()
+            .collect()
+    }
+
+    #[test]
+    fn a_fresh_install_writes_every_group_of_an_event_in_table_order() {
+        let out = install_with("{}", EXE, &two_on_one_event())
+            .expect("install")
+            .expect("changed");
+        assert_eq!(hardcopy_groups(&out, "PreToolUse"), expected_pre_tool_use());
+        assert_eq!(
+            hardcopy_groups(&out, "Stop"),
+            vec![expected_value(None, "stop", 10, EXE)]
+        );
+    }
+
+    #[test]
+    fn a_repeat_install_with_two_groups_on_one_event_changes_nothing() {
+        let table = two_on_one_event();
+        let once = install_with("{}", EXE, &table)
+            .expect("install")
+            .expect("changed");
+        assert_eq!(install_with(&once, EXE, &table).expect("again"), None);
+    }
+
+    #[test]
+    fn an_upgrade_from_one_group_keeps_it_once_and_leaves_the_rest_alone() {
+        let today = install_text(WITH_OTHER, EXE)
+            .expect("install")
+            .expect("changed");
+        let out = install_with(&today, EXE, &two_on_one_event())
+            .expect("upgrade")
+            .expect("changed");
+        assert_eq!(hardcopy_groups(&out, "PreToolUse"), expected_pre_tool_use());
+        assert_eq!(
+            uninstall_text(&out).expect("uninstall").expect("removed"),
+            WITH_OTHER,
+            "bytes outside Hardcopy's groups changed"
+        );
+    }
+
+    #[test]
+    fn stray_groups_on_one_event_are_replaced_by_the_table() {
+        let stray = |matcher: &str| json!({"matcher": matcher, "hooks": [{"type": "command", "command": EXE, "args": ["guard"], "timeout": 5}]});
+        let text =
+            json!({"hooks": {"PreToolUse": [stray("A"), stray("B"), stray("C")]}}).to_string();
+        let out = install_with(&text, EXE, &two_on_one_event())
+            .expect("install")
+            .expect("changed");
+        assert_eq!(hardcopy_groups(&out, "PreToolUse"), expected_pre_tool_use());
+    }
+
+    #[test]
+    fn groups_in_another_order_are_rewritten_in_table_order() {
+        let mut reversed = expected_pre_tool_use();
+        reversed.reverse();
+        let text = json!({"hooks": {"PreToolUse": reversed}}).to_string();
+        let out = install_with(&text, EXE, &two_on_one_event())
+            .expect("install")
+            .expect("changed");
+        assert_eq!(hardcopy_groups(&out, "PreToolUse"), expected_pre_tool_use());
+    }
+
+    #[test]
+    fn another_programs_group_between_stray_groups_survives_byte_for_byte() {
+        let stray = format!(
+            "{{ \"matcher\": \"A\", \"hooks\": [{{ \"type\": \"command\", \"command\": {}, \"args\": [\"guard\"] }}] }}",
+            serde_json::to_string(EXE).expect("json string")
+        );
+        let text = WITH_OTHER.replace(
+            "      { \"hooks\": [{ \"type\": \"command\", \"command\": \"user-cmd\" }] }\n",
+            &format!(
+                "      {stray},\n      {{ \"hooks\": [{{ \"type\": \"command\", \"command\": \"user-cmd\" }}] }},\n      {stray}\n"
+            ),
+        );
+        assert_ne!(text, WITH_OTHER, "the fixture holds the stray groups");
+        let out = install_with(&text, EXE, &two_on_one_event())
+            .expect("install")
+            .expect("changed");
+        assert_eq!(hardcopy_groups(&out, "PreToolUse"), expected_pre_tool_use());
+        assert_eq!(
+            uninstall_text(&out).expect("uninstall").expect("removed"),
+            WITH_OTHER
+        );
+    }
+
+    #[test]
+    fn a_block_with_another_programs_group_between_hardcopys_is_current() {
+        let table = two_on_one_event();
+        let once = install_with("{}", EXE, &table)
+            .expect("install")
+            .expect("changed");
+        let mut v: Value = serde_json::from_str(&once).expect("json");
+        v["hooks"]["PreToolUse"]
+            .as_array_mut()
+            .expect("array")
+            .insert(
+                1,
+                json!({"hooks": [{"type": "command", "command": "user-cmd"}]}),
+            );
+        assert_eq!(
+            install_with(&v.to_string(), EXE, &table).expect("again"),
+            None
+        );
+    }
+
+    #[test]
+    fn install_then_uninstall_with_two_groups_on_one_event_gives_the_file_back() {
+        let installed = install_with(WITH_OTHER, EXE, &two_on_one_event())
+            .expect("install")
+            .expect("changed");
+        assert_eq!(
+            uninstall_text(&installed)
+                .expect("uninstall")
+                .expect("removed"),
+            WITH_OTHER
+        );
+    }
 }

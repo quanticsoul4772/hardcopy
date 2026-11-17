@@ -29,8 +29,9 @@ treated as `{}`.
 
 ## Entries added
 
-For each event, one matcher group appended to that event's array, creating the array and the
-`hooks` object if absent:
+For each line of the hooks table, one matcher group appended to its event's array, creating the
+array and the `hooks` object if absent. An event can have several lines; its groups are appended
+in the table's order:
 
 ```json
 {
@@ -68,13 +69,14 @@ run, and exits 1 (analyze 2026-11-12).
 
 ## Idempotence and removal
 
-- "Current" means every Hardcopy group matches exactly what this binary's install would write:
-  binary path, subcommand, matcher and timeout for all seven events, and no `async` flag. Doctor uses the
-  same comparison.
+- "Current" means that on every event of the table the Hardcopy groups, in their order, are
+  exactly the groups this binary's install would write for that event: binary path, subcommand,
+  matcher and timeout, and no `async` flag. Doctor uses the same comparison.
 - Install when current groups exist: no change.
-- Install when any event's Hardcopy group is missing, repeated or different from what install
-  would write: every Hardcopy group is removed from all seven events and one new group is
-  appended to each event's array, including events whose group was already current.
+- Install when any event's Hardcopy groups are missing, repeated, in another order or different
+  from what install would write: every Hardcopy group is removed from every event of the table
+  and that event's groups are appended to its array, including events whose groups were already
+  current.
 - Uninstall: removes Hardcopy's groups, then any event array and `hooks` object left empty.
   Round trip install then uninstall MUST give a byte-identical file (spec SC-005).
 - Known exception: an event array or `hooks` object that was already empty before install is
