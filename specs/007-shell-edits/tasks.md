@@ -42,8 +42,8 @@ limits are built. Nothing is installed or released before Phase 4 is done.
 
 T008 and T009, the registration, are in Phase 6: they are the feature's last code change.
 
-- [ ] T010 Failing unit tests in `src/payload.rs`: `tool_use_id` is accepted only as "1 to 128 letters, digits, `_` and `-`"; a missing or unsafe one is a fault; `tool_input.run_in_background` is read as a flag; nothing else of `tool_input` and nothing of `tool_response` is kept for Bash or PowerShell (spec FR-003).
-- [ ] T011 Make T010 pass in `src/payload.rs`.
+- [x] T010 Failing unit tests in `src/payload.rs`: `tool_use_id` is accepted only as "1 to 128 letters, digits, `_` and `-`"; a missing or unsafe one is a fault; `tool_input.run_in_background` is read as a flag; nothing else of `tool_input` and nothing of `tool_response` is kept for Bash or PowerShell (spec FR-003).
+- [x] T011 Make T010 pass in `src/payload.rs`. (A missing or unsafe id is returned as no id; raising the fault is done by the hook tasks.)
 - [ ] T012 Failing unit tests in `src/shell.rs` for git status parsing: `--porcelain=v1 -z` records for modified, added, deleted, untracked, a staged rename (two paths, both kept) and paths with spaces, in git's order; a folder entry is marked as one (spec FR-001, Edge Cases).
 - [ ] T013 Make T012 pass: `status(repo)` in `src/shell.rs` running `git --no-optional-locks status --porcelain=v1 -z --untracked-files=all` from PATH with no shell; a missing git or a non-zero exit is a fault (research R3, R7).
 - [ ] T014 Failing unit tests in `src/shell.rs` for the fingerprint rule: a file that begins with a UTF-8 or UTF-16 byte-order mark is text and is fingerprinted; a file without a mark and with a NUL in its first 8,000 bytes, and a file over 10 MiB, give `fingerprinted: false` and no lines; CRLF and LF versions of a file, and versions differing only in trailing whitespace, give equal fingerprints (spec Edge Cases; research R8).
