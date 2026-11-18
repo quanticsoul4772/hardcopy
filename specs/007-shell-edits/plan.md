@@ -60,9 +60,9 @@ delivered first in its own pull request (spec FR-007, research R13). A second pu
 constitution principle VI for the before-state's line hashes (spec, second review K03). No code
 of this feature is written before both merge.
 
-**Open, from recordings**: which hook event Claude Code sends for a failed, timed-out or
-interrupted shell call (spec Edge Cases, research R9). T001 records such calls; what is registered
-is decided then.
+**From the recording** (T001, research R9, R15): a shell call that ends with an error gets
+PostToolUseFailure, which is registered too and handled like PostToolUse. Calls that run out of
+their time limit or are interrupted were not recorded.
 
 ## Constitution Check
 

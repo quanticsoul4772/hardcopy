@@ -99,10 +99,9 @@ name looks like a secret. `tool` therefore (spec FR-002; Clarifications Q8):
 
 Each waits on a recording or a measurement and is decided by the owner then.
 
-1. Which event a failed, timed-out or interrupted call gets (spec Edge Cases; research R9).
-2. Five numbers set from the measurement of the built core, before the limits are built (spec
+1. Five numbers set from the measurement of the built core, before the limits are built (spec
    Clarifications Q10; second review K04, G05): the candidate limit (spec FR-011), the per-file
    fingerprint budget and the per-call size budget (spec FR-013), the before-state's total size
    (spec FR-013), and PostToolUse's own deadline (spec Edge Cases).
-3. The targets for the slowest 5 in 100 runs, set from the measurement of the finished feature
+2. The targets for the slowest 5 in 100 runs, set from the measurement of the finished feature
    (spec SC-004).

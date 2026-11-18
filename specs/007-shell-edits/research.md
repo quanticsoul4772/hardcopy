@@ -13,8 +13,9 @@ spec's Clarifications, "Independent review 2026-11-16".
   in one session each get their own id (spec edge case).
 - Alternatives considered: the session id alone (breaks with parallel calls); the newest
   before-state (same).
-- Not yet confirmed: that a Bash and a PowerShell call carry the same id in both payloads. T001's
-  recordings confirm it before implementation.
+- Confirmed by T001's recording (2026-11-17, Claude Code 2.1.327): a Bash and a PowerShell call
+  carry the same `tool_use_id` in PreToolUse and in PostToolUse or PostToolUseFailure; all ten
+  recorded calls paired.
 
 ## R2. Delivering the shell reversion notice
 
@@ -219,19 +220,28 @@ of ordinary source size; the sizes were not recorded:
 
 ## R9. Calls that fail, time out or are interrupted (review F03)
 
-- Open. The hook reference lists a separate `PostToolUseFailure` event with `error` and
-  `is_interrupt`, sent only for calls that started executing. No file in the project says which
-  event a shell call gets when it runs to the end and exits with an error.
-- Decision so far: T001 records a failing and an interrupted call for Bash and for PowerShell; what
-  the feature registers is decided from those payloads.
-- Alternatives considered: registering the failure event now (commits the design before the fact
-  is known); stating that such calls are not recorded (loses the edits of a command that edits and
-  then fails).
+- Recorded (T001, 2026-11-17, Claude Code 2.1.327): a Bash or PowerShell call that runs to the end
+  and exits with an error gets PostToolUseFailure, not PostToolUse. Its payload carries the same
+  `tool_use_id` as the PreToolUse payload, an `error` text and `is_interrupt`, and no
+  `tool_response`. Fixtures: `tool-failure-bash.json`, `tool-failure-powershell.json`.
+- Decision (Parallax 85 vs 50 vs 25; owner's choice): PostToolUseFailure on `Bash|PowerShell` is
+  registered too, with the `tool` subcommand, and the call is compared and recorded exactly as
+  after PostToolUse. The `error` text is not read.
+- Not recorded: a call that runs out of its time limit (the recording session skipped both such
+  calls) and a call interrupted by a person. Decision (Parallax 70 vs 55 vs 45; owner's choice): no
+  second recording run; whichever of the two registered events arrives for them is handled the
+  same way, and no test covers them, since tests use recorded payloads only.
+- Alternatives considered: not registering the failure event and stating the limit (loses the
+  edits of a command that edits and then fails); comparing an unused before-state at the next
+  call's PreToolUse (late, and gives the failed call changes made in between).
 
 ## R10. Background calls (review F06)
 
 - Decision: a call whose input has `run_in_background` set gets no before-state and no comparison.
   Changes it makes after it was started are seen by a later call's comparison or not at all.
+- Recorded (T001): the flag is in `tool_input` of both PreToolUse and PostToolUse when set, and
+  absent otherwise; the PostToolUse response of such a call has a `backgroundTaskId`. Fixtures:
+  `shell-before-bash-background.json`, `tool-bash-background.json` and the PowerShell pair.
 - Rationale: its PostToolUse runs while the command is still working, so a comparison would miss
   later changes and a later, unrelated call would be given them.
 - Alternatives considered: stating the limit without reading the flag (the false comparison stays).
@@ -319,5 +329,14 @@ of ordinary source size; the sizes were not recorded:
   failing and an interrupted call for each tool. Before any is committed, the payload scrubber is
   confirmed to replace `tool_input.command` and `tool_response`; if it does not, it is extended
   first, test first.
-- Where the temporary recording hook is placed (the user's settings or this project's own) is
-  decided by the owner before T001 starts.
+- Done 2026-11-17. The scrubber did not hash a shell call's command text, its description or a
+  failed call's error text, and was extended first (#80). The recording hook was placed in a
+  scratch folder's own settings file, so no existing settings file was touched (Parallax 88 vs 62
+  vs 28; owner's choice), and one session without a person ran the throwaway commands there
+  (Claude Code 2.1.327; cost 0.52 USD). Of 20 payloads, 16 were scrubbed into
+  `tests/fixtures/payloads` (#82): before and after a call that succeeds, fails, changes folder
+  and starts in the background, for Bash and for PowerShell. The scratch folders were deleted.
+- Found besides R1, R9 and R10: the PostToolUse payload's `cwd` already shows a folder change
+  made by that call; `tool_response` is an object for both tools, so the payload reader needs no
+  change (second review G11). A call that Claude Code moves to the background after it started
+  was not produced (second review G09 stays a known limit).
