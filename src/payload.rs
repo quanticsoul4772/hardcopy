@@ -334,8 +334,14 @@ mod tests {
         ] {
             let p = fixture(name);
             let input = p.tool_input.expect("tool_input");
-            assert!(input.file_path.is_none() && input.old_string.is_none(), "{name}");
-            assert!(input.new_string.is_none() && input.content.is_none(), "{name}");
+            assert!(
+                input.file_path.is_none() && input.old_string.is_none(),
+                "{name}"
+            );
+            assert!(
+                input.new_string.is_none() && input.content.is_none(),
+                "{name}"
+            );
             assert!(input.questions.is_none(), "{name}");
             assert!(p.tool_response.and_then(|r| r.answers).is_none(), "{name}");
         }
