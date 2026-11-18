@@ -26,6 +26,20 @@ pub struct Payload {
     /// The session transcript, read at Stop for the assistant's mid-turn text (feature 003).
     pub transcript_path: Option<String>,
     pub tool_response: Option<ToolResponse>,
+    /// Pairs a tool call's `PreToolUse` payload with its `PostToolUse` or `PostToolUseFailure`
+    /// payload (feature 007); read through [`Payload::call_id`].
+    pub tool_use_id: Option<String>,
+}
+
+impl Payload {
+    /// The call's id when it may be used in a file name, by the session id rule (007 FR-003);
+    /// `None` when it is missing or unsafe.
+    #[must_use]
+    pub fn call_id(&self) -> Option<&str> {
+        self.tool_use_id
+            .as_deref()
+            .filter(|id| crate::session::is_valid(id))
+    }
 }
 
 /// The one part of a tool's output Hardcopy reads.
@@ -69,6 +83,10 @@ pub struct ToolInput {
     /// its option labels are read, to tell a picked option from typed text (002 FR-003).
     #[serde(default)]
     pub questions: Option<Vec<AskQuestion>>,
+    /// Bash and PowerShell: the call runs in the background, so it gets no before-state (007
+    /// FR-003). The rest of a shell call's input is never read.
+    #[serde(default, deserialize_with = "bool_or_string")]
+    pub run_in_background: bool,
 }
 
 /// One `AskUserQuestion` question in the tool's input.
