@@ -55,7 +55,7 @@ pub fn started() -> u128 {
 /// The kinds whose names carry one word of the test's own after the kind, as in
 /// `hardcopy-doctor-up-<pid>-<time>`. Any word of lowercase letters is swept, and
 /// `tests/sandboxes.rs` checks that the callers pass nothing else.
-pub const NAMED: [&str; 2] = ["doctor", "ledger-it"];
+pub const NAMED: [&str; 3] = ["doctor", "ledger-it", "shell"];
 
 /// Whether `name` is `hardcopy-<kind>-<pid>-<time>` or `hardcopy-<kind>-<pid>-<time>-<counter>`,
 /// all three numbers, with a kind from [`KINDS`], or with a kind from [`NAMED`] and one lowercase

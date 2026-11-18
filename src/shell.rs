@@ -1,5 +1,120 @@
 //! Files changed by Bash and PowerShell calls, found through git (feature 007).
 
+use std::ffi::OsStr;
+use std::path::Path;
+use std::process::Command;
+
+/// One entry of `git status --porcelain=v1 -z`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    /// Git's two status letters, such as `" M"`, `"A "`, `"??"` or `"R "`.
+    pub status: String,
+    /// The path relative to the repository root, as git prints it.
+    pub path: String,
+    /// The path before a staged rename or copy.
+    pub old_path: Option<String>,
+    /// The entry is a folder (git prints a nested repository with a trailing `/`).
+    pub folder: bool,
+}
+
+/// Why git's status could not be read.
+#[derive(Debug)]
+pub enum Error {
+    /// git is not on `PATH`.
+    Missing,
+    /// git could not be started for another reason.
+    Start(std::io::Error),
+    /// git ran and exited with an error.
+    Failed { code: Option<i32>, stderr: String },
+    /// git's output is not the expected form.
+    Malformed(String),
+}
+
+/// Reads the output of `git status --porcelain=v1 -z` into entries, in git's order.
+///
+/// # Errors
+/// Fails when an entry is cut off, too short, not UTF-8, or a rename lacks its old path.
+pub fn parse_status(raw: &[u8]) -> Result<Vec<Entry>, Error> {
+    if raw.is_empty() {
+        return Ok(Vec::new());
+    }
+    let Some(body) = raw.strip_suffix(b"\0") else {
+        return Err(Error::Malformed("output does not end with NUL".into()));
+    };
+    let mut records = body.split(|&b| b == 0);
+    let mut entries = Vec::new();
+    while let Some(record) = records.next() {
+        if record.len() < 4 || record[2] != b' ' {
+            return Err(Error::Malformed(format!(
+                "entry too short: {:?}",
+                String::from_utf8_lossy(record)
+            )));
+        }
+        let text = |bytes: &[u8]| {
+            String::from_utf8(bytes.to_vec())
+                .map_err(|_| Error::Malformed("entry is not UTF-8".into()))
+        };
+        let status = text(&record[..2])?;
+        let path = text(&record[3..])?;
+        let old_path = if matches!(record[0], b'R' | b'C') {
+            let old = records
+                .next()
+                .ok_or_else(|| Error::Malformed(format!("rename of {path} has no old path")))?;
+            Some(text(old)?)
+        } else {
+            None
+        };
+        let folder = path.ends_with('/');
+        entries.push(Entry {
+            status,
+            path,
+            old_path,
+            folder,
+        });
+    }
+    Ok(entries)
+}
+
+/// Runs `git --no-optional-locks status --porcelain=v1 -z --untracked-files=all` in `repo`, with
+/// no shell, and reads its entries. The `--no-optional-locks` flag means status takes no index
+/// lock.
+///
+/// # Errors
+/// See [`Error`].
+pub fn status(repo: &Path) -> Result<Vec<Entry>, Error> {
+    status_with(repo, &[])
+}
+
+/// [`status`] with extra environment variables for git; tests use it to keep git from finding a
+/// repository above the folder.
+fn status_with(repo: &Path, env: &[(&str, &OsStr)]) -> Result<Vec<Entry>, Error> {
+    let out = Command::new("git")
+        .args([
+            "--no-optional-locks",
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=all",
+        ])
+        .current_dir(repo)
+        .envs(env.iter().copied())
+        .output()
+        .map_err(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                Error::Missing
+            } else {
+                Error::Start(e)
+            }
+        })?;
+    if !out.status.success() {
+        return Err(Error::Failed {
+            code: out.status.code(),
+            stderr: String::from_utf8_lossy(&out.stderr).trim().to_string(),
+        });
+    }
+    parse_status(&out.stdout)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
