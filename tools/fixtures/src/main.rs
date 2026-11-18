@@ -139,15 +139,26 @@ fn scrub(
     cc_version: &str,
     replace: &[(String, String)],
 ) -> Result<String, serde_json::Error> {
+    let salt = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    scrub_salted(raw, cc_version, replace, salt)
+}
+
+/// [`scrub`] with the salt given; the same salt gives the same output, which tests rely on. Two
+/// different lines shorter than 16 characters can get the same replacement.
+fn scrub_salted(
+    raw: &str,
+    cc_version: &str,
+    replace: &[(String, String)],
+    salt: u128,
+) -> Result<String, serde_json::Error> {
     let mut v: Value = serde_json::from_str(raw)?;
     let session = v
         .get("session_id")
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
         .map(|id| (id.to_string(), session_placeholder(id)));
-    let salt = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
     let ctx = Scrub {
         salt,
         session,
@@ -895,7 +906,12 @@ mod tests {
     fn scrub_replaces_private_values_and_keeps_structure() {
         let raw = r#"{"session_id":"80e54d78-c4e5-4eea-bb88-114f0df02505","cwd":"C:\\Users\\alice\\proj","prompt":"my secret plan","tool_input":{"file_path":"C:\\Users\\alice\\proj\\a.rs","old_string":"x","new_string":"y"},"hook_event_name":"PostToolUse","n":3,"flag":true}"#;
         let out = scrub(raw, "2.1.322", &[]).expect("scrub");
-        for private in ["alice", "my secret plan", "80e54d78"] {
+        // The whole id, with its dashes, cannot appear in hashed text by chance.
+        for private in [
+            "alice",
+            "my secret plan",
+            "80e54d78-c4e5-4eea-bb88-114f0df02505",
+        ] {
             assert!(!out.contains(private), "{private} survived: {out}");
         }
         let v: serde_json::Value = serde_json::from_str(&out).expect("valid json");
@@ -941,7 +957,13 @@ mod tests {
     #[test]
     fn scrub_keeps_text_length_lines_and_repeats() {
         let raw = r#"{"session_id":"s1","prompt":"qq\nzzz\r\nqq"}"#;
-        let out = scrub(raw, "v", &[]).expect("scrub");
+        // A fixed salt: with the time as salt, two short different lines collide now and then.
+        let out = scrub_salted(raw, "v", &[], 1).expect("scrub");
+        assert_eq!(
+            out,
+            scrub_salted(raw, "v", &[], 1).expect("scrub"),
+            "same salt, same output"
+        );
         let v: serde_json::Value = serde_json::from_str(&out).expect("valid json");
         let p = v["prompt"].as_str().expect("prompt");
         assert!(!p.contains('q') && !p.contains('z'), "{p}");
@@ -951,7 +973,18 @@ mod tests {
         assert_eq!(lines[1].len(), 4, "CR kept");
         assert!(lines[1].ends_with('\r'), "CR kept");
         assert_eq!(lines[0], lines[2], "equal lines stay equal");
-        assert_ne!(lines[0], &lines[1][..2], "different lines stay different");
+        // Short lines can collide under one salt; under one of two they differ.
+        let differ = |salt| {
+            let out = scrub_salted(raw, "v", &[], salt).expect("scrub");
+            let v: serde_json::Value = serde_json::from_str(&out).expect("valid json");
+            let p = v["prompt"].as_str().expect("prompt").to_string();
+            let lines: Vec<&str> = p.split('\n').collect();
+            lines[0] != &lines[1][..2]
+        };
+        assert!(
+            differ(1) || differ(2),
+            "different lines differ under this salt"
+        );
     }
 
     #[test]
