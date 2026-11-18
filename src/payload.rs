@@ -255,6 +255,38 @@ mod tests {
     }
 
     #[test]
+    fn an_id_that_is_not_a_string_is_no_id_and_the_payload_still_parses() {
+        for json in [
+            r#"{"session_id": "s1", "tool_use_id": 7}"#,
+            r#"{"session_id": "s1", "tool_use_id": {"a": 1}}"#,
+            r#"{"session_id": "s1", "tool_use_id": ["x"]}"#,
+            r#"{"session_id": "s1", "tool_use_id": null}"#,
+        ] {
+            let p = parse(json.as_bytes()).unwrap_or_else(|e| panic!("{json}: {e}"));
+            assert_eq!(p.session_id.as_deref(), Some("s1"), "{json}");
+            assert_eq!(p.call_id(), None, "{json}");
+        }
+    }
+
+    #[test]
+    fn a_background_flag_of_another_type_is_false_and_the_payload_still_parses() {
+        for (json, expected) in [
+            (r#"{"tool_input": {"run_in_background": 1}}"#, false),
+            (r#"{"tool_input": {"run_in_background": {"a": 1}}}"#, false),
+            (r#"{"tool_input": {"run_in_background": "true"}}"#, true),
+            (r#"{"tool_input": {"run_in_background": null}}"#, false),
+            (r#"{"tool_input": {"run_in_background": false}}"#, false),
+        ] {
+            let p = parse(json.as_bytes()).unwrap_or_else(|e| panic!("{json}: {e}"));
+            assert_eq!(
+                p.tool_input.expect("tool_input").run_in_background,
+                expected,
+                "{json}"
+            );
+        }
+    }
+
+    #[test]
     fn the_background_flag_is_read_from_a_recorded_shell_call() {
         for tool in ["bash", "powershell"] {
             for name in [
