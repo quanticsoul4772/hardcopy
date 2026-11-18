@@ -51,10 +51,12 @@ spec's Clarifications, "Independent review 2026-11-16".
   entries in HEAD's log of moves (`git log -g --format=%gs HEAD`, counted; zero when the
   repository keeps no such log). At PostToolUse, when HEAD differs:
   - Whose move it was is read from that log first (T01). The entries added since the before-state
-    are read; the move is the call's own when every one of them is a commit, an amend or a first
-    commit (git's entry texts begin `commit:`, `commit (amend):`, `commit (initial):`). Any other
-    entry (pull, checkout, reset, rebase, merge, cherry-pick and the rest) makes it a move to
-    existing commits. The entry texts are git's own wording, not a documented interface; the
+    are read; the move is the call's own when every one of them is a commit, an amend, a first
+    commit, a revert or a cherry-pick (git's entry texts begin `commit:`, `commit (amend):`,
+    `commit (initial):`, `revert:`, `cherry-pick:`). A revert and a cherry-pick each make a new
+    commit here, and a revert is the most direct way to bring removed lines back. Any other
+    entry (pull, checkout, reset, rebase, merge and the rest) makes it a move to existing
+    commits; a merge brings in other people's commits, and a fast-forward makes none. The entry texts are git's own wording, not a documented interface; the
     tests pin them for the installed git.
   - Where the repository keeps no such log (none before the call and none after), the fallback
     is the time test: the earlier commit is an ancestor of the new HEAD

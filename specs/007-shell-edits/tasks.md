@@ -6,17 +6,19 @@ contracts/hook-io.md, quickstart.md), as they stand after the second independent
 
 **Tests**: required, in small pairs (second review K01). Each pair is one commit with that
 group's failing tests (it passes `cargo fmt` and fails only for the missing code it names), then
-one code commit after which the whole gate passes. Odd numbers below are test tasks, the even
-number after each is its code task, from T008 on.
+one code commit after which the whole gate passes. From T008 on, each test task is followed by
+its code task.
 
-**Prerequisites, not part of this task list**, each its own pull request merged to main:
+**Prerequisites, not part of this task list**, both merged to main on 2026-11-17:
 
-1. The installer and `doctor` hold several Hardcopy groups on one event (spec FR-007; research
-   R13).
-2. Constitution principle VI is amended for the before-state's line hashes (second review K03).
-   Its wording is put to the owner first.
+1. The installer and `doctor` hold several Hardcopy groups on one event (#77; spec FR-007;
+   research R13).
+2. Constitution principle VI is amended for the before-state's line hashes (#78, constitution
+   1.8.0; second review K03).
 
-Phase 1 can run before them. No task from T007 on starts before both have merged.
+**Delivery** (spec Clarifications, 2026-11-17): every piece goes on a new branch from main with
+its own pull request, and no branch is pushed to after its pull request is open. The hook
+registration (T008, T009) is the last code change, in Phase 6.
 
 **Build order** (spec Clarifications Q10; second review K04, G05): Phase 3 builds the comparison
 without the candidate limit, the two entry budgets, the before-state's size bounds and
@@ -27,19 +29,19 @@ limits are built. Nothing is installed or released before Phase 4 is done.
 
 ## Phase 1: Setup
 
-- [ ] T000 Confirm that the project's payload scrubber replaces `tool_input.command` and `tool_response` of a Bash and a PowerShell payload, by a test on a hand-made payload holding a marker string in both fields. If it does not, extend the scrubber first: failing test, then code (spec Assumptions; research R15).
+- [x] T000 (Done 2026-11-17 as #80: the scrubber did not hash a shell call's command text, its description or a failed call's error text, and now does.) Confirm that the project's payload scrubber replaces `tool_input.command` and `tool_response` of a Bash and a PowerShell payload, by a test on a hand-made payload holding a marker string in both fields. If it does not, extend the scrubber first: failing test, then code (spec Assumptions; research R15).
 - [ ] T001 Record real hook payloads from Claude Code with a temporary capture hook on `Bash|PowerShell` (PreToolUse, PostToolUse, and PostToolUseFailure if Claude Code accepts it) that copies stdin to a file on D:. The hook's place (the user's settings or this project's own settings file) is decided by the owner before this task starts. Commands are throwaway commands in a scratch repository. Record, for Bash and for PowerShell: a call that succeeds; a call that runs to the end and exits with an error; a call that is interrupted; a call started in the background; and, if it can be produced, a call that Claude Code moves to the background after it started. Remove the hook right after and check the settings file against its backup. Scrub and stamp with the Claude Code version into `tests/fixtures/payloads/` (`shell-before-bash.json`, `tool-bash.json`, `shell-before-powershell.json`, `tool-powershell.json`, and one file per further case). Check and report to the owner: each pair carries the same `tool_use_id`; the background call's input carries `run_in_background`; the folder the PostToolUse payload reports after a command that changed folder; whether `tool_response` is an object for both tools. If the id or the flag is missing, stop. If `tool_response` is not an object, the payload reader in `src/payload.rs` is changed first, failing test first (spec Assumptions; research R1, R9, R10; second review G09, G11; constitution VIII).
 - [x] T002 Run the full gate once on the rebased branch to confirm a clean start (the branch was rebased onto main at `23ee31e` on 2026-11-15).
-- [ ] T003 Put T001's failing and interrupted payloads to the owner, Parallax first: which events are registered for such calls. Write the decision into `specs/007-shell-edits/spec.md` (Edge Cases, FR-007), `contracts/hook-io.md` (Registration) and `research.md` (R9), and adjust T008 and T009 to it. Done before T008 (second review T02; review F03).
+- [ ] T003 Put T001's failing and interrupted payloads to the owner, Parallax first: which events are registered for such calls. Write the decision into `specs/007-shell-edits/spec.md` (Edge Cases, FR-007), `contracts/hook-io.md` (Registration) and `research.md` (R9), and adjust T008 and T009 to it. Done before T020, the first core pair (second review T02; review F03).
 - [ ] T004 [P] Evaluate the 28 items of `specs/007-shell-edits/checklists/shell-edits.md` against the spec as it now stands; correct the stale item; report every item that fails to the owner (review F23).
 - [ ] T005 [P] Test in `tests/shell.rs` that python, sed (Git Bash), `powershell` (5.1) and `pwsh` (7) are present; it fails naming every missing one (research R14).
 - [ ] T006 [P] Test helper in `tests/shell.rs`: compiles a one-file stand-in `git.exe` from `tools/fixtures/standin_git.rs` with `rustc` into the test's temporary folder (it writes a marker file when run and exits 0) and places it first on PATH. Not a binary of the package (research R14; second review T07).
-- [ ] T007 After both prerequisite pull requests have merged: rebase this branch onto main and run the full gate (second review T08).
+- [x] T007 Both prerequisite pull requests are merged (#77, #78). No rebase is needed: every later piece starts on a new branch from main and runs the full gate before its pull request (second review T08).
 
 ## Phase 2: Foundational (blocks both stories)
 
-- [ ] T008 Failing tests in `tests/settings_roundtrip.rs` and the `doctor` tests: PreToolUse holds a group `Bash|PowerShell` → `shell-before` (timeout 5) beside the unchanged `Edit|Write` → `guard` group; the PostToolUse matcher is `Edit|Write|AskUserQuestion|Bash|PowerShell` (timeout 10); any event T003 decided; an install with the block from before this feature is reported by `doctor` as out of date (spec FR-007; contract Registration).
-- [ ] T009 Make T008 pass: the registration in `src/settings.rs`, `packaging/marketplace/plugins/hardcopy/hooks/hooks.json`, the `shell-before` subcommand accepted in `src/hook.rs`, and every test that counts the groups (`tests/packaging.rs`, `doctor` tests).
+T008 and T009, the registration, are in Phase 6: they are the feature's last code change.
+
 - [ ] T010 Failing unit tests in `src/payload.rs`: `tool_use_id` is accepted only as "1 to 128 letters, digits, `_` and `-`"; a missing or unsafe one is a fault; `tool_input.run_in_background` is read as a flag; nothing else of `tool_input` and nothing of `tool_response` is kept for Bash or PowerShell (spec FR-003).
 - [ ] T011 Make T010 pass in `src/payload.rs`.
 - [ ] T012 Failing unit tests in `src/shell.rs` for git status parsing: `--porcelain=v1 -z` records for modified, added, deleted, untracked, a staged rename (two paths, both kept) and paths with spaces, in git's order; a folder entry is marked as one (spec FR-001, Edge Cases).
@@ -60,15 +62,15 @@ limits are built. Nothing is installed or released before Phase 4 is done.
 Binary tests are in `tests/shell.rs` unless named, on a scratch git repository and T001's payloads with `cwd` and `tool_use_id` set. Code is in `src/hook.rs` and `src/shell.rs` unless named.
 
 - [ ] T020 [US1] Failing tests, plain edits: after `shell-before`, a change to a tracked file, a new untracked file, then `tool`, the trail holds one `tool` entry per changed file with `edit.tool` `Bash` and the removed and added fingerprints; a file modified before the call and untouched by it is not recorded; one modified before and changed again is recorded with only the lines this call removed and added; `.hardcopy/NOW.md` lists both files; the before-state is gone; the PowerShell payloads give `edit.tool` `PowerShell`; SC-001's five changes (`python -c`, `sed -i` under Git Bash, `Set-Content`, a new file by `Out-File`, `Remove-Item`) each appear in NOW.md; SC-006's PowerShell 5.1 `Out-File` file, changed by a shell call, is recorded with fingerprints; a `pre-compact` run afterwards lists the files in the snapshot's in-flight section (spec US1 scenarios 1-3, FR-002, FR-004, FR-008, SC-001, SC-006).
-- [ ] T021 [US1] Make T020 pass. `shell-before`: the before-state of data model "Before-state file" (`v` 1, `ts`, `repo`, `repo_key`, `head`, `head_log`, `unreadable`, up to 500 `files`, `left_out`), written under a temporary name and renamed; no stdout. `tool` on Bash or PowerShell: compare per research R3 through one `git cat-file --batch` process and `revert::net`; a file is recorded only when a line was removed or added; write the `tool` entries; regenerate NOW.md; delete the before-state.
+- [ ] T021 [US1] Make T020 pass. The program accepts the `shell-before` subcommand (`src/hook.rs`); nothing registers it yet. `shell-before`: the before-state of data model "Before-state file" (`v` 1, `ts`, `repo`, `repo_key`, `head`, `head_log`, `unreadable`, up to 500 `files`, `left_out`), written under a temporary name and renamed; no stdout. `tool` on Bash or PowerShell: compare per research R3 through one `git cat-file --batch` process and `revert::net`; a file is recorded only when a line was removed or added; write the `tool` entries; regenerate NOW.md; delete the before-state.
 - [ ] T022 [US1] Failing tests, what is not recorded: a call that changes nothing (SC-003); `git add` plus `git commit`, also of work staged before the call (second review C01); a file whose lines were only reordered; a file changed only in trailing whitespace or line endings; a file matched by `.gitignore`; a file inside a nested repository (no fault); a file under the repository's `.hardcopy` folder, ignored or not; a binary file, a file over 10 MiB and an unreadable file that were each already not clean before the call and are changed again by it; a background call on T001's payloads (`shell-before` writes nothing, `tool` records and shows nothing, and a later ordinary call records what the background command changed) (spec Edge Cases, FR-002, FR-003; review F06, F07, F28, F29; second review U02).
 - [ ] T023 [US1] Make T022 pass: the skips of spec FR-002 and the `run_in_background` check in both hooks.
 - [ ] T024 [US1] Failing tests, deletes, renames and odd files: a deleted tracked file is recorded with every line removed; `git mv` in the call records the old path with every line removed and the new path with every line added; a rename without staging (old path deleted, new path untracked) does the same; a rename staged before the call and a file deleted before it are in the before-state and are not recorded by a call that leaves them alone; a file deleted before the call and re-created by it is recorded with every line added (second review G08); a clean binary file and a clean file over 10 MiB changed by the call are in NOW.md with entries that have no fingerprints; with an `index.lock` present both hooks record a changed file and show no fault; a file changed by a shell call and by an Edit between the same `shell-before` and `tool` has an entry from each, in trail order; two calls of one session whose hooks interleave (A before, B before, B after, A after) each record their own changes and delete only their own before-state (spec Edge Cases, FR-001; review F15; second review U03).
 - [ ] T025 [US1] Make T024 pass.
 - [ ] T026 [US1] Failing tests, the `shell` entry and the fixed caps: more than 500 not-clean files before the call give a before-state with 500 `files` and the rest in `left_out`, a `shell` entry with `before_left_out`, and no record for a left-out file the call changed; more than 500 changed files give exactly 500 `tool` entries with fingerprints in git's order, a path-only `tool` entry for every further changed file, and `path_only` holding their number (second review C02); a not-clean file held open at `shell-before` is stored without fingerprints, no message is shown, one error-log line is written, and the `shell` entry holds `before_unreadable` (second review G02); a changed file whose entry the trail refuses as over 10 MiB is written again by path only (second review G05); no `shell` entry is written when every count is zero and HEAD did not move (spec FR-001, FR-011, SC-005; data model).
 - [ ] T027 [US1] Make T026 pass: the `shell` entry in `src/trail.rs` (`event` `shell`, `tool_use_id` as `hex16`, `before_left_out`, `after_unexamined`, `path_only`, `before_unreadable`, `head_moved`; "written only when a count is above zero or `head_moved` is true"), the two caps of 500, and the path-only fallback.
-- [ ] T028 [US1] Failing tests, calls that move HEAD, in a repository that keeps HEAD's log: a call that edits a tracked file and commits it records the edit, also when the commit falls in the same second as the before-state; a first commit in a repository with no commit records a file the call created with every line added and nothing for files the before-state held unchanged; an edit followed by `git commit --amend` records the edit and no `head_moved`; a branch switch on a clean tree, a `git reset --hard` to an older commit, a `git reset --soft` to the parent, a soft reset followed by a new commit, a rebase onto existing commits, and a pull of existing commits each record no `tool` entry for the move and a `shell` entry with `head_moved` true; a pull followed by an edit, and a switch followed by an edit, record the edited file, `head_moved`, and none of the files the move brought; with the earlier commit's object deleted, one fault is shown and a file that was not clean before the call is still recorded. In a repository with `core.logAllRefUpdates` false: the own commit and the amend are still recorded (time test at whole seconds; same parent), and a pull of existing commits is not (spec Edge Cases, FR-002, Clarifications Q5-Q7, Q11; second review T01, C01, C06, C08).
-- [ ] T029 [US1] Make T028 pass: `head_log` read with `git log -g --format=%gs HEAD`; the classification of added entries (`commit:`, `commit (amend):`, `commit (initial):` are the call's own; any other is a move to existing commits); the fallback (`git merge-base --is-ancestor`, committer times at or after `ts` cut to the whole second, `git rev-parse <commit>^@` for the amend); `git diff --name-only -z <earlier commit>` and `git ls-tree -r --name-only -z HEAD`; the before-state as baseline for every file it holds; `head_moved`; the fault for an unreadable earlier commit (research R3).
+- [ ] T028 [US1] Failing tests, calls that move HEAD, in a repository that keeps HEAD's log: a call that edits a tracked file and commits it records the edit, also when the commit falls in the same second as the before-state; a first commit in a repository with no commit records a file the call created with every line added and nothing for files the before-state held unchanged; an edit followed by `git commit --amend` records the edit and no `head_moved`; a `git revert` of an earlier commit records the files it changed, with the lines it brought back as added, and no `head_moved`; a `git cherry-pick` of a commit from another branch records the files it changed; a `git merge` of another branch records no `tool` entry for the merged files and `head_moved` true; a branch switch on a clean tree, a `git reset --hard` to an older commit, a `git reset --soft` to the parent, a soft reset followed by a new commit, a rebase onto existing commits, and a pull of existing commits each record no `tool` entry for the move and a `shell` entry with `head_moved` true; a pull followed by an edit, and a switch followed by an edit, record the edited file, `head_moved`, and none of the files the move brought; with the earlier commit's object deleted, one fault is shown and a file that was not clean before the call is still recorded. In a repository with `core.logAllRefUpdates` false: the own commit and the amend are still recorded (time test at whole seconds; same parent), and a pull of existing commits is not (spec Edge Cases, FR-002, Clarifications Q5-Q7, Q11; second review T01, C01, C06, C08).
+- [ ] T029 [US1] Make T028 pass: `head_log` read with `git log -g --format=%gs HEAD`; the classification of added entries (`commit:`, `commit (amend):`, `commit (initial):`, `revert:` and `cherry-pick:` are the call's own; any other is a move to existing commits); the fallback (`git merge-base --is-ancestor`, committer times at or after `ts` cut to the whole second, `git rev-parse <commit>^@` for the amend); `git diff --name-only -z <earlier commit>` and `git ls-tree -r --name-only -z HEAD`; the before-state as baseline for every file it holds; `head_moved`; the fault for an unreadable earlier commit (research R3).
 - [ ] T030 [US1] Failing tests, finding the repository after the call: `tool` given a `cwd` outside the repository compares in the repository the before-state names and regenerates that repository's NOW.md; given a `cwd` inside another repository it compares in the stored one and leaves the other's NOW.md alone; with a root whose folder name redaction alters and a `cwd` that no longer leads there, nothing is recorded, one fault is shown and the before-state is deleted (spec FR-002, Clarifications Q8; second review G06).
 - [ ] T031 [US1] Make T030 pass: the three steps of data model "Finding the repository after the call".
 - [ ] T032 [US1] Failing tests, markers and faults, each fault shown as `systemMessage`, logged, exit 0, never a permission decision: git missing from PATH inside a repository (`shell-before` shows it and leaves the `.fault` marker; `tool` deletes the marker and is silent); a before-state that cannot be written because a folder holds its file name (same; the test says this is its method); no before-state and no marker inside a repository (one fault from `tool`); outside a repository `shell-before` writes only the `.norepo` marker and `tool` deletes it, with no git on PATH and with T006's stand-in leaving no marker file; a call that begins outside a repository and runs `git init` shows no fault; a marker is deleted by `tool` also when its `cwd` is outside the repository; a missing or unsafe `tool_use_id` (each hook reports once, nothing recorded, no file created); a before-state that cannot be parsed or has `v` 2 (one fault, nothing recorded, the file deleted); git exiting non-zero at `tool`; a `.git` folder that git rejects (the ordinary git fault); a changed file locked after the call (recorded with no fingerprints plus one fault); two faults in one run are joined into one message with two error-log lines; no shell fault writes a lost-event mark (spec FR-006, FR-008, Clarifications Q9; review F13, F16, F17; second review C03, G01, G04, G07, U04, S04, T06).
@@ -115,7 +117,15 @@ Test lines have at least 8 non-space characters and a letter or digit (second re
 - [ ] T060 [US2] Failing tests for the notice, several files: a call that brings lines back in three files gives one notice with one line per file in git's order and three `guard` entries; with more files than fit in 2,000 characters the notice lists those that fit and ends with a line giving the number not listed, `guard` entries exist only for the listed files, and a later Edit re-adding a line in an unlisted file still warns (spec FR-010; second review G03).
 - [ ] T061 [US2] Make T060 pass.
 
-## Phase 6: Polish & cross-cutting
+## Phase 6: Registration (the last code change)
+
+Not started before Phase 4 is done: until these two tasks merge, the installer's table and the
+plugin's hook file are unchanged and nothing calls the new code (spec FR-007).
+
+- [ ] T008 Failing tests in `tests/settings_roundtrip.rs` and the `doctor` tests: PreToolUse holds a group `Bash|PowerShell` → `shell-before` (timeout 5) beside the unchanged `Edit|Write` → `guard` group; the PostToolUse matcher is `Edit|Write|AskUserQuestion|Bash|PowerShell` (timeout 10); any event T003 decided; an install with the block from before this feature is reported by `doctor` as out of date (spec FR-007; contract Registration).
+- [ ] T009 Make T008 pass: the registration in `src/settings.rs` and `packaging/marketplace/plugins/hardcopy/hooks/hooks.json`, and every test that counts the groups (`tests/settings_roundtrip.rs`, `tests/packaging.rs`, `doctor` tests).
+
+## Phase 7: Polish & cross-cutting
 
 - [ ] T062 [P] Amend `docs/v1-brief.md` as spec FR-012 states: section 3 (the "Not used" line, the PostToolUse row, a new PreToolUse row, any event T003 decided), section 2 (the sentence on what is recorded), section 5 (the free list reads "all hooks above except the DECISIONS.md scope check in `guard`": the exception stays), section 6 (the sample settings block), and git 2.15 or later among what Hardcopy needs at run time.
 - [ ] T063 [P] Amend the README: what Hardcopy records; the "What it writes" section gains `%USERPROFILE%\.hardcopy\shell\` with its file kinds (the one list of write locations, constitution IV); the reversion warning section; the known limits of spec Assumptions. Correct stale text elsewhere: `specs/001-hook-core/` event list and tool names, `specs/005-plugin-release/spec.md` "all seven hooks", `specs/003-repo-ledger/contracts/hook-io.md` (`tool` on Bash or PowerShell regenerates NOW.md), `specs/004-reversion-warning/spec.md` (shell removals count; notices share the record) (spec FR-008, FR-012; review F30, F31).
@@ -157,22 +167,24 @@ Test lines have at least 8 non-space characters and a letter or digit (second re
 ## Dependencies
 
 - T000 before T001. T001 before T003 and before every test that uses recorded payloads. T003
-  before T008.
-- Both prerequisite pull requests merge before T007; T007 before T008.
-- Phase 2 blocks both stories. From T008 on, each odd task is committed before the even task
-  after it, and the gate passes after every even task.
+  before T020.
+- Phase 2 blocks both stories. From T010 on, each test task is committed before the code task
+  after it, and the gate passes after every code task.
 - In Phase 3 the pairs are taken in order; T021 is the base the later pairs extend. Phase 4
   follows Phase 3 and T045 blocks T046 to T053. US2 (Phase 5) reads the entries US1 records; it
   does not depend on Phase 4.
+- Phase 6 (T008, T009, the registration) starts only when Phases 4 and 5 are merged.
 
 ## Parallel opportunities
 
-- T004, T005, T006 beside T000 and T001.
-- The Phase 2 pairs touch different places and can be taken in any order after T009.
+- T004, T005, T006 beside T001.
+- The Phase 2 pairs touch different places and can be taken in any order.
 - Phase 5 beside Phase 4 once Phase 3 is done. T062 and T063 in parallel.
 
 ## Implementation strategy
 
 MVP is US1 with its limits: Phases 3 and 4 together. US2 adds the guard coverage and the notice.
-Every pair ends with the gate passing. The build is not installed as the recorder before Phase 4
-is done.
+Every pair ends with the gate passing. Each piece is its own pull request from a new branch off
+main; one pull request can hold one pair or a few related pairs. Until Phase 6 merges nothing
+calls the new code, so a build of main stays safe to install; the feature is switched on by the
+registration, after the limits.
