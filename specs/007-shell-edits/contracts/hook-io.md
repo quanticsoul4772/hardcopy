@@ -15,6 +15,11 @@ groups. Installer, plugin `hooks.json` and `doctor` carry the new group and matc
 handle two groups on one event is delivered before this feature, in its own pull request (spec
 FR-007).
 
+The registration is the feature's last change: the installer's table and the plugin's
+`hooks.json` get it only after the limits of spec FR-011 and FR-013 and PostToolUse's deadline
+are built. Until then the `shell-before` subcommand and the shell path of `tool` exist in the
+program and nothing calls them.
+
 Open: whether a hook for failed or interrupted calls is registered as well (spec Edge Cases;
 research R9).
 
@@ -59,7 +64,7 @@ research R9).
   the before-state. Deletes before-state files and fault markers older than one day.
 - HEAD differs from the before-state's `head`:
   - the move was the call's own: every entry added to HEAD's log of moves since the before-state
-    is a commit, an amend or a first commit; or, where the repository keeps no such log, the
+    is a commit, an amend, a first commit, a revert or a cherry-pick; or, where the repository keeps no such log, the
     earlier commit is an ancestor of the new HEAD and the new commits have times at or after the
     before-state's `ts` cut to the whole second, or the new HEAD has such a time and the same
     parent as the earlier commit (an amend) (spec Clarifications, second review T01; Q11). Then

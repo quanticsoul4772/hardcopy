@@ -297,6 +297,14 @@ low). Decisions, in the order taken:
   - G13: known limit: for files under git filters (LFS, `working-tree-encoding`) the committed
     content is not the working-tree text, so a clean such file changed by a call records the
     stored lines as removed and the real lines as added.
+- After the second review (2026-11-17), decided by the owner after Parallax:
+  - A revert and a cherry-pick count as the call's own commits, like a commit and an amend; a
+    merge stays a move to existing commits (82 vs 55 vs 34).
+  - Delivery: the design documents were merged first (#79); every later piece goes on a new
+    branch from main with its own pull request (78 vs 62 vs 40).
+  - Registration last: the installer's table and the plugin's hook file get the shell hooks in
+    the feature's last pull request, after the limits are in, so that no build of main can switch
+    the core on before then (88 vs 58 vs 30).
 
 ## Brief deviation
 
@@ -377,7 +385,8 @@ file and the time of the shell call.
   edit), files that were clean before the call are compared against the earlier commit, so that
   edit is recorded; files the before-state holds are compared against the before-state. Whose
   move it was is read from git's log of HEAD moves: the move is the call's own when every entry
-  added during the call is a commit, an amend or a first commit. Where the repository keeps no
+  added during the call is a commit, an amend, a first commit, a revert or a cherry-pick. Where
+  the repository keeps no
   such log, the fallback is the time test: the earlier commit is an ancestor of the new HEAD and
   the new commits were made at or after the before-state's time cut to the whole second, or, for
   an amend, the new HEAD has such a time and the same parent as the earlier commit (second
@@ -526,8 +535,10 @@ file and the time of the shell call.
 - **FR-007**: The installer and the plugin MUST register PreToolUse on `Bash|PowerShell` and add
   `Bash|PowerShell` to the PostToolUse matcher, keeping every tool it already matches; `doctor`
   reports an install without them as out of date. Two Hardcopy groups on one event need an
-  installer and a `doctor` check that handle several groups per event; that is delivered before
-  this feature, in its own pull request (review F01).
+  installer and a `doctor` check that handle several groups per event; that was delivered before
+  this feature (#77; review F01). The registration is this feature's last change: until the
+  limits of FR-011 and FR-013 and PostToolUse's deadline are built, the installer's table and the
+  plugin's hook file stay as they are, so nothing calls the new code.
 - **FR-008**: The before-state MUST be stored only under Hardcopy's data folder, keyed by session
   and call, and deleted after the PostToolUse for that call has recorded it; a before-state older
   than one day is deleted by the next run of either shell hook (review F26). It is written under a

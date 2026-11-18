@@ -42,7 +42,10 @@ targets for the slowest 5 in 100 runs (SC-004).
 after a call is built and tested first without the candidate cap, the two budgets, the
 before-state's size bounds and PostToolUse's own deadline; that core is measured with FR-009's
 method; the owner sets the five numbers (candidates examined, fingerprints per file, entry size
-per call, before-state size, the deadline's point); those limits are then built, tests first. The
+per call, before-state size, the deadline's point); those limits are then built, tests first.
+The feature is delivered in several pull requests, each from a new branch off main; the hook
+registration (the installer's table and the plugin's hook file) is the last of them, so that no
+build of main can switch the core on before its limits exist (spec Clarifications, 2026-11-17). The
 targets of SC-004 are set from the measurement of the finished feature. Nothing is installed or
 released before the limits are in.
 
