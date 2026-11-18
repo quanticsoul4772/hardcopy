@@ -13,15 +13,25 @@ pub struct Entry {
     pub path: String,
     /// The path before a staged rename or copy.
     pub old_path: Option<String>,
-    /// The entry is a folder (git prints a nested repository with a trailing `/`).
+    /// The entry is a folder: git prints a nested repository with a trailing `/`, and [`status`]
+    /// also marks a path that is a directory on disk, such as a changed submodule.
     pub folder: bool,
+}
+
+/// The entries of one status run, and how many were left out because a path is not UTF-8.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Status {
+    pub entries: Vec<Entry>,
+    pub skipped: usize,
 }
 
 /// Why git's status could not be read.
 #[derive(Debug)]
 pub enum Error {
-    /// git is not on `PATH`.
+    /// git is not in any folder of `PATH`.
     Missing,
+    /// The folder to run git in does not exist.
+    NoFolder,
     /// git could not be started for another reason.
     Start(std::io::Error),
     /// git ran and exited with an error.
@@ -30,19 +40,23 @@ pub enum Error {
     Malformed(String),
 }
 
-/// Reads the output of `git status --porcelain=v1 -z` into entries, in git's order.
+/// Variables that would point git at another repository than the folder it runs in.
+const REDIRECTS: [&str; 3] = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"];
+
+/// Reads the output of `git status --porcelain=v1 -z` into entries, in git's order. A rename or
+/// copy, shown by `R` or `C` as either letter, is followed by its old path.
 ///
 /// # Errors
-/// Fails when an entry is cut off, too short, not UTF-8, or a rename lacks its old path.
-pub fn parse_status(raw: &[u8]) -> Result<Vec<Entry>, Error> {
+/// Fails when an entry is cut off or too short, or a rename lacks its old path or has an empty one.
+pub fn parse_status(raw: &[u8]) -> Result<Status, Error> {
+    let mut out = Status::default();
     if raw.is_empty() {
-        return Ok(Vec::new());
+        return Ok(out);
     }
     let Some(body) = raw.strip_suffix(b"\0") else {
         return Err(Error::Malformed("output does not end with NUL".into()));
     };
     let mut records = body.split(|&b| b == 0);
-    let mut entries = Vec::new();
     while let Some(record) = records.next() {
         if record.len() < 4 || record[2] != b' ' {
             return Err(Error::Malformed(format!(
@@ -50,45 +64,71 @@ pub fn parse_status(raw: &[u8]) -> Result<Vec<Entry>, Error> {
                 String::from_utf8_lossy(record)
             )));
         }
-        let text = |bytes: &[u8]| {
-            String::from_utf8(bytes.to_vec())
-                .map_err(|_| Error::Malformed("entry is not UTF-8".into()))
-        };
-        let status = text(&record[..2])?;
-        let path = text(&record[3..])?;
-        let old_path = if matches!(record[0], b'R' | b'C') {
-            let old = records
-                .next()
-                .ok_or_else(|| Error::Malformed(format!("rename of {path} has no old path")))?;
-            Some(text(old)?)
+        let old = if matches!(record[0], b'R' | b'C') || matches!(record[1], b'R' | b'C') {
+            match records.next() {
+                Some(old) if !old.is_empty() => Some(old),
+                _ => {
+                    return Err(Error::Malformed(format!(
+                        "rename of {:?} has no old path",
+                        String::from_utf8_lossy(&record[3..])
+                    )));
+                }
+            }
         } else {
             None
         };
+        let (Ok(status), Ok(path)) = (
+            std::str::from_utf8(&record[..2]),
+            String::from_utf8(record[3..].to_vec()),
+        ) else {
+            out.skipped += 1;
+            continue;
+        };
+        let old_path = match old.map(|o| String::from_utf8(o.to_vec())) {
+            Some(Err(_)) => {
+                out.skipped += 1;
+                continue;
+            }
+            Some(Ok(o)) => Some(o),
+            None => None,
+        };
         let folder = path.ends_with('/');
-        entries.push(Entry {
-            status,
+        out.entries.push(Entry {
+            status: status.to_string(),
             path,
             old_path,
             folder,
         });
     }
-    Ok(entries)
+    Ok(out)
 }
 
-/// Runs `git --no-optional-locks status --porcelain=v1 -z --untracked-files=all` in `repo`, with
-/// no shell, and reads its entries. The `--no-optional-locks` flag means status takes no index
-/// lock.
+/// Runs git status in `repo` and reads its entries.
+///
+/// The command is `git --no-optional-locks status --porcelain=v1 -z --untracked-files=all`, run
+/// with no shell. git is the first one found in the folders of `PATH`; variables that would point
+/// it at another repository are removed. The `--no-optional-locks` flag means status takes no
+/// index lock.
 ///
 /// # Errors
 /// See [`Error`].
-pub fn status(repo: &Path) -> Result<Vec<Entry>, Error> {
+pub fn status(repo: &Path) -> Result<Status, Error> {
     status_with(repo, &[])
 }
 
-/// [`status`] with extra environment variables for git; tests use it to keep git from finding a
-/// repository above the folder.
-fn status_with(repo: &Path, env: &[(&str, &OsStr)]) -> Result<Vec<Entry>, Error> {
-    let out = Command::new("git")
+/// [`status`] with extra environment variables for git, applied before the redirecting ones are
+/// removed; `PATH` among them is also where git is looked up. Tests use it.
+fn status_with(repo: &Path, env: &[(&str, &OsStr)]) -> Result<Status, Error> {
+    let path_var = env
+        .iter()
+        .find(|(name, _)| *name == "PATH")
+        .map(|(_, value)| value.to_os_string())
+        .or_else(|| std::env::var_os("PATH"));
+    let name = format!("git{}", std::env::consts::EXE_SUFFIX);
+    let git =
+        crate::doctor::on_path(&name, path_var, &|p: &Path| p.is_file()).ok_or(Error::Missing)?;
+    let mut command = Command::new(git);
+    command
         .args([
             "--no-optional-locks",
             "status",
@@ -97,22 +137,28 @@ fn status_with(repo: &Path, env: &[(&str, &OsStr)]) -> Result<Vec<Entry>, Error>
             "--untracked-files=all",
         ])
         .current_dir(repo)
-        .envs(env.iter().copied())
-        .output()
-        .map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                Error::Missing
-            } else {
-                Error::Start(e)
-            }
-        })?;
+        .envs(env.iter().copied());
+    for name in REDIRECTS {
+        command.env_remove(name);
+    }
+    let out = command.output().map_err(|e| {
+        if repo.is_dir() {
+            Error::Start(e)
+        } else {
+            Error::NoFolder
+        }
+    })?;
     if !out.status.success() {
         return Err(Error::Failed {
             code: out.status.code(),
             stderr: String::from_utf8_lossy(&out.stderr).trim().to_string(),
         });
     }
-    parse_status(&out.stdout)
+    let mut status = parse_status(&out.stdout)?;
+    for entry in &mut status.entries {
+        entry.folder |= repo.join(&entry.path).is_dir();
+    }
+    Ok(status)
 }
 
 #[cfg(test)]
@@ -146,9 +192,8 @@ mod tests {
         assert!(out.status.success(), "git {args:?}: {out:?}");
     }
 
-    /// A scratch repository with one committed file `a.txt`.
-    fn repo(name: &str) -> PathBuf {
-        let repo = tmp(name);
+    /// Makes `repo` a scratch repository with one committed file `a.txt`.
+    fn repo(repo: PathBuf) -> PathBuf {
         git(&repo, &["init", "-q"]);
         git(&repo, &["config", "user.name", "test"]);
         git(&repo, &["config", "user.email", "test@example.invalid"]);
@@ -239,7 +284,7 @@ mod tests {
 
     #[test]
     fn status_lists_a_changed_and_a_new_file_of_a_scratch_repository() {
-        let repo = repo("status");
+        let repo = repo(tmp("status"));
         std::fs::write(repo.join("a.txt"), "two\n").expect("change");
         std::fs::write(repo.join("b.txt"), "new\n").expect("new");
         let mut entries = status(&repo).expect("status").entries;
@@ -275,8 +320,8 @@ mod tests {
 
     #[test]
     fn a_changed_submodule_is_marked_as_a_folder() {
-        let inner = repo("inner");
-        let outer = repo("outer");
+        let inner = repo(tmp("inner"));
+        let outer = repo(tmp("outer"));
         let url = inner.display().to_string();
         git(
             &outer,
@@ -310,8 +355,8 @@ mod tests {
 
     #[test]
     fn an_inherited_git_dir_does_not_redirect_status_to_another_repository() {
-        let first = repo("first");
-        let second = repo("second");
+        let first = repo(tmp("first"));
+        let second = repo(tmp("second"));
         std::fs::write(first.join("a.txt"), "changed\n").expect("change");
         let other = second.join(".git");
         let entries = status_with(&first, &[("GIT_DIR", other.as_os_str())])
@@ -370,7 +415,7 @@ mod tests {
 
     #[test]
     fn an_untracked_file_in_a_new_folder_is_listed_by_its_path() {
-        let repo = repo("newfolder");
+        let repo = repo(tmp("newfolder"));
         std::fs::create_dir_all(repo.join("new").join("dir")).expect("folders");
         std::fs::write(repo.join("new").join("dir").join("f.txt"), "x\n").expect("write");
         let entries = status(&repo).expect("status").entries;
