@@ -31,7 +31,22 @@ pub struct Inputs {
     /// Claude Code's record of installed plugins, `plugins\installed_plugins.json`.
     pub installed_plugins: PathBuf,
     pub shells: Shells,
+    /// The first git in the folders of `PATH`, which recording shell edits runs (feature 007).
+    pub git: Option<GitProbe>,
 }
+
+/// A git program found on `PATH` and what its `--version` printed.
+#[derive(Debug, Clone)]
+pub struct GitProbe {
+    pub path: PathBuf,
+    /// Its `--version` output; `None` when it did not run, did not succeed or timed out.
+    pub output: Option<String>,
+    /// It did not end within the time limit and was stopped.
+    pub timed_out: bool,
+}
+
+/// How long doctor waits for `git --version`.
+const GIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Shells found on the machine.
 #[derive(Debug)]
@@ -87,6 +102,8 @@ impl Report {
 pub fn check(inputs: &Inputs) -> Report {
     let mut r = Report::default();
     let user_shown = inputs.user.display().to_string();
+    // Whether the shell hooks, which need git, are registered (feature 007).
+    let mut shell_registered = false;
     match read(&inputs.user) {
         Err(e) => r.add(Level::Problem, format!("cannot read {user_shown} ({e})")),
         Ok(text) => {
@@ -96,6 +113,10 @@ pub fn check(inputs: &Inputs) -> Report {
                 layer_value(&mut r, &user_shown, &v, false);
                 let plugin = plugin_present(&mut r, &v, &inputs.installed_plugins);
                 hooks_block(&mut r, &user_shown, &text, &v, plugin, &inputs.exe);
+                shell_registered = shell_hooks_in_settings(&v)
+                    || plugin_folders(&v, &inputs.installed_plugins)
+                        .iter()
+                        .any(|d| shell_hooks_in_plugin(d));
             }
         }
     }
@@ -157,6 +178,8 @@ pub fn check(inputs: &Inputs) -> Report {
         }
     }
 
+    let (level, line) = git_line(inputs.git.as_ref(), shell_registered);
+    r.add(level, line);
     shells(&mut r, &inputs.shells);
     r.add(
         Level::Info,
@@ -323,6 +346,56 @@ fn plugin_present(r: &mut Report, settings: &Value, installed: &Path) -> Plugin 
     }
 }
 
+/// Whether any hook in `settings` runs a Hardcopy binary with the `shell-before` subcommand.
+fn shell_hooks_in_settings(settings: &Value) -> bool {
+    settings["hooks"].as_object().is_some_and(|events| {
+        events
+            .values()
+            .filter_map(Value::as_array)
+            .flatten()
+            .filter_map(|group| group["hooks"].as_array())
+            .flatten()
+            .any(|hook| {
+                let binary = hook["command"]
+                    .as_str()
+                    .and_then(|c| c.rsplit(['\\', '/']).next())
+                    .is_some_and(|n| {
+                        n.eq_ignore_ascii_case("hardcopy") || n.eq_ignore_ascii_case("hardcopy.exe")
+                    });
+                binary && hook["args"][0] == "shell-before"
+            })
+    })
+}
+
+/// Whether the plugin installed in `folder` registers the shell hooks in its `hooks/hooks.json`;
+/// a missing or unreadable file counts as no.
+fn shell_hooks_in_plugin(folder: &Path) -> bool {
+    std::fs::read_to_string(folder.join("hooks").join("hooks.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .is_some_and(|v| shell_hooks_in_settings(&v))
+}
+
+/// The install folders of the enabled `hardcopy` plugins, from Claude Code's record.
+fn plugin_folders(settings: &Value, installed: &Path) -> Vec<PathBuf> {
+    let Some(record) = read(installed)
+        .ok()
+        .flatten()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+    else {
+        return Vec::new();
+    };
+    settings["enabledPlugins"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(k, on)| k.starts_with("hardcopy@") && **on == true)
+        .filter_map(|(k, _)| record["plugins"][k.as_str()].as_array())
+        .flatten()
+        .filter_map(|entry| entry["installPath"].as_str().map(PathBuf::from))
+        .collect()
+}
+
 /// The file's text, `None` when it does not exist.
 fn read(path: &Path) -> std::io::Result<Option<String>> {
     match std::fs::read_to_string(path) {
@@ -440,7 +513,127 @@ pub fn powershell5(
     exists(&p).then_some(p)
 }
 
-/// The first `name` in the folders of `path_var`.
+/// The major and minor version in git's `--version` output.
+///
+/// Read from the first line that starts with `git version`, such as `git version 2.47.1.windows.1`:
+/// its first two numbers, with anything after the minor number's digits ignored.
+#[must_use]
+pub fn git_version(output: &str) -> Option<(u32, u32)> {
+    let rest = output
+        .lines()
+        .find_map(|line| line.trim_start().strip_prefix("git version"))?
+        .trim();
+    let mut parts = rest.split('.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next()?;
+    let digits = minor
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(minor.len());
+    Some((major, minor[..digits].parse().ok()?))
+}
+
+/// The report line for git: missing, older than 2.15, unreadable, not answering, or found. While
+/// the shell hooks are not registered nothing needs git, so a fault is information, not a problem.
+fn git_line(git: Option<&GitProbe>, registered: bool) -> (Level, String) {
+    let fault = if registered {
+        Level::Problem
+    } else {
+        Level::Info
+    };
+    let Some(git) = git else {
+        return (
+            fault,
+            "git not found on PATH; recording shell edits needs git 2.15 or later".to_string(),
+        );
+    };
+    let path = git.path.display();
+    if git.timed_out {
+        return (
+            fault,
+            format!(
+                "git at {path} did not answer within {} seconds",
+                GIT_TIMEOUT.as_secs()
+            ),
+        );
+    }
+    match git.output.as_deref().and_then(git_version) {
+        None => (fault, format!("git at {path} did not report a version")),
+        Some((major, minor)) if (major, minor) < (2, 15) => (
+            fault,
+            format!(
+                "git {major}.{minor} at {path} is older than 2.15, which recording shell edits \
+                 needs"
+            ),
+        ),
+        Some((major, minor)) => (Level::Ok, format!("git {major}.{minor} found at {path}")),
+    }
+}
+
+/// The first git in the folders of `path_var`, run with `--version` for at most
+/// [`GIT_TIMEOUT`].
+#[must_use]
+pub fn probe_git(path_var: Option<OsString>) -> Option<GitProbe> {
+    probe_git_with(path_var, &[], GIT_TIMEOUT)
+}
+
+/// [`probe_git`] with extra environment variables for git and a time limit; tests use it.
+fn probe_git_with(
+    path_var: Option<OsString>,
+    env: &[(&str, &std::ffi::OsStr)],
+    limit: std::time::Duration,
+) -> Option<GitProbe> {
+    use std::io::Read;
+    use std::process::Stdio;
+    let name = format!("git{}", std::env::consts::EXE_SUFFIX);
+    let path = on_path(&name, path_var, &|p: &Path| p.is_file())?;
+    let Ok(mut child) = std::process::Command::new(&path)
+        .arg("--version")
+        .envs(env.iter().copied())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return Some(GitProbe {
+            path,
+            output: None,
+            timed_out: false,
+        });
+    };
+    let started = std::time::Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if started.elapsed() < limit => {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Some(GitProbe {
+                    path,
+                    output: None,
+                    timed_out: true,
+                });
+            }
+            Err(_) => break None,
+        }
+    };
+    let mut text = String::new();
+    let read = child
+        .stdout
+        .take()
+        .is_some_and(|mut out| out.read_to_string(&mut text).is_ok());
+    let output = (status.is_some_and(|s| s.success()) && read).then_some(text);
+    Some(GitProbe {
+        path,
+        output,
+        timed_out: false,
+    })
+}
+
+/// The first `name` in the folders of `path_var`; an empty entry is skipped, so it never stands
+/// for the current folder.
 #[must_use]
 pub fn on_path(
     name: &str,
@@ -448,6 +641,7 @@ pub fn on_path(
     exists: &dyn Fn(&Path) -> bool,
 ) -> Option<PathBuf> {
     std::env::split_paths(&path_var?)
+        .filter(|d| !d.as_os_str().is_empty())
         .map(|d| d.join(name))
         .find(|p| exists(p))
 }
@@ -487,6 +681,7 @@ pub fn machine_inputs(user: PathBuf, exe: String) -> std::io::Result<Inputs> {
             powershell5: powershell5(std::env::var_os("SystemRoot"), &exists),
             pwsh7: on_path("pwsh.exe", std::env::var_os("PATH"), &exists),
         },
+        git: probe_git(std::env::var_os("PATH")),
     })
 }
 
@@ -723,6 +918,176 @@ mod tests {
         assert_eq!(
             on_path("pwsh.exe", Some(OsString::from(r"C:\ps7")), &all),
             Some(PathBuf::from(r"C:\ps7\pwsh.exe"))
+        );
+    }
+
+    // Feature 007: git on PATH, 2.15 or later.
+
+    #[test]
+    fn git_versions_are_read_from_their_first_two_numbers() {
+        assert_eq!(git_version("git version 2.47.1.windows.1\n"), Some((2, 47)));
+        assert_eq!(git_version("git version 2.15.0"), Some((2, 15)));
+        assert_eq!(git_version("git version 2.14.9"), Some((2, 14)));
+        assert_eq!(git_version("not git at all"), None);
+        assert_eq!(git_version("git version x.y"), None);
+    }
+
+    #[test]
+    fn other_git_version_forms_are_read() {
+        assert_eq!(git_version("git version 2.15-rc1\n"), Some((2, 15)));
+        assert_eq!(
+            git_version("git version 2.47.0\nhub version 2.14.2\n"),
+            Some((2, 47))
+        );
+        assert_eq!(
+            git_version("wrapper says hello\ngit version 2.30.1\n"),
+            Some((2, 30))
+        );
+        assert_eq!(git_version("git version   2.20.0\r\n"), Some((2, 20)));
+    }
+
+    fn at(output: Option<&str>) -> GitProbe {
+        GitProbe {
+            path: PathBuf::from(r"C:\git\cmd\git.exe"),
+            output: output.map(str::to_string),
+            timed_out: false,
+        }
+    }
+
+    #[test]
+    fn the_git_line_names_each_case_and_is_information_until_registered() {
+        let timed_out = GitProbe {
+            timed_out: true,
+            ..at(None)
+        };
+        let cases = [
+            (None, "not found on PATH"),
+            (Some(at(Some("git version 2.14.0\n"))), "older than 2.15"),
+            (Some(at(None)), "did not report a version"),
+            (Some(at(Some("garbage"))), "did not report a version"),
+            (Some(timed_out), "did not answer within"),
+        ];
+        for (git, words) in &cases {
+            for (registered, level) in [(false, Level::Info), (true, Level::Problem)] {
+                let (got, text) = git_line(git.as_ref(), registered);
+                assert_eq!(got, level, "{words}, registered {registered}");
+                assert!(text.contains(words), "{text}");
+            }
+        }
+        for registered in [false, true] {
+            let (level, text) = git_line(Some(&at(Some("git version 2.47.0\n"))), registered);
+            assert_eq!(level, Level::Ok);
+            assert!(
+                text.contains("2.47") && text.contains(r"C:\git\cmd\git.exe"),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn shell_hooks_count_as_registered_in_the_settings_block() {
+        let with = serde_json::json!({"hooks": {"PreToolUse": [
+            {"matcher": "Bash|PowerShell", "hooks": [{"type": "command", "command": r"C:\hc\hardcopy.exe", "args": ["shell-before"], "timeout": 5}]}
+        ]}});
+        let without = serde_json::json!({"hooks": {"PreToolUse": [
+            {"matcher": "Edit|Write", "hooks": [{"type": "command", "command": r"C:\hc\hardcopy.exe", "args": ["guard"], "timeout": 5}]}
+        ]}});
+        assert!(shell_hooks_in_settings(&with));
+        assert!(!shell_hooks_in_settings(&without));
+        assert!(!shell_hooks_in_settings(&serde_json::json!({})));
+    }
+
+    #[test]
+    fn shell_hooks_count_as_registered_in_the_plugins_hook_file() {
+        let with = tmp("pluginwith");
+        std::fs::create_dir_all(with.join("hooks")).expect("folder");
+        std::fs::write(
+            with.join("hooks").join("hooks.json"),
+            r#"{"hooks": {"PreToolUse": [{"matcher": "Bash|PowerShell", "hooks": [{"type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/bin/hardcopy.exe", "args": ["shell-before"]}]}]}}"#,
+        )
+        .expect("write");
+        let without = tmp("pluginwithout");
+        std::fs::create_dir_all(without.join("hooks")).expect("folder");
+        std::fs::write(
+            without.join("hooks").join("hooks.json"),
+            r#"{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/bin/hardcopy.exe", "args": ["stop"]}]}]}}"#,
+        )
+        .expect("write");
+        let missing = tmp("pluginmissing");
+        assert!(shell_hooks_in_plugin(&with));
+        assert!(!shell_hooks_in_plugin(&without));
+        assert!(!shell_hooks_in_plugin(&missing));
+    }
+
+    #[test]
+    fn an_empty_path_entry_is_not_the_current_folder() {
+        let bare_only = |p: &Path| p == Path::new("git.exe");
+        assert_eq!(
+            on_path("git.exe", Some(OsString::from(r";D:\nowhere")), &bare_only),
+            None
+        );
+    }
+
+    #[test]
+    fn git_is_probed_in_the_folders_of_path() {
+        let standin = crate::shell::tests::standin();
+        let path = || Some(standin.clone().into_os_string());
+        let limit = std::time::Duration::from_secs(5);
+        let old = probe_git_with(
+            path(),
+            &[("STANDIN_OUT", std::ffi::OsStr::new("git version 2.14.0\n"))],
+            limit,
+        )
+        .expect("stand-in found");
+        assert!(old.path.starts_with(&standin), "{old:?}");
+        let (level, text) = git_line(Some(&old), true);
+        assert_eq!(level, Level::Problem);
+        assert!(text.contains("older than 2.15"), "{text}");
+        let current = probe_git_with(
+            path(),
+            &[("STANDIN_OUT", std::ffi::OsStr::new("git version 2.47.0\n"))],
+            limit,
+        )
+        .expect("stand-in found");
+        assert_eq!(git_line(Some(&current), true).0, Level::Ok);
+        let failing = probe_git_with(
+            path(),
+            &[
+                ("STANDIN_OUT", std::ffi::OsStr::new("git version 2.47.0\n")),
+                ("STANDIN_CODE", std::ffi::OsStr::new("1")),
+            ],
+            limit,
+        )
+        .expect("stand-in found");
+        assert!(
+            git_line(Some(&failing), true)
+                .1
+                .contains("did not report a version")
+        );
+        let empty = tmp("emptypath");
+        std::fs::create_dir_all(&empty).expect("empty folder");
+        assert!(probe_git_with(Some(empty.into_os_string()), &[], limit).is_none());
+    }
+
+    #[test]
+    fn a_git_that_does_not_answer_in_time_is_stopped_and_reported() {
+        let standin = crate::shell::tests::standin();
+        let started = std::time::Instant::now();
+        let slow = probe_git_with(
+            Some(standin.into_os_string()),
+            &[
+                ("STANDIN_OUT", std::ffi::OsStr::new("git version 2.47.0\n")),
+                ("STANDIN_SLEEP_MS", std::ffi::OsStr::new("3000")),
+            ],
+            std::time::Duration::from_millis(300),
+        )
+        .expect("stand-in found");
+        assert!(slow.timed_out, "{slow:?}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        assert!(
+            git_line(Some(&slow), true)
+                .1
+                .contains("did not answer within")
         );
     }
 }

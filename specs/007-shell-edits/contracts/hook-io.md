@@ -111,4 +111,6 @@ an error (recorded 2026-11-17; research R9). `tool` handles it exactly like Post
 - `hardcopy purge`: also deletes the before-states and markers of the sessions it purges, found by
   file name in the before-state folder, for every scope and also for a session with no trail
   (spec FR-008).
-- `hardcopy doctor`: reports git missing from PATH or older than 2.15 (spec Assumptions).
+- `hardcopy doctor`: reports git missing from PATH, older than 2.15, not reporting a version, or
+  not answering within 5 seconds; information until the shell hooks are registered, a problem
+  after (spec Assumptions).

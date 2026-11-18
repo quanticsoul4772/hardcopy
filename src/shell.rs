@@ -162,7 +162,7 @@ fn status_with(repo: &Path, env: &[(&str, &OsStr)]) -> Result<Status, Error> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::path::{Path, PathBuf};
     use std::process::Command;
@@ -203,8 +203,9 @@ mod tests {
         repo
     }
 
-    /// The folder holding the stand-in git (`tools/fixtures/standin_git.rs`), compiled once.
-    fn standin() -> &'static Path {
+    /// The folder holding the stand-in git (`tools/fixtures/standin_git.rs`), compiled once per
+    /// test run; the crate's other unit tests use it too.
+    pub fn standin() -> PathBuf {
         static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
         DIR.get_or_init(|| {
             let dir = tmp("standin");
@@ -220,6 +221,7 @@ mod tests {
             assert!(out.status.success(), "rustc: {out:?}");
             dir
         })
+        .clone()
     }
 
     fn paths(entries: &[Entry]) -> Vec<&str> {

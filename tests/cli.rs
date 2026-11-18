@@ -882,7 +882,7 @@ mod show_and_purge {
 
 mod doctor_and_uninstall {
     use super::sandbox;
-    use hardcopy::doctor::{self, Inputs, Shells};
+    use hardcopy::doctor::{self, Inputs, Level, Shells};
     use std::path::{Path, PathBuf};
     use std::process::{Command, Output};
 
@@ -1100,6 +1100,11 @@ mod doctor_and_uninstall {
                 powershell5: Some(PathBuf::from("powershell.exe")),
                 pwsh7: Some(PathBuf::from("pwsh.exe")),
             },
+            git: Some(hardcopy::doctor::GitProbe {
+                path: PathBuf::from(r"C:\Program Files\Git\cmd\git.exe"),
+                output: Some("git version 2.47.0\n".to_string()),
+                timed_out: false,
+            }),
         }
     }
 
@@ -1107,6 +1112,39 @@ mod doctor_and_uninstall {
     fn library_healthy_inputs_have_no_problems() {
         let dir = sandbox();
         assert!(!doctor::check(&inputs(&dir)).has_problems());
+    }
+
+    /// Feature 007: the git line is in the report; information while the shell hooks are not
+    /// registered, a problem once the settings block holds them.
+    #[test]
+    fn library_the_git_line_is_information_until_the_shell_hooks_are_registered() {
+        let dir = sandbox();
+        let mut i = inputs(&dir);
+        i.git = None;
+        let r = doctor::check(&i);
+        assert!(
+            r.lines
+                .iter()
+                .any(|(l, t)| *l == Level::Info && t.contains("git not found on PATH")),
+            "{}",
+            r.text()
+        );
+        assert!(!r.has_problems(), "{}", r.text());
+        let mut v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&i.user).expect("read")).expect("json");
+        v["hooks"]["PreToolUse"]
+            .as_array_mut()
+            .expect("PreToolUse")
+            .push(serde_json::json!({"matcher": "Bash|PowerShell", "hooks": [{"type": "command", "command": i.exe, "args": ["shell-before"], "timeout": 5}]}));
+        std::fs::write(&i.user, v.to_string()).expect("write");
+        let r = doctor::check(&i);
+        assert!(
+            r.lines
+                .iter()
+                .any(|(l, t)| *l == Level::Problem && t.contains("git not found on PATH")),
+            "{}",
+            r.text()
+        );
     }
 
     /// Feature 005 T006: the user settings with `enabledPlugins` merged in; each listed plugin

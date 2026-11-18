@@ -35,7 +35,7 @@ limits are built. Nothing is installed or released before Phase 4 is done.
 - [x] T003 (Decided 2026-11-17: PostToolUseFailure on `Bash|PowerShell` is registered and handled like PostToolUse, Parallax 85 vs 50 vs 25; no second recording for the time-limit case, 70 vs 55 vs 45.) Put T001's failing and interrupted payloads to the owner, Parallax first: which events are registered for such calls. Write the decision into `specs/007-shell-edits/spec.md` (Edge Cases, FR-007), `contracts/hook-io.md` (Registration) and `research.md` (R9), and adjust T008 and T009 to it. Done before T020, the first core pair (second review T02; review F03).
 - [ ] T004 [P] Evaluate the 28 items of `specs/007-shell-edits/checklists/shell-edits.md` against the spec as it now stands; correct the stale item; report every item that fails to the owner (review F23).
 - [ ] T005 [P] Test in `tests/shell.rs` that python, sed (Git Bash), `powershell` (5.1) and `pwsh` (7) are present; it fails naming every missing one (research R14).
-- [ ] T006 [P] Test helper in `tests/shell.rs`: compiles a one-file stand-in `git.exe` from `tools/fixtures/standin_git.rs` with `rustc` into the test's temporary folder (it writes a marker file when run and exits 0) and places it first on PATH. Not a binary of the package (research R14; second review T07).
+- [x] T006 (Done in #86: the helper lives in the `src/shell.rs` unit tests, which the crate's other unit tests reach.) [P] Test helper in `tests/shell.rs`: compiles a one-file stand-in `git.exe` from `tools/fixtures/standin_git.rs` with `rustc` into the test's temporary folder (it writes a marker file when run and exits 0) and places it first on PATH. Not a binary of the package (research R14; second review T07).
 - [x] T007 Both prerequisite pull requests are merged (#77, #78). No rebase is needed: every later piece starts on a new branch from main and runs the full gate before its pull request (second review T08).
 
 ## Phase 2: Foundational (blocks both stories)
@@ -50,8 +50,8 @@ T008 and T009, the registration, are in Phase 6: they are the feature's last cod
 - [ ] T015 Make T014 pass in `src/shell.rs` using `revert::file_text` and `fingerprint::lines`.
 - [ ] T016 Failing unit tests in `src/shell.rs`: the repository is found from the working folder as given, without resolving it; a shell path is that root joined with git's repository-relative path, and its key equals `paths::file_key` of the same path as an Edit names it (spec FR-002a, with its accepted limit for junctions and short names); the stored root is "redacted and normalized" as the trail stores a folder and `repo_key` is the key of the real root (data model; second review C05).
 - [ ] T017 Make T016 pass in `src/shell.rs`.
-- [ ] T018 Failing tests in the `doctor` tests: git missing from PATH is reported; a git older than 2.15 is reported (the stand-in of T006 printing an old version) (spec Assumptions; second review U05).
-- [ ] T019 Make T018 pass in `src/doctor.rs`.
+- [x] T018 (Done: unit tests in `src/doctor.rs` and one in `tests/cli.rs`.) Failing tests in the `doctor` tests: git missing from PATH is reported; a git older than 2.15 is reported (the stand-in of T006 printing an old version) (spec Assumptions; second review U05).
+- [x] T019 Make T018 pass in `src/doctor.rs`.
 
 ## Phase 3: User Story 1 - Shell edits show as in flight (P1) 🎯 MVP, core without the five limits
 
