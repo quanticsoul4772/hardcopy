@@ -27,7 +27,9 @@ pub struct Payload {
     pub transcript_path: Option<String>,
     pub tool_response: Option<ToolResponse>,
     /// Pairs a tool call's `PreToolUse` payload with its `PostToolUse` or `PostToolUseFailure`
-    /// payload (feature 007); read through [`Payload::call_id`].
+    /// payload (feature 007); read through [`Payload::call_id`]. A value that is not a string is
+    /// no id, so it never fails the payload of another event.
+    #[serde(default, deserialize_with = "string_or_none")]
     pub tool_use_id: Option<String>,
 }
 
@@ -72,7 +74,8 @@ fn pairs<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<(String, String)>
     d.deserialize_any(Pairs)
 }
 
-/// Edit and Write tool input.
+/// Tool input: Edit and Write fields, `AskUserQuestion`'s questions, and a shell call's background
+/// flag.
 #[derive(Debug, Default, Deserialize)]
 pub struct ToolInput {
     pub file_path: Option<String>,
@@ -84,8 +87,8 @@ pub struct ToolInput {
     #[serde(default)]
     pub questions: Option<Vec<AskQuestion>>,
     /// Bash and PowerShell: the call runs in the background, so it gets no before-state (007
-    /// FR-003). The rest of a shell call's input is never read.
-    #[serde(default, deserialize_with = "bool_or_string")]
+    /// FR-003). The rest of a shell call's input is never read. A value of another type is false.
+    #[serde(default, deserialize_with = "flag_or_false")]
     pub run_in_background: bool,
 }
 
@@ -117,6 +120,23 @@ fn bool_or_string<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
         Some(Flag::Bool(b)) => b,
         Some(Flag::Text(s)) => s.eq_ignore_ascii_case("true"),
         None => false,
+    })
+}
+
+/// A string, or `None` for any other JSON value.
+fn string_or_none<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::String(s) => Some(s),
+        _ => None,
+    })
+}
+
+/// A bool, a string read as `bool_or_string` does, or false for any other JSON value.
+fn flag_or_false<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::Bool(b) => b,
+        serde_json::Value::String(s) => s.eq_ignore_ascii_case("true"),
+        _ => false,
     })
 }
 
