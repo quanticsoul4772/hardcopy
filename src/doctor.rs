@@ -31,6 +31,16 @@ pub struct Inputs {
     /// Claude Code's record of installed plugins, `plugins\installed_plugins.json`.
     pub installed_plugins: PathBuf,
     pub shells: Shells,
+    /// The first git in the folders of `PATH`, which recording shell edits runs (feature 007).
+    pub git: Option<GitProbe>,
+}
+
+/// A git program found on `PATH` and what its `--version` printed.
+#[derive(Debug, Clone)]
+pub struct GitProbe {
+    pub path: PathBuf,
+    /// Its `--version` output; `None` when it did not run or did not succeed.
+    pub output: Option<String>,
 }
 
 /// Shells found on the machine.
@@ -157,6 +167,8 @@ pub fn check(inputs: &Inputs) -> Report {
         }
     }
 
+    let (level, line) = git_line(inputs.git.as_ref());
+    r.add(level, line);
     shells(&mut r, &inputs.shells);
     r.add(
         Level::Info,
@@ -440,6 +452,65 @@ pub fn powershell5(
     exists(&p).then_some(p)
 }
 
+/// The major and minor version in git's `--version` output, such as `git version 2.47.1.windows.1`.
+#[must_use]
+pub fn git_version(output: &str) -> Option<(u32, u32)> {
+    let mut numbers = output
+        .trim()
+        .strip_prefix("git version ")?
+        .split(['.', ' '])
+        .map(str::parse::<u32>);
+    Some((numbers.next()?.ok()?, numbers.next()?.ok()?))
+}
+
+/// The report line for git: missing, older than 2.15, unreadable, or found.
+fn git_line(git: Option<&GitProbe>) -> (Level, String) {
+    let Some(git) = git else {
+        return (
+            Level::Problem,
+            "git not found on PATH; recording shell edits needs git 2.15 or later".to_string(),
+        );
+    };
+    let path = git.path.display();
+    match git.output.as_deref().and_then(git_version) {
+        None => (
+            Level::Problem,
+            format!("git at {path} did not report a version"),
+        ),
+        Some((major, minor)) if (major, minor) < (2, 15) => (
+            Level::Problem,
+            format!(
+                "git {major}.{minor} at {path} is older than 2.15, which recording shell edits \
+                 needs"
+            ),
+        ),
+        Some((major, minor)) => (Level::Ok, format!("git {major}.{minor} found at {path}")),
+    }
+}
+
+/// The first git in the folders of `path_var`, run with `--version`.
+#[must_use]
+pub fn probe_git(path_var: Option<OsString>) -> Option<GitProbe> {
+    probe_git_with(path_var, &[])
+}
+
+/// [`probe_git`] with extra environment variables for git; tests use it.
+fn probe_git_with(
+    path_var: Option<OsString>,
+    env: &[(&str, &std::ffi::OsStr)],
+) -> Option<GitProbe> {
+    let name = format!("git{}", std::env::consts::EXE_SUFFIX);
+    let path = on_path(&name, path_var, &|p: &Path| p.is_file())?;
+    let output = std::process::Command::new(&path)
+        .arg("--version")
+        .envs(env.iter().copied())
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .map(|out| String::from_utf8_lossy(&out.stdout).into_owned());
+    Some(GitProbe { path, output })
+}
+
 /// The first `name` in the folders of `path_var`.
 #[must_use]
 pub fn on_path(
@@ -487,6 +558,7 @@ pub fn machine_inputs(user: PathBuf, exe: String) -> std::io::Result<Inputs> {
             powershell5: powershell5(std::env::var_os("SystemRoot"), &exists),
             pwsh7: on_path("pwsh.exe", std::env::var_os("PATH"), &exists),
         },
+        git: probe_git(std::env::var_os("PATH")),
     })
 }
 
@@ -764,7 +836,7 @@ mod tests {
 
     #[test]
     fn git_is_probed_in_the_folders_of_path() {
-        let standin = crate::test_sweep::standin_git();
+        let standin = crate::shell::tests::standin();
         let old = probe_git_with(
             Some(standin.clone().into_os_string()),
             &[("STANDIN_OUT", std::ffi::OsStr::new("git version 2.14.0\n"))],
