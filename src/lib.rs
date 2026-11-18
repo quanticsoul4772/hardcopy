@@ -18,6 +18,7 @@ pub mod redact;
 pub mod revert;
 pub mod session;
 pub mod settings;
+pub mod shell;
 pub mod show;
 pub mod snapshot;
 pub mod state;
