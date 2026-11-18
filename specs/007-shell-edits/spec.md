@@ -675,15 +675,20 @@ file and the time of the shell call.
 - A line counts for the warning and the notice when it has at least 8 non-space characters and at
   least one letter or digit, as 004's code counts; where this spec says "at least 8 non-space
   characters" it means that (second review S03).
-- `doctor` reports git missing or older than 2.15; in the hooks an older git gives the ordinary
-  git fault (second review U05).
+- `doctor` reports git missing from PATH, older than 2.15, not reporting a version, or not
+  answering within 5 seconds: as information while the shell hooks are not registered, and as a
+  problem once the user settings block or the hardcopy plugin's hooks/hooks.json holds them. In
+  the hooks an older git gives the ordinary git fault (second review U05; doctor review
+  2026-11-18).
 - Known limits (second review S04, G09, G12, G13): where Hardcopy finds `.git` and git rejects the
   folder, the ordinary git fault is shown once per call; a call that Claude Code moves to the
   background after it started is treated as an ordinary call; files changed by the user or
   another program while a shell call runs are recorded as that call's edits; for files under git
   filters (LFS, `working-tree-encoding`) the committed content is not the working-tree text, so a
   clean such file changed by a call records the stored lines as removed and the real lines as
-  added.
+  added; a git that exists only as git.cmd or git.bat is not found, by doctor or by the hooks;
+  doctor reads the PATH of the terminal it runs in, which may differ from the PATH the hooks get
+  (doctor review 2026-11-18).
 - Other file-changing tools (NotebookEdit, MCP tools) are out of scope.
 - The installer and `doctor` handle several Hardcopy groups on one event before this feature's
   code is written (FR-007; review F01).
