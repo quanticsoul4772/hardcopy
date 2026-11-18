@@ -725,4 +725,55 @@ mod tests {
             Some(PathBuf::from(r"C:\ps7\pwsh.exe"))
         );
     }
+
+    // Feature 007: git on PATH, 2.15 or later.
+
+    #[test]
+    fn git_versions_are_read_from_their_first_two_numbers() {
+        assert_eq!(git_version("git version 2.47.1.windows.1\n"), Some((2, 47)));
+        assert_eq!(git_version("git version 2.15.0"), Some((2, 15)));
+        assert_eq!(git_version("git version 2.14.9"), Some((2, 14)));
+        assert_eq!(git_version("not git at all"), None);
+        assert_eq!(git_version("git version x.y"), None);
+    }
+
+    #[test]
+    fn the_git_line_names_each_case() {
+        let at = |output: Option<&str>| GitProbe {
+            path: PathBuf::from(r"C:\git\cmd\git.exe"),
+            output: output.map(str::to_string),
+        };
+        let (level, text) = git_line(None);
+        assert_eq!(level, Level::Problem);
+        assert!(text.contains("not found on PATH"), "{text}");
+        let (level, text) = git_line(Some(&at(Some("git version 2.14.0\n"))));
+        assert_eq!(level, Level::Problem);
+        assert!(text.contains("older than 2.15"), "{text}");
+        for unreadable in [None, Some("garbage")] {
+            let (level, text) = git_line(Some(&at(unreadable)));
+            assert_eq!(level, Level::Problem);
+            assert!(text.contains("did not report a version"), "{text}");
+        }
+        let (level, text) = git_line(Some(&at(Some("git version 2.47.0\n"))));
+        assert_eq!(level, Level::Ok);
+        assert!(
+            text.contains("2.47") && text.contains(r"C:\git\cmd\git.exe"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn git_is_probed_in_the_folders_of_path() {
+        let standin = crate::test_sweep::standin_git();
+        let old = probe_git_with(
+            Some(standin.clone().into_os_string()),
+            &[("STANDIN_OUT", std::ffi::OsStr::new("git version 2.14.0\n"))],
+        )
+        .expect("stand-in found");
+        assert!(old.path.starts_with(&standin), "{old:?}");
+        assert_eq!(git_line(Some(&old)).0, Level::Problem);
+        let empty = tmp("emptypath");
+        std::fs::create_dir_all(&empty).expect("empty folder");
+        assert!(probe_git_with(Some(empty.into_os_string()), &[]).is_none());
+    }
 }

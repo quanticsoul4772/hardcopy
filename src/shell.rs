@@ -203,23 +203,9 @@ mod tests {
         repo
     }
 
-    /// The folder holding the stand-in git (`tools/fixtures/standin_git.rs`), compiled once.
-    fn standin() -> &'static Path {
-        static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-        DIR.get_or_init(|| {
-            let dir = tmp("standin");
-            let source =
-                Path::new(env!("CARGO_MANIFEST_DIR")).join("tools/fixtures/standin_git.rs");
-            let exe = dir.join(format!("git{}", std::env::consts::EXE_SUFFIX));
-            let out = Command::new("rustc")
-                .arg(&source)
-                .arg("-o")
-                .arg(&exe)
-                .output()
-                .expect("run rustc");
-            assert!(out.status.success(), "rustc: {out:?}");
-            dir
-        })
+    /// The folder holding the stand-in git, from the shared test helper.
+    fn standin() -> PathBuf {
+        crate::test_sweep::standin_git()
     }
 
     fn paths(entries: &[Entry]) -> Vec<&str> {

@@ -1100,6 +1100,10 @@ mod doctor_and_uninstall {
                 powershell5: Some(PathBuf::from("powershell.exe")),
                 pwsh7: Some(PathBuf::from("pwsh.exe")),
             },
+            git: Some(hardcopy::doctor::GitProbe {
+                path: PathBuf::from(r"C:\Program Files\Git\cmd\git.exe"),
+                output: Some("git version 2.47.0\n".to_string()),
+            }),
         }
     }
 

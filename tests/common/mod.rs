@@ -160,6 +160,38 @@ pub fn sweep(parent: &Path, older_than: Duration) -> usize {
     removed
 }
 
+/// The folder holding the stand-in git (`tools/fixtures/standin_git.rs`), compiled with `rustc`
+/// once per test binary into a sandbox; put it first on `PATH` to stand in for git (feature 007).
+pub fn standin_git() -> PathBuf {
+    static DIR: OnceLock<PathBuf> = OnceLock::new();
+    DIR.get_or_init(|| {
+        sweep_old_sandboxes();
+        let dir = std::env::temp_dir().join(format!(
+            "hardcopy-shell-standin-{}-{}",
+            std::process::id(),
+            started()
+        ));
+        mark(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("stand-in folder");
+        let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .find(|d| d.join("tools/fixtures/standin_git.rs").is_file())
+            .expect("checkout root")
+            .join("tools/fixtures/standin_git.rs");
+        let exe = dir.join(format!("git{}", std::env::consts::EXE_SUFFIX));
+        let out = std::process::Command::new("rustc")
+            .arg(&source)
+            .arg("-o")
+            .arg(&exe)
+            .output()
+            .expect("run rustc");
+        assert!(out.status.success(), "rustc: {out:?}");
+        dir
+    })
+    .clone()
+}
+
 /// Sweeps the system temp folder once per test binary, so sandboxes do not pile up there.
 pub fn sweep_old_sandboxes() {
     sweep_old_sandboxes_in(&std::env::temp_dir());
