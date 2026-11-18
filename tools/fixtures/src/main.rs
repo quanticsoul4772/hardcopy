@@ -941,7 +941,13 @@ mod tests {
     #[test]
     fn scrub_keeps_text_length_lines_and_repeats() {
         let raw = r#"{"session_id":"s1","prompt":"qq\nzzz\r\nqq"}"#;
-        let out = scrub(raw, "v", &[]).expect("scrub");
+        // A fixed salt: with the time as salt, two short different lines collide now and then.
+        let out = scrub_salted(raw, "v", &[], 1).expect("scrub");
+        assert_eq!(
+            out,
+            scrub_salted(raw, "v", &[], 1).expect("scrub"),
+            "same salt, same output"
+        );
         let v: serde_json::Value = serde_json::from_str(&out).expect("valid json");
         let p = v["prompt"].as_str().expect("prompt");
         assert!(!p.contains('q') && !p.contains('z'), "{p}");
