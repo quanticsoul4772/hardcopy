@@ -134,8 +134,11 @@ mod tests {
         d
     }
 
+    /// Runs the real git in `dir`, with no signing and no hooks from the machine's settings.
     fn git(dir: &Path, args: &[&str]) {
+        let no_hooks = format!("core.hooksPath={}", dir.join(".no-hooks").display());
         let out = Command::new("git")
+            .args(["-c", "commit.gpgsign=false", "-c", &no_hooks])
             .args(args)
             .current_dir(dir)
             .output()
@@ -143,14 +146,49 @@ mod tests {
         assert!(out.status.success(), "git {args:?}: {out:?}");
     }
 
+    /// A scratch repository with one committed file `a.txt`.
+    fn repo(name: &str) -> PathBuf {
+        let repo = tmp(name);
+        git(&repo, &["init", "-q"]);
+        git(&repo, &["config", "user.name", "test"]);
+        git(&repo, &["config", "user.email", "test@example.invalid"]);
+        std::fs::write(repo.join("a.txt"), "one\n").expect("write");
+        git(&repo, &["add", "a.txt"]);
+        git(&repo, &["commit", "-q", "-m", "one"]);
+        repo
+    }
+
+    /// The folder holding the stand-in git (`tools/fixtures/standin_git.rs`), compiled once.
+    fn standin() -> &'static Path {
+        static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+        DIR.get_or_init(|| {
+            let dir = tmp("standin");
+            let source =
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("tools/fixtures/standin_git.rs");
+            let exe = dir.join(format!("git{}", std::env::consts::EXE_SUFFIX));
+            let out = Command::new("rustc")
+                .arg(&source)
+                .arg("-o")
+                .arg(&exe)
+                .output()
+                .expect("run rustc");
+            assert!(out.status.success(), "rustc: {out:?}");
+            dir
+        })
+    }
+
     fn paths(entries: &[Entry]) -> Vec<&str> {
         entries.iter().map(|e| e.path.as_str()).collect()
+    }
+
+    fn parsed(raw: &[u8]) -> Vec<Entry> {
+        parse_status(raw).expect("parse").entries
     }
 
     #[test]
     fn modified_added_deleted_and_untracked_entries_keep_git_order_and_letters() {
         let raw = b" M a.rs\0A  b.rs\0 D c.rs\0?? d.rs\0";
-        let entries = parse_status(raw).expect("parse");
+        let entries = parsed(raw);
         assert_eq!(paths(&entries), ["a.rs", "b.rs", "c.rs", "d.rs"]);
         let letters: Vec<&str> = entries.iter().map(|e| e.status.as_str()).collect();
         assert_eq!(letters, [" M", "A ", " D", "??"]);
@@ -159,13 +197,13 @@ mod tests {
 
     #[test]
     fn a_path_with_spaces_is_read_whole() {
-        let entries = parse_status(b"?? my notes/a file.txt\0").expect("parse");
+        let entries = parsed(b"?? my notes/a file.txt\0");
         assert_eq!(paths(&entries), ["my notes/a file.txt"]);
     }
 
     #[test]
     fn a_staged_rename_holds_both_paths() {
-        let entries = parse_status(b"R  new name.rs\0old name.rs\0 M z.rs\0").expect("parse");
+        let entries = parsed(b"R  new name.rs\0old name.rs\0 M z.rs\0");
         assert_eq!(paths(&entries), ["new name.rs", "z.rs"]);
         assert_eq!(entries[0].status, "R ");
         assert_eq!(entries[0].old_path.as_deref(), Some("old name.rs"));
@@ -174,7 +212,7 @@ mod tests {
 
     #[test]
     fn a_nested_repository_entry_is_marked_as_a_folder() {
-        let entries = parse_status(b"?? nested/\0?? file.rs\0").expect("parse");
+        let entries = parsed(b"?? nested/\0?? file.rs\0");
         assert_eq!(paths(&entries), ["nested/", "file.rs"]);
         assert!(entries[0].folder);
         assert!(!entries[1].folder);
@@ -182,8 +220,15 @@ mod tests {
 
     #[test]
     fn empty_output_is_no_entries_and_cut_off_output_is_an_error() {
-        assert!(parse_status(b"").expect("empty").is_empty());
-        for raw in [&b" M a.rs"[..], b"R  new.rs\0", b" M\0", b"X\0"] {
+        assert!(parsed(b"").is_empty());
+        for raw in [
+            &b" M a.rs"[..],
+            b"R  new.rs\0",
+            b" M\0",
+            b"X\0",
+            b"XYZpath\0",
+            b"R  new.rs\0\0",
+        ] {
             assert!(
                 parse_status(raw).is_err(),
                 "{:?}",
@@ -194,16 +239,10 @@ mod tests {
 
     #[test]
     fn status_lists_a_changed_and_a_new_file_of_a_scratch_repository() {
-        let repo = tmp("status");
-        git(&repo, &["init", "-q"]);
-        git(&repo, &["config", "user.name", "test"]);
-        git(&repo, &["config", "user.email", "test@example.invalid"]);
-        std::fs::write(repo.join("a.txt"), "one\n").expect("write");
-        git(&repo, &["add", "a.txt"]);
-        git(&repo, &["commit", "-q", "-m", "one"]);
+        let repo = repo("status");
         std::fs::write(repo.join("a.txt"), "two\n").expect("change");
         std::fs::write(repo.join("b.txt"), "new\n").expect("new");
-        let mut entries = status(&repo).expect("status");
+        let mut entries = status(&repo).expect("status").entries;
         entries.sort_by(|x, y| x.path.cmp(&y.path));
         assert_eq!(paths(&entries), ["a.txt", "b.txt"]);
         assert_eq!(entries[0].status, " M");
@@ -218,5 +257,137 @@ mod tests {
         let err = status_with(&dir, &[("GIT_CEILING_DIRECTORIES", ceiling.as_os_str())])
             .expect_err("not a repository");
         assert!(matches!(err, Error::Failed { .. }), "{err:?}");
+    }
+
+    // Review findings (007-git-status, 2026-11-18).
+
+    #[test]
+    fn a_rename_or_copy_found_in_the_working_tree_holds_both_paths() {
+        for raw in [
+            &b" R new.rs\0old.rs\0 M z.rs\0"[..],
+            b" C new.rs\0old.rs\0 M z.rs\0",
+        ] {
+            let entries = parsed(raw);
+            assert_eq!(paths(&entries), ["new.rs", "z.rs"]);
+            assert_eq!(entries[0].old_path.as_deref(), Some("old.rs"));
+        }
+    }
+
+    #[test]
+    fn a_changed_submodule_is_marked_as_a_folder() {
+        let inner = repo("inner");
+        let outer = repo("outer");
+        let url = inner.display().to_string();
+        git(
+            &outer,
+            &[
+                "-c",
+                "protocol.file.allow=always",
+                "submodule",
+                "add",
+                "-q",
+                &url,
+                "sub",
+            ],
+        );
+        git(&outer, &["commit", "-q", "-m", "submodule"]);
+        std::fs::write(outer.join("sub").join("a.txt"), "changed\n").expect("change");
+        let entries = status(&outer).expect("status").entries;
+        let sub = entries
+            .iter()
+            .find(|e| e.path == "sub")
+            .expect("submodule entry");
+        assert!(sub.folder, "{entries:?}");
+    }
+
+    #[test]
+    fn status_in_a_folder_that_is_gone_says_so_and_not_that_git_is_missing() {
+        let dir = tmp("gone");
+        std::fs::remove_dir_all(&dir).expect("remove");
+        let err = status(&dir).expect_err("folder gone");
+        assert!(matches!(err, Error::NoFolder), "{err:?}");
+    }
+
+    #[test]
+    fn an_inherited_git_dir_does_not_redirect_status_to_another_repository() {
+        let first = repo("first");
+        let second = repo("second");
+        std::fs::write(first.join("a.txt"), "changed\n").expect("change");
+        let other = second.join(".git");
+        let entries = status_with(&first, &[("GIT_DIR", other.as_os_str())])
+            .expect("status")
+            .entries;
+        assert_eq!(paths(&entries), ["a.txt"], "{entries:?}");
+        assert_eq!(entries[0].status, " M");
+    }
+
+    #[test]
+    fn a_path_that_is_not_utf8_is_skipped_and_counted() {
+        let status = parse_status(b"?? ok.rs\0?? bad\xff.rs\0R  new.rs\0old\xfe.rs\0?? z.rs\0")
+            .expect("parse");
+        assert_eq!(paths(&status.entries), ["ok.rs", "z.rs"]);
+        assert_eq!(status.skipped, 2);
+    }
+
+    #[test]
+    fn git_is_found_in_the_folders_of_path() {
+        let dir = tmp("standinout");
+        let found = status_with(
+            &dir,
+            &[
+                ("PATH", standin().as_os_str()),
+                ("STANDIN_OUT", OsStr::new("?? standin.txt\\0")),
+            ],
+        )
+        .expect("status from the stand-in")
+        .entries;
+        assert_eq!(paths(&found), ["standin.txt"]);
+        let empty = tmp("emptypath");
+        let err = status_with(&dir, &[("PATH", empty.as_os_str())]).expect_err("no git");
+        assert!(matches!(err, Error::Missing), "{err:?}");
+    }
+
+    #[test]
+    fn a_git_that_cannot_be_started_is_a_start_error() {
+        let dir = tmp("notaprogram");
+        let fake = dir.join(format!("git{}", std::env::consts::EXE_SUFFIX));
+        std::fs::write(&fake, "not a program").expect("write");
+        let err = status_with(&dir, &[("PATH", dir.as_os_str())]).expect_err("cannot start");
+        assert!(matches!(err, Error::Start(_)), "{err:?}");
+    }
+
+    #[test]
+    fn staged_deletes_copies_and_unmerged_entries_are_read() {
+        let entries = parsed(b"D  gone.rs\0C  copy.rs\0orig.rs\0UU m.rs\0AA a.rs\0DD d.rs\0");
+        assert_eq!(
+            paths(&entries),
+            ["gone.rs", "copy.rs", "m.rs", "a.rs", "d.rs"]
+        );
+        assert_eq!(entries[1].old_path.as_deref(), Some("orig.rs"));
+        let letters: Vec<&str> = entries.iter().map(|e| e.status.as_str()).collect();
+        assert_eq!(letters, ["D ", "C ", "UU", "AA", "DD"]);
+    }
+
+    #[test]
+    fn an_untracked_file_in_a_new_folder_is_listed_by_its_path() {
+        let repo = repo("newfolder");
+        std::fs::create_dir_all(repo.join("new").join("dir")).expect("folders");
+        std::fs::write(repo.join("new").join("dir").join("f.txt"), "x\n").expect("write");
+        let entries = status(&repo).expect("status").entries;
+        assert_eq!(paths(&entries), ["new/dir/f.txt"]);
+    }
+
+    #[test]
+    fn garbled_output_from_git_is_malformed() {
+        let dir = tmp("garbled");
+        let err = status_with(
+            &dir,
+            &[
+                ("PATH", standin().as_os_str()),
+                ("STANDIN_OUT", OsStr::new("?? no-nul-at-the-end")),
+            ],
+        )
+        .expect_err("garbled");
+        assert!(matches!(err, Error::Malformed(_)), "{err:?}");
     }
 }
