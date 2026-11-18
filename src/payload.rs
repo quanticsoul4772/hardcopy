@@ -326,11 +326,18 @@ mod tests {
 
     #[test]
     fn of_a_shell_call_nothing_but_the_id_and_the_flag_is_kept() {
-        let p = fixture("tool-bash.json");
-        let input = p.tool_input.expect("tool_input");
-        assert!(input.file_path.is_none() && input.old_string.is_none());
-        assert!(input.new_string.is_none() && input.content.is_none());
-        assert!(input.questions.is_none());
-        assert!(p.tool_response.and_then(|r| r.answers).is_none());
+        for name in [
+            "tool-bash.json",
+            "tool-powershell.json",
+            "tool-failure-bash.json",
+            "tool-failure-powershell.json",
+        ] {
+            let p = fixture(name);
+            let input = p.tool_input.expect("tool_input");
+            assert!(input.file_path.is_none() && input.old_string.is_none(), "{name}");
+            assert!(input.new_string.is_none() && input.content.is_none(), "{name}");
+            assert!(input.questions.is_none(), "{name}");
+            assert!(p.tool_response.and_then(|r| r.answers).is_none(), "{name}");
+        }
     }
 }
