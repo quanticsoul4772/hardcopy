@@ -21,7 +21,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// Keys whose string values are user or assistant text, replaced by same-shape hashes.
+/// Keys whose string values are user or assistant text, a shell command's text, or a failed
+/// call's error text, replaced by same-shape hashes.
 const TEXT_KEYS: &[&str] = &[
     "prompt",
     "last_assistant_message",
@@ -30,6 +31,9 @@ const TEXT_KEYS: &[&str] = &[
     "new_string",
     "content",
     "custom_instructions",
+    "command",
+    "description",
+    "error",
 ];
 
 fn main() -> ExitCode {
