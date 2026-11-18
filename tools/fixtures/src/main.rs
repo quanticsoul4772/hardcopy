@@ -917,6 +917,24 @@ mod tests {
     }
 
     #[test]
+    fn scrub_replaces_shell_command_text_and_error_text() {
+        let call = r#"{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"echo marker-command","description":"marker-description","timeout":5000,"run_in_background":false},"tool_response":{"stdout":"marker-stdout","stderr":"","interrupted":false}}"#;
+        let failed = r#"{"session_id":"s1","tool_name":"PowerShell","tool_input":{"command":"Write-Output marker-command"},"error":"marker-error","is_interrupt":true}"#;
+        for raw in [call, failed] {
+            let out = scrub(raw, "v", &[]).expect("scrub");
+            assert!(!out.contains("marker-"), "a marker survived: {out}");
+            let v: serde_json::Value = serde_json::from_str(&out).expect("valid json");
+            assert!(v["tool_input"]["command"].is_string(), "types kept");
+            assert!(v["tool_name"] == "Bash" || v["tool_name"] == "PowerShell");
+        }
+        let v: serde_json::Value =
+            serde_json::from_str(&scrub(call, "v", &[]).expect("scrub")).expect("json");
+        assert_eq!(v["tool_input"]["timeout"], 5000, "non-strings kept");
+        assert_eq!(v["tool_input"]["run_in_background"], false, "flags kept");
+        assert_eq!(v["tool_response"]["interrupted"], false);
+    }
+
+    #[test]
     fn scrub_keeps_text_length_lines_and_repeats() {
         let raw = r#"{"session_id":"s1","prompt":"qq\nzzz\r\nqq"}"#;
         let out = scrub(raw, "v", &[]).expect("scrub");
