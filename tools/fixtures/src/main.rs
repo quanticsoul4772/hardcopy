@@ -139,15 +139,25 @@ fn scrub(
     cc_version: &str,
     replace: &[(String, String)],
 ) -> Result<String, serde_json::Error> {
+    let salt = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    scrub_salted(raw, cc_version, replace, salt)
+}
+
+/// [`scrub`] with the salt given; the same salt gives the same output, which tests rely on.
+fn scrub_salted(
+    raw: &str,
+    cc_version: &str,
+    replace: &[(String, String)],
+    salt: u128,
+) -> Result<String, serde_json::Error> {
     let mut v: Value = serde_json::from_str(raw)?;
     let session = v
         .get("session_id")
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
         .map(|id| (id.to_string(), session_placeholder(id)));
-    let salt = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
     let ctx = Scrub {
         salt,
         session,
