@@ -305,6 +305,15 @@ low). Decisions, in the order taken:
   - Registration last: the installer's table and the plugin's hook file get the shell hooks in
     the feature's last pull request, after the limits are in, so that no build of main can switch
     the core on before then (88 vs 58 vs 30).
+- After the recording (T001, 2026-11-17; Claude Code 2.1.327; 20 payloads, 16 kept as fixtures):
+  a Bash or PowerShell call's PreToolUse and PostToolUse payloads carry the same `tool_use_id`; a
+  call that ends with an error gets PostToolUseFailure (with `error` and `is_interrupt`, no
+  `tool_response`), not PostToolUse; `run_in_background` is in the input when set; the PostToolUse
+  payload's `cwd` already shows a folder change made by that call; `tool_response` is an object
+  for both tools. Not recorded: a call that runs out of its time limit, and a call interrupted by
+  a person. Decided by the owner after Parallax: the failed-call event is registered too and
+  handled like PostToolUse (85 vs 50 vs 25); no second recording run for the time-limit case (70
+  vs 55 vs 45).
 
 ## Brief deviation
 
@@ -449,9 +458,11 @@ file and the time of the shell call.
   recording was cut off, logs it and deletes the file (second review K04).
 - A call denied at the permission prompt, or ended before PostToolUse runs: its before-state stays
   until the one-day cleanup (FR-008); nothing is recorded.
-- A call that fails, times out or is interrupted: [NEEDS CLARIFICATION: which hook event Claude
-  Code sends for it, read from the payloads T001 records for a failing and an interrupted call;
-  what is registered is decided then (review F03)].
+- A call that ends with an error: Claude Code sends PostToolUseFailure instead of PostToolUse,
+  with the same `tool_use_id`. Hardcopy is registered for it and compares and records exactly as
+  after a successful call. A call that runs out of its time limit, and a call interrupted by a
+  person, were not recorded; whichever of the two events arrives for them is handled the same
+  way, and no test covers them (review F03; Clarifications, after the recording).
 - Another git process holds the repository's index lock: Hardcopy's status runs take no lock, so
   they neither wait for it nor block the other process; a failing git command is one fault.
 - git is not installed or fails: one fault is shown and logged, and the call is never blocked.
@@ -532,8 +543,10 @@ file and the time of the shell call.
   tests: with no git on PATH no fault is shown and nothing but the "no repository" marker is
   written, and a compiled stand-in
   `git.exe` built by the test tooling leaves no marker (review F13).
-- **FR-007**: The installer and the plugin MUST register PreToolUse on `Bash|PowerShell` and add
-  `Bash|PowerShell` to the PostToolUse matcher, keeping every tool it already matches; `doctor`
+- **FR-007**: The installer and the plugin MUST register PreToolUse on `Bash|PowerShell`, add
+  `Bash|PowerShell` to the PostToolUse matcher, keeping every tool it already matches, and
+  register PostToolUseFailure on `Bash|PowerShell` with the `tool` subcommand and a 10-second
+  timeout (Clarifications, after the recording); `doctor`
   reports an install without them as out of date. Two Hardcopy groups on one event need an
   installer and a `doctor` check that handle several groups per event; that was delivered before
   this feature (#77; review F01). The registration is this feature's last change: until the
@@ -586,7 +599,9 @@ file and the time of the shell call.
 - **FR-012**: `docs/v1-brief.md` MUST be amended in this feature's PR in four places (constitution
   I; review F09). Section 3 (Hooks): the "Not used" line drops "any Bash or PowerShell matcher",
   the PostToolUse row adds `Bash|PowerShell` with "records files a shell call changed (feature
-  007)", and a PreToolUse row for `Bash|PowerShell` (`shell-before`) is added. Section 2: the
+  007)", a PreToolUse row for `Bash|PowerShell` (`shell-before`) is added, and a
+  PostToolUseFailure row for `Bash|PowerShell` (`tool`, "records files a failed shell call
+  changed") is added. Section 2: the
   sentence on what is recorded names shell calls beside Edit and Write. Section 5: the free list
   keeps its exception and loses its count: "all hooks above except the DECISIONS.md scope check in
   `guard`" (review F20; second review C04). Section 6: the sample settings block shows the new

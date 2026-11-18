@@ -9,6 +9,7 @@ Rebuilt 2026-11-16 from the spec as amended by the independent review. 001's, 00
 |---|---|---|---|
 | PreToolUse | `Bash\|PowerShell` | `shell-before` | 5 |
 | PostToolUse | `Edit\|Write\|AskUserQuestion\|Bash\|PowerShell` | `tool` | 10 |
+| PostToolUseFailure | `Bash\|PowerShell` | `tool` | 10 |
 
 The PreToolUse group for `Edit|Write` (`guard`) is unchanged, so PreToolUse holds two Hardcopy
 groups. Installer, plugin `hooks.json` and `doctor` carry the new group and matcher; that they
@@ -20,8 +21,8 @@ The registration is the feature's last change: the installer's table and the plu
 are built. Until then the `shell-before` subcommand and the shell path of `tool` exist in the
 program and nothing calls them.
 
-Open: whether a hook for failed or interrupted calls is registered as well (spec Edge Cases;
-research R9).
+PostToolUseFailure is what Claude Code sends instead of PostToolUse when a shell call ends with
+an error (recorded 2026-11-17; research R9). `tool` handles it exactly like PostToolUse.
 
 ## Input read
 
@@ -30,6 +31,8 @@ research R9).
   or PowerShell (constitution VI, 1.4.0; spec FR-003).
 - `tool_use_id` must be 1 to 128 letters, digits, `_` and `-`; otherwise one fault and nothing is
   recorded.
+- A PostToolUseFailure payload has no `tool_response`; its `error` text and `is_interrupt` flag
+  are not read.
 
 ## `shell-before` (PreToolUse on Bash or PowerShell)
 
