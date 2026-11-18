@@ -194,4 +194,73 @@ mod tests {
     fn malformed_json_is_an_error() {
         assert!(parse(b"not json").is_err());
     }
+
+    fn fixture(name: &str) -> Payload {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/payloads")
+            .join(name);
+        parse(&std::fs::read(&path).expect("read fixture")).expect("parse fixture")
+    }
+
+    #[test]
+    fn a_recorded_shell_call_pairs_by_its_call_id() {
+        for tool in ["bash", "powershell"] {
+            let before = fixture(&format!("shell-before-{tool}.json"));
+            let after = fixture(&format!("tool-{tool}.json"));
+            let id = before.call_id().expect("valid call id");
+            assert_eq!(after.call_id(), Some(id), "{tool}");
+            let failed_before = fixture(&format!("shell-before-{tool}-fail.json"));
+            let failed = fixture(&format!("tool-failure-{tool}.json"));
+            assert_eq!(failed.call_id(), failed_before.call_id(), "{tool} failure");
+            assert!(failed.call_id().is_some());
+        }
+    }
+
+    #[test]
+    fn an_unsafe_or_missing_call_id_is_refused() {
+        for json in [
+            r"{}",
+            r#"{"tool_use_id": ""}"#,
+            r#"{"tool_use_id": "..\\evil"}"#,
+            r#"{"tool_use_id": "a b"}"#,
+        ] {
+            assert_eq!(
+                parse(json.as_bytes()).expect("parse").call_id(),
+                None,
+                "{json}"
+            );
+        }
+        let long = format!(r#"{{"tool_use_id": "{}"}}"#, "a".repeat(129));
+        assert_eq!(parse(long.as_bytes()).expect("parse").call_id(), None);
+        let max = format!(r#"{{"tool_use_id": "{}"}}"#, "a".repeat(128));
+        assert!(parse(max.as_bytes()).expect("parse").call_id().is_some());
+    }
+
+    #[test]
+    fn the_background_flag_is_read_from_a_recorded_shell_call() {
+        for tool in ["bash", "powershell"] {
+            for name in [
+                format!("shell-before-{tool}-background.json"),
+                format!("tool-{tool}-background.json"),
+            ] {
+                let input = fixture(&name).tool_input.expect("tool_input");
+                assert!(input.run_in_background, "{name}");
+            }
+            let plain = fixture(&format!("shell-before-{tool}.json"));
+            assert!(
+                !plain.tool_input.expect("tool_input").run_in_background,
+                "{tool}"
+            );
+        }
+    }
+
+    #[test]
+    fn of_a_shell_call_nothing_but_the_id_and_the_flag_is_kept() {
+        let p = fixture("tool-bash.json");
+        let input = p.tool_input.expect("tool_input");
+        assert!(input.file_path.is_none() && input.old_string.is_none());
+        assert!(input.new_string.is_none() && input.content.is_none());
+        assert!(input.questions.is_none());
+        assert!(p.tool_response.and_then(|r| r.answers).is_none());
+    }
 }
