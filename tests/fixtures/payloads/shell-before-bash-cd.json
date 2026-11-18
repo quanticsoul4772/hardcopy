@@ -1,0 +1,18 @@
+{
+  "_fixture_cc_version": "2.1.327",
+  "cwd": "C:\\fixture\\repo",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "PreToolUse",
+  "permission_mode": "default",
+  "prompt_id": "47b5c7aa-909c-45a4-8d54-e07fbd7bdd07",
+  "session_id": "a72f3b56-d0dd-d43d-5738-478c30212c15",
+  "tool_input": {
+    "command": "cf4cf47a0871f7cecf4cf47a0871f7c",
+    "description": "2a526456ca678c4d2a526456ca678c4d2a52645"
+  },
+  "tool_name": "Bash",
+  "tool_use_id": "toolu_91c1387e9f08d453",
+  "transcript_path": "C:\\Users\\user\\.claude\\projects\\C--fixture-repo\\a72f3b56-d0dd-d43d-5738-478c30212c15.jsonl"
+}

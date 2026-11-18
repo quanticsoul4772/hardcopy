@@ -1,0 +1,21 @@
+{
+  "_fixture_cc_version": "2.1.327",
+  "cwd": "C:\\fixture\\repo\\sub",
+  "duration_ms": 527,
+  "effort": {
+    "level": "medium"
+  },
+  "error": "492b49eb2b5\ndee7634418a4a503dee7634418a4a503dee7634418a4a503dee7634418a4a503dee7634418a4a503dee7634418a4a503dee7634418a4a503",
+  "hook_event_name": "PostToolUseFailure",
+  "is_interrupt": false,
+  "permission_mode": "default",
+  "prompt_id": "47b5c7aa-909c-45a4-8d54-e07fbd7bdd07",
+  "session_id": "a72f3b56-d0dd-d43d-5738-478c30212c15",
+  "tool_input": {
+    "command": "cf516c42aa4f164acf516c42aa4f164acf516c4",
+    "description": "2ca082e3884a87a92ca08"
+  },
+  "tool_name": "PowerShell",
+  "tool_use_id": "toolu_d54f04bec70c601b",
+  "transcript_path": "C:\\Users\\user\\.claude\\projects\\C--fixture-repo\\a72f3b56-d0dd-d43d-5738-478c30212c15.jsonl"
+}
