@@ -161,6 +161,41 @@ fn status_with(repo: &Path, env: &[(&str, &OsStr)]) -> Result<Status, Error> {
     Ok(status)
 }
 
+/// A file larger than this is recorded by path only (research R8).
+pub const MAX_FILE_BYTES: u64 = 10 * 1024 * 1024;
+
+/// The line fingerprints of a file's bytes, or `None` for a binary file: one with no UTF-8 or
+/// UTF-16 byte-order mark and a NUL in its first 8,000 bytes (research R8).
+#[must_use]
+pub fn fingerprint_bytes(bytes: &[u8]) -> Option<Vec<String>> {
+    let marked = [&[0xEF, 0xBB, 0xBF][..], &[0xFF, 0xFE], &[0xFE, 0xFF]]
+        .iter()
+        .any(|mark| bytes.starts_with(mark));
+    if !marked && bytes.iter().take(8000).any(|&b| b == 0) {
+        return None;
+    }
+    Some(crate::fingerprint::lines(&crate::revert::file_text(bytes)))
+}
+
+/// The line fingerprints of the file at `path`; `None` for a binary file or one over
+/// [`MAX_FILE_BYTES`], which is not read.
+///
+/// # Errors
+///
+/// When the file cannot be opened or read.
+pub fn fingerprint_file(path: &Path) -> std::io::Result<Option<Vec<String>>> {
+    use std::io::Read;
+    let mut file = std::fs::File::open(path)?;
+    // shortcut: a file that grows past the cap after this check is read whole; a per-call
+    // budget (spec FR-013) is to bound it.
+    if file.metadata()?.len() > MAX_FILE_BYTES {
+        return Ok(None);
+    }
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    Ok(fingerprint_bytes(&bytes))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
