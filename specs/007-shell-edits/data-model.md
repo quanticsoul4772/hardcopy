@@ -16,14 +16,15 @@ else is a fault before any file name is built (spec FR-003).
 | `repo` | the repository's root folder, stored as the trail stores a folder (redacted and normalized), and `repo_key`, its key (spec FR-001; review F05) |
 | `head` | HEAD's commit id at the PreToolUse run; an empty string when the repository has no commit yet |
 | `head_log` | the number of entries in HEAD's log of moves at the PreToolUse run; 0 when the repository keeps no such log (spec Clarifications, second review T01) |
-| `files` | up to 500 objects: `path` (redacted and normalized as the trail stores Edit paths), `path_key` (as 001's), `lines` (line fingerprints; empty for a binary, over-10-MiB or unreadable file, and for a file deleted before the call), `fingerprinted` (bool: false when `lines` was not computed; true with no lines for a file deleted before the call, so a call that re-creates it records every line as added; second review G08). A rename staged before the call has an object for each of its two paths. |
+| `files` | up to 500 objects: `path` (redacted and normalized as the trail stores Edit paths), `path_key` (as 001's), `lines` (line fingerprints; one, its target text, for a symbolic link; empty for a binary, over-10-MiB, over-100,000-line, special (neither a regular file nor a link) or unreadable file, and for a file deleted before the call or a path under what is now a file; research R8), `fingerprinted` (bool: false when `lines` was not computed; true with no lines for a file deleted before the call, so a call that re-creates it records every line as added; second review G08). A rename staged before the call has an object for each of its two paths. |
 | `unreadable` | the number of `files` that could not be read at the PreToolUse run; each has `fingerprinted` false; one error-log line, no message, no fault marker (spec, second review G02) |
 | `left_out` | path keys of the not-clean files beyond the cap (no paths, no fingerprints); PostToolUse skips them (spec FR-002) |
 
 Size bounds (spec FR-013; second review G05): a file with more lines than the per-file budget has
 `fingerprinted` false and no `lines`; once the file reaches the total size set by the owner, the
 remaining files have `fingerprinted` false and no `lines`. Both numbers are open until the built
-core is measured; the core is built without them.
+core is measured; the per-file line budget holds a placeholder of 100,000 lines until then, and
+the total is built without a number.
 
 No line text. Files are matched by `path_key`. The stored path covers a file that was not clean
 before the call and is clean after it (for example `git checkout -- <file>`), which git's status
