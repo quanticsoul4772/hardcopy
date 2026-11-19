@@ -435,4 +435,70 @@ mod tests {
         .expect_err("garbled");
         assert!(matches!(err, Error::Malformed(_)), "{err:?}");
     }
+
+    fn utf16(text: &str, mark: [u8; 2], unit: fn(u16) -> [u8; 2]) -> Vec<u8> {
+        mark.into_iter()
+            .chain(text.encode_utf16().flat_map(unit))
+            .collect()
+    }
+
+    #[test]
+    fn a_utf8_marked_file_is_fingerprinted_without_its_mark() {
+        assert_eq!(
+            fingerprint_bytes(b"\xEF\xBB\xBFretries = 3\nname\n"),
+            Some(crate::fingerprint::lines("retries = 3\nname\n"))
+        );
+    }
+
+    #[test]
+    fn a_utf16_marked_file_is_text_although_its_bytes_hold_nuls() {
+        let plain = Some(crate::fingerprint::lines("retries = 3\nname"));
+        let le = utf16("retries = 3\r\nname", [0xFF, 0xFE], u16::to_le_bytes);
+        let be = utf16("retries = 3\r\nname", [0xFE, 0xFF], u16::to_be_bytes);
+        assert!(le.contains(&0) && be.contains(&0));
+        assert_eq!(fingerprint_bytes(&le), plain);
+        assert_eq!(fingerprint_bytes(&be), plain);
+    }
+
+    #[test]
+    fn an_unmarked_file_with_a_nul_in_its_first_8000_bytes_is_binary() {
+        let mut early = vec![b'a'; 9000];
+        early[7999] = 0;
+        assert_eq!(fingerprint_bytes(&early), None);
+        let mut late = vec![b'a'; 9000];
+        late[8000] = 0;
+        assert!(
+            fingerprint_bytes(&late).is_some(),
+            "a NUL at byte 8,001 is past the check"
+        );
+    }
+
+    #[test]
+    fn line_endings_and_trailing_whitespace_do_not_change_fingerprints() {
+        assert_eq!(
+            fingerprint_bytes(b"a\r\nb\r\n"),
+            fingerprint_bytes(b"a\nb\n")
+        );
+        assert_eq!(
+            fingerprint_bytes(b"a  \nb\t\n"),
+            fingerprint_bytes(b"a\nb\n")
+        );
+    }
+
+    #[test]
+    fn a_file_is_fingerprinted_unless_too_large_and_a_missing_file_is_an_error() {
+        let dir = tmp("fingerprint");
+        let text = dir.join("text.txt");
+        std::fs::write(&text, "one\ntwo\n").expect("write");
+        assert_eq!(
+            fingerprint_file(&text).expect("read"),
+            Some(crate::fingerprint::lines("one\ntwo\n"))
+        );
+        let big = dir.join("big.txt");
+        std::fs::File::create(&big)
+            .and_then(|f| f.set_len(MAX_FILE_BYTES + 1))
+            .expect("big file");
+        assert_eq!(fingerprint_file(&big).expect("metadata"), None);
+        assert!(fingerprint_file(&dir.join("missing.txt")).is_err());
+    }
 }
