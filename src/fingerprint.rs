@@ -27,6 +27,32 @@ pub fn lines(text: &str) -> Vec<String> {
     text.lines().map(line).collect()
 }
 
+/// Fingerprints of every line of a file's bytes.
+///
+/// A file with a UTF-8 or UTF-16 byte-order mark is decoded first; a line that is not UTF-8 is
+/// hashed from its bytes, without trailing ASCII whitespace, so lines one byte apart stay apart.
+pub fn file_lines(bytes: &[u8]) -> impl Iterator<Item = String> + '_ {
+    let marked = [&[0xEF, 0xBB, 0xBF][..], &[0xFF, 0xFE], &[0xFE, 0xFF]]
+        .iter()
+        .any(|mark| bytes.starts_with(mark));
+    let body: std::borrow::Cow<'_, [u8]> = if marked {
+        crate::revert::file_text(bytes).into_bytes().into()
+    } else {
+        bytes.into()
+    };
+    let mut start = 0;
+    std::iter::from_fn(move || {
+        let rest = body.get(start..).filter(|r| !r.is_empty())?;
+        let end = rest
+            .iter()
+            .position(|&b| b == b'\n')
+            .map_or(rest.len(), |i| i + 1);
+        start += end;
+        let one = &rest[..end];
+        Some(std::str::from_utf8(one).map_or_else(|_| hex16(one.trim_ascii_end()), line))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -56,5 +82,18 @@ mod tests {
     fn a_trailing_newline_adds_no_line() {
         assert_eq!(lines("a\n"), vec![line("a")]);
         assert_eq!(lines("a\r\n"), vec![line("a")]);
+    }
+
+    #[test]
+    fn file_lines_hash_a_line_that_is_not_utf8_from_its_bytes() {
+        let prints: Vec<String> = file_lines(b"caf\xE9 \r\nplain\n").collect();
+        assert_eq!(prints, vec![hex16(b"caf\xE9"), line("plain")]);
+    }
+
+    #[test]
+    fn file_lines_decode_a_marked_file_first() {
+        let prints: Vec<String> = file_lines(b"\xEF\xBB\xBFa\nb").collect();
+        assert_eq!(prints, vec![line("a"), line("b")]);
+        assert_eq!(file_lines(b"").count(), 0);
     }
 }

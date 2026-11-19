@@ -161,6 +161,116 @@ fn status_with(repo: &Path, env: &[(&str, &OsStr)]) -> Result<Status, Error> {
     Ok(status)
 }
 
+/// A file larger than this is recorded by path only (research R8).
+pub const MAX_FILE_BYTES: u64 = 10 * 1024 * 1024;
+
+/// A file with more lines than this is recorded by path only (spec FR-013). Placeholder until
+/// the built core is measured.
+pub const MAX_LINES: usize = 100_000;
+
+/// What a not-clean file gives for the before-state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Fingerprint {
+    /// Its line fingerprints; none for an empty file.
+    Lines(Vec<String>),
+    /// Binary, over [`MAX_FILE_BYTES`] or over [`MAX_LINES`]: recorded by path only.
+    NotText,
+    /// Not on disk.
+    Missing,
+}
+
+/// The line fingerprints of a file's bytes, or `None` when it is not text.
+///
+/// Not text: no UTF-8 or UTF-16 byte-order mark and a NUL in its first 8,000 bytes (research
+/// R8), UTF-32, UTF-16 with an odd byte count, or more than [`MAX_LINES`] lines. An unmarked
+/// line that is not UTF-8 is fingerprinted from its bytes.
+#[must_use]
+pub fn fingerprint_bytes(bytes: &[u8]) -> Option<Vec<String>> {
+    match bytes {
+        [0xFF, 0xFE, 0, 0, ..] => return None,
+        [0xFF, 0xFE, rest @ ..] | [0xFE, 0xFF, rest @ ..] if rest.len() % 2 == 1 => return None,
+        [0xEF, 0xBB, 0xBF, ..] | [0xFF, 0xFE, ..] | [0xFE, 0xFF, ..] => {}
+        _ if bytes.iter().take(8000).any(|&b| b == 0) => return None,
+        _ => {}
+    }
+    let prints: Vec<String> = crate::fingerprint::file_lines(bytes)
+        .take(MAX_LINES + 1)
+        .collect();
+    (prints.len() <= MAX_LINES).then_some(prints)
+}
+
+/// A symbolic link's target as git stores it: on Windows without the `\\?\` prefix and with
+/// forward slashes; elsewhere as it is, since a backslash is an ordinary name character there.
+#[must_use]
+pub fn link_text(target: &str) -> String {
+    if cfg!(windows) {
+        let target = target.strip_prefix(r"\\?\").map_or_else(
+            || target.to_string(),
+            |rest| {
+                rest.strip_prefix(r"UNC\")
+                    .map_or_else(|| rest.to_string(), |unc| format!(r"\\{unc}"))
+            },
+        );
+        target.replace('\\', "/")
+    } else {
+        target.to_string()
+    }
+}
+
+/// Reads at most [`MAX_FILE_BYTES`] + 1 bytes; `None` when there were more than
+/// [`MAX_FILE_BYTES`], so a file that grew after its size was checked is not read whole.
+///
+/// # Errors
+///
+/// When the reader fails.
+pub fn read_capped(reader: impl std::io::Read) -> std::io::Result<Option<Vec<u8>>> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    reader.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)?;
+    Ok((bytes.len() as u64 <= MAX_FILE_BYTES).then_some(bytes))
+}
+
+/// What the file at `path` gives for the before-state. A symbolic link is one line, its target
+/// path with forward slashes, as git stores it. A file over [`MAX_FILE_BYTES`] is not read.
+///
+/// # Errors
+///
+/// When the file is there but cannot be examined or read.
+pub fn fingerprint_file(path: &Path) -> std::io::Result<Fingerprint> {
+    use std::io::ErrorKind;
+    // A path under what is now a file is gone too; Windows reports it as not found.
+    let missing = |e: std::io::Error| {
+        if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) {
+            Ok(Fingerprint::Missing)
+        } else {
+            Err(e)
+        }
+    };
+    let meta = match std::fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(e) => return missing(e),
+    };
+    if meta.file_type().is_symlink() {
+        let target = match std::fs::read_link(path) {
+            Ok(target) => target,
+            Err(e) => return missing(e),
+        };
+        let target = link_text(&target.to_string_lossy());
+        return Ok(Fingerprint::Lines(vec![crate::fingerprint::line(&target)]));
+    }
+    // A pipe or device can block on open; only regular files are read.
+    if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
+        return Ok(Fingerprint::NotText);
+    }
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(e) => return missing(e),
+    };
+    Ok(read_capped(file)?.map_or(Fingerprint::NotText, |bytes| {
+        fingerprint_bytes(&bytes).map_or(Fingerprint::NotText, Fingerprint::Lines)
+    }))
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -436,5 +546,212 @@ pub(crate) mod tests {
         )
         .expect_err("garbled");
         assert!(matches!(err, Error::Malformed(_)), "{err:?}");
+    }
+
+    fn utf16(text: &str, mark: [u8; 2], unit: fn(u16) -> [u8; 2]) -> Vec<u8> {
+        mark.into_iter()
+            .chain(text.encode_utf16().flat_map(unit))
+            .collect()
+    }
+
+    #[test]
+    fn a_utf8_marked_file_is_fingerprinted_without_its_mark() {
+        assert_eq!(
+            fingerprint_bytes(b"\xEF\xBB\xBFretries = 3\nname\n"),
+            Some(crate::fingerprint::lines("retries = 3\nname\n"))
+        );
+    }
+
+    #[test]
+    fn a_utf16_marked_file_is_text_although_its_bytes_hold_nuls() {
+        let plain = Some(crate::fingerprint::lines("retries = 3\nname"));
+        let le = utf16("retries = 3\r\nname", [0xFF, 0xFE], u16::to_le_bytes);
+        let be = utf16("retries = 3\r\nname", [0xFE, 0xFF], u16::to_be_bytes);
+        assert!(le.contains(&0) && be.contains(&0));
+        assert_eq!(fingerprint_bytes(&le), plain);
+        assert_eq!(fingerprint_bytes(&be), plain);
+    }
+
+    #[test]
+    fn an_unmarked_file_with_a_nul_in_its_first_8000_bytes_is_binary() {
+        let mut early = vec![b'a'; 9000];
+        early[7999] = 0;
+        assert_eq!(fingerprint_bytes(&early), None);
+        let mut late = vec![b'a'; 9000];
+        late[8000] = 0;
+        assert!(
+            fingerprint_bytes(&late).is_some(),
+            "a NUL at byte 8,001 is past the check"
+        );
+    }
+
+    #[test]
+    fn line_endings_and_trailing_whitespace_do_not_change_fingerprints() {
+        let plain = Some(crate::fingerprint::lines("a\nb\n"));
+        assert_eq!(fingerprint_bytes(b"a\r\nb\r\n"), plain);
+        assert_eq!(fingerprint_bytes(b"a  \nb\t\n"), plain);
+    }
+
+    #[test]
+    fn a_utf8_marked_file_holding_a_nul_is_text() {
+        assert!(fingerprint_bytes(b"\xEF\xBB\xBFa\0b\n").is_some());
+    }
+
+    #[test]
+    fn a_file_over_the_line_limit_is_not_fingerprinted() {
+        let at_limit = "x\n".repeat(MAX_LINES);
+        assert_eq!(
+            fingerprint_bytes(at_limit.as_bytes()).map(|l| l.len()),
+            Some(MAX_LINES)
+        );
+        let over = "x\n".repeat(MAX_LINES + 1);
+        assert_eq!(fingerprint_bytes(over.as_bytes()), None);
+    }
+
+    #[test]
+    fn utf32_and_odd_length_utf16_are_not_text() {
+        assert_eq!(fingerprint_bytes(b"\xFF\xFE\0\0a\0\0\0"), None);
+        assert_eq!(fingerprint_bytes(b"\xFF\xFEa\0b"), None);
+        assert_eq!(fingerprint_bytes(b"\xFE\xFF\0a\0"), None);
+    }
+
+    #[test]
+    fn lines_that_are_not_utf8_are_fingerprinted_from_their_bytes() {
+        let e_acute = fingerprint_bytes(b"caf\xE9\nplain\n").expect("text");
+        let e_grave = fingerprint_bytes(b"caf\xE8\nplain\n").expect("text");
+        assert_ne!(e_acute[0], e_grave[0], "one Latin-1 byte apart");
+        assert_eq!(e_acute[1], crate::fingerprint::line("plain"));
+        assert_eq!(e_acute[0], crate::fingerprint::hex16(b"caf\xE9"));
+        assert_eq!(
+            fingerprint_bytes(b"caf\xE9 \t\r\nplain").expect("text"),
+            e_acute
+        );
+    }
+
+    #[test]
+    fn a_file_is_fingerprinted_unless_too_large_and_a_missing_file_is_missing() {
+        let dir = tmp("fingerprint");
+        let text = dir.join("text.txt");
+        std::fs::write(&text, "one\ntwo\n").expect("write");
+        assert_eq!(
+            fingerprint_file(&text).expect("read"),
+            Fingerprint::Lines(crate::fingerprint::lines("one\ntwo\n"))
+        );
+        // Marked as text, so only the size rule can turn it away.
+        let sized = |name: &str, len: u64| {
+            let path = dir.join(name);
+            std::fs::write(&path, b"\xEF\xBB\xBF").expect("mark");
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(&path)
+                .and_then(|f| f.set_len(len))
+                .expect("size");
+            path
+        };
+        let big = sized("big.txt", MAX_FILE_BYTES + 1);
+        assert_eq!(fingerprint_file(&big).expect("read"), Fingerprint::NotText);
+        let exact = sized("exact.txt", MAX_FILE_BYTES);
+        assert!(matches!(
+            fingerprint_file(&exact).expect("read"),
+            Fingerprint::Lines(lines) if lines.len() == 1
+        ));
+        let empty = dir.join("empty.txt");
+        std::fs::write(&empty, "").expect("write");
+        assert_eq!(
+            fingerprint_file(&empty).expect("read"),
+            Fingerprint::Lines(Vec::new())
+        );
+        assert_eq!(
+            fingerprint_file(&dir.join("missing.txt")).expect("missing"),
+            Fingerprint::Missing
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symbolic_link_is_fingerprinted_as_its_target_path() {
+        let dir = tmp("symlink");
+        std::fs::create_dir(dir.join("folder")).expect("folder");
+        std::os::unix::fs::symlink("folder", dir.join("to-folder")).expect("link");
+        std::os::unix::fs::symlink("sub/file.txt", dir.join("to-file")).expect("link");
+        assert_eq!(
+            fingerprint_file(&dir.join("to-folder")).expect("link"),
+            Fingerprint::Lines(vec![crate::fingerprint::line("folder")])
+        );
+        assert_eq!(
+            fingerprint_file(&dir.join("to-file")).expect("link"),
+            Fingerprint::Lines(vec![crate::fingerprint::line("sub/file.txt")])
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_link_target_loses_its_long_path_prefix_and_backslashes() {
+        assert_eq!(link_text(r"\\?\C:\x\y"), "C:/x/y");
+        assert_eq!(link_text(r"\\?\UNC\srv\s\f"), "//srv/s/f");
+        assert_eq!(link_text(r"..\d\f"), "../d/f");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_unix_link_target_keeps_its_backslashes() {
+        assert_eq!(link_text(r"a\b"), r"a\b");
+    }
+
+    #[test]
+    fn a_capped_read_refuses_more_than_10_mib() {
+        use std::io::Read;
+        let exact = read_capped(std::io::repeat(b'a').take(MAX_FILE_BYTES)).expect("read");
+        assert_eq!(exact.map(|b| b.len() as u64), Some(MAX_FILE_BYTES));
+        let over = read_capped(std::io::repeat(b'a').take(MAX_FILE_BYTES + 1)).expect("read");
+        assert_eq!(over, None);
+    }
+
+    #[test]
+    fn a_path_under_a_file_is_missing() {
+        let dir = tmp("underfile");
+        std::fs::write(dir.join("a"), "now a file\n").expect("write");
+        assert_eq!(
+            fingerprint_file(&dir.join("a").join("b.txt")).expect("under a file"),
+            Fingerprint::Missing
+        );
+    }
+
+    #[test]
+    fn a_mark_alone_is_text_with_no_lines() {
+        for mark in [&b"\xEF\xBB\xBF"[..], b"\xFF\xFE", b"\xFE\xFF"] {
+            assert_eq!(fingerprint_bytes(mark), Some(Vec::new()), "{mark:?}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_named_pipe_is_not_opened() {
+        let dir = tmp("fifo");
+        let fifo = dir.join("pipe");
+        let made = Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .expect("run mkfifo");
+        assert!(made.success(), "mkfifo");
+        // Opening a pipe waits for a writer: a time limit turns a hang into a failure.
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(fingerprint_file(&fifo).map_err(|e| e.to_string()));
+        });
+        let got = rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("fingerprint_file blocked on a pipe");
+        assert_eq!(got, Ok(Fingerprint::NotText));
+    }
+
+    #[test]
+    fn a_folder_is_not_text() {
+        let dir = tmp("folder");
+        std::fs::create_dir(dir.join("sub")).expect("folder");
+        assert_eq!(
+            fingerprint_file(&dir.join("sub")).expect("folder"),
+            Fingerprint::NotText
+        );
     }
 }

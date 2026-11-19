@@ -17,6 +17,8 @@ jobs:
           toolchain: "1.97"
       - name: Build
         run: cargo build --locked
+      - name: Test
+        run: cargo test --locked --lib -- shell:: fingerprint::
   gate:
     runs-on: windows-latest
     steps:
