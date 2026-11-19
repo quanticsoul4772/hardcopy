@@ -217,7 +217,7 @@ of ordinary source size; the sizes were not recorded:
   is fingerprinted from its bytes without trailing ASCII whitespace; 004's guard fingerprints the
   file it reads the same way. A file with more than 100,000 lines is recorded by path only (a
   placeholder until FR-013's number is measured). The read stops after 10 MiB + 1 byte. A symbolic
-  link is one line, its target text (on Windows without a `\?\` prefix and with forward
+  link is one line, its target text (on Windows without a `\\?\` prefix and with forward
   slashes). Anything that is neither a regular file nor a link is not opened and is recorded by
   path only. A missing file, or a path under what is now a file, counts as deleted, not
   unreadable.
