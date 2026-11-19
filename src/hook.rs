@@ -490,9 +490,7 @@ fn guard(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     match std::fs::read(paths::backslashed(raw_path)) {
         Ok(on_disk) => {
             let held: std::collections::HashSet<String> =
-                crate::fingerprint::lines(&revert::file_text(&on_disk))
-                    .into_iter()
-                    .collect();
+                crate::fingerprint::file_lines(&on_disk).collect();
             returning.retain(|r| !held.contains(&r.fingerprint));
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}

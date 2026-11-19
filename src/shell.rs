@@ -186,32 +186,48 @@ pub enum Fingerprint {
 /// line that is not UTF-8 is fingerprinted from its bytes.
 #[must_use]
 pub fn fingerprint_bytes(bytes: &[u8]) -> Option<Vec<String>> {
-    let prints: Vec<String> = match bytes {
+    match bytes {
         [0xFF, 0xFE, 0, 0, ..] => return None,
         [0xFF, 0xFE, rest @ ..] | [0xFE, 0xFF, rest @ ..] if rest.len() % 2 == 1 => return None,
-        [0xEF, 0xBB, 0xBF, ..] | [0xFF, 0xFE, ..] | [0xFE, 0xFF, ..] => {
-            let text = crate::revert::file_text(bytes);
-            text.lines()
-                .take(MAX_LINES + 1)
-                .map(crate::fingerprint::line)
-                .collect()
-        }
+        [0xEF, 0xBB, 0xBF, ..] | [0xFF, 0xFE, ..] | [0xFE, 0xFF, ..] => {}
         _ if bytes.iter().take(8000).any(|&b| b == 0) => return None,
-        _ => bytes
-            .strip_suffix(b"\n")
-            .unwrap_or(bytes)
-            .split(|&b| b == b'\n')
-            .filter(|_| !bytes.is_empty())
-            .take(MAX_LINES + 1)
-            .map(|line| {
-                std::str::from_utf8(line).map_or_else(
-                    |_| crate::fingerprint::hex16(line.trim_ascii_end()),
-                    crate::fingerprint::line,
-                )
-            })
-            .collect(),
-    };
+        _ => {}
+    }
+    let prints: Vec<String> = crate::fingerprint::file_lines(bytes)
+        .take(MAX_LINES + 1)
+        .collect();
     (prints.len() <= MAX_LINES).then_some(prints)
+}
+
+/// A symbolic link's target as git stores it: on Windows without the `\\?\` prefix and with
+/// forward slashes; elsewhere as it is, since a backslash is an ordinary name character there.
+#[must_use]
+pub fn link_text(target: &str) -> String {
+    if cfg!(windows) {
+        let target = target.strip_prefix(r"\\?\").map_or_else(
+            || target.to_string(),
+            |rest| {
+                rest.strip_prefix(r"UNC\")
+                    .map_or_else(|| rest.to_string(), |unc| format!(r"\\{unc}"))
+            },
+        );
+        target.replace('\\', "/")
+    } else {
+        target.to_string()
+    }
+}
+
+/// Reads at most [`MAX_FILE_BYTES`] + 1 bytes; `None` when there were more than
+/// [`MAX_FILE_BYTES`], so a file that grew after its size was checked is not read whole.
+///
+/// # Errors
+///
+/// When the reader fails.
+pub fn read_capped(reader: impl std::io::Read) -> std::io::Result<Option<Vec<u8>>> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    reader.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)?;
+    Ok((bytes.len() as u64 <= MAX_FILE_BYTES).then_some(bytes))
 }
 
 /// What the file at `path` gives for the before-state. A symbolic link is one line, its target
@@ -221,9 +237,10 @@ pub fn fingerprint_bytes(bytes: &[u8]) -> Option<Vec<String>> {
 ///
 /// When the file is there but cannot be examined or read.
 pub fn fingerprint_file(path: &Path) -> std::io::Result<Fingerprint> {
-    use std::io::{ErrorKind, Read};
+    use std::io::ErrorKind;
+    // A path under what is now a file is gone too; Windows reports it as not found.
     let missing = |e: std::io::Error| {
-        if e.kind() == ErrorKind::NotFound {
+        if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) {
             Ok(Fingerprint::Missing)
         } else {
             Err(e)
@@ -234,23 +251,24 @@ pub fn fingerprint_file(path: &Path) -> std::io::Result<Fingerprint> {
         Err(e) => return missing(e),
     };
     if meta.file_type().is_symlink() {
-        let target = std::fs::read_link(path)?;
-        let target = target.to_string_lossy().replace('\\', "/");
+        let target = match std::fs::read_link(path) {
+            Ok(target) => target,
+            Err(e) => return missing(e),
+        };
+        let target = link_text(&target.to_string_lossy());
         return Ok(Fingerprint::Lines(vec![crate::fingerprint::line(&target)]));
     }
-    if meta.len() > MAX_FILE_BYTES {
+    // A pipe or device can block on open; only regular files are read.
+    if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
         return Ok(Fingerprint::NotText);
     }
     let file = match std::fs::File::open(path) {
         Ok(file) => file,
         Err(e) => return missing(e),
     };
-    let mut bytes = Vec::new();
-    file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > MAX_FILE_BYTES {
-        return Ok(Fingerprint::NotText);
-    }
-    Ok(fingerprint_bytes(&bytes).map_or(Fingerprint::NotText, Fingerprint::Lines))
+    Ok(read_capped(file)?.map_or(Fingerprint::NotText, |bytes| {
+        fingerprint_bytes(&bytes).map_or(Fingerprint::NotText, Fingerprint::Lines)
+    }))
 }
 
 #[cfg(test)]
