@@ -164,36 +164,93 @@ fn status_with(repo: &Path, env: &[(&str, &OsStr)]) -> Result<Status, Error> {
 /// A file larger than this is recorded by path only (research R8).
 pub const MAX_FILE_BYTES: u64 = 10 * 1024 * 1024;
 
-/// The line fingerprints of a file's bytes, or `None` for a binary file: one with no UTF-8 or
-/// UTF-16 byte-order mark and a NUL in its first 8,000 bytes (research R8).
-#[must_use]
-pub fn fingerprint_bytes(bytes: &[u8]) -> Option<Vec<String>> {
-    let marked = [&[0xEF, 0xBB, 0xBF][..], &[0xFF, 0xFE], &[0xFE, 0xFF]]
-        .iter()
-        .any(|mark| bytes.starts_with(mark));
-    if !marked && bytes.iter().take(8000).any(|&b| b == 0) {
-        return None;
-    }
-    Some(crate::fingerprint::lines(&crate::revert::file_text(bytes)))
+/// A file with more lines than this is recorded by path only (spec FR-013). Placeholder until
+/// the built core is measured.
+pub const MAX_LINES: usize = 100_000;
+
+/// What a not-clean file gives for the before-state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Fingerprint {
+    /// Its line fingerprints; none for an empty file.
+    Lines(Vec<String>),
+    /// Binary, over [`MAX_FILE_BYTES`] or over [`MAX_LINES`]: recorded by path only.
+    NotText,
+    /// Not on disk.
+    Missing,
 }
 
-/// The line fingerprints of the file at `path`; `None` for a binary file or one over
-/// [`MAX_FILE_BYTES`], which is not read.
+/// The line fingerprints of a file's bytes, or `None` when it is not text.
+///
+/// Not text: no UTF-8 or UTF-16 byte-order mark and a NUL in its first 8,000 bytes (research
+/// R8), UTF-32, UTF-16 with an odd byte count, or more than [`MAX_LINES`] lines. An unmarked
+/// line that is not UTF-8 is fingerprinted from its bytes.
+#[must_use]
+pub fn fingerprint_bytes(bytes: &[u8]) -> Option<Vec<String>> {
+    let prints: Vec<String> = match bytes {
+        [0xFF, 0xFE, 0, 0, ..] => return None,
+        [0xFF, 0xFE, rest @ ..] | [0xFE, 0xFF, rest @ ..] if rest.len() % 2 == 1 => return None,
+        [0xEF, 0xBB, 0xBF, ..] | [0xFF, 0xFE, ..] | [0xFE, 0xFF, ..] => {
+            let text = crate::revert::file_text(bytes);
+            text.lines()
+                .take(MAX_LINES + 1)
+                .map(crate::fingerprint::line)
+                .collect()
+        }
+        _ if bytes.iter().take(8000).any(|&b| b == 0) => return None,
+        _ => bytes
+            .strip_suffix(b"\n")
+            .unwrap_or(bytes)
+            .split(|&b| b == b'\n')
+            .filter(|_| !bytes.is_empty())
+            .take(MAX_LINES + 1)
+            .map(|line| {
+                std::str::from_utf8(line).map_or_else(
+                    |_| crate::fingerprint::hex16(line.trim_ascii_end()),
+                    crate::fingerprint::line,
+                )
+            })
+            .collect(),
+    };
+    (prints.len() <= MAX_LINES).then_some(prints)
+}
+
+/// What the file at `path` gives for the before-state. A symbolic link is one line, its target
+/// path with forward slashes, as git stores it. A file over [`MAX_FILE_BYTES`] is not read.
 ///
 /// # Errors
 ///
-/// When the file cannot be opened or read.
-pub fn fingerprint_file(path: &Path) -> std::io::Result<Option<Vec<String>>> {
-    use std::io::Read;
-    let mut file = std::fs::File::open(path)?;
-    // shortcut: a file that grows past the cap after this check is read whole; a per-call
-    // budget (spec FR-013) is to bound it.
-    if file.metadata()?.len() > MAX_FILE_BYTES {
-        return Ok(None);
+/// When the file is there but cannot be examined or read.
+pub fn fingerprint_file(path: &Path) -> std::io::Result<Fingerprint> {
+    use std::io::{ErrorKind, Read};
+    let missing = |e: std::io::Error| {
+        if e.kind() == ErrorKind::NotFound {
+            Ok(Fingerprint::Missing)
+        } else {
+            Err(e)
+        }
+    };
+    let meta = match std::fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(e) => return missing(e),
+    };
+    if meta.file_type().is_symlink() {
+        let target = std::fs::read_link(path)?;
+        let target = target.to_string_lossy().replace('\\', "/");
+        return Ok(Fingerprint::Lines(vec![crate::fingerprint::line(&target)]));
     }
+    if meta.len() > MAX_FILE_BYTES {
+        return Ok(Fingerprint::NotText);
+    }
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(e) => return missing(e),
+    };
     let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes)?;
-    Ok(fingerprint_bytes(&bytes))
+    file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return Ok(Fingerprint::NotText);
+    }
+    Ok(fingerprint_bytes(&bytes).map_or(Fingerprint::NotText, Fingerprint::Lines))
 }
 
 #[cfg(test)]
