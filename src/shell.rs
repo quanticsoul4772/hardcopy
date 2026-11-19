@@ -663,4 +663,57 @@ mod tests {
             Fingerprint::Lines(vec![crate::fingerprint::line("sub/file.txt")])
         );
     }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_link_target_loses_its_long_path_prefix_and_backslashes() {
+        assert_eq!(link_text(r"\\?\C:\x\y"), "C:/x/y");
+        assert_eq!(link_text(r"\\?\UNC\srv\s\f"), "//srv/s/f");
+        assert_eq!(link_text(r"..\d\f"), "../d/f");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_unix_link_target_keeps_its_backslashes() {
+        assert_eq!(link_text(r"a\b"), r"a\b");
+    }
+
+    #[test]
+    fn a_capped_read_refuses_more_than_10_mib() {
+        use std::io::Read;
+        let exact = read_capped(std::io::repeat(b'a').take(MAX_FILE_BYTES)).expect("read");
+        assert_eq!(exact.map(|b| b.len() as u64), Some(MAX_FILE_BYTES));
+        let over = read_capped(std::io::repeat(b'a').take(MAX_FILE_BYTES + 1)).expect("read");
+        assert_eq!(over, None);
+    }
+
+    #[test]
+    fn a_path_under_a_file_is_missing() {
+        let dir = tmp("underfile");
+        std::fs::write(dir.join("a"), "now a file\n").expect("write");
+        assert_eq!(
+            fingerprint_file(&dir.join("a").join("b.txt")).expect("under a file"),
+            Fingerprint::Missing
+        );
+    }
+
+    #[test]
+    fn a_mark_alone_is_text_with_no_lines() {
+        for mark in [&b"\xEF\xBB\xBF"[..], b"\xFF\xFE", b"\xFE\xFF"] {
+            assert_eq!(fingerprint_bytes(mark), Some(Vec::new()), "{mark:?}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_named_pipe_is_not_opened() {
+        let dir = tmp("fifo");
+        let fifo = dir.join("pipe");
+        let made = Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .expect("run mkfifo");
+        assert!(made.success(), "mkfifo");
+        assert_eq!(fingerprint_file(&fifo).expect("fifo"), Fingerprint::NotText);
+    }
 }

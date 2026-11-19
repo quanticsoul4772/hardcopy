@@ -57,4 +57,17 @@ mod tests {
         assert_eq!(lines("a\n"), vec![line("a")]);
         assert_eq!(lines("a\r\n"), vec![line("a")]);
     }
+
+    #[test]
+    fn file_lines_hash_a_line_that_is_not_utf8_from_its_bytes() {
+        let prints: Vec<String> = file_lines(b"caf\xE9 \r\nplain\n").collect();
+        assert_eq!(prints, vec![hex16(b"caf\xE9"), line("plain")]);
+    }
+
+    #[test]
+    fn file_lines_decode_a_marked_file_first() {
+        let prints: Vec<String> = file_lines(b"\xEF\xBB\xBFa\nb").collect();
+        assert_eq!(prints, vec![line("a"), line("b")]);
+        assert_eq!(file_lines(b"").count(), 0);
+    }
 }
