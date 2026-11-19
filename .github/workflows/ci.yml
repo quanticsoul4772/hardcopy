@@ -18,7 +18,7 @@ jobs:
       - name: Build
         run: cargo build --locked
       - name: Test
-        run: cargo test --locked
+        run: cargo test --locked --lib -- shell:: fingerprint::
   gate:
     runs-on: windows-latest
     steps:

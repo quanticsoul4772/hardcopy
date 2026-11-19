@@ -375,6 +375,33 @@ fn a_line_already_on_disk_does_not_warn() {
 }
 
 #[test]
+fn a_line_on_disk_that_is_not_utf8_does_not_hide_a_returning_line() {
+    let home = temp();
+    let file = home.join("queue.py");
+    let file_str = file.display().to_string();
+    run(
+        &home,
+        "tool",
+        &edit(
+            "tool-edit",
+            SESSION,
+            &file_str,
+            "retries = \u{FFFD}\n",
+            "x\n",
+        ),
+    );
+    end_turn(&home);
+    // Decoded, the byte 0xE9 would read as U+FFFD and match; hashed from its bytes it does not.
+    std::fs::write(&file, b"retries = \xE9\n").expect("file");
+    let out = run(
+        &home,
+        "guard",
+        &edit("guard-edit", SESSION, &file_str, "x", "retries = \u{FFFD}"),
+    );
+    assert!(!out.stdout.is_empty(), "a warning is expected");
+}
+
+#[test]
 fn a_quoted_path_reads_the_file_matching_found() {
     let home = temp();
     let file = home.join("queue.py");

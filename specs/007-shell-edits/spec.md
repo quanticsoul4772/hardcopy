@@ -433,7 +433,8 @@ file and the time of the shell call.
   binary. A binary file or a file over 10 MiB: its path is recorded with no line fingerprints, so
   it is in flight but cannot trigger a warning (Clarifications Q4; review F04). UTF-32 and UTF-16
   with an odd byte count are binary; a file with more than 100,000 lines is recorded like a file
-  over 10 MiB; a pipe, socket or device is not opened and is recorded by path only; a symbolic
+  over 10 MiB; anything that is neither a regular file nor a link is not opened and is recorded by
+  path only; a symbolic
   link is fingerprinted as its target text (research R8).
 - A file that exists after the call but cannot be read (locked by another process): its path is
   recorded with no line fingerprints, and one fault is shown and logged, as 004 does for an edited

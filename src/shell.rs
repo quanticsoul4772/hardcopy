@@ -732,6 +732,24 @@ mod tests {
             .status()
             .expect("run mkfifo");
         assert!(made.success(), "mkfifo");
-        assert_eq!(fingerprint_file(&fifo).expect("fifo"), Fingerprint::NotText);
+        // Opening a pipe waits for a writer: a time limit turns a hang into a failure.
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(fingerprint_file(&fifo).map_err(|e| e.to_string()));
+        });
+        let got = rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("fingerprint_file blocked on a pipe");
+        assert_eq!(got, Ok(Fingerprint::NotText));
+    }
+
+    #[test]
+    fn a_folder_is_not_text() {
+        let dir = tmp("folder");
+        std::fs::create_dir(dir.join("sub")).expect("folder");
+        assert_eq!(
+            fingerprint_file(&dir.join("sub")).expect("folder"),
+            Fingerprint::NotText
+        );
     }
 }
