@@ -1,8 +1,50 @@
 //! Where Hardcopy reads and writes, and how paths are normalized (data-model.md).
 
 use crate::fingerprint;
+use crate::redact;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+
+/// Redacts a path component by component, as the trail stores paths.
+///
+/// Redacts each path component on its own, so a separator is never part of an entropy token,
+/// and before lowercasing, so case-sensitive key formats are still found (spec FR-005). A path
+/// with no secret is normalized as is; otherwise it is lowercased with the markers kept as
+/// `[REDACTED:<kind>]`.
+pub fn redacted_path(raw: &str, redactions: &mut usize) -> String {
+    let (parts, count) = redact_components(&backslashed(raw));
+    if count > 0 {
+        *redactions += count;
+        return lowered(&parts);
+    }
+    // Canonicalizing can bring in text never scanned (a junction target, a long name for an 8.3
+    // short name), so the canonical path is redacted too (spec FR-005).
+    let (parts, count) = redact_components(&canonical(raw));
+    *redactions += count;
+    lowered(&parts)
+}
+
+/// Each `\`-separated component redacted on its own, and the number of redactions.
+fn redact_components(path: &str) -> (Vec<String>, usize) {
+    let mut count = 0;
+    let parts = path
+        .split('\\')
+        .map(|part| {
+            let r = redact::redact(part);
+            count += r.count;
+            r.text
+        })
+        .collect();
+    (parts, count)
+}
+
+/// The components joined and lowercased, keeping the documented marker's case.
+fn lowered(parts: &[String]) -> String {
+    parts
+        .join("\\")
+        .to_lowercase()
+        .replace("[redacted:", "[REDACTED:")
+}
 
 /// The data folder, `%USERPROFILE%\.hardcopy`.
 #[must_use]

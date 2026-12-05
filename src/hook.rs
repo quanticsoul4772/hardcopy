@@ -10,7 +10,7 @@ use crate::errlog::{Entry as LogEntry, ErrLog};
 use crate::fingerprint;
 use crate::kept;
 use crate::ledger::{self, Ledger, NewEntry, NowInput};
-use crate::paths;
+use crate::paths::{self, redacted_path};
 use crate::payload::{self, Payload};
 use crate::redact;
 use crate::revert;
@@ -961,45 +961,6 @@ fn edit(p: &Payload, redactions: &mut usize) -> Result<Option<Edit>, Fault> {
         removed,
         added,
     }))
-}
-
-/// Redacts each path component on its own, so a separator is never part of an entropy token,
-/// and before lowercasing, so case-sensitive key formats are still found (spec FR-005). A path
-/// with no secret is normalized as is; otherwise it is lowercased with the markers kept as
-/// `[REDACTED:<kind>]`.
-fn redacted_path(raw: &str, redactions: &mut usize) -> String {
-    let (parts, count) = redact_components(&paths::backslashed(raw));
-    if count > 0 {
-        *redactions += count;
-        return lowered(&parts);
-    }
-    // Canonicalizing can bring in text never scanned (a junction target, a long name for an 8.3
-    // short name), so the canonical path is redacted too (spec FR-005).
-    let (parts, count) = redact_components(&paths::canonical(raw));
-    *redactions += count;
-    lowered(&parts)
-}
-
-/// Each `\`-separated component redacted on its own, and the number of redactions.
-fn redact_components(path: &str) -> (Vec<String>, usize) {
-    let mut count = 0;
-    let parts = path
-        .split('\\')
-        .map(|part| {
-            let r = redact::redact(part);
-            count += r.count;
-            r.text
-        })
-        .collect();
-    (parts, count)
-}
-
-/// The components joined and lowercased, keeping the documented marker's case.
-fn lowered(parts: &[String]) -> String {
-    parts
-        .join("\\")
-        .to_lowercase()
-        .replace("[redacted:", "[REDACTED:")
 }
 
 fn required<'a>(value: Option<&'a String>, name: &'static str) -> Result<&'a String, Fault> {

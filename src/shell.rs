@@ -271,6 +271,43 @@ pub fn fingerprint_file(path: &Path) -> std::io::Result<Fingerprint> {
     }))
 }
 
+/// The repository a shell call works in (spec FR-002a; data model `repo`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Root {
+    /// The root folder as found from the working folder as given, not resolved.
+    pub root: std::path::PathBuf,
+    /// The root redacted and normalized, as the trail stores a folder.
+    pub stored: String,
+    /// `repo_key`: the key of the real (canonical) root.
+    pub key: String,
+    /// Redactions made in `stored`.
+    pub redactions: usize,
+}
+
+/// The repository at or above `cwd`, found from the folder as given; `None` outside one.
+#[must_use]
+pub fn repo_root(cwd: &str) -> Option<Root> {
+    let root = crate::ledger::find_repo(Path::new(cwd))?.root;
+    let shown = root.display().to_string();
+    let mut redactions = 0;
+    let stored = crate::paths::redacted_path(&shown, &mut redactions);
+    // Resolved by the system first, so the key is the real root's on every platform.
+    let real = dunce::canonicalize(&root).map_or(shown, |p| p.display().to_string());
+    let key = crate::paths::cwd_key(&crate::paths::normalize(&real));
+    Some(Root {
+        root,
+        stored,
+        key,
+        redactions,
+    })
+}
+
+/// A shell edit's path: the root joined with git's repository-relative path (spec FR-002a).
+#[must_use]
+pub fn shell_path(root: &Path, rel: &str) -> String {
+    root.join(rel).display().to_string()
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
