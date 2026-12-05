@@ -271,6 +271,47 @@ pub fn fingerprint_file(path: &Path) -> std::io::Result<Fingerprint> {
     }))
 }
 
+/// The repository a shell call works in (spec FR-002a; data model `repo`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Root {
+    /// The root folder as found from the working folder as given, not resolved.
+    pub root: std::path::PathBuf,
+    /// The root redacted and normalized, as the trail stores a folder.
+    pub stored: String,
+    /// `repo_key`: the key of the real (canonical) root.
+    pub key: String,
+    /// Redactions made in `stored`.
+    pub redactions: usize,
+}
+
+/// The repository at or above `cwd`, found from the folder as given; `None` outside one.
+#[must_use]
+pub fn repo_root(cwd: &str) -> Option<Root> {
+    // An empty path would be read as the process's own folder (as hook.rs notes for cwd).
+    if cwd.trim().is_empty() {
+        return None;
+    }
+    let root = crate::ledger::find_repo(Path::new(cwd))?.root;
+    let shown = root.display().to_string();
+    let mut redactions = 0;
+    let stored = crate::paths::redacted_path(&shown, &mut redactions);
+    // Resolved by the system first, so the key is the real root's on every platform.
+    let real = dunce::canonicalize(&root).map_or(shown, |p| p.display().to_string());
+    let key = crate::paths::cwd_key(&crate::paths::normalize(&real));
+    Some(Root {
+        root,
+        stored,
+        key,
+        redactions,
+    })
+}
+
+/// A shell edit's path: the root joined with git's repository-relative path (spec FR-002a).
+#[must_use]
+pub fn shell_path(root: &Path, rel: &str) -> String {
+    root.join(rel).display().to_string()
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -753,5 +794,74 @@ pub(crate) mod tests {
             fingerprint_file(&dir.join("sub")).expect("folder"),
             Fingerprint::NotText
         );
+    }
+
+    #[test]
+    fn the_root_is_found_from_the_working_folder_as_given() {
+        let repo = repo(tmp("root"));
+        std::fs::create_dir(repo.join("sub")).expect("sub");
+        let given = repo.join("sub").join("..").display().to_string();
+        let found = repo_root(&given).expect("root");
+        assert_eq!(found.root, PathBuf::from(&given), "not resolved");
+    }
+
+    #[test]
+    fn a_shell_path_has_the_key_of_the_same_path_as_an_edit_names_it() {
+        let repo = repo(tmp("pathkey"));
+        let found = repo_root(&repo.display().to_string()).expect("root");
+        let edit = repo.join("src").join("a.rs").display().to_string();
+        assert_eq!(
+            crate::paths::file_key(&shell_path(&found.root, "src/a.rs")),
+            crate::paths::file_key(&edit)
+        );
+    }
+
+    #[test]
+    fn the_stored_root_is_redacted_and_its_key_is_the_real_roots() {
+        let repo = repo(tmp("rootkey"));
+        std::fs::create_dir(repo.join("sub")).expect("sub");
+        let plain = repo_root(&repo.display().to_string()).expect("root");
+        let roundabout =
+            repo_root(&repo.join("sub").join("..").display().to_string()).expect("root");
+        assert_eq!(roundabout.key, plain.key, "the key of the real root");
+        let mut count = 0;
+        assert_eq!(
+            plain.stored,
+            crate::paths::redacted_path(&plain.root.display().to_string(), &mut count)
+        );
+    }
+
+    #[test]
+    fn a_folder_outside_any_repository_has_no_root() {
+        let dir = tmp("noroot");
+        // The test's premise: nothing above the temp folder is a repository.
+        let above = dir.ancestors().find(|d| d.join(".git").exists());
+        assert!(
+            above.is_none(),
+            "test setup: {above:?} holds .git above the temp folder"
+        );
+        assert!(repo_root(&dir.display().to_string()).is_none());
+    }
+
+    #[test]
+    fn an_empty_working_folder_has_no_root() {
+        assert!(repo_root("").is_none());
+    }
+
+    #[test]
+    fn a_secret_in_the_root_is_redacted_and_counted() {
+        // Built at run time so the source holds no secret-shaped string (tests/no_secrets.rs).
+        let token = ["ghp", "_a1b2c3d4e5f6g7h8i9j0k1l2"].concat();
+        let folder = tmp("secretroot").join(&token);
+        std::fs::create_dir_all(&folder).expect("folder");
+        let repo = repo(folder);
+        let found = repo_root(&repo.display().to_string()).expect("root");
+        assert!(!found.stored.contains(&token), "{}", found.stored);
+        assert!(
+            found.stored.contains("[REDACTED:github_classic]"),
+            "{}",
+            found.stored
+        );
+        assert!(found.redactions >= 1);
     }
 }
