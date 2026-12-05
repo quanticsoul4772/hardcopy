@@ -287,6 +287,10 @@ pub struct Root {
 /// The repository at or above `cwd`, found from the folder as given; `None` outside one.
 #[must_use]
 pub fn repo_root(cwd: &str) -> Option<Root> {
+    // An empty path would be read as the process's own folder (as hook.rs notes for cwd).
+    if cwd.trim().is_empty() {
+        return None;
+    }
     let root = crate::ledger::find_repo(Path::new(cwd))?.root;
     let shown = root.display().to_string();
     let mut redactions = 0;
