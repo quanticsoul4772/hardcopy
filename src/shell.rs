@@ -754,4 +754,45 @@ pub(crate) mod tests {
             Fingerprint::NotText
         );
     }
+
+    #[test]
+    fn the_root_is_found_from_the_working_folder_as_given() {
+        let repo = repo(tmp("root"));
+        std::fs::create_dir(repo.join("sub")).expect("sub");
+        let given = repo.join("sub").join("..").display().to_string();
+        let found = repo_root(&given).expect("root");
+        assert_eq!(found.root, PathBuf::from(&given), "not resolved");
+    }
+
+    #[test]
+    fn a_shell_path_has_the_key_of_the_same_path_as_an_edit_names_it() {
+        let repo = repo(tmp("pathkey"));
+        let found = repo_root(&repo.display().to_string()).expect("root");
+        let edit = repo.join("src").join("a.rs").display().to_string();
+        assert_eq!(
+            crate::paths::file_key(&shell_path(&found.root, "src/a.rs")),
+            crate::paths::file_key(&edit)
+        );
+    }
+
+    #[test]
+    fn the_stored_root_is_redacted_and_its_key_is_the_real_roots() {
+        let repo = repo(tmp("rootkey"));
+        std::fs::create_dir(repo.join("sub")).expect("sub");
+        let plain = repo_root(&repo.display().to_string()).expect("root");
+        let roundabout =
+            repo_root(&repo.join("sub").join("..").display().to_string()).expect("root");
+        assert_eq!(roundabout.key, plain.key, "the key of the real root");
+        let mut count = 0;
+        assert_eq!(
+            plain.stored,
+            crate::paths::redacted_path(&plain.root.display().to_string(), &mut count)
+        );
+    }
+
+    #[test]
+    fn a_folder_outside_any_repository_has_no_root() {
+        let dir = tmp("noroot");
+        assert!(repo_root(&dir.display().to_string()).is_none());
+    }
 }
