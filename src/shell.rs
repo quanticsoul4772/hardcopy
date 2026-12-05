@@ -830,6 +830,34 @@ pub(crate) mod tests {
     #[test]
     fn a_folder_outside_any_repository_has_no_root() {
         let dir = tmp("noroot");
+        // The test's premise: nothing above the temp folder is a repository.
+        let above = dir.ancestors().find(|d| d.join(".git").exists());
+        assert!(
+            above.is_none(),
+            "test setup: {above:?} holds .git above the temp folder"
+        );
         assert!(repo_root(&dir.display().to_string()).is_none());
+    }
+
+    #[test]
+    fn an_empty_working_folder_has_no_root() {
+        assert!(repo_root("").is_none());
+    }
+
+    #[test]
+    fn a_secret_in_the_root_is_redacted_and_counted() {
+        // Built at run time so the source holds no secret-shaped string (tests/no_secrets.rs).
+        let token = ["ghp", "_a1b2c3d4e5f6g7h8i9j0k1l2"].concat();
+        let folder = tmp("secretroot").join(&token);
+        std::fs::create_dir_all(&folder).expect("folder");
+        let repo = repo(folder);
+        let found = repo_root(&repo.display().to_string()).expect("root");
+        assert!(!found.stored.contains(&token), "{}", found.stored);
+        assert!(
+            found.stored.contains("[REDACTED:github_classic]"),
+            "{}",
+            found.stored
+        );
+        assert!(found.redactions >= 1);
     }
 }
