@@ -2,7 +2,7 @@
 
 use std::ffi::OsStr;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 /// One entry of `git status --porcelain=v1 -z`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -278,6 +278,9 @@ pub struct Root {
     pub root: std::path::PathBuf,
     /// The root redacted and normalized, as the trail stores a folder.
     pub stored: String,
+    /// The root as found from the folder as given, redacted and lowercased but not resolved
+    /// (data model `root`).
+    pub given: String,
     /// `repo_key`: the key of the real (canonical) root.
     pub key: String,
     /// Redactions made in `stored`.
@@ -295,12 +298,14 @@ pub fn repo_root(cwd: &str) -> Option<Root> {
     let shown = root.display().to_string();
     let mut redactions = 0;
     let stored = crate::paths::redacted_path(&shown, &mut redactions);
+    let given = crate::paths::redacted_as_given(&shown, &mut 0);
     // Resolved by the system first, so the key is the real root's on every platform.
     let real = dunce::canonicalize(&root).map_or(shown, |p| p.display().to_string());
     let key = crate::paths::cwd_key(&crate::paths::normalize(&real));
     Some(Root {
         root,
         stored,
+        given,
         key,
         redactions,
     })
@@ -310,6 +315,143 @@ pub fn repo_root(cwd: &str) -> Option<Root> {
 #[must_use]
 pub fn shell_path(root: &Path, rel: &str) -> String {
     root.join(rel).display().to_string()
+}
+
+/// The before-state of one shell call (data model "Before-state file"); never line text.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct BeforeState {
+    pub v: u32,
+    pub ts: String,
+    pub repo: String,
+    pub repo_key: String,
+    /// The root as the call's folder gave it, not resolved; keys are built on it.
+    pub root: String,
+    pub files: Vec<BeforeFile>,
+    /// How many of `files` could not be read.
+    pub unreadable: usize,
+}
+
+/// One path that was not clean before the call.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct BeforeFile {
+    pub path: String,
+    pub path_key: String,
+    pub lines: Vec<String>,
+    /// False when `lines` was not computed: binary, too large or unreadable.
+    pub fingerprinted: bool,
+}
+
+/// The paths of `status` the shell hooks compare: no folder entries and nothing under the
+/// repository's `.hardcopy` folder (research R3); a staged rename gives both of its paths.
+#[must_use]
+pub fn compared_paths(status: &Status) -> Vec<&str> {
+    status
+        .entries
+        .iter()
+        .filter(|e| !e.folder)
+        .flat_map(|e| std::iter::once(e.path.as_str()).chain(e.old_path.as_deref()))
+        .filter(|p| !p.starts_with(".hardcopy/"))
+        .collect()
+}
+
+/// What HEAD holds for one repository-relative path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Committed {
+    /// The file's committed bytes.
+    Content(Vec<u8>),
+    /// HEAD holds no file there: the path is new, is a folder in HEAD, or there is no commit.
+    NotCommitted,
+    /// Over [`MAX_FILE_BYTES`]; its bytes were skipped unread (research R8).
+    TooLarge,
+    /// The path holds a line break, which `cat-file --batch` cannot be asked about.
+    NotQueried,
+}
+
+/// HEAD's content of each repository-relative path, read through one `git cat-file --batch`
+/// process (research R3), one answer per path in order.
+///
+/// # Errors
+/// See [`Error`].
+pub fn committed(repo: &Path, paths: &[&str]) -> Result<Vec<Committed>, Error> {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let asked = |p: &&str| !p.contains(['\n', '\r']);
+    if !paths.iter().any(asked) {
+        return Ok(vec![Committed::NotQueried; paths.len()]);
+    }
+    let name = format!("git{}", std::env::consts::EXE_SUFFIX);
+    let git = crate::doctor::on_path(&name, std::env::var_os("PATH"), &|p: &Path| p.is_file())
+        .ok_or(Error::Missing)?;
+    let mut command = Command::new(git);
+    command
+        .args(["--no-optional-locks", "cat-file", "--batch"])
+        .current_dir(repo)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    for name in REDIRECTS {
+        command.env_remove(name);
+    }
+    let mut child = command.spawn().map_err(Error::Start)?;
+    let broken = || Error::Malformed("cat-file pipe not open".to_string());
+    let mut stdin = child.stdin.take().ok_or_else(broken)?;
+    let mut queries = String::new();
+    for p in paths.iter().filter(|p| asked(p)) {
+        queries.push_str("HEAD:");
+        queries.push_str(p);
+        queries.push('\n');
+    }
+    // Written beside the reads, so a full output pipe cannot stall git.
+    let writer = std::thread::spawn(move || stdin.write_all(queries.as_bytes()));
+    let mut out = BufReader::new(child.stdout.take().ok_or_else(broken)?);
+    let bad = |e: std::io::Error| Error::Malformed(e.to_string());
+    let mut found = Vec::with_capacity(paths.len());
+    for p in paths {
+        if !asked(p) {
+            found.push(Committed::NotQueried);
+            continue;
+        }
+        let mut header = String::new();
+        out.read_line(&mut header).map_err(bad)?;
+        let header = header.trim_end();
+        if header.ends_with(" missing") || header.ends_with(" ambiguous") {
+            found.push(Committed::NotCommitted);
+            continue;
+        }
+        // `<id> <type> <size>`, then the object and the newline git ends it with.
+        let mut fields = header.split(' ').skip(1);
+        let kind = fields.next().unwrap_or_default();
+        let size: u64 = fields
+            .next()
+            .and_then(|s| s.parse().ok())
+            .ok_or_else(|| Error::Malformed(header.to_string()))?;
+        if kind != "blob" || size > MAX_FILE_BYTES {
+            std::io::copy(&mut (&mut out).take(size + 1), &mut std::io::sink()).map_err(bad)?;
+            found.push(if kind == "blob" {
+                Committed::TooLarge
+            } else {
+                Committed::NotCommitted
+            });
+            continue;
+        }
+        let mut bytes = Vec::new();
+        (&mut out)
+            .take(size + 1)
+            .read_to_end(&mut bytes)
+            .map_err(bad)?;
+        if bytes.pop() != Some(b'\n') {
+            return Err(Error::Malformed(header.to_string()));
+        }
+        found.push(Committed::Content(bytes));
+    }
+    let _ = writer.join();
+    let status = child.wait().map_err(Error::Start)?;
+    if !status.success() {
+        return Err(Error::Failed {
+            code: status.code(),
+            stderr: String::new(),
+        });
+    }
+    Ok(found)
 }
 
 #[cfg(test)]
@@ -381,6 +523,53 @@ pub(crate) mod tests {
 
     fn parsed(raw: &[u8]) -> Vec<Entry> {
         parse_status(raw).expect("parse").entries
+    }
+
+    #[test]
+    fn a_committed_file_over_10_mib_comes_back_as_too_large() {
+        let repo = repo(tmp("big"));
+        std::fs::write(repo.join("big.txt"), vec![b'a'; 11 * 1024 * 1024]).expect("write");
+        git(&repo, &["add", "big.txt"]);
+        git(&repo, &["commit", "-q", "-m", "big"]);
+        let got = committed(&repo, &["big.txt", "a.txt"]).expect("cat-file");
+        assert_eq!(
+            got,
+            [Committed::TooLarge, Committed::Content(b"one\n".to_vec())]
+        );
+    }
+
+    #[test]
+    fn a_path_that_is_a_folder_in_head_is_not_committed() {
+        let repo = repo(tmp("tree"));
+        std::fs::create_dir_all(repo.join("d")).expect("folder");
+        std::fs::write(repo.join("d").join("x.txt"), "x\n").expect("write");
+        git(&repo, &["add", "d"]);
+        git(&repo, &["commit", "-q", "-m", "folder"]);
+        let got = committed(&repo, &["d", "a.txt"]).expect("cat-file");
+        assert_eq!(
+            got,
+            [
+                Committed::NotCommitted,
+                Committed::Content(b"one\n".to_vec())
+            ]
+        );
+    }
+
+    #[test]
+    fn a_path_holding_a_newline_is_not_queried_and_the_others_keep_their_content() {
+        let repo = repo(tmp("newline"));
+        std::fs::write(repo.join("b.txt"), "two\n").expect("write");
+        git(&repo, &["add", "b.txt"]);
+        git(&repo, &["commit", "-q", "-m", "two"]);
+        let got = committed(&repo, &["a.txt", "bad\nname", "b.txt"]).expect("cat-file");
+        assert_eq!(
+            got,
+            [
+                Committed::Content(b"one\n".to_vec()),
+                Committed::NotQueried,
+                Committed::Content(b"two\n".to_vec()),
+            ]
+        );
     }
 
     #[test]

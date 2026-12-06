@@ -38,6 +38,21 @@ fn redact_components(path: &str) -> (Vec<String>, usize) {
     (parts, count)
 }
 
+/// [`redacted_path`] without resolving: the path as given, redacted and lowercased, so keys built
+/// on it match the keys of paths given the same way (007 FR-002a).
+pub fn redacted_as_given(raw: &str, redactions: &mut usize) -> String {
+    let (parts, count) = redact_components(&backslashed(raw));
+    *redactions += count;
+    lowered(&parts)
+}
+
+/// `text` on one line: each line break shown as `\n` or `\r`, so a file name cannot add lines
+/// where paths are listed.
+#[must_use]
+pub fn one_line(text: &str) -> String {
+    text.replace('\r', "\\r").replace('\n', "\\n")
+}
+
 /// The components joined and lowercased, keeping the documented marker's case.
 fn lowered(parts: &[String]) -> String {
     parts

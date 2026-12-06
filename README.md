@@ -60,6 +60,7 @@ This is the only list of places Hardcopy writes. Code writes nowhere else, and a
 |---|---|---|
 | `~/.hardcopy/trail/` | One trail file per session (including a `guard` entry each time a reversion warning is given), up to five rotated older files, a lock file per session, and a short-lived in-progress marker per running hook | Free |
 | `~/.hardcopy/snapshot/` | One snapshot per working directory, a short-lived temporary copy (`<key>.json.<pid>.tmp`) while a snapshot is written, and a corrupt snapshot, set aside once as `<key>.json.corrupt` for inspection; `purge` removes both with the snapshot | Free |
+| `~/.hardcopy/shell/` | One before-state file per Bash or PowerShell call (`<session>.<call id>.json`: the repository and the line fingerprints of the files not clean before the call, never line text), with a short-lived temporary copy while it is written; deleted once the call is recorded | Free |
 | `~/.hardcopy/errors.log` | Hardcopy's own faults | Free |
 | `<repo>/.hardcopy/` | NOW.md, DECISIONS.md, DECISIONS.archive.md, handoff.json, a `shared` marker when the repository opts in to sharing, and a `.lock` file used while writing | Free |
 | `<gitdir>/info/exclude` (usually `<repo>/.git/info/exclude`) | One `.hardcopy/` line, added when a repository's ledger is first created unless the repository is shared; removed by `hardcopy share` | Free |

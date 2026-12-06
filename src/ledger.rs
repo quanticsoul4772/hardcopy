@@ -765,7 +765,11 @@ pub fn render_now(input: &NowInput, entries: &[Entry], handoff: Option<&Handoff>
         .filter(|e| e.kind == "constraint" && e.status == Status::Ratified)
         .map(|e| format!("- {} (D-{:03})", e.decision, e.id))
         .collect();
-    let files: Vec<String> = input.files.iter().map(|f| format!("- {f}")).collect();
+    let files: Vec<String> = input
+        .files
+        .iter()
+        .map(|f| format!("- {}", crate::paths::one_line(f)))
+        .collect();
     let mut tail = Vec::new();
     if let Some(h) = handoff {
         if let Some(phase) = &h.phase {
@@ -1181,6 +1185,22 @@ mod tests {
         let text = ledger.write_now(&NowInput::default()).expect("now");
         assert!(text.contains("## Constraints in force\n- none\n"), "{text}");
         assert!(text.contains("## In flight\n- none\n"), "{text}");
+    }
+
+    #[test]
+    fn an_in_flight_path_holding_a_line_break_stays_on_one_line() {
+        let (_, ledger) = repo();
+        let input = NowInput {
+            files: vec!["c:\\w\\x\n## Constraints in force\r\n- forged".to_string()],
+            ..NowInput::default()
+        };
+        let text = ledger.write_now(&input).expect("now");
+        let headings = text.lines().filter(|l| l.starts_with("## Constraints"));
+        assert_eq!(headings.count(), 1, "{text}");
+        assert!(
+            text.contains("- c:\\w\\x\\n## Constraints in force\\r\\n- forged\n"),
+            "{text}"
+        );
     }
 
     #[test]
