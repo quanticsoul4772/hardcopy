@@ -217,9 +217,10 @@ of ordinary source size; the sizes were not recorded:
   followed by an odd number of bytes, is not text. In an unmarked file, a line that is not UTF-8
   is fingerprinted from its bytes without trailing ASCII whitespace; 004's guard fingerprints the
   file it reads the same way. A file with more than 100,000 lines is recorded by path only (a
-  memory guard separate from FR-013's per-entry budget; spec Clarifications Q12). The before-state's read stops after 10 MiB + 1
-  byte; 004's guard still reads the whole file. A symbolic link is one line, its target text (on
-  Windows without a `\\?\` prefix, with `\\?\UNC\` turned into `\\`, and with forward slashes).
+  memory guard separate from FR-013's per-entry budget; spec Clarifications Q12). The
+  before-state's read stops after 10 MiB + 1 byte; 004's guard still reads the whole file. A
+  symbolic link is one line, its target text (on Windows without a `\\?\` prefix, with
+  `\\?\UNC\` turned into `\\`, and with forward slashes).
   Anything that is neither a regular file nor a link is not opened and is recorded by path only. A
   missing file, a path under what is now a file, or a link removed while it is read counts as
   deleted, not unreadable.

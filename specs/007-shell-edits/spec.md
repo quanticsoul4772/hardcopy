@@ -332,8 +332,8 @@ its PostToolUse row covers Edit, Write and AskUserQuestion. This feature adds Pr
 PostToolUse on Bash and PowerShell. Reason: on 2026-11-13, in a session Hardcopy was recording, the
 agent changed files through shell commands, and NOW.md and the reversion warning saw none of it.
 The brief is amended in this feature's PR in the six places FR-012 names (constitution I; review
-F09, F27; second review K02). Constitution 1.4.0 (VI, as amended in 1.8.0 for the before-state) allows the recorded
-facts. The feature is in the free tier
+F09, F27; second review K02). Constitution 1.4.0 (VI, as amended in 1.8.0 for the before-state)
+allows the recorded facts. The feature is in the free tier
 (review F20).
 
 ## User Scenarios & Testing *(mandatory)*
@@ -492,7 +492,8 @@ file and the time of the shell call.
   not-clean file: every path git's status lists (staged or unstaged changes, additions, deletions,
   renames, untracked files), except ignored files, folder entries and files under `.hardcopy`. At
   most 500 files are kept, in the order git lists them; the left-out files are remembered by path
-  key only, changes to them are not recorded for that call, and the number left out is recorded in the call's `shell` trail entry (Clarifications Q3; research R4).
+  key only, changes to them are not recorded for that call, and the number left out is recorded in
+  the call's `shell` trail entry (Clarifications Q3; research R4).
   The before-state also holds HEAD's commit id at that moment, empty when the repository has no
   commit yet, the number of entries in git's log of HEAD moves (second review T01), and the
   repository's root folder (review F05). For a rename staged before the call it
@@ -613,9 +614,9 @@ file and the time of the shell call.
   `shell` trail entry. When candidates remain unexamined, their number MUST be recorded there too
   (Clarifications Q2; research R4; review F08; second review C02).
 - **FR-012**: `docs/v1-brief.md` MUST be amended in this feature's PR in six places (constitution
-  I; review F09; second review K02). Section 3 (Hooks): the "Not used" line drops "any Bash or PowerShell matcher",
-  the PostToolUse row adds `Bash|PowerShell` with "records files a shell call changed (feature
-  007)", a PreToolUse row for `Bash|PowerShell` (`shell-before`) is added, and a
+  I; review F09; second review K02). Section 3 (Hooks): the "Not used" line drops "any Bash or
+  PowerShell matcher", the PostToolUse row adds `Bash|PowerShell` with "records files a shell call
+  changed (feature 007)", a PreToolUse row for `Bash|PowerShell` (`shell-before`) is added, and a
   PostToolUseFailure row for `Bash|PowerShell` (`tool`, "records files a failed shell call
   changed") is added. Section 2: the
   sentence on what is recorded names shell calls beside Edit and Write. Section 5: the free list
@@ -629,10 +630,11 @@ file and the time of the shell call.
   inside a repository; not linked, bundled or shipped."
 - **FR-013**: Per file, at most [NEEDS CLARIFICATION: number, set by the owner after the
   measurement of the built core] line fingerprints are stored; a file over that is recorded with
-  its path only. Per call, once the entries written, taken in git's order, reach [NEEDS CLARIFICATION: size, set by the
-  owner after the measurement of the built core], the remaining changed files are recorded with
-  their paths only and counted in the call's `shell` entry (review F02). The per-file budget
-  counts the removed plus added line fingerprints of the entry to be written, not the file's
+  its path only. Per call, once the entries written, taken in git's order, reach
+  [NEEDS CLARIFICATION: size, set by the owner after the measurement of the built core], the
+  remaining changed files are recorded with their paths only and counted in the call's `shell`
+  entry (review F02). The per-file budget counts the removed plus added line fingerprints of the
+  entry to be written, not the file's
   length (second review T04). The before-state is bounded too: a file with more lines than the
   per-file number is stored there without fingerprints, and once the before-state reaches
   [NEEDS CLARIFICATION: total size, set by the owner after the measurement of the built core] the

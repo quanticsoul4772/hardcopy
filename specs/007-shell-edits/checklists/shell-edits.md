@@ -1,7 +1,8 @@
 # Requirements Quality Checklist: Shell edits
 
 **Purpose**: Unit tests for the 007 requirements: the before/after comparison, caps, faults,
-notice delivery, constitution VI (1.4.0, as amended in 1.8.0) compliance, and alignment with features 001, 003 and 004.
+notice delivery, constitution VI (1.4.0, as amended in 1.8.0) compliance, and alignment with
+features 001, 003 and 004.
 **Created**: 2026-11-14
 **Feature**: [spec.md](../spec.md), [plan.md](../plan.md)
 
