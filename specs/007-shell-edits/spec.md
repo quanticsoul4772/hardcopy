@@ -331,10 +331,9 @@ low). Decisions, in the order taken:
 its PostToolUse row covers Edit, Write and AskUserQuestion. This feature adds PreToolUse and
 PostToolUse on Bash and PowerShell. Reason: on 2026-11-13, in a session Hardcopy was recording, the
 agent changed files through shell commands, and NOW.md and the reversion warning saw none of it.
-The brief is amended in this feature's PR in the six places FR-012 names (constitution I; review
-F09, F27; second review K02). Constitution 1.4.0 (VI, as amended in 1.8.0 for the before-state)
-allows the recorded facts. The feature is in the free tier
-(review F20).
+The brief is amended in the six places FR-012 names, in the two pull requests it names
+(constitution I; review F09, F27; second review K02). Constitution 1.4.0 (VI, as amended in 1.8.0
+for the before-state) allows the recorded facts. The feature is in the free tier (review F20).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -613,8 +612,10 @@ file and the time of the shell call.
   found MUST be recorded with its path only and counted with the path-only files in the call's
   `shell` trail entry. When candidates remain unexamined, their number MUST be recorded there too
   (Clarifications Q2; research R4; review F08; second review C02).
-- **FR-012**: `docs/v1-brief.md` MUST be amended in this feature's PR in six places (constitution
-  I; review F09; second review K02). Section 3 (Hooks): the "Not used" line drops "any Bash or
+- **FR-012**: `docs/v1-brief.md` MUST be amended in six places (constitution I; review F09;
+  second review K02): the fifth and sixth (git) in their own pull request before the shell hooks
+  are registered, since `doctor` already runs git (#87); the other four in the pull request that
+  registers the shell hooks. Section 3 (Hooks): the "Not used" line drops "any Bash or
   PowerShell matcher", the PostToolUse row adds `Bash|PowerShell` with "records files a shell call
   changed (feature 007)", a PreToolUse row for `Bash|PowerShell` (`shell-before`) is added, and a
   PostToolUseFailure row for `Bash|PowerShell` (`tool`, "records files a failed shell call
@@ -624,7 +625,7 @@ file and the time of the shell call.
   `guard`" (review F20; second review C04). Section 6: the sample settings block shows the new
   group and the widened matcher. The same PR corrects 001's event list and tool names and 005's
   "all seven hooks" (review F31). Fifth, section 6's sentence on what `doctor` checks gains git
-  2.15 or later on PATH, used only by the shell hooks inside a repository (constitution X; second
+  2.15 or later on PATH, used only by the shell hooks inside a repository (Assumptions; second
   review K02). Sixth, section 10 gains, after the approved crate set (constitution X), the
   sentence "Approved runtime program: git 2.15 or later on PATH, used only by the shell hooks
   inside a repository; not linked, bundled or shipped."

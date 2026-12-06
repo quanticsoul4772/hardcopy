@@ -203,9 +203,9 @@ of ordinary source size; the sizes were not recorded:
   above the session's working folder as given, without resolving it first, so that shell paths
   follow spec FR-002a (today's ledger lookup resolves the folder first and is used only to
   regenerate NOW.md, for the repository that was compared; second review C05, G06).
-- Rationale: this adds the program, not a crate, so this feature's PR adds it to the brief's
-  section 10 as an approved runtime program, not a crate (spec FR-012); git is not linked,
-  bundled or shipped (constitution XI).
+- Rationale: this adds the program, not a crate, so a pull request of this feature adds it to the
+  brief's section 10, before the shell hooks are registered, as an approved runtime program, not a
+  crate (spec FR-012); git is not linked, bundled or shipped (constitution XI).
 
 ## R8. Text and binary files (review F04)
 

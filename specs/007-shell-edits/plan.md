@@ -68,7 +68,7 @@ their time limit or are interrupted were not recorded.
 
 | Principle | Status |
 |---|---|
-| I. Brief Fidelity | Deviation named in the spec ("Brief deviation"): the brief's section 3 rules out a Bash or PowerShell matcher. The brief is amended in this feature's PR in the six places FR-012 names. |
+| I. Brief Fidelity | Deviation named in the spec ("Brief deviation"): the brief's section 3 rules out a Bash or PowerShell matcher. The brief is amended in the six places FR-012 names, in the two pull requests it names. |
 | II. Never block, fail visibly | Every fault exits 0 with a `systemMessage` and an error log line (contract); at most one message per shell call; never a permission decision. |
 | III. Architecture limits | No resident process (git runs as a child per call and exits), no network call, no model, no database; the before-state is a JSON file. |
 | IV. Declared write locations | One new location: the before-state folder `%USERPROFILE%\.hardcopy\shell\` (spec FR-008). It is added to the README's "What it writes" section, the one list, in this feature's PR. |
@@ -139,4 +139,4 @@ brought to the files the code touched at the end of the feature.
 
 | Addition | Why needed | Simpler alternative rejected because |
 |---|---|---|
-| git 2.15 or later on PATH as a program the shell hooks run (not a crate; not linked, bundled or shipped) | The files a shell call changed are found by comparing the repository before and after the call (spec, base decision of 2026-11-13); `--no-optional-locks` needs 2.15 | Parsing the command text (Parallax 28 at the base decision); reading `.git` directly would re-implement git's index, ignore rules and object store. To be added to the brief's section 10 as an approved runtime program in this feature's PR (FR-012, task T062; second review K02). |
+| git 2.15 or later on PATH as a program the shell hooks run (not a crate; not linked, bundled or shipped) | The files a shell call changed are found by comparing the repository before and after the call (spec, base decision of 2026-11-13); `--no-optional-locks` needs 2.15 | Parsing the command text (Parallax 28 at the base decision); reading `.git` directly would re-implement git's index, ignore rules and object store. To be added to the brief's section 10 as an approved runtime program in its own pull request before registration (FR-012, task T062; second review K02). |
