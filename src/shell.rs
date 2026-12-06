@@ -278,6 +278,9 @@ pub struct Root {
     pub root: std::path::PathBuf,
     /// The root redacted and normalized, as the trail stores a folder.
     pub stored: String,
+    /// The root as found from the folder as given, redacted and lowercased but not resolved
+    /// (data model `root`).
+    pub given: String,
     /// `repo_key`: the key of the real (canonical) root.
     pub key: String,
     /// Redactions made in `stored`.
@@ -295,12 +298,14 @@ pub fn repo_root(cwd: &str) -> Option<Root> {
     let shown = root.display().to_string();
     let mut redactions = 0;
     let stored = crate::paths::redacted_path(&shown, &mut redactions);
+    let given = crate::paths::redacted_as_given(&shown, &mut 0);
     // Resolved by the system first, so the key is the real root's on every platform.
     let real = dunce::canonicalize(&root).map_or(shown, |p| p.display().to_string());
     let key = crate::paths::cwd_key(&crate::paths::normalize(&real));
     Some(Root {
         root,
         stored,
+        given,
         key,
         redactions,
     })
@@ -319,6 +324,8 @@ pub struct BeforeState {
     pub ts: String,
     pub repo: String,
     pub repo_key: String,
+    /// The root as the call's folder gave it, not resolved; keys are built on it.
+    pub root: String,
     pub files: Vec<BeforeFile>,
     /// How many of `files` could not be read.
     pub unreadable: usize,

@@ -14,6 +14,7 @@ else is a fault before any file name is built (spec FR-003).
 | `v` | 1 |
 | `ts` | RFC 3339 UTC time of the PreToolUse run |
 | `repo` | the repository's root folder, stored as the trail stores a folder (redacted and normalized), and `repo_key`, its key (spec FR-001; review F05) |
+| `root` | the repository's root folder as the call's folder gave it, not resolved through junctions or short names, redacted and lowercased; the key of each file is built on it (spec FR-002a; second review of slice 1) |
 | `head` | HEAD's commit id at the PreToolUse run; an empty string when the repository has no commit yet |
 | `head_log` | the number of entries in HEAD's log of moves at the PreToolUse run; 0 when the repository keeps no such log (spec Clarifications, second review T01) |
 | `files` | objects for up to 500 entries of git's status (a staged rename is one entry with two objects): `path` (redacted and normalized as the trail stores Edit paths), `path_key` (as 001's), `lines` (line fingerprints; one, its target text, for a symbolic link; empty for a binary, over-10-MiB, over-100,000-line, special (neither a regular file nor a link) or unreadable file, and for a file deleted before the call, a path under what is now a file, or a link removed while it is read; research R8), `fingerprinted` (bool: false when `lines` was not computed; true with no lines for a file deleted before the call, so a call that re-creates it records every line as added; second review G08). A rename staged before the call has an object for each of its two paths. |
@@ -92,7 +93,7 @@ name looks like a secret. `tool` therefore (spec FR-002; Clarifications Q8):
 
 1. finds a repository from its payload's working folder and uses it when its key equals
    `repo_key`;
-2. otherwise opens `repo` and uses it when its key equals `repo_key` (redaction left it
+2. otherwise opens `root` and uses it when its key equals `repo_key` (redaction left it
    unaltered);
 3. otherwise records nothing for the call, shows one fault, and deletes the before-state.
 

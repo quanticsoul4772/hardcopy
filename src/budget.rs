@@ -161,7 +161,7 @@ pub fn instructions(items: &[Item]) -> String {
     for (kind, title) in sections {
         let mut wrote_title = false;
         for item in items.iter().filter(|i| i.kind == kind) {
-            let add = format!("\n- {}", item.text);
+            let add = format!("\n- {}", shown(item));
             let title_len = if wrote_title { 0 } else { title.len() + 1 };
             if out.chars().count() + title_len + add.chars().count() > MAX_TEXT {
                 return out;
@@ -221,7 +221,16 @@ fn line(item: &Item, tz: &TimeZone) -> String {
         Kind::Rejected => "Rejected: ",
         _ => "",
     };
-    format!("- {label}{} (from {from} at {at})", item.text)
+    format!("- {label}{} (from {from} at {at})", shown(item))
+}
+
+/// An item's text as listed: a file path on one line (007, second review of slice 1).
+fn shown(item: &Item) -> std::borrow::Cow<'_, str> {
+    if item.kind == Kind::File {
+        crate::paths::one_line(&item.text).into()
+    } else {
+        item.text.as_str().into()
+    }
 }
 
 #[cfg(test)]

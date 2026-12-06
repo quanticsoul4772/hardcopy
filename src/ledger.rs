@@ -765,7 +765,11 @@ pub fn render_now(input: &NowInput, entries: &[Entry], handoff: Option<&Handoff>
         .filter(|e| e.kind == "constraint" && e.status == Status::Ratified)
         .map(|e| format!("- {} (D-{:03})", e.decision, e.id))
         .collect();
-    let files: Vec<String> = input.files.iter().map(|f| format!("- {f}")).collect();
+    let files: Vec<String> = input
+        .files
+        .iter()
+        .map(|f| format!("- {}", crate::paths::one_line(f)))
+        .collect();
     let mut tail = Vec::new();
     if let Some(h) = handoff {
         if let Some(phase) = &h.phase {

@@ -405,6 +405,9 @@ fn invoke(
 fn record(event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     let bytes = payload::read_stdin().map_err(Fault::ReadStdin)?;
     let p = payload::parse(&bytes).map_err(Fault::Malformed)?;
+    // Decided first, so no fault of a shell call counts as a lost event (007 FR-006).
+    ctx.shell =
+        event == Event::Tool && matches!(p.tool_name.as_deref(), Some("Bash" | "PowerShell"));
     let session = p
         .session_id
         .as_deref()
@@ -416,6 +419,10 @@ fn record(event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     let data = ctx.data.clone().ok_or(Fault::NoDataDir)?;
     let trail_dir = data.join("trail");
     ctx.cut_offs(&trail_dir, session);
+    // A shell call has no in-progress marker: a stopped one is not a lost event (research R11).
+    if ctx.shell {
+        return shell_tool(ctx, &p, session, &data, &trail_dir);
+    }
     // PreCompact still saves the snapshot when the trail cannot be written (analyze decision).
     let mut entry_fault = None;
     match create_marker(&trail_dir, session).map_err(Fault::Write) {
@@ -425,10 +432,6 @@ fn record(event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     }
     if event == Event::Stop && p.stop_hook_active {
         return Ok(()); // a Stop hook's continuation, not a new turn end
-    }
-    if event == Event::Tool && matches!(p.tool_name.as_deref(), Some("Bash" | "PowerShell")) {
-        ctx.shell = true;
-        return shell_tool(ctx, &p, session, &data, &trail_dir);
     }
     // A marker fault is shown even when the payload then fails too (analyze decision).
     let built = build(event, &p, session).inspect_err(|_| {
@@ -640,6 +643,7 @@ fn shell_before(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
         ts: time::now().map_err(Fault::Clock)?,
         repo: root.stored,
         repo_key: root.key,
+        root: root.given,
         files,
         unreadable,
     };
@@ -678,9 +682,13 @@ fn shell_tool(
                 None => Ok(()),
             };
         }
-        Err(e) => return Err(Fault::BeforeStateRead(e.to_string())),
+        Err(e) => {
+            let _ = std::fs::remove_file(&state_path);
+            return Err(Fault::BeforeStateRead(e.to_string()));
+        }
     };
-    let result = serde_json::from_slice::<BeforeState>(&raw)
+    let _remove = RemoveOnDrop(state_path);
+    serde_json::from_slice::<BeforeState>(&raw)
         .map_err(|e| Fault::BeforeStateRead(e.to_string()))
         .and_then(|s| {
             if s.v == 1 {
@@ -689,9 +697,17 @@ fn shell_tool(
                 Err(Fault::BeforeStateRead(format!("version {}", s.v)))
             }
         })
-        .and_then(|before| record_shell(ctx, p, session, data, trail_dir, &before));
-    let _ = std::fs::remove_file(&state_path);
-    result
+        .and_then(|before| record_shell(ctx, p, session, data, trail_dir, &before))
+}
+
+/// Deletes its file when dropped, so a before-state goes on every way out of `tool`, a panic
+/// included.
+struct RemoveOnDrop(PathBuf);
+
+impl Drop for RemoveOnDrop {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
 }
 
 /// The repository of the call's before-state (data model "Finding the repository after the
@@ -699,7 +715,7 @@ fn shell_tool(
 fn call_repo(cwd: &str, before: &crate::shell::BeforeState) -> Option<crate::shell::Root> {
     crate::shell::repo_root(cwd)
         .filter(|r| r.key == before.repo_key)
-        .or_else(|| crate::shell::repo_root(&before.repo).filter(|r| r.key == before.repo_key))
+        .or_else(|| crate::shell::repo_root(&before.root).filter(|r| r.key == before.repo_key))
 }
 
 /// Compares the files of one shell call with `before` and records each changed one.
@@ -747,38 +763,38 @@ fn record_shell(
     let mut last = None;
     let mut written = Ok(());
     for (rel, key, full) in candidates {
-        // `None`: the baseline cannot be read, so the file is recorded by path only.
+        // `Err`: the file is recorded by path only, with the fault to show when there is one.
         let baseline = match (held.get(key.as_str()), committed.get(rel)) {
             // Not compared: a file with no fingerprints that was already not clean (R3).
             (Some(f), _) if !f.fingerprinted => continue,
-            (Some(f), _) => Some(f.lines.clone()),
-            (None, Some(Committed::Content(bytes))) => match crate::shell::fingerprint_bytes(bytes)
-            {
-                Some(lines) => Some(lines),
-                None => continue,
-            },
-            // Over 10 MiB in HEAD: not read, as on disk (R8).
-            (None, Some(Committed::TooLarge)) => continue,
-            (None, Some(Committed::NotQueried)) => None,
-            (None, _) => Some(Vec::new()),
-        };
-        let compared = match baseline {
-            None => Err(Fault::NotCompared(
+            (Some(f), _) => Ok(f.lines.clone()),
+            // Binary or over 10 MiB in HEAD: its path only, as for a file on disk (R8).
+            (None, Some(Committed::Content(bytes))) => {
+                crate::shell::fingerprint_bytes(bytes).ok_or(None)
+            }
+            (None, Some(Committed::TooLarge)) => Err(None),
+            (None, Some(Committed::NotQueried)) => Err(Some(Fault::NotCompared(
                 "its path holds a line break".to_string(),
-            )),
-            Some(old) => match crate::shell::fingerprint_file(&root.root.join(rel)) {
-                Ok(Fingerprint::Lines(new)) => Ok(revert::net(&old, &new)),
-                Ok(Fingerprint::Missing) => Ok(revert::net(&old, &[])),
-                Ok(Fingerprint::NotText) => continue,
-                Err(e) => Err(Fault::EditedFileRead(e)),
-            },
+            ))),
+            (None, _) => Ok(Vec::new()),
         };
+        let compared =
+            baseline.and_then(
+                |old| match crate::shell::fingerprint_file(&root.root.join(rel)) {
+                    Ok(Fingerprint::Lines(new)) => Ok(revert::net(&old, &new)),
+                    Ok(Fingerprint::Missing) => Ok(revert::net(&old, &[])),
+                    Ok(Fingerprint::NotText) => Err(None),
+                    Err(e) => Err(Some(Fault::EditedFileRead(e))),
+                },
+            );
         let (removed, added) = match compared {
             Ok((removed, added)) if removed.is_empty() && added.is_empty() => continue,
             Ok(lines) => lines,
-            // Recorded by path only, and the reason is shown (spec Edge Cases, FR-006).
-            Err(f) => {
-                ctx.fault(Event::Tool.trail_name(), &f);
+            // Recorded by path only; a fault's reason is shown (spec Edge Cases, FR-006).
+            Err(fault) => {
+                if let Some(f) = fault {
+                    ctx.fault(Event::Tool.trail_name(), &f);
+                }
                 (Vec::new(), Vec::new())
             }
         };
