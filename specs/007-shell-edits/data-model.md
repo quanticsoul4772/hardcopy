@@ -23,8 +23,8 @@ else is a fault before any file name is built (spec FR-003).
 Size bounds (spec FR-013; second review G05): a file with more lines than the per-file budget has
 `fingerprinted` false and no `lines`; once the file reaches the total size set by the owner, the
 remaining files have `fingerprinted` false and no `lines`. Both numbers are open until the built
-core is measured; the per-file line budget holds a placeholder of 100,000 lines until then, and
-the total is built without a number.
+core is measured; they are built without numbers; the before-state's 100,000-line memory guard
+is separate (spec Clarifications Q12).
 
 No line text. Files are matched by `path_key`. The stored path covers a file that was not clean
 before the call and is clean after it (for example `git checkout -- <file>`), which git's status

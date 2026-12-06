@@ -31,12 +31,13 @@ anything is implemented. `/speckit-implement` reads these markers and does not c
 
 - [ ] CHK007 - Is "not clean" defined precisely (staged-only changes, intent-to-add, files
   deleted from the index) in FR-001? [Clarity, Spec §FR-001]
-- [ ] CHK008 - Is 007's own limit for binary and oversized files (10 MiB, and a placeholder of 100,000 lines;
-  Clarifications Q4, research R8) stated in the edge cases, with what is recorded for a file over
-  it? [Clarity, Spec §Edge Cases]
+- [ ] CHK008 - Is 007's own limit for binary and oversized files (10 MiB, and the 100,000-line
+  memory guard; Clarifications Q4, Q12, research R8) stated in the edge cases, with what is
+  recorded for a file over it? [Clarity, Spec §Edge Cases]
 - [ ] CHK009 - Are the caps tied in the spec to their values: 500 not-clean files in the
-  before-state (FR-001), and 500 files recorded with fingerprints after the call, further examined
-  candidates by path only, and candidates not examined counted (FR-011)? [Clarity, Spec §FR-001, §FR-011]
+  before-state (FR-001), and 500 changed files recorded with fingerprints after the call, each
+  further changed file found among the examined candidates by path only, and candidates not
+  examined counted (FR-011)? [Clarity, Spec §FR-001, §FR-011]
 - [ ] CHK010 - Is the order in which files are kept when the cap is hit specified (git's order,
   path order, newest first)? [Ambiguity, Spec §FR-001, §FR-011]
 
@@ -93,11 +94,11 @@ anything is implemented. `/speckit-implement` reads these markers and does not c
   Bash payload pair, not only by an Edit fixture? [Assumption, Spec §Assumptions, Research R1]
 - [ ] CHK027 - Is the minimum git version (porcelain v1 with `-z`, `cat-file --batch`) stated?
   [Dependency, Gap]
-- [ ] CHK028 - Is the brief amendment's text specified for all five places FR-012 names (section
+- [ ] CHK028 - Is the brief amendment's text specified for all six places FR-012 names (section
   3's hook rows and 'Not used' line, section 2's sentence on what is recorded, section 5's free
-  list with the DECISIONS.md exception, section 6's sample settings block, and section 6's sentence on
-  what `doctor` checks, with git 2.15 or later), so the PR's brief change can be checked against it?
-  [Traceability, Spec §FR-012, §Brief deviation]
+  list with the DECISIONS.md exception, section 6's sample settings block, section 6's sentence on
+  what `doctor` checks, and section 10's approved runtime set, each with git 2.15 or later), so
+  the PR's brief change can be checked against it? [Traceability, Spec §FR-012, §Brief deviation]
 
 ## Notes
 

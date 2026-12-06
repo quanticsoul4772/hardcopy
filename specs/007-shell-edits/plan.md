@@ -56,9 +56,9 @@ decision; no command text or output read; at most one fault message per shell ca
 counted 2026-11-13).
 
 **Prerequisite work**: the installer and `doctor` handle several Hardcopy groups on one event,
-delivered first in its own pull request (spec FR-007, research R13). A second pull request amends
-constitution principle VI for the before-state's line hashes (spec, second review K03). No code
-of this feature is written before both merge.
+delivered first in its own pull request (#77; spec FR-007, research R13). A second pull request
+amended constitution principle VI for the before-state's line hashes (#78, constitution 1.8.0;
+spec, second review K03). Both merged on 2026-11-17, before any code of this feature.
 
 **From the recording** (T001, research R9, R15): a shell call that ends with an error gets
 PostToolUseFailure, which is registered too and handled like PostToolUse. Calls that run out of
@@ -68,14 +68,14 @@ their time limit or are interrupted were not recorded.
 
 | Principle | Status |
 |---|---|
-| I. Brief Fidelity | Deviation named in the spec ("Brief deviation"): the brief's section 3 rules out a Bash or PowerShell matcher. The brief is amended in this feature's PR in the five places FR-012 names. |
+| I. Brief Fidelity | Deviation named in the spec ("Brief deviation"): the brief's section 3 rules out a Bash or PowerShell matcher. The brief is amended in this feature's PR in the six places FR-012 names. |
 | II. Never block, fail visibly | Every fault exits 0 with a `systemMessage` and an error log line (contract); at most one message per shell call; never a permission decision. |
 | III. Architecture limits | No resident process (git runs as a child per call and exits), no network call, no model, no database; the before-state is a JSON file. |
 | IV. Declared write locations | One new location: the before-state folder `%USERPROFILE%\.hardcopy\shell\` (spec FR-008). It is added to the README's "What it writes" section, the one list, in this feature's PR. |
 | V. Reference, not instructions | The notice opens with the dated framing line it shares with 004's warning, and its item line carries its provenance: the file, and the time of the most recent matching removal as the trail recorded it (spec FR-010). |
-| VI. Capture trusts only the user and the assistant | 1.4.0 exception: paths and line hashes of files a shell call changed, found through git. No command text or output is read; of the call's input only `tool_use_id` and the `run_in_background` flag (spec FR-003). Every stored path passes redaction. The before-state also holds line hashes of files that were not clean before the call, which the principle's present wording does not name: the constitution was amended for that in 1.8.0 (PR #78) before this feature's code (spec, second review K03). |
+| VI. Capture trusts only the user and the assistant | 1.4.0 exception: paths and line hashes of files a shell call changed, found through git. No command text or output is read; of the call's input only `tool_use_id` and the `run_in_background` flag (spec FR-003). Every stored path passes redaction. The before-state also holds line hashes of files that were not clean before the call: the constitution was amended for that in 1.8.0 (PR #78) before this feature's code (spec, second review K03). |
 | VII. Windows first | Tests run under PowerShell 5.1 and 7 with Git Bash present; one test fails naming any missing program among python, sed, `powershell` and `pwsh`. |
-| VIII. Tests on real payloads | Bash and PowerShell PreToolUse and PostToolUse payloads, including a failing call for each tool (no interrupted or timed-out call was recorded; their handling stays untested), recorded from Claude Code with throwaway commands, scrubbed (the scrubber is first confirmed to replace command text and output) and stamped with the version (T001). Each behavior starts with a failing test. |
+| VIII. Tests on real payloads | Bash and PowerShell PreToolUse, PostToolUse and PostToolUseFailure payloads (the last for a failing call; no interrupted or timed-out call was recorded, so their handling stays untested), recorded from Claude Code with throwaway commands, scrubbed (the scrubber is first confirmed to replace command text and output) and stamped with the version (T001). Each behavior starts with a failing test. |
 | IX. Free and paid boundary | The feature is in the free tier; the brief's free list keeps its exception for the DECISIONS.md scope check in `guard` and loses its count, so the scope check stays paid (spec, second review C04). |
 | X. Simplicity | No crate added; reuses `revert::net`, `fingerprint::lines`, `revert::file_text`, the trail and the guard. The stand-in `git.exe` is test tooling, not a runtime dependency. |
 | XI. Licensing | No dependency is added. git runs as a separate program found on PATH; it is not linked, bundled or shipped. |
@@ -139,4 +139,4 @@ brought to the files the code touched at the end of the feature.
 
 | Addition | Why needed | Simpler alternative rejected because |
 |---|---|---|
-| git 2.15 or later on PATH as a program the shell hooks run (not a crate; not linked, bundled or shipped) | The files a shell call changed are found by comparing the repository before and after the call (spec, base decision of 2026-11-13); `--no-optional-locks` needs 2.15 | Parsing the command text (Parallax 28 at the base decision); reading `.git` directly would re-implement git's index, ignore rules and object store. Listed in the brief by FR-012 (second review K02). |
+| git 2.15 or later on PATH as a program the shell hooks run (not a crate; not linked, bundled or shipped) | The files a shell call changed are found by comparing the repository before and after the call (spec, base decision of 2026-11-13); `--no-optional-locks` needs 2.15 | Parsing the command text (Parallax 28 at the base decision); reading `.git` directly would re-implement git's index, ignore rules and object store. Listed in the brief's approved runtime set, section 10, by FR-012 (second review K02). |
