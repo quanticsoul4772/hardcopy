@@ -38,6 +38,8 @@ pub enum Event {
     Stop,
     PreCompact,
     PostCompact,
+    /// Feature 007: the before-state of a Bash or PowerShell call.
+    ShellBefore,
 }
 
 impl Event {
@@ -52,6 +54,7 @@ impl Event {
             "stop" => Self::Stop,
             "pre-compact" => Self::PreCompact,
             "post-compact" => Self::PostCompact,
+            "shell-before" => Self::ShellBefore,
             _ => return None,
         })
     }
@@ -66,6 +69,7 @@ impl Event {
             Self::Stop => "stop",
             Self::PreCompact => "pre_compact",
             Self::PostCompact => "post_compact",
+            Self::ShellBefore => "shell_before",
         }
     }
 }
@@ -94,6 +98,16 @@ pub enum Fault {
     EditedFileRead(io::Error),
     /// The transcript exists but cannot be read; mid-turn text is skipped (003 analyze decision).
     TranscriptRead(io::Error),
+    /// A shell call's `tool_use_id` breaks the session id's rule (007 FR-003).
+    BadCallId,
+    /// git could not list the repository's files for a shell call.
+    Git(String),
+    /// The before-state of a shell call could not be written.
+    BeforeStateWrite(io::Error),
+    /// `tool` found no before-state for a shell call inside a repository.
+    NoBeforeState,
+    /// The before-state of a shell call could not be read or parsed.
+    BeforeStateRead(String),
 }
 
 impl Fault {
@@ -111,6 +125,12 @@ impl Fault {
                 | Self::TranscriptRead(_)
                 | Self::EmptyCwd
                 | Self::NoCwd
+                // A shell fault is not a lost event (007 FR-006).
+                | Self::BadCallId
+                | Self::Git(_)
+                | Self::BeforeStateWrite(_)
+                | Self::NoBeforeState
+                | Self::BeforeStateRead(_)
         )
     }
 
@@ -153,6 +173,11 @@ impl Fault {
             Self::NoCwd => "payload has no cwd".into(),
             Self::EditedFileRead(_) => "edited file not readable".into(),
             Self::TranscriptRead(_) => "transcript not readable".into(),
+            Self::BadCallId => "tool_use_id is not 1 to 128 letters, digits, _ or -".into(),
+            Self::Git(_) => "git could not list the repository's files".into(),
+            Self::BeforeStateWrite(_) => "before-state not writable".into(),
+            Self::NoBeforeState => "no before-state for this call".into(),
+            Self::BeforeStateRead(_) => "before-state unreadable".into(),
         }
     }
 
@@ -167,8 +192,11 @@ impl Fault {
             | Self::LedgerRead(e)
             | Self::TrailRead(e)
             | Self::EditedFileRead(e)
-            | Self::TranscriptRead(e) => e.to_string(),
-            Self::SnapshotRead(message) => message.clone(),
+            | Self::TranscriptRead(e)
+            | Self::BeforeStateWrite(e) => e.to_string(),
+            Self::SnapshotRead(message) | Self::Git(message) | Self::BeforeStateRead(message) => {
+                message.clone()
+            }
             Self::Malformed(e) => format!("line {}, column {}", e.line(), e.column()),
             Self::Clock(e) => e.to_string(),
             _ => return None,
@@ -294,7 +322,11 @@ impl Ctx {
 /// Runs one hook invocation and prints any fault message. Always returns, so the process exits
 /// 0.
 pub fn run(event: Event) {
-    let handler = if event == Event::Guard { guard } else { record };
+    let handler: fn(Event, &mut Ctx) -> Result<(), Fault> = match event {
+        Event::Guard => guard,
+        Event::ShellBefore => shell_before,
+        _ => record,
+    };
     if let Some(out) = invoke(event, paths::data_dir(), handler) {
         // A closed stdout must not turn into a non-zero exit.
         let _ = writeln!(io::stdout(), "{out}");
@@ -379,6 +411,9 @@ fn record(event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     }
     if event == Event::Stop && p.stop_hook_active {
         return Ok(()); // a Stop hook's continuation, not a new turn end
+    }
+    if event == Event::Tool && matches!(p.tool_name.as_deref(), Some("Bash" | "PowerShell")) {
+        return shell_tool(ctx, &p, session, &data, &trail_dir);
     }
     // A marker fault is shown even when the payload then fails too (analyze decision).
     let built = build(event, &p, session).inspect_err(|_| {
@@ -527,6 +562,188 @@ fn guard(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
         ctx.fault(Event::Guard.trail_name(), &Fault::NoCwd);
     } else if raw_cwd.trim().is_empty() {
         ctx.fault(Event::Guard.trail_name(), &Fault::EmptyCwd);
+    }
+    Ok(())
+}
+
+/// A shell call's `tool_use_id`, held to the session id's rule (007 FR-003).
+fn call_id(p: &Payload) -> Result<&str, Fault> {
+    let id = required(p.tool_use_id.as_ref(), "tool_use_id")?;
+    if session::is_valid(id) {
+        Ok(id.as_str())
+    } else {
+        Err(Fault::BadCallId)
+    }
+}
+
+/// Feature 007: before a Bash or PowerShell call, writes the before-state of the repository the
+/// call works in (data model "Before-state file"). Writes nothing outside a repository.
+fn shell_before(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
+    use crate::shell::{BeforeFile, BeforeState, Fingerprint};
+    let bytes = payload::read_stdin().map_err(Fault::ReadStdin)?;
+    let p = payload::parse(&bytes).map_err(Fault::Malformed)?;
+    let session = p
+        .session_id
+        .as_deref()
+        .ok_or(Fault::Missing("session_id"))?;
+    if !session::is_valid(session) {
+        return Err(Fault::BadSessionId);
+    }
+    ctx.session = session.to_string();
+    let id = call_id(&p)?;
+    let data = ctx.data.clone().ok_or(Fault::NoDataDir)?;
+    let Some(root) = crate::shell::repo_root(p.cwd.as_deref().unwrap_or_default()) else {
+        return Ok(());
+    };
+    let status = crate::shell::status(&root.root).map_err(|e| Fault::Git(format!("{e:?}")))?;
+    let mut unreadable = 0;
+    let files: Vec<BeforeFile> = crate::shell::compared_paths(&status)
+        .into_iter()
+        .map(|rel| {
+            let full = crate::shell::shell_path(&root.root, rel);
+            let (lines, fingerprinted) = match crate::shell::fingerprint_file(&root.root.join(rel))
+            {
+                Ok(Fingerprint::Lines(lines)) => (lines, true),
+                // Deleted before the call: a call that re-creates it adds every line.
+                Ok(Fingerprint::Missing) => (Vec::new(), true),
+                Ok(Fingerprint::NotText) => (Vec::new(), false),
+                Err(_) => {
+                    unreadable += 1;
+                    (Vec::new(), false)
+                }
+            };
+            BeforeFile {
+                path: redacted_path(&full, &mut 0),
+                path_key: paths::file_key(&full),
+                lines,
+                fingerprinted,
+            }
+        })
+        .collect();
+    let state = BeforeState {
+        v: 1,
+        ts: time::now().map_err(Fault::Clock)?,
+        repo: root.stored,
+        repo_key: root.key,
+        files,
+        unreadable,
+    };
+    let json = serde_json::to_vec(&state).map_err(|e| Fault::BeforeStateWrite(e.into()))?;
+    let dir = data.join("shell");
+    std::fs::create_dir_all(&dir).map_err(Fault::BeforeStateWrite)?;
+    // Written under a temporary name and renamed, so `tool` never reads half a file.
+    let temp = dir.join(format!("{session}.{id}.json.{}.tmp", std::process::id()));
+    std::fs::write(&temp, json).map_err(Fault::BeforeStateWrite)?;
+    std::fs::rename(&temp, dir.join(format!("{session}.{id}.json"))).map_err(|e| {
+        let _ = std::fs::remove_file(&temp);
+        Fault::BeforeStateWrite(e)
+    })
+}
+
+/// Feature 007: `tool` on a Bash or PowerShell call records each file the call changed, compared
+/// with the before-state (research R3), regenerates NOW.md once, and deletes the before-state.
+fn shell_tool(
+    ctx: &mut Ctx,
+    p: &Payload,
+    session: &str,
+    data: &Path,
+    trail_dir: &Path,
+) -> Result<(), Fault> {
+    use crate::shell::{BeforeState, Fingerprint};
+    let id = call_id(p)?;
+    let cwd = p.cwd.as_deref().unwrap_or_default();
+    let Some(root) = crate::shell::repo_root(cwd) else {
+        return Ok(()); // outside a repository nothing is recorded
+    };
+    let state_path = data.join("shell").join(format!("{session}.{id}.json"));
+    let raw = match std::fs::read(&state_path) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(Fault::NoBeforeState),
+        Err(e) => return Err(Fault::BeforeStateRead(e.to_string())),
+    };
+    // A before-state that cannot be used is one fault, and it is deleted (data model).
+    let before = serde_json::from_slice::<BeforeState>(&raw)
+        .map_err(|e| e.to_string())
+        .and_then(|s| {
+            if s.v == 1 {
+                Ok(s)
+            } else {
+                Err(format!("version {}", s.v))
+            }
+        })
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&state_path);
+            Fault::BeforeStateRead(e)
+        })?;
+    let status = crate::shell::status(&root.root).map_err(|e| Fault::Git(format!("{e:?}")))?;
+    let held: std::collections::HashMap<&str, &crate::shell::BeforeFile> = before
+        .files
+        .iter()
+        .map(|f| (f.path_key.as_str(), f))
+        .collect();
+    let candidates: Vec<(&str, String, String)> = crate::shell::compared_paths(&status)
+        .into_iter()
+        .map(|rel| {
+            let full = crate::shell::shell_path(&root.root, rel);
+            (rel, paths::file_key(&full), full)
+        })
+        .collect();
+    let unheld: Vec<&str> = candidates
+        .iter()
+        .filter(|(_, key, _)| !held.contains_key(key.as_str()))
+        .map(|(rel, _, _)| *rel)
+        .collect();
+    let committed: std::collections::HashMap<&str, Option<Vec<u8>>> = unheld
+        .iter()
+        .copied()
+        .zip(
+            crate::shell::committed(&root.root, &unheld)
+                .map_err(|e| Fault::Git(format!("{e:?}")))?,
+        )
+        .collect();
+    let base = base_entry(Event::Tool, p, session)?;
+    let tool = p.tool_name.clone().unwrap_or_default();
+    let trail = Trail::new(trail_dir.to_path_buf());
+    let log = ErrLog::new(data.join("errors.log"));
+    let mut last = None;
+    for (rel, key, full) in candidates {
+        let before_lines = match (held.get(key.as_str()), committed.get(rel)) {
+            // Not compared: a file with no fingerprints that was already not clean (R3).
+            (Some(f), _) if !f.fingerprinted => continue,
+            (Some(f), _) => f.lines.clone(),
+            (None, Some(Some(bytes))) => match crate::shell::fingerprint_bytes(bytes) {
+                Some(lines) => lines,
+                None => continue,
+            },
+            (None, _) => Vec::new(),
+        };
+        let after = match crate::shell::fingerprint_file(&root.root.join(rel)) {
+            Ok(Fingerprint::Lines(lines)) => lines,
+            Ok(Fingerprint::Missing) => Vec::new(),
+            Ok(Fingerprint::NotText) | Err(_) => continue,
+        };
+        let (removed, added) = revert::net(&before_lines, &after);
+        if removed.is_empty() && added.is_empty() {
+            continue;
+        }
+        let mut entry = base.clone();
+        let mut redactions = entry.redactions;
+        entry.edit = Some(Edit {
+            tool: tool.clone(),
+            path: redacted_path(&full, &mut redactions),
+            path_key: key,
+            removed,
+            added,
+        });
+        entry.redactions = redactions;
+        trail.append_after_gap(&entry, &log).map_err(Fault::Write)?;
+        last = Some(entry);
+    }
+    let _ = std::fs::remove_file(&state_path);
+    if let Some(entry) = last
+        && let Some(repo) = ledger::find_repo(Path::new(&paths::normalize(cwd)))
+    {
+        update_ledger(ctx, Event::Tool, p, &entry, trail_dir, &Ledger::new(&repo));
     }
     Ok(())
 }
@@ -820,18 +1037,25 @@ fn create_marker(dir: &Path, session: &str) -> io::Result<PathBuf> {
 }
 
 /// Builds the trail entry for `event`, or `None` when the payload is not one Hardcopy records.
-fn build(event: Event, p: &Payload, session: &str) -> Result<Option<Entry>, Fault> {
+/// An entry with the fields every event has: time, event, session and folder.
+fn base_entry(event: Event, p: &Payload, session: &str) -> Result<Entry, Fault> {
     let raw_cwd = required(p.cwd.as_ref(), "cwd")?;
     let mut redactions = 0;
-    let mut entry = Entry {
+    Ok(Entry {
         ts: time::now().map_err(Fault::Clock)?,
         event: event.trail_name(),
         session: session.to_string(),
         // The key hashes the unredacted folder so sessions in it stay linked.
         cwd_key: paths::cwd_key(&paths::normalize(raw_cwd)),
         cwd: redacted_path(raw_cwd, &mut redactions),
+        redactions,
         ..Entry::default()
-    };
+    })
+}
+
+fn build(event: Event, p: &Payload, session: &str) -> Result<Option<Entry>, Fault> {
+    let mut entry = base_entry(event, p, session)?;
+    let mut redactions = entry.redactions;
     match event {
         Event::SessionStart => {
             let raw = required(p.source.as_ref(), "source")?;
@@ -867,7 +1091,7 @@ fn build(event: Event, p: &Payload, session: &str) -> Result<Option<Entry>, Faul
             let text = required(p.compact_summary.as_ref(), "compact_summary")?;
             entry.summary = Some(store(text, &mut redactions));
         }
-        Event::Guard => return Ok(None),
+        Event::Guard | Event::ShellBefore => return Ok(None),
     }
     entry.redactions = redactions;
     Ok(Some(entry))

@@ -2,7 +2,7 @@
 
 use std::ffi::OsStr;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 /// One entry of `git status --porcelain=v1 -z`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -310,6 +310,110 @@ pub fn repo_root(cwd: &str) -> Option<Root> {
 #[must_use]
 pub fn shell_path(root: &Path, rel: &str) -> String {
     root.join(rel).display().to_string()
+}
+
+/// The before-state of one shell call (data model "Before-state file"); never line text.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct BeforeState {
+    pub v: u32,
+    pub ts: String,
+    pub repo: String,
+    pub repo_key: String,
+    pub files: Vec<BeforeFile>,
+    /// How many of `files` could not be read.
+    pub unreadable: usize,
+}
+
+/// One path that was not clean before the call.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct BeforeFile {
+    pub path: String,
+    pub path_key: String,
+    pub lines: Vec<String>,
+    /// False when `lines` was not computed: binary, too large or unreadable.
+    pub fingerprinted: bool,
+}
+
+/// The paths of `status` the shell hooks compare: no folder entries and nothing under the
+/// repository's `.hardcopy` folder (research R3); a staged rename gives both of its paths.
+#[must_use]
+pub fn compared_paths(status: &Status) -> Vec<&str> {
+    status
+        .entries
+        .iter()
+        .filter(|e| !e.folder)
+        .flat_map(|e| std::iter::once(e.path.as_str()).chain(e.old_path.as_deref()))
+        .filter(|p| !p.starts_with(".hardcopy/"))
+        .collect()
+}
+
+/// HEAD's content of each repository-relative path, read through one `git cat-file --batch`
+/// process (research R3); `None` for a path HEAD does not hold, and for every path before the
+/// first commit.
+///
+/// # Errors
+/// See [`Error`].
+pub fn committed(repo: &Path, paths: &[&str]) -> Result<Vec<Option<Vec<u8>>>, Error> {
+    use std::io::{BufRead, BufReader, Read, Write};
+    if paths.is_empty() {
+        return Ok(Vec::new());
+    }
+    let name = format!("git{}", std::env::consts::EXE_SUFFIX);
+    let git = crate::doctor::on_path(&name, std::env::var_os("PATH"), &|p: &Path| p.is_file())
+        .ok_or(Error::Missing)?;
+    let mut command = Command::new(git);
+    command
+        .args(["--no-optional-locks", "cat-file", "--batch"])
+        .current_dir(repo)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    for name in REDIRECTS {
+        command.env_remove(name);
+    }
+    let mut child = command.spawn().map_err(Error::Start)?;
+    let broken = || Error::Malformed("cat-file pipe not open".to_string());
+    let mut stdin = child.stdin.take().ok_or_else(broken)?;
+    let mut queries = String::new();
+    for p in paths {
+        queries.push_str("HEAD:");
+        queries.push_str(p);
+        queries.push('\n');
+    }
+    // Written beside the reads, so a full output pipe cannot stall git.
+    let writer = std::thread::spawn(move || stdin.write_all(queries.as_bytes()));
+    let mut out = BufReader::new(child.stdout.take().ok_or_else(broken)?);
+    let mut found = Vec::with_capacity(paths.len());
+    for _ in paths {
+        let mut header = String::new();
+        out.read_line(&mut header)
+            .map_err(|e| Error::Malformed(e.to_string()))?;
+        let header = header.trim_end();
+        if header.ends_with(" missing") || header.ends_with(" ambiguous") {
+            found.push(None);
+            continue;
+        }
+        let size: usize = header
+            .rsplit(' ')
+            .next()
+            .and_then(|s| s.parse().ok())
+            .ok_or_else(|| Error::Malformed(header.to_string()))?;
+        // The content and the newline git ends it with.
+        let mut bytes = vec![0; size + 1];
+        out.read_exact(&mut bytes)
+            .map_err(|e| Error::Malformed(e.to_string()))?;
+        bytes.pop();
+        found.push(Some(bytes));
+    }
+    let _ = writer.join();
+    let status = child.wait().map_err(Error::Start)?;
+    if !status.success() {
+        return Err(Error::Failed {
+            code: status.code(),
+            stderr: String::new(),
+        });
+    }
+    Ok(found)
 }
 
 #[cfg(test)]
