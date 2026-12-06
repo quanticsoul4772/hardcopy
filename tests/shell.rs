@@ -82,6 +82,12 @@ fn payload(name: &str, repo: &Path, id: &str) -> (Vec<u8>, String) {
 }
 
 fn hook(home: &Path, sub: &str, stdin: &[u8]) {
+    let out = hook_out(home, sub, stdin);
+    assert!(out.is_empty(), "{sub}: {out}");
+}
+
+/// Runs a hook subcommand, which must exit 0, and returns its stdout.
+fn hook_out(home: &Path, sub: &str, stdin: &[u8]) -> String {
     let mut child = Command::new(env!("CARGO_BIN_EXE_hardcopy"))
         .arg(sub)
         .env("USERPROFILE", home)
@@ -95,11 +101,7 @@ fn hook(home: &Path, sub: &str, stdin: &[u8]) {
     let out = child.wait_with_output().expect("wait");
     let err = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(0), "{sub} exit code: {err}");
-    assert!(
-        out.stdout.is_empty(),
-        "{sub}: {}",
-        String::from_utf8_lossy(&out.stdout)
-    );
+    String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
 #[test]
@@ -113,6 +115,10 @@ fn a_bash_call_records_the_lines_it_changed_in_each_file_and_lists_them_in_now_m
     write("b.txt", "x\ny\n");
     write("c.txt", "p\n");
     git(&repo, &["add", "."]);
+    // No signing and no hooks from the machine's git settings.
+    let hooks = home.join("no-hooks");
+    std::fs::create_dir_all(&hooks).expect("hooks folder");
+    let hooks = format!("core.hooksPath={}", hooks.display());
     git(
         &repo,
         &[
@@ -120,6 +126,10 @@ fn a_bash_call_records_the_lines_it_changed_in_each_file_and_lists_them_in_now_m
             "user.name=t",
             "-c",
             "user.email=t@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            &hooks,
             "commit",
             "-q",
             "-m",
@@ -180,4 +190,213 @@ fn a_bash_call_records_the_lines_it_changed_in_each_file_and_lists_them_in_now_m
         .map(|e| e.file_name())
         .collect();
     assert!(left.is_empty(), "before-state left: {left:?}");
+}
+
+/// A scratch repository `name` in `home` with one committed file, `a.txt` ("one").
+fn scratch(home: &Path, name: &str) -> PathBuf {
+    let repo = home.join(name);
+    std::fs::create_dir_all(&repo).expect("repo folder");
+    git(&repo, &["init", "-q"]);
+    std::fs::write(repo.join("a.txt"), "one\n").expect("write");
+    git(&repo, &["add", "."]);
+    let hooks = home.join("no-hooks");
+    std::fs::create_dir_all(&hooks).expect("hooks folder");
+    let hooks = format!("core.hooksPath={}", hooks.display());
+    git(
+        &repo,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            &hooks,
+            "commit",
+            "-q",
+            "-m",
+            "first",
+        ],
+    );
+    repo
+}
+
+/// The session's trail entries; none when it has no trail yet.
+fn trail(home: &Path, session: &str) -> Vec<Value> {
+    let path = home
+        .join(".hardcopy")
+        .join("trail")
+        .join(format!("{session}.jsonl"));
+    std::fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .map(|l| serde_json::from_str(l).expect("trail line is JSON"))
+        .collect()
+}
+
+/// The `tool` entries' edits.
+fn edits(home: &Path, session: &str) -> Vec<Value> {
+    trail(home, session)
+        .into_iter()
+        .filter(|e| e["event"] == "tool")
+        .map(|e| e["edit"].clone())
+        .collect()
+}
+
+fn key(repo: &Path, name: &str) -> String {
+    hardcopy::paths::file_key(&repo.join(name).display().to_string())
+}
+
+/// The files left in the before-state folder.
+fn before_states(home: &Path) -> Vec<std::ffi::OsString> {
+    std::fs::read_dir(home.join(".hardcopy").join("shell"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.file_name())
+        .collect()
+}
+
+/// Denies (or restores) read access to `file` for Everyone, by SID so no name lookup is needed.
+fn deny_read(file: &Path, deny: bool) {
+    let args = if deny {
+        ["/deny", "*S-1-1-0:(R)"]
+    } else {
+        ["/remove:d", "*S-1-1-0"]
+    };
+    let out = Command::new("icacls")
+        .arg(file)
+        .args(args)
+        .output()
+        .expect("icacls");
+    assert!(out.status.success(), "{out:?}");
+}
+
+#[test]
+fn a_call_that_ends_in_another_repository_records_only_its_own() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let other = scratch(&home, "other");
+    std::fs::write(other.join("a.txt"), "one\nearlier work\n").expect("write");
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    std::fs::write(own.join("a.txt"), "one\nmine\n").expect("write");
+    hook(&home, "tool", &payload("tool-bash", &other, "call-1").0);
+    let keys: Vec<Value> = edits(&home, &session)
+        .into_iter()
+        .map(|e| e["path_key"].clone())
+        .collect();
+    assert_eq!(keys, [Value::from(key(&own, "a.txt"))]);
+    assert!(
+        !other.join(".hardcopy").exists(),
+        "the other repository's ledger was written"
+    );
+    let now = std::fs::read_to_string(own.join(".hardcopy").join("NOW.md")).unwrap_or_default();
+    assert!(now.contains("a.txt"), "{now}");
+    assert!(
+        before_states(&home).is_empty(),
+        "{:?}",
+        before_states(&home)
+    );
+}
+
+#[test]
+fn a_call_that_ends_outside_any_repository_still_records_its_own() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let outside = home.join("plain");
+    std::fs::create_dir_all(&outside).expect("plain folder");
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    std::fs::write(own.join("a.txt"), "one\nmine\n").expect("write");
+    hook(&home, "tool", &payload("tool-bash", &outside, "call-1").0);
+    let keys: Vec<Value> = edits(&home, &session)
+        .into_iter()
+        .map(|e| e["path_key"].clone())
+        .collect();
+    assert_eq!(keys, [Value::from(key(&own, "a.txt"))]);
+    assert!(
+        before_states(&home).is_empty(),
+        "{:?}",
+        before_states(&home)
+    );
+}
+
+#[test]
+fn a_call_whose_repository_is_gone_records_nothing_and_drops_its_before_state() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    std::fs::rename(&own, home.join("moved")).expect("move the repository");
+    let out = hook_out(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    assert!(out.contains("Hardcopy could not record tool"), "{out}");
+    assert!(edits(&home, &session).is_empty());
+    assert!(
+        before_states(&home).is_empty(),
+        "{:?}",
+        before_states(&home)
+    );
+}
+
+#[test]
+fn a_shell_fault_is_not_counted_as_a_lost_event() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (bytes, session) = payload("tool-bash", &own, "call-1");
+    let mut tool: Value = serde_json::from_slice(&bytes).expect("json");
+    tool.as_object_mut().expect("object").remove("tool_use_id");
+    let out = hook_out(&home, "tool", &serde_json::to_vec(&tool).expect("json"));
+    assert!(out.contains("tool_use_id"), "{out}");
+    let (prompt, _) = payload("prompt", &own, "call-2");
+    let mut prompt: Value = serde_json::from_slice(&prompt).expect("json");
+    prompt["session_id"] = session.clone().into();
+    hook(&home, "prompt", &serde_json::to_vec(&prompt).expect("json"));
+    let events: Vec<Value> = trail(&home, &session)
+        .into_iter()
+        .map(|e| e["event"].clone())
+        .collect();
+    assert!(!events.contains(&Value::from("gap")), "{events:?}");
+}
+
+#[test]
+fn a_changed_file_that_cannot_be_read_is_recorded_by_path_with_a_fault() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    let file = own.join("a.txt");
+    std::fs::write(&file, "one\ntwo\n").expect("write");
+    deny_read(&file, true);
+    let out = hook_out(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    deny_read(&file, false);
+    assert!(out.contains("Hardcopy"), "no fault shown");
+    let found = edits(&home, &session);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0]["path_key"], key(&own, "a.txt").as_str());
+    assert_eq!(found[0]["removed"], serde_json::json!([]));
+    assert_eq!(found[0]["added"], serde_json::json!([]));
+    assert!(
+        before_states(&home).is_empty(),
+        "{:?}",
+        before_states(&home)
+    );
+}
+
+#[test]
+fn a_git_failure_after_the_call_shows_a_fault_and_drops_the_before_state() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    std::fs::write(own.join(".git").join("index"), "not an index").expect("write");
+    let out = hook_out(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    assert!(out.contains("Hardcopy"), "no fault shown");
+    assert!(edits(&home, &session).is_empty());
+    assert!(
+        before_states(&home).is_empty(),
+        "{:?}",
+        before_states(&home)
+    );
 }

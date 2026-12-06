@@ -488,6 +488,53 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_committed_file_over_10_mib_comes_back_as_too_large() {
+        let repo = repo(tmp("big"));
+        std::fs::write(repo.join("big.txt"), vec![b'a'; 11 * 1024 * 1024]).expect("write");
+        git(&repo, &["add", "big.txt"]);
+        git(&repo, &["commit", "-q", "-m", "big"]);
+        let got = committed(&repo, &["big.txt", "a.txt"]).expect("cat-file");
+        assert_eq!(
+            got,
+            [Committed::TooLarge, Committed::Content(b"one\n".to_vec())]
+        );
+    }
+
+    #[test]
+    fn a_path_that_is_a_folder_in_head_is_not_committed() {
+        let repo = repo(tmp("tree"));
+        std::fs::create_dir_all(repo.join("d")).expect("folder");
+        std::fs::write(repo.join("d").join("x.txt"), "x\n").expect("write");
+        git(&repo, &["add", "d"]);
+        git(&repo, &["commit", "-q", "-m", "folder"]);
+        let got = committed(&repo, &["d", "a.txt"]).expect("cat-file");
+        assert_eq!(
+            got,
+            [
+                Committed::NotCommitted,
+                Committed::Content(b"one\n".to_vec())
+            ]
+        );
+    }
+
+    #[test]
+    fn a_path_holding_a_newline_is_not_queried_and_the_others_keep_their_content() {
+        let repo = repo(tmp("newline"));
+        std::fs::write(repo.join("b.txt"), "two\n").expect("write");
+        git(&repo, &["add", "b.txt"]);
+        git(&repo, &["commit", "-q", "-m", "two"]);
+        let got = committed(&repo, &["a.txt", "bad\nname", "b.txt"]).expect("cat-file");
+        assert_eq!(
+            got,
+            [
+                Committed::Content(b"one\n".to_vec()),
+                Committed::NotQueried,
+                Committed::Content(b"two\n".to_vec()),
+            ]
+        );
+    }
+
+    #[test]
     fn modified_added_deleted_and_untracked_entries_keep_git_order_and_letters() {
         let raw = b" M a.rs\0A  b.rs\0 D c.rs\0?? d.rs\0";
         let entries = parsed(raw);

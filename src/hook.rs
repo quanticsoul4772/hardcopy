@@ -1293,6 +1293,12 @@ mod tests {
         assert!(!counts_lost(Event::Guard, &Fault::Panic));
         assert!(!counts_lost(Event::Guard, &Fault::NoDataDir));
         assert!(counts_lost(Event::Tool, &Fault::Panic));
+        // A shell fault is not a lost event (007 FR-006).
+        assert!(!counts_lost(
+            Event::ShellBefore,
+            &Fault::Missing("tool_use_id")
+        ));
+        assert!(!counts_lost(Event::ShellBefore, &Fault::Panic));
     }
 
     #[test]
