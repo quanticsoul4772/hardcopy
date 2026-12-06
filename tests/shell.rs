@@ -548,3 +548,45 @@ fn a_shell_tool_run_makes_no_in_progress_marker() {
         "in-progress marker during a shell run: {seen:?}"
     );
 }
+
+/// One call: shell-before on `pre`, a.txt gains "mine", tool on `post`; the session's edits.
+fn one_call(pre: &str, post: &str) -> Vec<Value> {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (before, session) = payload(pre, &own, "call-1");
+    hook(&home, "shell-before", &before);
+    std::fs::write(own.join("a.txt"), "one\nmine\n").expect("write");
+    hook(&home, "tool", &payload(post, &own, "call-1").0);
+    edits(&home, &session)
+}
+
+fn assert_one_edit_by(found: &[Value], tool: &str) {
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0]["tool"], tool);
+    assert_eq!(
+        found[0]["added"],
+        Value::from(hardcopy::fingerprint::lines("mine"))
+    );
+}
+
+#[test]
+fn a_powershell_call_is_recorded_as_powershell() {
+    assert_one_edit_by(
+        &one_call("shell-before-powershell", "tool-powershell"),
+        "PowerShell",
+    );
+}
+
+#[test]
+fn a_failed_bash_call_is_recorded_as_through_post_tool_use() {
+    assert_one_edit_by(
+        &one_call("shell-before-bash-fail", "tool-failure-bash"),
+        "Bash",
+    );
+}
+
+#[test]
+fn a_failed_powershell_call_is_recorded_as_through_post_tool_use() {
+    let found = one_call("shell-before-powershell-fail", "tool-failure-powershell");
+    assert_one_edit_by(&found, "PowerShell");
+}
