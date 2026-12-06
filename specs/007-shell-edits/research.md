@@ -203,8 +203,9 @@ of ordinary source size; the sizes were not recorded:
   above the session's working folder as given, without resolving it first, so that shell paths
   follow spec FR-002a (today's ledger lookup resolves the folder first and is used only to
   regenerate NOW.md, for the repository that was compared; second review C05, G06).
-- Rationale: this adds the program, not a crate, so constitution X's dependency table is
-  unchanged; git is not linked, bundled or shipped (constitution XI).
+- Rationale: this adds the program, not a crate, so a pull request of this feature adds it to the
+  brief's section 10, before the shell hooks are registered, as an approved runtime program, not a
+  crate (spec FR-012); git is not linked, bundled or shipped (constitution XI).
 
 ## R8. Text and binary files (review F04)
 
@@ -216,9 +217,10 @@ of ordinary source size; the sizes were not recorded:
   followed by an odd number of bytes, is not text. In an unmarked file, a line that is not UTF-8
   is fingerprinted from its bytes without trailing ASCII whitespace; 004's guard fingerprints the
   file it reads the same way. A file with more than 100,000 lines is recorded by path only (a
-  placeholder until FR-013's number is measured). The before-state's read stops after 10 MiB + 1
-  byte; 004's guard still reads the whole file. A symbolic link is one line, its target text (on
-  Windows without a `\\?\` prefix, with `\\?\UNC\` turned into `\\`, and with forward slashes).
+  memory guard separate from FR-013's per-entry budget; spec Clarifications Q12). The
+  before-state's read stops after 10 MiB + 1 byte; 004's guard still reads the whole file. A
+  symbolic link is one line, its target text (on Windows without a `\\?\` prefix, with
+  `\\?\UNC\` turned into `\\`, and with forward slashes).
   Anything that is neither a regular file nor a link is not opened and is recorded by path only. A
   missing file, a path under what is now a file, or a link removed while it is read counts as
   deleted, not unreadable.
@@ -336,9 +338,9 @@ of ordinary source size; the sizes were not recorded:
 ## R15. Recording the payloads (T001; review F03, F21)
 
 - Decision: the payloads come from throwaway commands in a scratch repository, and include a
-  failing and an interrupted call for each tool. Before any is committed, the payload scrubber is
-  confirmed to replace `tool_input.command` and `tool_response`; if it does not, it is extended
-  first, test first.
+  failing call for each tool (an interrupted call was planned but not recorded, nor was a
+  timed-out call; see R9). Before any is committed, the payload scrubber is confirmed to replace
+  `tool_input.command` and `tool_response`; if it does not, it is extended first, test first.
 - Done 2026-11-17. The scrubber did not hash a shell call's command text, its description or a
   failed call's error text, and was extended first (#80). The recording hook was placed in a
   scratch folder's own settings file, so no existing settings file was touched (Parallax 88 vs 62
