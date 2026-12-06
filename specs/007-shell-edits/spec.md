@@ -62,8 +62,8 @@
   after a measurement. Parallax 82 vs 70 vs 45 vs 30; owner chose it.
 - F03: A shell call that fails, times out or is interrupted? → A: open until recorded. T001 also
   records a failing and an interrupted call for each tool; what is registered is decided from
-  those. Parallax 82 vs 74 vs 30; owner chose it. (Not recorded: the interrupted call; see the
-  T001 outcome, Second independent review 2026-11-17.)
+  those. Parallax 82 vs 74 vs 30; owner chose it. (Not recorded: the interrupted and the timed-out
+  call; see the T001 outcome, Second independent review 2026-11-17.)
 - F04: Text files that contain zero bytes? → A: a file that begins with a UTF-8 or UTF-16
   byte-order mark is text and is fingerprinted; the zero-byte test for binary applies only to
   files without one. Parallax 85 vs 62 vs 34; owner chose it.

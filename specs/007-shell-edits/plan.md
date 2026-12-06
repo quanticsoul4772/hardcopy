@@ -78,7 +78,7 @@ their time limit or are interrupted were not recorded.
 | VIII. Tests on real payloads | Bash and PowerShell PreToolUse, PostToolUse and PostToolUseFailure payloads (the last for a failing call; no interrupted or timed-out call was recorded, so their handling stays untested), recorded from Claude Code with throwaway commands, scrubbed (the scrubber is first confirmed to replace command text and output) and stamped with the version (T001). Each behavior starts with a failing test. |
 | IX. Free and paid boundary | The feature is in the free tier; the brief's free list keeps its exception for the DECISIONS.md scope check in `guard` and loses its count, so the scope check stays paid (spec, second review C04). |
 | X. Simplicity | No crate added; reuses `revert::net`, `fingerprint::lines`, `revert::file_text`, the trail and the guard. The stand-in `git.exe` is test tooling, not a runtime dependency. |
-| XI. Licensing | No dependency is added. git runs as a separate program found on PATH; it is not linked, bundled or shipped. |
+| XI. Licensing | No linked, bundled or shipped dependency is added. git runs as a separate program found on PATH; it is not linked, bundled or shipped. |
 | XII. No telemetry | Nothing leaves the machine: the git commands used (`status`, `cat-file`, `rev-parse`, `diff`, `ls-tree`, `merge-base`, `log`) read the local repository only. |
 | Quality gates | fmt, clippy pedantic and nursery, tests, deny, leak check; failing test committed first. |
 
@@ -139,4 +139,4 @@ brought to the files the code touched at the end of the feature.
 
 | Addition | Why needed | Simpler alternative rejected because |
 |---|---|---|
-| git 2.15 or later on PATH as a program the shell hooks run (not a crate; not linked, bundled or shipped) | The files a shell call changed are found by comparing the repository before and after the call (spec, base decision of 2026-11-13); `--no-optional-locks` needs 2.15 | Parsing the command text (Parallax 28 at the base decision); reading `.git` directly would re-implement git's index, ignore rules and object store. Added to the brief's section 10 as an approved runtime program by FR-012 (second review K02). |
+| git 2.15 or later on PATH as a program the shell hooks run (not a crate; not linked, bundled or shipped) | The files a shell call changed are found by comparing the repository before and after the call (spec, base decision of 2026-11-13); `--no-optional-locks` needs 2.15 | Parsing the command text (Parallax 28 at the base decision); reading `.git` directly would re-implement git's index, ignore rules and object store. To be added to the brief's section 10 as an approved runtime program in this feature's PR (FR-012, task T062; second review K02). |
