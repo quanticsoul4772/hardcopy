@@ -33,7 +33,8 @@ stand-in `git.exe` built by the test tooling (research R14).
 
 **Project Type**: CLI binary run as Claude Code hooks.
 
-**Performance Goals**: at most 500 files fingerprinted before a call and 500 recorded after it.
+**Performance Goals**: at most 500 git status entries fingerprinted before a call and 500 recorded
+after it.
 Open, each set by the owner from a measurement: the cap on candidate files examined after a call
 (FR-011), the line-fingerprint budget per file and the size budget per call (FR-013), and the
 targets for the slowest 5 in 100 runs (SC-004).
@@ -44,8 +45,9 @@ before-state's size bounds and PostToolUse's own deadline; that core is measured
 method; the owner sets the five numbers (candidates examined, fingerprints per file, entry size
 per call, before-state size, the deadline's point); those limits are then built, tests first.
 The feature is delivered in several pull requests, each from a new branch off main; the hook
-registration (the installer's table and the plugin's hook file) is the last of them, so that no
-build of main can switch the core on before its limits exist (spec Clarifications, 2026-11-17). The
+registration (the installer's table and the plugin's hook file) is the last code change, so that
+no build of main can switch the core on before its limits exist (spec Clarifications, 2026-11-17,
+Q14); Phase 7's document and measurement pull requests may follow. The
 targets of SC-004 are set from the measurement of the finished feature. Nothing is installed or
 released before the limits are in.
 
@@ -139,4 +141,4 @@ brought to the files the code touched at the end of the feature.
 
 | Addition | Why needed | Simpler alternative rejected because |
 |---|---|---|
-| git 2.15 or later on PATH as a program the shell hooks run (not a crate; not linked, bundled or shipped) | The files a shell call changed are found by comparing the repository before and after the call (spec, base decision of 2026-11-13); `--no-optional-locks` needs 2.15 | Parsing the command text (Parallax 28 at the base decision); reading `.git` directly would re-implement git's index, ignore rules and object store. To be added to the brief's section 10 as an approved runtime program in its own pull request before registration (FR-012, task T062; second review K02). |
+| git 2.15 or later on PATH as a program the shell hooks run (not a crate; not linked, bundled or shipped) | The files a shell call changed are found by comparing the repository before and after the call (spec, base decision of 2026-11-13); `--no-optional-locks` needs 2.15 | Parsing the command text (Parallax 28 at the base decision); reading `.git` directly would re-implement git's index, ignore rules and object store. To be added to the brief's section 10 as an approved runtime program in its own pull request before registration (FR-012, task T019a; second review K02). |

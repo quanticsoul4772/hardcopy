@@ -107,9 +107,10 @@ of ordinary source size; the sizes were not recorded:
 | `git cat-file --batch`, 300 committed blobs | same | 314 ms |
 | read 500 not-clean files | same | 81 ms (one cold run 2,820 ms) |
 
-- Decision: at PreToolUse at most 500 not-clean files are fingerprinted; the rest are remembered by
-  path key and not compared after the call (FR-001). At PostToolUse at most 500 changed files are
-  recorded with line fingerprints and at most a set number of candidates examined. Examining does
+- Decision: at PreToolUse at most 500 not-clean entries of git's status are fingerprinted; the rest
+  are remembered by path key and not compared after the call (FR-001). At PostToolUse at most 500
+  changed files are recorded with line fingerprints and at most a set number of candidates
+  examined. Examining does
   not stop at the 500th: each further changed file found is recorded by path only, so it still
   shows as in flight, and is counted with the path-only files; the number of candidates not
   examined is recorded (FR-011; review F08; second review C02). Until the candidate limit is
