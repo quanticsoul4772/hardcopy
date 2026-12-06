@@ -61,6 +61,14 @@ fn install_and_hooks_write_only_to_listed_locations() {
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(home.join(".claude")).expect("home");
     std::fs::write(home.join("unrelated.txt"), "keep").expect("seed");
+    let repo = home.join("repo");
+    std::fs::create_dir_all(&repo).expect("repo");
+    let init = Command::new("git")
+        .arg("-C")
+        .arg(&repo)
+        .args(["init", "-q"])
+        .status();
+    assert!(init.is_ok_and(|s| s.success()), "git init");
     let mut before = BTreeMap::new();
     snapshot(&home, &mut before);
 
@@ -77,6 +85,14 @@ fn install_and_hooks_write_only_to_listed_locations() {
     ] {
         run(&home, &[sub], &fixture(name));
     }
+    let mut shell: serde_json::Value =
+        serde_json::from_slice(&fixture("shell-before-bash")).expect("json");
+    shell["cwd"] = repo.display().to_string().into();
+    run(
+        &home,
+        &["shell-before"],
+        &serde_json::to_vec(&shell).expect("json"),
+    );
     for args in [
         &["doctor"][..],
         &["doctor", "--fix"],
@@ -91,6 +107,7 @@ fn install_and_hooks_write_only_to_listed_locations() {
     let allowed = |p: &Path| {
         p.starts_with(home.join(".hardcopy").join("trail"))
             || p.starts_with(home.join(".hardcopy").join("snapshot"))
+            || p.starts_with(home.join(".hardcopy").join("shell"))
             || p == home.join(".hardcopy").join("errors.log")
             || p == home.join(".claude").join("settings.json")
             || p == home.join(".claude").join("settings.json.hardcopy-tmp")
@@ -108,6 +125,12 @@ fn install_and_hooks_write_only_to_listed_locations() {
         after
             .keys()
             .any(|p| p.starts_with(home.join(".hardcopy").join("trail")))
+    );
+    assert!(
+        after
+            .keys()
+            .any(|p| p.starts_with(home.join(".hardcopy").join("shell"))),
+        "shell-before wrote no before-state"
     );
 }
 
