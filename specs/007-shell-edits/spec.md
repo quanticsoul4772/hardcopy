@@ -305,7 +305,7 @@ low). Decisions, in the order taken:
     branch from main with its own pull request (78 vs 62 vs 40).
   - Registration last: the installer's table and the plugin's hook file get the shell hooks in
     the feature's last pull request, after the limits are in, so that no build of main can switch
-    the core on before then (88 vs 58 vs 30).
+    the core on before then (88 vs 58 vs 30; see Q14).
 - After the recording (T001, 2026-11-17; Claude Code 2.1.327; 20 payloads, 16 kept as fixtures):
   a Bash or PowerShell call's PreToolUse and PostToolUse payloads carry the same `tool_use_id`; a
   call that ends with an error gets PostToolUseFailure (with `error` and `is_interrupt`, no
@@ -325,7 +325,11 @@ low). Decisions, in the order taken:
   fingerprints and whose numbers stay open until the owner sets them after measurement; the
   100,000 may be revisited then. Parallax 84 vs 34 vs 28; owner chose it.
 - Q13: #87 added doctor's git check without the brief amendment constitution I requires? → A: a
-  past departure; the git brief pull request (T019a) is the late fix, made next.
+  past departure; the git brief pull request (T019a) is the late fix, made next. Parallax 88 vs 42
+  vs 10; owner chose it.
+- Q14: Registration in the feature's last pull request or its last code change? → A: the last code
+  change; Phase 7's document and measurement pull requests may follow. Parallax 78 vs 52 vs 22;
+  owner chose it.
 
 ## Brief deviation
 
@@ -629,10 +633,10 @@ file and the time of the shell call.
   group and the widened matcher. The registration PR also corrects 001's event list and tool names
   and 005's "all seven hooks" (review F31; task T063). Fifth, section 6's sentence on what `doctor`
   checks gains git 2.15 or later on PATH, used by the shell hooks (feature 007, registered in its
-  last pull request) inside a repository and checked by doctor (Assumptions; second review K02).
+  last code change) inside a repository and checked by doctor (Assumptions; second review K02).
   Sixth, section 10 gains, after the approved crate set (constitution X), the sentence "Approved
   runtime program: git 2.15 or later on PATH, used by the shell hooks (feature 007, registered in
-  its last pull request) inside a repository and checked by doctor; not linked, bundled or
+  its last code change) inside a repository and checked by doctor; not linked, bundled or
   shipped."
 - **FR-013**: Per file, at most [NEEDS CLARIFICATION: number, set by the owner after the
   measurement of the built core] line fingerprints are stored; a file over that is recorded with
@@ -658,8 +662,9 @@ file and the time of the shell call.
 ### Key Entities
 
 - **Before-state**: per Bash or PowerShell call, the repository's root folder, HEAD's commit id,
-  up to 500 not-clean files, each with its redacted path, path key and line fingerprints (none for
-  a binary or over-10-MiB file), and the path keys of the files left out. Never holds line text.
+  up to 500 not-clean entries of git's status (a staged rename is one entry with two paths), each
+  with its redacted path, path key and line fingerprints (none for a binary or over-10-MiB file),
+  and the path keys of the files left out. Never holds line text.
 - **Shell edit entry**: a `tool` trail entry shaped like an Edit's (path, path key, removed and
   added line fingerprints), with `tool` `Bash` or `PowerShell`, and the time.
 - **Shell entry**: a `shell` trail entry per call that left files out before the call, left
@@ -686,10 +691,10 @@ file and the time of the shell call.
 - **SC-005**: When a call changes more than 500 files, exactly 500 `tool` entries have line
   fingerprints, every further changed file among the candidates examined has a `tool` entry with
   its path only, and the `shell` entry holds the number of path-only files and the number of
-  candidates not examined (review F08; second review C02). When more than 500 files that the
-  before-state counts (not folder entries or files under `.hardcopy`) are not clean before the
-  call, it holds exactly 500 of them, in git's order, and the `shell` entry's `before_left_out`
-  holds the number of the other counted files (FR-001).
+  candidates not examined (review F08; second review C02). When git's status lists more than 500
+  counted entries before the call (not folder entries or files under `.hardcopy`; a staged rename
+  is one entry), the before-state holds exactly 500 of them, in git's order, and the `shell`
+  entry's `before_left_out` holds the number of the other counted entries (FR-001).
 - **SC-006**: A file written by PowerShell 5.1's `Out-File` (UTF-16 with a byte-order mark) and
   then changed by a shell call is recorded with line fingerprints.
 

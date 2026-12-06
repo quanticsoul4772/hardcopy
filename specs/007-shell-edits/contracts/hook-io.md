@@ -40,9 +40,10 @@ an error (recorded 2026-11-17; research R9). `tool` handles it exactly like Post
 - Outside a git repository: writes the empty "no repository" marker for the call (data model) and
   nothing else, exit 0, and no git process is started.
 - Else: runs `git --no-optional-locks status --porcelain=v1 -z --untracked-files=all`, fingerprints
-  up to 500 not-clean files (binary or over 10 MiB: path only; a file with a UTF-8 or UTF-16
-  byte-order mark is text), skips folder entries and files under `.hardcopy`, reads HEAD's commit
-  id (empty with no commit) and the number of entries in HEAD's log of moves, writes the before-state with the repository's root. No stdout.
+  up to 500 not-clean entries of git's status (binary or over 10 MiB: path only; a file with a
+  UTF-8 or UTF-16 byte-order mark is text), skips folder entries and files under `.hardcopy`,
+  reads HEAD's commit id (empty with no commit) and the number of entries in HEAD's log of moves,
+  writes the before-state with the repository's root. No stdout.
   Deletes before-state files older than one day.
 - A not-clean file that cannot be read: stored without fingerprints and counted in the
   before-state's `unreadable`; one error-log line, no message, no fault marker. `tool` writes the

@@ -35,10 +35,10 @@ anything is implemented. `/speckit-implement` reads these markers and does not c
 - [ ] CHK008 - Is 007's own limit for binary and oversized files (10 MiB, and the 100,000-line
   memory guard; Clarifications Q4, Q12, research R8) stated in the edge cases, with what is
   recorded for a file over it? [Clarity, Spec §Edge Cases]
-- [ ] CHK009 - Are the caps tied in the spec to their values: 500 not-clean files in the
-  before-state (FR-001), and 500 changed files recorded with fingerprints after the call, each
-  further changed file found among the examined candidates by path only, and candidates not
-  examined counted (FR-011)? [Clarity, Spec §FR-001, §FR-011]
+- [ ] CHK009 - Are the caps tied in the spec to their values: 500 not-clean entries of git's
+  status in the before-state (FR-001), and 500 changed files recorded with fingerprints after the
+  call, each further changed file found among the examined candidates by path only, and
+  candidates not examined counted (FR-011)? [Clarity, Spec §FR-001, §FR-011]
 - [ ] CHK010 - Is the order in which files are kept when the cap is hit specified (git's order,
   path order, newest first)? [Ambiguity, Spec §FR-001, §FR-011]
 
