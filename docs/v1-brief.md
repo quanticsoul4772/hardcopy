@@ -77,7 +77,7 @@ Waitlist: a section in the README and on hardcopy.sh with the $29 price and the 
 - Read stdin as raw bytes, decode UTF-8 lossily. Write stdout as UTF-8.
 - Exit 0 always. Exit 2 is never used; exit 1 does not block and shows an error notice.
 - Path normalizer from `guard.py`: strip quotes and `\\?\` (environment variable expansion dropped 2026-11-10: every input is already expanded), map Git Bash `/d/...` to `D:`, finish with case-folded real path. In Rust use `dunce::canonicalize`.
-- `doctor` checks `allowManagedHooksOnly`, `disableAllHooks`, Git Bash presence, PowerShell version, and points to the `/hooks` menu and `claude --debug` (Claude Code documents no single hook debug line; amended 2026-11-10).
+- `doctor` checks `allowManagedHooksOnly`, `disableAllHooks`, Git Bash presence, PowerShell version, git 2.15 or later on PATH (used by the shell hooks inside a repository; amended 2026-12-05, feature 007), and points to the `/hooks` menu and `claude --debug` (Claude Code documents no single hook debug line; amended 2026-11-10).
 - Each feature is verified on the development machine under PowerShell 5.1 and 7 with Git Bash present. The full matrix, including an environment without Git Bash, is verified before each release (constitution Principle VII).
 
 Settings block written by `install`:
@@ -157,7 +157,7 @@ honored 39 of 40, one of its misses matching one seen with compaction; the run w
 | Decision record fields | `D:\Projects\agent-harness-v2\specs\rawcell-extracted-patterns.md` | Trim to the eight fields above. |
 | Release matrix | `mcp-reasoning/.github/workflows/release.yml` | Add Windows as the only tested target. |
 
-Drop from the Parallax lock file: z3, evalexpr, reqwest, rustls, opentelemetry, rmcp, schemars, jsonschema, sqlx, tokio. Approved runtime crate set for v1 (constitution Principle X): `serde`, `serde_json`, `dunce`, `sha2` (chosen 2026-11-10 as the hashing crate), `jsonc-parser` with the `cst` feature (added 2026-11-10 for byte-preserving settings edits), `jiff` (added 2026-11-10 for local-time display), and `windows-link` (added 2026-11-14 to this list; a direct dependency since the feature 001 spec audit of 2026-11-12, already in the tree through `jiff`, used by `doctor` to read the hook policy values from the registry); see `specs/001-hook-core/plan.md` Complexity Tracking. Relax `print_stdout = "deny"` for a binary whose contract is stdout JSON.
+Drop from the Parallax lock file: z3, evalexpr, reqwest, rustls, opentelemetry, rmcp, schemars, jsonschema, sqlx, tokio. Approved runtime crate set for v1 (constitution Principle X): `serde`, `serde_json`, `dunce`, `sha2` (chosen 2026-11-10 as the hashing crate), `jsonc-parser` with the `cst` feature (added 2026-11-10 for byte-preserving settings edits), `jiff` (added 2026-11-10 for local-time display), and `windows-link` (added 2026-11-14 to this list; a direct dependency since the feature 001 spec audit of 2026-11-12, already in the tree through `jiff`, used by `doctor` to read the hook policy values from the registry); see `specs/001-hook-core/plan.md` Complexity Tracking. Approved runtime program: git 2.15 or later on PATH, used by the shell hooks inside a repository and checked by doctor; not linked, bundled or shipped (added 2026-12-05, feature 007). Relax `print_stdout = "deny"` for a binary whose contract is stdout JSON.
 
 New code with no existing source: removed-line reversion check, NOW.md maintainer, DECISIONS.md maintainer and promote. A few hundred lines on top of the ported core.
 
