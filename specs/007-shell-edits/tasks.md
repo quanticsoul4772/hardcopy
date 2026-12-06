@@ -52,7 +52,7 @@ T008 and T009, the registration, are in Phase 6: they are the feature's last cod
 - [x] T017 Make T016 pass in `src/shell.rs`.
 - [x] T018 (Done: unit tests in `src/doctor.rs` and one in `tests/cli.rs`.) Failing tests in the `doctor` tests: git missing from PATH is reported; a git older than 2.15 is reported (the stand-in of T006 printing an old version) (spec Assumptions; second review U05).
 - [x] T019 Make T018 pass in `src/doctor.rs`.
-- [ ] T019a Amend `docs/v1-brief.md` in its own PR, before registration: section 6's sentence on what `doctor` checks and section 10's approved runtime program sentence, both for git 2.15 or later (spec FR-012, places five and six; Clarifications Q13).
+- [x] T019a Amend `docs/v1-brief.md` in its own PR, before registration: section 6's sentence on what `doctor` checks and section 10's approved runtime program sentence, both for git 2.15 or later (spec FR-012, places five and six; Clarifications Q13).
 
 ## Phase 3: User Story 1 - Shell edits show as in flight (P1) 🎯 MVP, core without the five limits
 

@@ -628,10 +628,12 @@ file and the time of the shell call.
   `guard`" (review F20; second review C04). Section 6: the sample settings block shows the new
   group and the widened matcher. The registration PR also corrects 001's event list and tool names
   and 005's "all seven hooks" (review F31; task T063). Fifth, section 6's sentence on what `doctor`
-  checks gains git 2.15 or later on PATH, used by the shell hooks inside a repository and checked
-  by doctor (Assumptions; second review K02). Sixth, section 10 gains, after the approved crate set
-  (constitution X), the sentence "Approved runtime program: git 2.15 or later on PATH, used by the
-  shell hooks inside a repository and checked by doctor; not linked, bundled or shipped."
+  checks gains git 2.15 or later on PATH, used by the shell hooks (feature 007, registered in its
+  last pull request) inside a repository and checked by doctor (Assumptions; second review K02).
+  Sixth, section 10 gains, after the approved crate set (constitution X), the sentence "Approved
+  runtime program: git 2.15 or later on PATH, used by the shell hooks (feature 007, registered in
+  its last pull request) inside a repository and checked by doctor; not linked, bundled or
+  shipped."
 - **FR-013**: Per file, at most [NEEDS CLARIFICATION: number, set by the owner after the
   measurement of the built core] line fingerprints are stored; a file over that is recorded with
   its path only. Per call, once the entries written, taken in git's order, reach
