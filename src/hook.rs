@@ -1437,6 +1437,27 @@ mod tests {
     }
 
     #[test]
+    fn a_panic_inside_the_removal_guard_leaves_no_file() {
+        crate::test_sweep::sweep_old_sandboxes();
+        let dir = std::env::temp_dir().join(format!(
+            "hardcopy-removal-{}-{}",
+            std::process::id(),
+            crate::test_sweep::started()
+        ));
+        crate::test_sweep::mark(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("sandbox");
+        let file = dir.join("state.json");
+        std::fs::write(&file, "{}").expect("write");
+        let unwound = std::panic::catch_unwind(|| {
+            let _guard = RemoveOnDrop(file.clone());
+            panic!("recording failed");
+        });
+        assert!(unwound.is_err());
+        assert!(!file.exists(), "the file outlived the panic");
+    }
+
+    #[test]
     fn a_panicking_handler_becomes_a_logged_fault() {
         crate::test_sweep::sweep_old_sandboxes();
         let dir = std::env::temp_dir().join(format!(

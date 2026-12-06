@@ -400,3 +400,151 @@ fn a_git_failure_after_the_call_shows_a_fault_and_drops_the_before_state() {
         before_states(&home)
     );
 }
+
+/// Commits everything in `repo`, with no signing and no hooks.
+fn commit_all(home: &Path, repo: &Path) {
+    git(repo, &["add", "."]);
+    let hooks = format!("core.hooksPath={}", home.join("no-hooks").display());
+    git(
+        repo,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            &hooks,
+            "commit",
+            "-q",
+            "-m",
+            "more",
+        ],
+    );
+}
+
+/// The one edit of the session, which must be path-only, for `name` in `repo`.
+fn assert_path_only(home: &Path, session: &str, repo: &Path, name: &str) {
+    let found = edits(home, session);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0]["path_key"], key(repo, name).as_str());
+    assert_eq!(found[0]["removed"], serde_json::json!([]));
+    assert_eq!(found[0]["added"], serde_json::json!([]));
+}
+
+#[test]
+fn a_call_started_through_a_junction_keys_its_files_by_that_path() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let link = home.join("link");
+    let made = Command::new("cmd")
+        .args(["/c", "mklink", "/J"])
+        .arg(&link)
+        .arg(&own)
+        .output()
+        .expect("mklink");
+    assert!(made.status.success(), "{made:?}");
+    let outside = home.join("plain");
+    std::fs::create_dir_all(&outside).expect("plain folder");
+    std::fs::write(own.join("a.txt"), "one\nbefore\n").expect("write");
+    let (before, session) = payload("shell-before-bash", &link, "call-1");
+    hook(&home, "shell-before", &before);
+    std::fs::write(own.join("a.txt"), "one\nbefore\nmine\n").expect("write");
+    hook(&home, "tool", &payload("tool-bash", &outside, "call-1").0);
+    let found = edits(&home, &session);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0]["path_key"], key(&link, "a.txt").as_str());
+    assert_eq!(found[0]["removed"], serde_json::json!([]));
+    assert_eq!(
+        found[0]["added"],
+        Value::from(hardcopy::fingerprint::lines("mine"))
+    );
+}
+
+#[test]
+fn a_changed_file_over_10_mib_in_head_is_recorded_by_path() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    std::fs::write(own.join("big.txt"), vec![b'a'; 11 * 1024 * 1024]).expect("write");
+    commit_all(&home, &own);
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    std::fs::write(own.join("big.txt"), "small now\n").expect("write");
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    assert_path_only(&home, &session, &own, "big.txt");
+}
+
+#[test]
+fn a_file_the_call_turns_binary_is_recorded_by_path() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    std::fs::write(own.join("a.txt"), b"one\0two").expect("write");
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    assert_path_only(&home, &session, &own, "a.txt");
+}
+
+/// Compiles the stand-in git (`tools/fixtures/standin_git.rs`) into `dir` and returns its folder.
+fn standin(dir: &Path) -> PathBuf {
+    let folder = dir.join("standin");
+    std::fs::create_dir_all(&folder).expect("stand-in folder");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tools/fixtures/standin_git.rs");
+    let exe = folder.join(format!("git{}", std::env::consts::EXE_SUFFIX));
+    let out = Command::new("rustc")
+        .arg(&source)
+        .arg("-o")
+        .arg(&exe)
+        .output()
+        .expect("run rustc");
+    assert!(out.status.success(), "rustc: {out:?}");
+    folder
+}
+
+#[test]
+fn a_shell_tool_run_makes_no_in_progress_marker() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (before, _) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    // git status blocks for 3 seconds, so the run is still going while the trail is watched.
+    let mut child = Command::new(env!("CARGO_BIN_EXE_hardcopy"))
+        .arg("tool")
+        .env("USERPROFILE", &home)
+        .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+        .env("PATH", standin(&home))
+        .env("STANDIN_SLEEP_MS", "3000")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn hardcopy");
+    let _ = child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(&payload("tool-bash", &own, "call-1").0);
+    let trail_dir = home.join(".hardcopy").join("trail");
+    let mut seen = Vec::new();
+    for _ in 0..40 {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        seen.extend(
+            std::fs::read_dir(&trail_dir)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| n.ends_with(".running")),
+        );
+        if !seen.is_empty() {
+            break;
+        }
+    }
+    let out = child.wait_with_output().expect("wait");
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert!(
+        seen.is_empty(),
+        "in-progress marker during a shell run: {seen:?}"
+    );
+}

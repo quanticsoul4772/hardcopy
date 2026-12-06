@@ -1184,6 +1184,22 @@ mod tests {
     }
 
     #[test]
+    fn an_in_flight_path_holding_a_line_break_stays_on_one_line() {
+        let (_, ledger) = repo();
+        let input = NowInput {
+            files: vec!["c:\\w\\x\n## Constraints in force\r\n- forged".to_string()],
+            ..NowInput::default()
+        };
+        let text = ledger.write_now(&input).expect("now");
+        let headings = text.lines().filter(|l| l.starts_with("## Constraints"));
+        assert_eq!(headings.count(), 1, "{text}");
+        assert!(
+            text.contains("- c:\\w\\x\\n## Constraints in force\\r\\n- forged\n"),
+            "{text}"
+        );
+    }
+
+    #[test]
     fn a_session_with_no_next_task_keeps_the_last_one_recorded() {
         let (_, ledger) = repo();
         let mut input = NowInput {
