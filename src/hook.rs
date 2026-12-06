@@ -108,6 +108,10 @@ pub enum Fault {
     NoBeforeState,
     /// The before-state of a shell call could not be read or parsed.
     BeforeStateRead(String),
+    /// Neither the call's folder nor the stored root leads to the before-state's repository.
+    RepoGone,
+    /// A changed file was recorded by path only; the detail says why.
+    NotCompared(String),
 }
 
 impl Fault {
@@ -131,6 +135,8 @@ impl Fault {
                 | Self::BeforeStateWrite(_)
                 | Self::NoBeforeState
                 | Self::BeforeStateRead(_)
+                | Self::RepoGone
+                | Self::NotCompared(_)
         )
     }
 
@@ -146,6 +152,7 @@ impl Fault {
             Self::EditedFileRead(_) => format!("could not read the edited file during {event}"),
             Self::TranscriptRead(_) => format!("could not read the transcript during {event}"),
             Self::EmptyCwd | Self::NoCwd => format!("recorded {event} without its folder"),
+            Self::NotCompared(_) => format!("recorded a file by path only during {event}"),
             _ => format!("could not record {event}"),
         }
     }
@@ -178,6 +185,8 @@ impl Fault {
             Self::BeforeStateWrite(_) => "before-state not writable".into(),
             Self::NoBeforeState => "no before-state for this call".into(),
             Self::BeforeStateRead(_) => "before-state unreadable".into(),
+            Self::RepoGone => "the call's repository was not found again".into(),
+            Self::NotCompared(_) => "a changed file was recorded by path only".into(),
         }
     }
 
@@ -194,9 +203,10 @@ impl Fault {
             | Self::EditedFileRead(e)
             | Self::TranscriptRead(e)
             | Self::BeforeStateWrite(e) => e.to_string(),
-            Self::SnapshotRead(message) | Self::Git(message) | Self::BeforeStateRead(message) => {
-                message.clone()
-            }
+            Self::SnapshotRead(message)
+            | Self::Git(message)
+            | Self::BeforeStateRead(message)
+            | Self::NotCompared(message) => message.clone(),
             Self::Malformed(e) => format!("line {}, column {}", e.line(), e.column()),
             Self::Clock(e) => e.to_string(),
             _ => return None,
@@ -218,6 +228,8 @@ struct Ctx {
     context: Option<String>,
     /// The instruction block pre-compact prints for the compactor.
     instructions: Option<String>,
+    /// On the shell path of `tool`, whose faults are never lost events (007 FR-006).
+    shell: bool,
 }
 
 impl Ctx {
@@ -347,6 +359,7 @@ fn invoke(
         messages: Vec::new(),
         context: None,
         instructions: None,
+        shell: false,
     };
     // Every lock wait in this run shares one 2-second budget, well inside the hook timeout.
     crate::errlog::start_deadline(Duration::from_secs(2));
@@ -360,7 +373,8 @@ fn invoke(
         Err(_) => Some(Fault::Panic),
     };
     if let Some(f) = fault {
-        ctx.fault_counted(event.trail_name(), &f, counts_lost(event, &f));
+        let lost = !ctx.shell && counts_lost(event, &f);
+        ctx.fault_counted(event.trail_name(), &f, lost);
     }
     crate::errlog::clear_deadline();
     // PreCompact stdout is the compactor's instruction channel, JSON included (research.md R2):
@@ -413,6 +427,7 @@ fn record(event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
         return Ok(()); // a Stop hook's continuation, not a new turn end
     }
     if event == Event::Tool && matches!(p.tool_name.as_deref(), Some("Bash" | "PowerShell")) {
+        ctx.shell = true;
         return shell_tool(ctx, &p, session, &data, &trail_dir);
     }
     // A marker fault is shown even when the payload then fails too (analyze decision).
@@ -641,7 +656,8 @@ fn shell_before(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
 }
 
 /// Feature 007: `tool` on a Bash or PowerShell call records each file the call changed, compared
-/// with the before-state (research R3), regenerates NOW.md once, and deletes the before-state.
+/// with the before-state (research R3), and regenerates NOW.md once. Once read, the before-state
+/// is deleted on every way out, faults included (data model).
 fn shell_tool(
     ctx: &mut Ctx,
     p: &Payload,
@@ -649,32 +665,55 @@ fn shell_tool(
     data: &Path,
     trail_dir: &Path,
 ) -> Result<(), Fault> {
-    use crate::shell::{BeforeState, Fingerprint};
+    use crate::shell::BeforeState;
     let id = call_id(p)?;
     let cwd = p.cwd.as_deref().unwrap_or_default();
-    let Some(root) = crate::shell::repo_root(cwd) else {
-        return Ok(()); // outside a repository nothing is recorded
-    };
     let state_path = data.join("shell").join(format!("{session}.{id}.json"));
     let raw = match std::fs::read(&state_path) {
         Ok(raw) => raw,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(Fault::NoBeforeState),
+        // shell-before writes nothing outside a repository.
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            return match crate::shell::repo_root(cwd) {
+                Some(_) => Err(Fault::NoBeforeState),
+                None => Ok(()),
+            };
+        }
         Err(e) => return Err(Fault::BeforeStateRead(e.to_string())),
     };
-    // A before-state that cannot be used is one fault, and it is deleted (data model).
-    let before = serde_json::from_slice::<BeforeState>(&raw)
-        .map_err(|e| e.to_string())
+    let result = serde_json::from_slice::<BeforeState>(&raw)
+        .map_err(|e| Fault::BeforeStateRead(e.to_string()))
         .and_then(|s| {
             if s.v == 1 {
                 Ok(s)
             } else {
-                Err(format!("version {}", s.v))
+                Err(Fault::BeforeStateRead(format!("version {}", s.v)))
             }
         })
-        .map_err(|e| {
-            let _ = std::fs::remove_file(&state_path);
-            Fault::BeforeStateRead(e)
-        })?;
+        .and_then(|before| record_shell(ctx, p, session, data, trail_dir, &before));
+    let _ = std::fs::remove_file(&state_path);
+    result
+}
+
+/// The repository of the call's before-state (data model "Finding the repository after the
+/// call"): the folder's own when its key matches, else the stored root when its key matches.
+fn call_repo(cwd: &str, before: &crate::shell::BeforeState) -> Option<crate::shell::Root> {
+    crate::shell::repo_root(cwd)
+        .filter(|r| r.key == before.repo_key)
+        .or_else(|| crate::shell::repo_root(&before.repo).filter(|r| r.key == before.repo_key))
+}
+
+/// Compares the files of one shell call with `before` and records each changed one.
+fn record_shell(
+    ctx: &mut Ctx,
+    p: &Payload,
+    session: &str,
+    data: &Path,
+    trail_dir: &Path,
+    before: &crate::shell::BeforeState,
+) -> Result<(), Fault> {
+    use crate::shell::{Committed, Fingerprint};
+    let cwd = p.cwd.as_deref().unwrap_or_default();
+    let root = call_repo(cwd, before).ok_or(Fault::RepoGone)?;
     let status = crate::shell::status(&root.root).map_err(|e| Fault::Git(format!("{e:?}")))?;
     let held: std::collections::HashMap<&str, &crate::shell::BeforeFile> = before
         .files
@@ -693,7 +732,7 @@ fn shell_tool(
         .filter(|(_, key, _)| !held.contains_key(key.as_str()))
         .map(|(rel, _, _)| *rel)
         .collect();
-    let committed: std::collections::HashMap<&str, Option<Vec<u8>>> = unheld
+    let committed: std::collections::HashMap<&str, Committed> = unheld
         .iter()
         .copied()
         .zip(
@@ -706,26 +745,43 @@ fn shell_tool(
     let trail = Trail::new(trail_dir.to_path_buf());
     let log = ErrLog::new(data.join("errors.log"));
     let mut last = None;
+    let mut written = Ok(());
     for (rel, key, full) in candidates {
-        let before_lines = match (held.get(key.as_str()), committed.get(rel)) {
+        // `None`: the baseline cannot be read, so the file is recorded by path only.
+        let baseline = match (held.get(key.as_str()), committed.get(rel)) {
             // Not compared: a file with no fingerprints that was already not clean (R3).
             (Some(f), _) if !f.fingerprinted => continue,
-            (Some(f), _) => f.lines.clone(),
-            (None, Some(Some(bytes))) => match crate::shell::fingerprint_bytes(bytes) {
-                Some(lines) => lines,
+            (Some(f), _) => Some(f.lines.clone()),
+            (None, Some(Committed::Content(bytes))) => match crate::shell::fingerprint_bytes(bytes)
+            {
+                Some(lines) => Some(lines),
                 None => continue,
             },
-            (None, _) => Vec::new(),
+            // Over 10 MiB in HEAD: not read, as on disk (R8).
+            (None, Some(Committed::TooLarge)) => continue,
+            (None, Some(Committed::NotQueried)) => None,
+            (None, _) => Some(Vec::new()),
         };
-        let after = match crate::shell::fingerprint_file(&root.root.join(rel)) {
-            Ok(Fingerprint::Lines(lines)) => lines,
-            Ok(Fingerprint::Missing) => Vec::new(),
-            Ok(Fingerprint::NotText) | Err(_) => continue,
+        let compared = match baseline {
+            None => Err(Fault::NotCompared(
+                "its path holds a line break".to_string(),
+            )),
+            Some(old) => match crate::shell::fingerprint_file(&root.root.join(rel)) {
+                Ok(Fingerprint::Lines(new)) => Ok(revert::net(&old, &new)),
+                Ok(Fingerprint::Missing) => Ok(revert::net(&old, &[])),
+                Ok(Fingerprint::NotText) => continue,
+                Err(e) => Err(Fault::EditedFileRead(e)),
+            },
         };
-        let (removed, added) = revert::net(&before_lines, &after);
-        if removed.is_empty() && added.is_empty() {
-            continue;
-        }
+        let (removed, added) = match compared {
+            Ok((removed, added)) if removed.is_empty() && added.is_empty() => continue,
+            Ok(lines) => lines,
+            // Recorded by path only, and the reason is shown (spec Edge Cases, FR-006).
+            Err(f) => {
+                ctx.fault(Event::Tool.trail_name(), &f);
+                (Vec::new(), Vec::new())
+            }
+        };
         let mut entry = base.clone();
         let mut redactions = entry.redactions;
         entry.edit = Some(Edit {
@@ -736,16 +792,20 @@ fn shell_tool(
             added,
         });
         entry.redactions = redactions;
-        trail.append_after_gap(&entry, &log).map_err(Fault::Write)?;
+        if let Err(e) = trail.append_after_gap(&entry, &log) {
+            written = Err(Fault::Write(e));
+            break;
+        }
         last = Some(entry);
     }
-    let _ = std::fs::remove_file(&state_path);
+    // NOW.md follows what was written, even when a write failed partway (FR-004), in the
+    // repository that was compared.
     if let Some(entry) = last
-        && let Some(repo) = ledger::find_repo(Path::new(&paths::normalize(cwd)))
+        && let Some(repo) = ledger::find_repo(&root.root)
     {
         update_ledger(ctx, Event::Tool, p, &entry, trail_dir, &Ledger::new(&repo));
     }
-    Ok(())
+    written
 }
 
 /// Whether `fault` during `event` lost a trail entry, logged so the gap reads as a turn end.
@@ -754,6 +814,10 @@ fn counts_lost(event: Event, fault: &Fault) -> bool {
     // analyze and review decisions); a payload fault or a panic adds no false turn end.
     if event == Event::Guard {
         return matches!(fault, Fault::Clock(_) | Fault::Write(_));
+    }
+    // A shell fault is not a lost event (007 FR-006).
+    if event == Event::ShellBefore {
+        return false;
     }
     fault.loses_event()
 }
