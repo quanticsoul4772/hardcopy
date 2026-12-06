@@ -645,6 +645,11 @@ fn a_file_written_by_out_file_and_changed_by_a_call_is_recorded_with_fingerprint
     let home = sandbox();
     let own = scratch(&home, "own");
     powershell(&own, "'first' | Out-File -FilePath ps.txt");
+    let bytes = std::fs::read(own.join("ps.txt")).expect("read");
+    assert!(
+        bytes.starts_with(&[0xFF, 0xFE]),
+        "Out-File did not write UTF-16 LE with a byte-order mark"
+    );
     commit_all(&home, &own);
     let (before, session) = payload("shell-before-bash", &own, "call-1");
     hook(&home, "shell-before", &before);
