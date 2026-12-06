@@ -1,7 +1,7 @@
 # Requirements Quality Checklist: Shell edits
 
 **Purpose**: Unit tests for the 007 requirements: the before/after comparison, caps, faults,
-notice delivery, constitution VI (1.4.0) compliance, and alignment with features 001, 003 and 004.
+notice delivery, constitution VI (1.4.0, as amended in 1.8.0) compliance, and alignment with features 001, 003 and 004.
 **Created**: 2026-11-14
 **Feature**: [spec.md](../spec.md), [plan.md](../plan.md)
 
@@ -31,19 +31,20 @@ anything is implemented. `/speckit-implement` reads these markers and does not c
 
 - [ ] CHK007 - Is "not clean" defined precisely (staged-only changes, intent-to-add, files
   deleted from the index) in FR-001? [Clarity, Spec §FR-001]
-- [ ] CHK008 - Is "the size feature 004 reads" in the binary and oversized edge case backed by a
-  number in 004, or does 007 need its own limit? [Ambiguity, Spec §Edge Cases]
-- [ ] CHK009 - Is "a fixed cap of files set in planning" now tied in the spec to the planned value
-  (500 per side, research R4)? [Clarity, Spec §FR-001, §FR-011]
+- [ ] CHK008 - Is 007's own limit for binary and oversized files (10 MiB, and 100,000 lines;
+  Clarifications Q4, research R8) stated in the edge cases, with what is recorded for a file over
+  it? [Clarity, Spec §Edge Cases]
+- [ ] CHK009 - Are the caps tied in the spec to their values: 500 not-clean files in the
+  before-state (FR-001), and 500 files recorded with fingerprints after the call, the rest by path
+  only (FR-011)? [Clarity, Spec §FR-001, §FR-011]
 - [ ] CHK010 - Is the order in which files are kept when the cap is hit specified (git's order,
   path order, newest first)? [Ambiguity, Spec §FR-001, §FR-011]
 
 ## Requirement Consistency
 
 - [ ] CHK011 - Do FR-010's at-most-once rule and 004's rule share one record, so a removal
-  reported by a shell notice is not warned again by the guard, and the reverse? The data model
-  uses a separate `shell_notice` event, while the guard reads `guard` entries. [Conflict,
-  Spec §FR-010, Data model]
+  reported by the shell notice (written as a `guard` entry) is not warned again by the guard, and
+  the reverse? [Consistency, Spec §FR-010, Data model]
 - [ ] CHK012 - Is the move rule ("within the same turn") defined for shell calls the same way 004
   defines it for "the next Edit or Write on the same file"? [Consistency, Spec §FR-010]
 - [ ] CHK013 - Do the spec's key entity "Shell edit entry" and the data model agree that it is a
@@ -83,8 +84,8 @@ anything is implemented. `/speckit-implement` reads these markers and does not c
   repository, not tool output, under VI's 1.4.0 exception? [Clarity, Spec §FR-003]
 - [ ] CHK024 - Is redaction required for paths read from the before-state file as well as from
   git's output after the call? [Completeness, Spec §FR-002, Data model]
-- [ ] CHK025 - Is the before-state file's location listed among Hardcopy's write locations (001
-  and the README's write-location table)? [Gap, Spec §FR-008]
+- [ ] CHK025 - Is the before-state folder added to Hardcopy's documented write locations, which
+  the README's 'What it writes' section alone lists (constitution IV)? [Gap, Spec §FR-008]
 
 ## Dependencies and Assumptions
 
@@ -92,9 +93,11 @@ anything is implemented. `/speckit-implement` reads these markers and does not c
   Bash payload pair, not only by an Edit fixture? [Assumption, Spec §Assumptions, Research R1]
 - [ ] CHK027 - Is the minimum git version (porcelain v1 with `-z`, `cat-file --batch`) stated?
   [Dependency, Gap]
-- [ ] CHK028 - Is the brief amendment's text (section 2's "Not used" line and the PostToolUse
-  row) specified, so the PR's brief change can be checked against it? [Traceability,
-  Spec §Brief deviation]
+- [ ] CHK028 - Is the brief amendment's text specified for all five places FR-012 names (section
+  3's hook rows and 'Not used' line, section 2's sentence on what is recorded, section 5's free
+  list with the DECISIONS.md exception, section 6's sample settings block, and line 80's doctor
+  sentence with git 2.15 or later), so the PR's brief change can be checked against it?
+  [Traceability, Spec §FR-012, §Brief deviation]
 
 ## Notes
 
