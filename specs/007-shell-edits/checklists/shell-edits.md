@@ -97,8 +97,9 @@ anything is implemented. `/speckit-implement` reads these markers and does not c
 - [ ] CHK028 - Is the brief amendment's text specified for all six places FR-012 names (section
   3's hook rows and 'Not used' line, section 2's sentence on what is recorded, section 5's free
   list with the DECISIONS.md exception, section 6's sample settings block, section 6's sentence on
-  what `doctor` checks, and section 10's approved runtime set, each with git 2.15 or later), so
-  the PR's brief change can be checked against it? [Traceability, Spec §FR-012, §Brief deviation]
+  what `doctor` checks, and section 10's approved runtime program sentence, each with git 2.15 or
+  later), so the PR's brief change can be checked against it? [Traceability, Spec §FR-012, §Brief
+  deviation]
 
 ## Notes
 

@@ -126,7 +126,7 @@ tests/
 tools/fixtures/     # test tooling: the stand-in git.exe
 scripts/measure-latency.ps1
 packaging/marketplace/plugins/hardcopy/hooks/hooks.json
-docs/v1-brief.md    # sections 2, 3, 5 and 6 amended
+docs/v1-brief.md    # sections 2, 3, 5, 6 and 10 amended
 README.md           # what is recorded; "What it writes"; hook overhead table
 specs/001-hook-core/data-model.md, specs/003-repo-ledger/contracts/hook-io.md,
 specs/004-reversion-warning/spec.md, specs/005-plugin-release/spec.md   # stale text corrected
@@ -139,4 +139,4 @@ brought to the files the code touched at the end of the feature.
 
 | Addition | Why needed | Simpler alternative rejected because |
 |---|---|---|
-| git 2.15 or later on PATH as a program the shell hooks run (not a crate; not linked, bundled or shipped) | The files a shell call changed are found by comparing the repository before and after the call (spec, base decision of 2026-11-13); `--no-optional-locks` needs 2.15 | Parsing the command text (Parallax 28 at the base decision); reading `.git` directly would re-implement git's index, ignore rules and object store. Listed in the brief's approved runtime set, section 10, by FR-012 (second review K02). |
+| git 2.15 or later on PATH as a program the shell hooks run (not a crate; not linked, bundled or shipped) | The files a shell call changed are found by comparing the repository before and after the call (spec, base decision of 2026-11-13); `--no-optional-locks` needs 2.15 | Parsing the command text (Parallax 28 at the base decision); reading `.git` directly would re-implement git's index, ignore rules and object store. Added to the brief's section 10 as an approved runtime program by FR-012 (second review K02). |

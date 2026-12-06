@@ -203,8 +203,9 @@ of ordinary source size; the sizes were not recorded:
   above the session's working folder as given, without resolving it first, so that shell paths
   follow spec FR-002a (today's ledger lookup resolves the folder first and is used only to
   regenerate NOW.md, for the repository that was compared; second review C05, G06).
-- Rationale: this adds the program, not a crate, so it is listed in the brief's approved
-  runtime set (section 10) as a program, not a crate (spec FR-012); git is not linked, bundled or shipped (constitution XI).
+- Rationale: this adds the program, not a crate, so this feature's PR adds it to the brief's
+  section 10 as an approved runtime program, not a crate (spec FR-012); git is not linked,
+  bundled or shipped (constitution XI).
 
 ## R8. Text and binary files (review F04)
 
@@ -336,9 +337,9 @@ of ordinary source size; the sizes were not recorded:
 ## R15. Recording the payloads (T001; review F03, F21)
 
 - Decision: the payloads come from throwaway commands in a scratch repository, and include a
-  failing call for each tool (an interrupted call was planned but not recorded; see below). Before any is committed, the payload scrubber is
-  confirmed to replace `tool_input.command` and `tool_response`; if it does not, it is extended
-  first, test first.
+  failing call for each tool (an interrupted call was planned but not recorded; see R9). Before
+  any is committed, the payload scrubber is confirmed to replace `tool_input.command` and
+  `tool_response`; if it does not, it is extended first, test first.
 - Done 2026-11-17. The scrubber did not hash a shell call's command text, its description or a
   failed call's error text, and was extended first (#80). The recording hook was placed in a
   scratch folder's own settings file, so no existing settings file was touched (Parallax 88 vs 62

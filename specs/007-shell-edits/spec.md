@@ -62,8 +62,8 @@
   after a measurement. Parallax 82 vs 70 vs 45 vs 30; owner chose it.
 - F03: A shell call that fails, times out or is interrupted? → A: open until recorded. T001 also
   records a failing and an interrupted call for each tool; what is registered is decided from
-  those. Parallax 82 vs 74 vs 30; owner chose it. (See the T001 outcome, Second independent
-  review 2026-11-17.)
+  those. Parallax 82 vs 74 vs 30; owner chose it. (Not recorded: the interrupted call; see the
+  T001 outcome, Second independent review 2026-11-17.)
 - F04: Text files that contain zero bytes? → A: a file that begins with a UTF-8 or UTF-16
   byte-order mark is text and is fingerprinted; the zero-byte test for binary applies only to
   files without one. Parallax 85 vs 62 vs 34; owner chose it.
@@ -319,9 +319,9 @@ low). Decisions, in the order taken:
 ### Session 2026-12-05
 
 - Q12: The 100,000-line limit built in #89 before any measurement, against Q10? → A: kept as a
-  decided exception. The before-state does not fingerprint a file of more than 100,000 lines, from
-  the start, as a memory guard: a 10 MiB file of one-byte lines would otherwise build millions of
-  fingerprints. It is separate from FR-013's per-entry budget, which counts removed plus added
+  decided exception. No file of more than 100,000 lines is fingerprinted, before or after a call,
+  from the start, as a memory guard: a 10 MiB file of one-byte lines would otherwise build millions
+  of fingerprints. It is separate from FR-013's per-entry budget, which counts removed plus added
   fingerprints and whose numbers stay open until the owner sets them after measurement; the
   100,000 may be revisited then. Parallax 84 vs 34 vs 28; owner chose it.
 
@@ -624,9 +624,9 @@ file and the time of the shell call.
   group and the widened matcher. The same PR corrects 001's event list and tool names and 005's
   "all seven hooks" (review F31). Fifth, section 6's sentence on what `doctor` checks gains git
   2.15 or later on PATH, used only by the shell hooks inside a repository (constitution X; second
-  review K02). Sixth, section 10's approved runtime set (constitution X) gains git 2.15 or later
-  on PATH, an external program used only by the shell hooks inside a repository, not linked,
-  bundled or shipped.
+  review K02). Sixth, section 10 gains, after the approved crate set (constitution X), the
+  sentence "Approved runtime program: git 2.15 or later on PATH, used only by the shell hooks
+  inside a repository; not linked, bundled or shipped."
 - **FR-013**: Per file, at most [NEEDS CLARIFICATION: number, set by the owner after the
   measurement of the built core] line fingerprints are stored; a file over that is recorded with
   its path only. Per call, once the entries written, taken in git's order, reach [NEEDS CLARIFICATION: size, set by the
