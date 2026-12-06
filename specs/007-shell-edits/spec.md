@@ -324,6 +324,8 @@ low). Decisions, in the order taken:
   of fingerprints. It is separate from FR-013's per-entry budget, which counts removed plus added
   fingerprints and whose numbers stay open until the owner sets them after measurement; the
   100,000 may be revisited then. Parallax 84 vs 34 vs 28; owner chose it.
+- Q13: #87 added doctor's git check without the brief amendment constitution I requires? → A: a
+  past departure; the git brief pull request (T019a) is the late fix, made next.
 
 ## Brief deviation
 
@@ -490,9 +492,10 @@ file and the time of the shell call.
   repository, Hardcopy MUST record, as the call's before-state, the line fingerprints of every
   not-clean file: every path git's status lists (staged or unstaged changes, additions, deletions,
   renames, untracked files), except ignored files, folder entries and files under `.hardcopy`. At
-  most 500 files are kept, in the order git lists them; the left-out files are remembered by path
-  key only, changes to them are not recorded for that call, and the number left out is recorded in
-  the call's `shell` trail entry (Clarifications Q3; research R4).
+  most 500 entries of git's status are kept (a staged rename is one entry with two paths), in the
+  order git lists them; the left-out files are remembered by path key only, changes to them are
+  not recorded for that call, and the number left out is recorded in the call's `shell` trail
+  entry (Clarifications Q3; research R4).
   The before-state also holds HEAD's commit id at that moment, empty when the repository has no
   commit yet, the number of entries in git's log of HEAD moves (second review T01), and the
   repository's root folder (review F05). For a rename staged before the call it
@@ -623,12 +626,12 @@ file and the time of the shell call.
   sentence on what is recorded names shell calls beside Edit and Write. Section 5: the free list
   keeps its exception and loses its count: "all hooks above except the DECISIONS.md scope check in
   `guard`" (review F20; second review C04). Section 6: the sample settings block shows the new
-  group and the widened matcher. The same PR corrects 001's event list and tool names and 005's
-  "all seven hooks" (review F31). Fifth, section 6's sentence on what `doctor` checks gains git
-  2.15 or later on PATH, used only by the shell hooks inside a repository (Assumptions; second
-  review K02). Sixth, section 10 gains, after the approved crate set (constitution X), the
-  sentence "Approved runtime program: git 2.15 or later on PATH, used only by the shell hooks
-  inside a repository; not linked, bundled or shipped."
+  group and the widened matcher. The registration PR also corrects 001's event list and tool names
+  and 005's "all seven hooks" (review F31; task T063). Fifth, section 6's sentence on what `doctor`
+  checks gains git 2.15 or later on PATH, used by the shell hooks inside a repository and checked
+  by doctor (Assumptions; second review K02). Sixth, section 10 gains, after the approved crate set
+  (constitution X), the sentence "Approved runtime program: git 2.15 or later on PATH, used by the
+  shell hooks inside a repository and checked by doctor; not linked, bundled or shipped."
 - **FR-013**: Per file, at most [NEEDS CLARIFICATION: number, set by the owner after the
   measurement of the built core] line fingerprints are stored; a file over that is recorded with
   its path only. Per call, once the entries written, taken in git's order, reach

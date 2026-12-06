@@ -99,8 +99,8 @@ anything is implemented. `/speckit-implement` reads these markers and does not c
   3's hook rows and 'Not used' line, section 2's sentence on what is recorded, section 5's free
   list with the DECISIONS.md exception, section 6's sample settings block, section 6's sentence on
   what `doctor` checks, and section 10's approved runtime program sentence, each with git 2.15 or
-  later), so the PR's brief change can be checked against it? [Traceability, Spec §FR-012, §Brief
-  deviation]
+  later), so each of the two PRs' brief changes can be checked against it? [Traceability, Spec
+  §FR-012, §Brief deviation]
 
 ## Notes
 
@@ -117,3 +117,6 @@ anything is implemented. `/speckit-implement` reads these markers and does not c
   Assumptions (`--no-optional-locks`); CHK023 FR-003; CHK024 FR-003 (redaction of both sources);
   CHK025 FR-008 (write locations); CHK026 Assumptions; CHK027
   Assumptions (git 2.15); CHK028 FR-012.
+- 2026-12-05: evaluated again against the spec (T004): CHK025 and CHK018 failed and CHK028 was
+  stale; CHK008, CHK009, CHK011, CHK025 and CHK028 reworded, with the spec, plan, research, data
+  model and tasks corrected in four review rounds.

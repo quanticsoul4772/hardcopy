@@ -52,6 +52,7 @@ T008 and T009, the registration, are in Phase 6: they are the feature's last cod
 - [x] T017 Make T016 pass in `src/shell.rs`.
 - [x] T018 (Done: unit tests in `src/doctor.rs` and one in `tests/cli.rs`.) Failing tests in the `doctor` tests: git missing from PATH is reported; a git older than 2.15 is reported (the stand-in of T006 printing an old version) (spec Assumptions; second review U05).
 - [x] T019 Make T018 pass in `src/doctor.rs`.
+- [ ] T019a Amend `docs/v1-brief.md` in its own PR, before registration: section 6's sentence on what `doctor` checks and section 10's approved runtime program sentence, both for git 2.15 or later (spec FR-012, places five and six; Clarifications Q13).
 
 ## Phase 3: User Story 1 - Shell edits show as in flight (P1) 🎯 MVP, core without the five limits
 
@@ -127,7 +128,7 @@ plugin's hook file are unchanged and nothing calls the new code (spec FR-007).
 
 ## Phase 7: Polish & cross-cutting
 
-- [ ] T062 [P] Amend `docs/v1-brief.md` as spec FR-012 states, in two pull requests: first, in its own PR, section 6's sentence on what `doctor` checks and section 10's approved runtime program sentence; then, in the registration PR (T008/T009), the rest: section 3 (the "Not used" line, the PostToolUse row, a new PreToolUse row, any event T003 decided), section 2 (the sentence on what is recorded), section 5 (the free list reads "all hooks above except the DECISIONS.md scope check in `guard`": the exception stays), section 6 (the sample settings block), section 6's sentence on what `doctor` checks, which gains git 2.15 or later on PATH, and section 10, which gains the approved runtime program sentence for git 2.15 or later.
+- [ ] T062 [P] Amend `docs/v1-brief.md` in the registration PR (T008/T009) for FR-012's other four places: section 3 (the "Not used" line, the PostToolUse row, a new PreToolUse row, any event T003 decided), section 2 (the sentence on what is recorded), section 5 (the free list reads "all hooks above except the DECISIONS.md scope check in `guard`": the exception stays), section 6 (the sample settings block).
 - [ ] T063 [P] Amend the README: what Hardcopy records; the "What it writes" section gains `%USERPROFILE%\.hardcopy\shell\` with its file kinds (the one list of write locations, constitution IV); the reversion warning section; the known limits of spec Assumptions. Correct stale text elsewhere: `specs/001-hook-core/` event list and tool names, `specs/005-plugin-release/spec.md` "all seven hooks", `specs/003-repo-ledger/contracts/hook-io.md` (`tool` on Bash or PowerShell regenerates NOW.md), `specs/004-reversion-warning/spec.md` (shell removals count; notices share the record) (spec FR-008, FR-012; review F30, F31).
 - [ ] T064 Run T044's cases again on the finished feature and publish each case's cold run, the medians and the slowest 5 in 100 warm runs in the README's hook overhead table, with the file sizes used. If any run exceeds a hook's timeout, stop and report to the owner. The owner sets SC-004's targets from these results; write them into `spec.md` (spec FR-009, SC-004; review F11).
 - [ ] T065 Coverage check against the table below: every FR, SC and edge case of `spec.md` has a passing test; a failing test, then code, for any without one (review F22; second review C10).
