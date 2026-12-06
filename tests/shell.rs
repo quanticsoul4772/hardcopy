@@ -595,3 +595,72 @@ fn a_failed_powershell_call_is_recorded_as_through_post_tool_use() {
         "PowerShell",
     );
 }
+
+/// Runs `program` with `args` in `dir`; it must succeed.
+fn run_in(dir: &Path, program: impl AsRef<OsStr>, args: &[&str]) {
+    let out = Command::new(program)
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .expect("start");
+    assert!(out.status.success(), "{out:?}");
+}
+
+fn powershell(dir: &Path, command: &str) {
+    run_in(dir, "powershell", &["-NoProfile", "-Command", command]);
+}
+
+#[test]
+fn the_five_shell_changes_of_sc_001_each_appear_in_now_md() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    for name in ["py.txt", "sed.txt", "set.txt", "gone.txt"] {
+        std::fs::write(own.join(name), "one\n").expect("write");
+    }
+    commit_all(&home, &own);
+    let (before, _) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    run_in(
+        &own,
+        "python",
+        &["-c", "open('py.txt', 'a').write('two\\n')"],
+    );
+    run_in(
+        &own,
+        git_bash().expect("Git Bash"),
+        &["-c", "sed -i 's/one/uno/' sed.txt"],
+    );
+    powershell(&own, "Set-Content -Path set.txt -Value 'two'");
+    powershell(&own, "'fresh' | Out-File -FilePath new.txt");
+    powershell(&own, "Remove-Item gone.txt");
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    let now = std::fs::read_to_string(own.join(".hardcopy").join("NOW.md")).unwrap_or_default();
+    for name in ["py.txt", "sed.txt", "set.txt", "new.txt", "gone.txt"] {
+        assert!(now.contains(name), "{name} not in NOW.md:\n{now}");
+    }
+}
+
+#[test]
+fn a_file_written_by_out_file_and_changed_by_a_call_is_recorded_with_fingerprints() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    powershell(&own, "'first' | Out-File -FilePath ps.txt");
+    let bytes = std::fs::read(own.join("ps.txt")).expect("read");
+    assert!(
+        bytes.starts_with(&[0xFF, 0xFE]),
+        "Out-File did not write UTF-16 LE with a byte-order mark"
+    );
+    commit_all(&home, &own);
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    powershell(&own, "'second' | Out-File -FilePath ps.txt -Append");
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    let found = edits(&home, &session);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0]["path_key"], key(&own, "ps.txt").as_str());
+    assert_eq!(found[0]["removed"], serde_json::json!([]));
+    assert_eq!(
+        found[0]["added"],
+        Value::from(hardcopy::fingerprint::lines("second"))
+    );
+}
