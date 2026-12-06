@@ -322,7 +322,7 @@ its PostToolUse row covers Edit, Write and AskUserQuestion. This feature adds Pr
 PostToolUse on Bash and PowerShell. Reason: on 2026-11-13, in a session Hardcopy was recording, the
 agent changed files through shell commands, and NOW.md and the reversion warning saw none of it.
 The brief is amended in this feature's PR in the five places FR-012 names (constitution I; review
-F09, F27). Constitution 1.4.0 (VI, as amended in 1.8.0 for the before-state) allows the recorded
+F09, F27; second review K02). Constitution 1.4.0 (VI, as amended in 1.8.0 for the before-state) allows the recorded
 facts. The feature is in the free tier
 (review F20).
 
@@ -433,7 +433,7 @@ file and the time of the shell call.
   edited file, and fingerprinted. Any other file with a NUL byte in its first 8,000 bytes is
   binary. A binary file or a file over 10 MiB: its path is recorded with no line fingerprints, so
   it is in flight but cannot trigger a warning (Clarifications Q4; review F04). UTF-32 and UTF-16
-  with an odd byte count are binary; a file with more than 100,000 lines is recorded like a file
+  with an odd byte count are binary; a file with more than 100,000 lines (a placeholder until FR-013's number is measured) is recorded like a file
   over 10 MiB; anything that is neither a regular file nor a link is not opened and is recorded by
   path only; a symbolic
   link is fingerprinted as its target text (research R8).
@@ -481,7 +481,7 @@ file and the time of the shell call.
   repository, Hardcopy MUST record, as the call's before-state, the line fingerprints of every
   not-clean file: every path git's status lists (staged or unstaged changes, additions, deletions,
   renames, untracked files), except ignored files. At most 500 files are kept, in the order git
-  lists them; the left-out files are remembered by path key only, changes to them are not recorded
+  lists them, counted after folder entries and files under `.hardcopy` are skipped; the left-out files are remembered by path key only, changes to them are not recorded
   for that call, and the number left out is recorded in the call's `shell` trail entry (Clarifications Q3; research R4).
   The before-state also holds HEAD's commit id at that moment, empty when the repository has no
   commit yet, the number of entries in git's log of HEAD moves (second review T01), and the
@@ -569,7 +569,8 @@ file and the time of the shell call.
   (constitution IV; review F30).
 - **FR-009**: The per-call overhead of the PreToolUse and PostToolUse hooks MUST be measured on
   Windows 11 with the README's existing method (`scripts/measure-latency.ps1`, 200 spawns per
-  case, median and spread), on this repository and on a repository with at least 1,000 tracked
+  case; the first spawn of each case is the cold run, reported on its own line; median and spread
+  over the other 199), on this repository and on a repository with at least 1,000 tracked
   files, and published in the README's hook overhead table. The whole step is measured end to end
   (process start, fingerprinting, writing and reading the before-state, the trail appends, NOW.md
   regeneration and the commands for a moved HEAD), with the file sizes used stated (review F18),
@@ -602,7 +603,7 @@ file and the time of the shell call.
   `shell` trail entry. When candidates remain unexamined, their number MUST be recorded there too
   (Clarifications Q2; research R4; review F08; second review C02).
 - **FR-012**: `docs/v1-brief.md` MUST be amended in this feature's PR in five places (constitution
-  I; review F09). Section 3 (Hooks): the "Not used" line drops "any Bash or PowerShell matcher",
+  I; review F09; second review K02). Section 3 (Hooks): the "Not used" line drops "any Bash or PowerShell matcher",
   the PostToolUse row adds `Bash|PowerShell` with "records files a shell call changed (feature
   007)", a PreToolUse row for `Bash|PowerShell` (`shell-before`) is added, and a
   PostToolUseFailure row for `Bash|PowerShell` (`tool`, "records files a failed shell call
@@ -611,7 +612,7 @@ file and the time of the shell call.
   keeps its exception and loses its count: "all hooks above except the DECISIONS.md scope check in
   `guard`" (review F20; second review C04). Section 6: the sample settings block shows the new
   group and the widened matcher. The same PR corrects 001's event list and tool names and 005's
-  "all seven hooks" (review F31). Fifth, line 80's sentence on what `doctor` checks gains git
+  "all seven hooks" (review F31). Fifth, section 6's sentence on what `doctor` checks gains git
   2.15 or later on PATH, used only by the shell hooks inside a repository (constitution X; second
   review K02).
 - **FR-013**: Per file, at most [NEEDS CLARIFICATION: number, set by the owner after the
@@ -660,13 +661,14 @@ file and the time of the shell call.
   exceeds 5 seconds for PreToolUse or 10 seconds for PostToolUse, and the slowest 5 in 100 runs
   stay under [NEEDS CLARIFICATION: targets, set by the owner after the first measurement of the
   built feature]; the median and these values are published (review F11). The first spawn of each
-  batch is a cold run: it is reported on its own line and must also stay under 5 and 10 seconds;
+  case is the cold run: it is reported on its own line and must also stay under 5 and 10 seconds;
   the median and the slowest 5 in 100 are taken over the warm runs.
 - **SC-005**: When a call changes more than 500 files, exactly 500 `tool` entries have line
   fingerprints, every further changed file among the candidates examined has a `tool` entry with
   its path only, and the `shell` entry holds the number of path-only files and the number of
   candidates not examined (review F08; second review C02). When more than 500 files are not clean
-  before the call, the before-state holds exactly 500 of them, in git's order, and the `shell`
+  before the call, the before-state holds exactly 500 of them, in git's order and not counting skipped folder
+  entries and `.hardcopy` files, and the `shell`
   entry's `before_left_out` holds the number of the rest (FR-001).
 - **SC-006**: A file written by PowerShell 5.1's `Out-File` (UTF-16 with a byte-order mark) and
   then changed by a shell call is recorded with line fingerprints.
@@ -701,10 +703,10 @@ file and the time of the shell call.
 - Other file-changing tools (NotebookEdit, MCP tools) are out of scope.
 - The installer and `doctor` handle several Hardcopy groups on one event before this feature's
   code is written (FR-007; review F01).
-- The payloads T001 records come from throwaway commands in a scratch repository, include a
-  failing and an interrupted call for each tool (review F03), and are committed only after the
-  payload scrubber is confirmed to replace command text and command output; if it does not, the
-  scrubber is extended first, test first (review F21).
+- The payloads T001 recorded on 2026-11-17 came from throwaway commands in a scratch repository
+  and include a failing call for each tool (review F03); no interrupted or timed-out call was
+  recorded, and their handling stays untested (Edge Cases). They were committed only after the
+  payload scrubber was confirmed to replace command text and command output (review F21).
 - python, sed (Git Bash), PowerShell 5.1 and PowerShell 7 are present where the tests run; one
   test fails naming every missing one, and the tests that use them assume they are there (review
   F32).

@@ -31,12 +31,12 @@ anything is implemented. `/speckit-implement` reads these markers and does not c
 
 - [ ] CHK007 - Is "not clean" defined precisely (staged-only changes, intent-to-add, files
   deleted from the index) in FR-001? [Clarity, Spec §FR-001]
-- [ ] CHK008 - Is 007's own limit for binary and oversized files (10 MiB, and 100,000 lines;
+- [ ] CHK008 - Is 007's own limit for binary and oversized files (10 MiB, and a placeholder of 100,000 lines;
   Clarifications Q4, research R8) stated in the edge cases, with what is recorded for a file over
   it? [Clarity, Spec §Edge Cases]
 - [ ] CHK009 - Are the caps tied in the spec to their values: 500 not-clean files in the
-  before-state (FR-001), and 500 files recorded with fingerprints after the call, the rest by path
-  only (FR-011)? [Clarity, Spec §FR-001, §FR-011]
+  before-state (FR-001), and 500 files recorded with fingerprints after the call, further examined
+  candidates by path only, and candidates not examined counted (FR-011)? [Clarity, Spec §FR-001, §FR-011]
 - [ ] CHK010 - Is the order in which files are kept when the cap is hit specified (git's order,
   path order, newest first)? [Ambiguity, Spec §FR-001, §FR-011]
 
@@ -95,8 +95,8 @@ anything is implemented. `/speckit-implement` reads these markers and does not c
   [Dependency, Gap]
 - [ ] CHK028 - Is the brief amendment's text specified for all five places FR-012 names (section
   3's hook rows and 'Not used' line, section 2's sentence on what is recorded, section 5's free
-  list with the DECISIONS.md exception, section 6's sample settings block, and line 80's doctor
-  sentence with git 2.15 or later), so the PR's brief change can be checked against it?
+  list with the DECISIONS.md exception, section 6's sample settings block, and section 6's sentence on
+  what `doctor` checks, with git 2.15 or later), so the PR's brief change can be checked against it?
   [Traceability, Spec §FR-012, §Brief deviation]
 
 ## Notes
@@ -112,5 +112,5 @@ anything is implemented. `/speckit-implement` reads these markers and does not c
   FR-009 (README's method); CHK018 SC-005; CHK019 Edge Cases (denied or ended calls); CHK020 Edge
   Cases (shell and Edit at once); CHK021 Edge Cases (unreadable file); CHK022 Edge Cases and
   Assumptions (`--no-optional-locks`); CHK023 FR-003; CHK024 FR-003 (redaction of both sources);
-  CHK025 FR-008 (write locations); CHK026 Assumptions (recorded pair before implementation); CHK027
+  CHK025 FR-008 (write locations); CHK026 Assumptions; CHK027
   Assumptions (git 2.15); CHK028 FR-012.
