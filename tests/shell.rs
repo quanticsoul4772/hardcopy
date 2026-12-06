@@ -548,3 +548,50 @@ fn a_shell_tool_run_makes_no_in_progress_marker() {
         "in-progress marker during a shell run: {seen:?}"
     );
 }
+
+/// One call: shell-before on `pre`, a.txt gains "mine", tool on `post`; recorded as a
+/// `PostToolUse` call is: one edit by `tool` for a.txt adding "mine", NOW.md listing it, no
+/// before-state left.
+fn assert_one_call(pre: &str, post: &str, tool: &str) {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (before, session) = payload(pre, &own, "call-1");
+    hook(&home, "shell-before", &before);
+    std::fs::write(own.join("a.txt"), "one\nmine\n").expect("write");
+    hook(&home, "tool", &payload(post, &own, "call-1").0);
+    let found = edits(&home, &session);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0]["tool"], tool);
+    assert_eq!(found[0]["path_key"], key(&own, "a.txt").as_str());
+    assert_eq!(found[0]["removed"], serde_json::json!([]));
+    assert_eq!(
+        found[0]["added"],
+        Value::from(hardcopy::fingerprint::lines("mine"))
+    );
+    let now = std::fs::read_to_string(own.join(".hardcopy").join("NOW.md")).unwrap_or_default();
+    assert!(now.contains("a.txt"), "{now}");
+    assert!(
+        before_states(&home).is_empty(),
+        "{:?}",
+        before_states(&home)
+    );
+}
+
+#[test]
+fn a_powershell_call_is_recorded_as_powershell() {
+    assert_one_call("shell-before-powershell", "tool-powershell", "PowerShell");
+}
+
+#[test]
+fn a_failed_bash_call_is_recorded_as_through_post_tool_use() {
+    assert_one_call("shell-before-bash-fail", "tool-failure-bash", "Bash");
+}
+
+#[test]
+fn a_failed_powershell_call_is_recorded_as_through_post_tool_use() {
+    assert_one_call(
+        "shell-before-powershell-fail",
+        "tool-failure-powershell",
+        "PowerShell",
+    );
+}
