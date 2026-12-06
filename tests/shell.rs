@@ -664,3 +664,23 @@ fn a_file_written_by_out_file_and_changed_by_a_call_is_recorded_with_fingerprint
         Value::from(hardcopy::fingerprint::lines("second"))
     );
 }
+
+#[test]
+fn a_pre_compact_run_after_a_shell_call_lists_its_file() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    std::fs::write(own.join("a.txt"), "one\nmine\n").expect("write");
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    let (compact, _) = payload("pre-compact-manual", &own, "call-2");
+    let mut compact: Value = serde_json::from_slice(&compact).expect("json");
+    compact["session_id"] = session.into();
+    let out = hook_out(
+        &home,
+        "pre-compact",
+        &serde_json::to_vec(&compact).expect("json"),
+    );
+    let files = out.split("Files in progress:").nth(1).unwrap_or_default();
+    assert!(files.contains("a.txt"), "{out}");
+}
