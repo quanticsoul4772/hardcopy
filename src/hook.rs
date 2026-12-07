@@ -726,6 +726,48 @@ fn call_repo(cwd: &str, before: &crate::shell::BeforeState) -> Option<crate::she
         .or_else(|| crate::shell::repo_root(&before.root).filter(|r| r.key == before.repo_key))
 }
 
+/// One file to compare: key, file to read, stored path, redactions, before lines (`Err`: recorded
+/// by path only, with the fault to show when there is one).
+type ShellItem = (
+    String,
+    PathBuf,
+    String,
+    usize,
+    Result<Vec<String>, Option<Fault>>,
+);
+
+/// The held files git no longer lists after the call (for example restored by
+/// `git checkout --`), each read by its stored path when redaction and resolution left it
+/// unaltered (FR-002, data model).
+fn held_only(
+    before: &crate::shell::BeforeState,
+    listed: &std::collections::HashSet<String>,
+    redactions: usize,
+) -> Vec<ShellItem> {
+    before
+        .files
+        .iter()
+        .filter(|f| f.fingerprinted && !listed.contains(&f.path_key))
+        .map(|f| {
+            let baseline = if paths::file_key(&f.path) == f.path_key {
+                Ok(f.lines.clone())
+            } else {
+                Err(Some(Fault::NotCompared(
+                    "its stored path was altered by redaction or a link".to_string(),
+                )))
+            };
+            let file = PathBuf::from(&f.path);
+            (
+                f.path_key.clone(),
+                file,
+                f.path.clone(),
+                redactions,
+                baseline,
+            )
+        })
+        .collect()
+}
+
 /// Compares the files of one shell call with `before` and records each changed one.
 fn record_shell(
     ctx: &mut Ctx,
@@ -770,8 +812,12 @@ fn record_shell(
     let log = ErrLog::new(data.join("errors.log"));
     let mut last = None;
     let mut written = Ok(());
+    let listed: std::collections::HashSet<String> =
+        candidates.iter().map(|(_, key, _)| key.clone()).collect();
+    // Each item: key, file to read, stored path, redactions, before lines. `Err`: the file is
+    // recorded by path only, with the fault to show when there is one.
+    let mut items = Vec::new();
     for (rel, key, full) in candidates {
-        // `Err`: the file is recorded by path only, with the fault to show when there is one.
         let baseline = match (held.get(key.as_str()), committed.get(rel)) {
             // Not compared: a file with no fingerprints that was already not clean (R3).
             (Some(f), _) if !f.fingerprinted => continue,
@@ -786,15 +832,18 @@ fn record_shell(
             ))),
             (None, _) => Ok(Vec::new()),
         };
-        let compared =
-            baseline.and_then(
-                |old| match crate::shell::fingerprint_file(&root.root.join(rel)) {
-                    Ok(Fingerprint::Lines(new)) => Ok(revert::net(&old, &new)),
-                    Ok(Fingerprint::Missing) => Ok(revert::net(&old, &[])),
-                    Ok(Fingerprint::NotText) => Err(None),
-                    Err(e) => Err(Some(Fault::EditedFileRead(e))),
-                },
-            );
+        let mut redactions = base.redactions;
+        let path = redacted_path(&full, &mut redactions);
+        items.push((key, root.root.join(rel), path, redactions, baseline));
+    }
+    items.extend(held_only(before, &listed, base.redactions));
+    for (key, file, path, redactions, baseline) in items {
+        let compared = baseline.and_then(|old| match crate::shell::fingerprint_file(&file) {
+            Ok(Fingerprint::Lines(new)) => Ok(revert::net(&old, &new)),
+            Ok(Fingerprint::Missing) => Ok(revert::net(&old, &[])),
+            Ok(Fingerprint::NotText) => Err(None),
+            Err(e) => Err(Some(Fault::EditedFileRead(e))),
+        });
         let (removed, added) = match compared {
             Ok((removed, added)) if removed.is_empty() && added.is_empty() => continue,
             Ok(lines) => lines,
@@ -807,10 +856,9 @@ fn record_shell(
             }
         };
         let mut entry = base.clone();
-        let mut redactions = entry.redactions;
         entry.edit = Some(Edit {
             tool: tool.clone(),
-            path: redacted_path(&full, &mut redactions),
+            path,
             path_key: key,
             removed,
             added,
