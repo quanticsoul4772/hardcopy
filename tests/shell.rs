@@ -70,12 +70,17 @@ fn git(dir: &Path, args: &[&str]) {
 
 /// A recorded payload with its working folder and call id set.
 fn payload(name: &str, repo: &Path, id: &str) -> (Vec<u8>, String) {
+    payload_cwd(name, &repo.display().to_string(), id)
+}
+
+/// [`payload`] with the working folder given as text, in any form.
+fn payload_cwd(name: &str, cwd: &str, id: &str) -> (Vec<u8>, String) {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/payloads")
         .join(format!("{name}.json"));
     let mut v: Value =
         serde_json::from_slice(&std::fs::read(&path).expect("fixture")).expect("json");
-    v["cwd"] = repo.display().to_string().into();
+    v["cwd"] = cwd.into();
     v["tool_use_id"] = id.into();
     let session = v["session_id"].as_str().expect("session_id").to_string();
     (serde_json::to_vec(&v).expect("json"), session)
@@ -90,6 +95,7 @@ fn hook(home: &Path, sub: &str, stdin: &[u8]) {
 fn hook_out(home: &Path, sub: &str, stdin: &[u8]) -> String {
     let mut child = Command::new(env!("CARGO_BIN_EXE_hardcopy"))
         .arg(sub)
+        .current_dir(home)
         .env("USERPROFILE", home)
         .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
         .stdin(Stdio::piped())
@@ -698,4 +704,59 @@ fn a_pre_compact_run_after_a_shell_call_lists_its_files() {
             "{name} not in the saved snapshot: {saved}"
         );
     }
+}
+
+/// `path` in Git Bash form: `D:\a\b` becomes `/d/a/b`.
+fn git_bash_form(path: &Path) -> String {
+    let s = path.display().to_string().replace('\\', "/");
+    let (drive, rest) = s.split_once(':').expect("a drive letter");
+    format!("/{}{rest}", drive.to_ascii_lowercase())
+}
+
+/// A call whose payloads give the repository as `cwd(repo)` records a.txt under its plain key.
+fn assert_recorded_with_cwd(cwd: impl Fn(&Path) -> String) {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let folder = cwd(&own);
+    let (before, session) = payload_cwd("shell-before-bash", &folder, "call-1");
+    hook(&home, "shell-before", &before);
+    std::fs::write(own.join("a.txt"), "one\nmine\n").expect("write");
+    hook(
+        &home,
+        "tool",
+        &payload_cwd("tool-bash", &folder, "call-1").0,
+    );
+    let found = edits(&home, &session);
+    assert_eq!(found.len(), 1, "{folder}: {found:?}");
+    assert_eq!(
+        found[0]["path_key"],
+        key(&own, "a.txt").as_str(),
+        "{folder}"
+    );
+}
+
+#[test]
+fn a_cwd_in_git_bash_form_finds_the_repository() {
+    assert_recorded_with_cwd(git_bash_form);
+}
+
+#[test]
+fn a_cwd_with_a_long_path_prefix_finds_the_repository() {
+    assert_recorded_with_cwd(|p| format!(r"\\?\{}", p.display()));
+}
+
+#[test]
+fn a_relative_cwd_finds_no_repository() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (before, session) = payload_cwd("shell-before-bash", "own", "call-1");
+    hook(&home, "shell-before", &before);
+    assert!(
+        before_states(&home).is_empty(),
+        "{:?}",
+        before_states(&home)
+    );
+    std::fs::write(own.join("a.txt"), "one\nmine\n").expect("write");
+    hook(&home, "tool", &payload_cwd("tool-bash", "own", "call-1").0);
+    assert!(edits(&home, &session).is_empty());
 }
