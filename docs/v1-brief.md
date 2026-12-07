@@ -1,6 +1,6 @@
 # Hardcopy v1 brief
 
-Date: 2026-11-10. Status: decided, ready to build. Source research: `reports/Claude Code memory tool launch.md`, `claudedocs/kurodyne-product-research-2026-11-10.md`, `claudedocs/asset-inventory-2026-11-10.md`.
+Date: 2026-11-10. Status: decided, ready to build. Source research: a launch research report and product and asset research notes, all kept privately (2026-11-10).
 
 ## 1. What is decided
 
@@ -107,7 +107,7 @@ Settings block written by `install`:
 | Week 1 | Binary with all subcommands. Trail, redaction, snapshot, PreCompact instruction block, SessionStart injection, PostCompact diff, in-session reversion warning. `install`, `uninstall`, `doctor`. CI running the constitution's quality gate, including `cargo deny`. Payload scrubber script and the fixture leak check. | Unit tests on scrubbed recorded payloads for all seven events, each stamped with its Claude Code version. Labeled fixture of about 300 sentences from prompts and assistant replies, kept local and untracked (amended by feature 003: the detector reads both, so a prompt-only fixture would not measure it), with the decision detector's precision and recall in README. Exit 0 on every path. Hook latency table for Windows in README. |
 | Week 2 | NOW.md and DECISIONS.md maintainers, `decide`, `promote`, `/now`, `/handoff` skill. Release pipeline (`dist` pinned, fallback plain matrix) for `x86_64-pc-windows-msvc` plus the four unsupported targets. SHA-256 in release notes. Scoop manifest in own bucket. Marketplace repo with `hooks/hooks.json`, binary under `scripts/` (superseded by specs/005-plugin-release: no `/hardcopy:setup` skill copying it to `${CLAUDE_PLUGIN_DATA}/bin/`; the binary runs in place and data stays in `%USERPROFILE%\.hardcopy`). README with non-affiliation disclaimer, `THIRD_PARTY_NOTICES.md`, `docs/provenance.md` (clean-room against AGPL codekeel and basic-memory). | Clean install from release artifacts on Windows 11, PowerShell 5.1 and 7, with and without Git Bash. A session that compacts twice and resumes with the snapshot visible in `/context`. `git status` clean after install in a fresh repo. `claude plugin validate` passes. |
 | Week 3 | Measurement script and results. Launch posts. Waitlist live. Daily releases for two weeks. | Results published with script, raw logs and hardware. Show HN and dev.to posted. |
-| Week 4, gated on paid interest | Cross-session guard, `install.ps1`, status line. Kurodyne ZIP per the listing checklist in the product research doc. | Guard false-positive rate on own last 30 sessions in README. `cargo deny` passes with no copyleft crate. ZIP passes Kurodyne package checklist. TESTING.md records client version, model, OS, date and recorded output. |
+| Week 4, gated on paid interest | Cross-session guard, `install.ps1`, status line. Kurodyne ZIP per the listing checklist in the private product research doc. | Guard false-positive rate on own last 30 sessions in README. `cargo deny` passes with no copyleft crate. ZIP passes Kurodyne package checklist. TESTING.md records client version, model, OS, date and recorded output. |
 
 ## 8. Launch measurement protocol
 
@@ -148,16 +148,16 @@ honored 39 of 40, one of its misses matching one seen with compaction; the run w
 
 | Need | Source | Note |
 |---|---|---|
-| Transcript tail reader | `D:\Projects\mcp-parallax-m1\src\traits\trajectory.rs` | Seek last 2 MiB, drop cut line, session-id match. |
-| JSONL parse and normalize | `D:\Projects\mcp-parallax-m1\src\checkpoint\trajectory.rs` | Sorted keys, volatile keys dropped. |
-| Hook wire shapes | `D:\Projects\mcp-parallax-m1\src\checkpoint\contract.rs` | Includes string-or-bool `stop_hook_active`. |
-| Contradiction pre-filter | `D:\Projects\mcp-parallax-m1\src\checkpoint\review.rs` L183-240 | Deterministic half of the paid guard. Model hop replaced by DECISIONS.md lookup. |
-| Byte-level stdin, path normalizer, exit-0 contract | `D:\Projects\kaggle-playbook\tools\guard.py` | Port to Rust. |
-| Handoff file set, staleness guard | `D:\Projects\rawcell-agent\hooks\session-start.sh`, `pre-compact.sh` | Shapes only. |
-| Decision record fields | `D:\Projects\agent-harness-v2\specs\rawcell-extracted-patterns.md` | Trim to the eight fields above. |
-| Release matrix | `mcp-reasoning/.github/workflows/release.yml` | Add Windows as the only tested target. |
+| Transcript tail reader | The owner's earlier MCP server (transcript reader) | Seek last 2 MiB, drop cut line, session-id match. |
+| JSONL parse and normalize | The owner's earlier MCP server (trajectory parser) | Sorted keys, volatile keys dropped. |
+| Hook wire shapes | The owner's earlier MCP server (hook contract) | Includes string-or-bool `stop_hook_active`. |
+| Contradiction pre-filter | The owner's earlier MCP server (review module) | Deterministic half of the paid guard. Model hop replaced by DECISIONS.md lookup. |
+| Byte-level stdin, path normalizer, exit-0 contract | The owner's earlier hook guard script (Python) | Port to Rust. |
+| Handoff file set, staleness guard | An earlier agent project of the owner's (session-start and pre-compact hook scripts) | Shapes only. |
+| Decision record fields | An earlier agent harness of the owner's (extracted-patterns notes) | Trim to the eight fields above. |
+| Release matrix | Another project of the owner's (release workflow) | Add Windows as the only tested target. |
 
-Drop from the Parallax lock file: z3, evalexpr, reqwest, rustls, opentelemetry, rmcp, schemars, jsonschema, sqlx, tokio. Approved runtime crate set for v1 (constitution Principle X): `serde`, `serde_json`, `dunce`, `sha2` (chosen 2026-11-10 as the hashing crate), `jsonc-parser` with the `cst` feature (added 2026-11-10 for byte-preserving settings edits), `jiff` (added 2026-11-10 for local-time display), and `windows-link` (added 2026-11-14 to this list; a direct dependency since the feature 001 spec audit of 2026-11-12, already in the tree through `jiff`, used by `doctor` to read the hook policy values from the registry); see `specs/001-hook-core/plan.md` Complexity Tracking. Approved runtime program: git 2.15 or later on PATH, used by the shell hooks (feature 007, registered in its last code change) inside a repository and checked by doctor; not linked, bundled or shipped (added 2026-12-05, feature 007). Relax `print_stdout = "deny"` for a binary whose contract is stdout JSON.
+Drop from the earlier MCP server's lock file: z3, evalexpr, reqwest, rustls, opentelemetry, rmcp, schemars, jsonschema, sqlx, tokio. Approved runtime crate set for v1 (constitution Principle X): `serde`, `serde_json`, `dunce`, `sha2` (chosen 2026-11-10 as the hashing crate), `jsonc-parser` with the `cst` feature (added 2026-11-10 for byte-preserving settings edits), `jiff` (added 2026-11-10 for local-time display), and `windows-link` (added 2026-11-14 to this list; a direct dependency since the feature 001 spec audit of 2026-11-12, already in the tree through `jiff`, used by `doctor` to read the hook policy values from the registry); see `specs/001-hook-core/plan.md` Complexity Tracking. Approved runtime program: git 2.15 or later on PATH, used by the shell hooks (feature 007, registered in its last code change) inside a repository and checked by doctor; not linked, bundled or shipped (added 2026-12-05, feature 007). Relax `print_stdout = "deny"` for a binary whose contract is stdout JSON.
 
 New code with no existing source: removed-line reversion check, NOW.md maintainer, DECISIONS.md maintainer and promote. A few hundred lines on top of the ported core.
 
@@ -166,7 +166,7 @@ New code with no existing source: removed-line reversion check, NOW.md maintaine
 - Whether exec form appends `.exe` to an extensionless `command` on Windows.
 - Rust hook wall-clock on Windows 11 (estimate 15 to 30 ms; no published number).
 - How often decision language appears mid-turn versus in the final message.
-- Whether `SessionStart source=compact` re-reads project-root CLAUDE.md (verified by Parallax from docs, not yet observed on this machine).
+- Whether `SessionStart source=compact` re-reads project-root CLAUDE.md (verified from docs with the owner's earlier MCP server, not yet observed on this machine).
 - Whether Anthropic's flag-gated Session Memory (`tengu_session_memory`) ships broadly before launch. Mitigation is already in the design: repo-resident files and deterministic capture that a built-in summary does not replace.
 - Pricing evidence for one-time dev tools at $19 to $49 is thin. The waitlist exists to produce that evidence before the guard is built.
 
@@ -185,4 +185,4 @@ compaction summary). It stays unverified for real sessions.
 
 ## 12. Success threshold, set now
 
-GitHub Trending appearance in launch week. Ten paid waitlist sign-ups in thirty days triggers the week-four build. Ten Kurodyne sales in ninety days from listing keeps the paid tier; fewer folds it into the free core and redirects effort to the MCP readiness product ranked second in the product research.
+GitHub Trending appearance in launch week. Ten paid waitlist sign-ups in thirty days triggers the week-four build. Ten Kurodyne sales in ninety days from listing keeps the paid tier; fewer folds it into the free core and redirects effort to the MCP readiness product ranked second in the private product research.

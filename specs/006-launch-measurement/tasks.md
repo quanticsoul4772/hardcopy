@@ -79,7 +79,7 @@ folders into per-round counts.
 
 Project work outside 006 (owner decision):
 
-- [x] R004 Independent review of `claudedocs/hardcopy-premise-audit-2026-11-12.md`: a fresh subagent given only the brief, specs 001-006, their research files and the audit, not my conclusions, marks each premise tested (with evidence) or untested and lists premises the audit missed. Done when the corrected list is in the audit file and the owner has reviewed it (this PR)
+- [x] R004 Independent review of the premise audit (kept privately): a fresh subagent given only the brief, specs 001-006, their research files and the audit, not my conclusions, marks each premise tested (with evidence) or untested and lists premises the audit missed. Done when the corrected list is in the audit file and the owner has reviewed it (this PR)
 - [ ] R005 Constitution amendment, drafted for the owner's approval in its own PR: every spec lists the premises it depends on with their evidence, and no plan starts until each untested premise passes a spike or the owner accepts it as a named risk. Done when the owner approves or rejects the PR
 - [x] R006 Gate runs at real session sizes before launch (spec Clarifications 2026-11-13, FR-012 amended): the plan, its cost estimate (research R9) and what a loss at real size leads to, decided by the owner (this PR)
 - [x] R007 Calibration run: arm A, one round, 25 filler prompts, Haiku, $0.40; once the seed files were read the session grew about 800 tokens per filler and reached 140,596 (research R9)

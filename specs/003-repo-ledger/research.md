@@ -1,7 +1,7 @@
 # Research: Repo Ledger
 
-Sources: `docs/research/report-2026-11-10.md`, `docs/research/notes/decision_guard_design.md`
-(code-decisions, MIT, described from its public files), feature 001's `research.md` (spike 3) and
+Sources: `docs/research/report-2026-11-10.md`, private research notes on code-decisions
+(MIT, described from its public files), feature 001's `research.md` (spike 3) and
 a structure-only scan of a local transcript on 2026-11-11.
 
 ## R1: What does the detector match?

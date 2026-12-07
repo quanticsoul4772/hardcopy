@@ -88,7 +88,7 @@ decisions; R0's 7 of 39 is the decision-level figure. The lab summaries all had 
 quoted every prompt, and arm A kept every decision in the three gate runs. At 500,000 tokens and
 over, even the summaries that keep the section quote a median of 37% of the user's prompts, and 12 of
 73 have no such section. So the lab null result cannot be assumed to carry over to those sessions
-(premise audit X3).
+(premise audit X3, kept privately).
 
 ## Gate run 1 (T014, FR-012)
 

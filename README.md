@@ -6,7 +6,7 @@ Status: features 001 (hook core), 002 (compaction snapshot), 003 (repository led
 
 - `docs/v1-brief.md` is the decided v1 scope, build order and launch plan.
 - `docs/research/report-2026-11-10.md` is the research report the brief is built on.
-- `docs/research/notes/` holds the source notes behind that report.
+- The source notes behind that report are kept privately and are not in this repository.
 
 ## Install
 
