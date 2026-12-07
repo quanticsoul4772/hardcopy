@@ -737,14 +737,16 @@ type ShellItem = (
 );
 
 /// The held files git no longer lists after the call (for example restored by
-/// `git checkout --`), once per key, each read by its stored path; that path is resolved, so it is
-/// read only when unredacted and inside the stored repository root (FR-002, FR-003, data model).
+/// `git checkout --`), once per key, each read by its stored path; that path is resolved, or as
+/// given for a file that was missing, so it is read only when unredacted and under the stored
+/// repository root in either form (FR-002, FR-003, data model).
 fn held_only(
     before: &crate::shell::BeforeState,
     listed: &std::collections::HashSet<String>,
     redactions: usize,
 ) -> Vec<ShellItem> {
-    let inside = format!("{}\\", before.repo.trim_end_matches('\\'));
+    let under = |root: &str| format!("{}\\", root.trim_end_matches('\\'));
+    let (resolved, given) = (under(&before.repo), under(&before.root));
     let mut seen = std::collections::HashSet::new();
     before
         .files
@@ -758,7 +760,7 @@ fn held_only(
                 Err(Some(Fault::NotCompared(
                     "its stored path holds a redacted part".to_string(),
                 )))
-            } else if !f.path.starts_with(&inside) {
+            } else if !f.path.starts_with(&resolved) && !f.path.starts_with(&given) {
                 Err(Some(Fault::NotCompared(
                     "its stored path lies outside the repository".to_string(),
                 )))
