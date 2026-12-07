@@ -922,3 +922,55 @@ fn a_background_tool_run_without_a_session_id_prints_nothing() {
     let out = hook_out(&home, "tool", p.to_string().as_bytes());
     assert!(out.is_empty(), "{out}");
 }
+
+/// The edits of one call around `change` in `own`.
+fn call_edits(home: &Path, own: &Path, change: impl FnOnce()) -> Vec<Value> {
+    let (before, session) = payload("shell-before-bash", own, "call-1");
+    hook(home, "shell-before", &before);
+    change();
+    hook(home, "tool", &payload("tool-bash", own, "call-1").0);
+    edits(home, &session)
+}
+
+/// Asserts one edit of `a_file` with these removed and added lines.
+fn assert_one_edit(found: &[Value], own: &Path, a_file: &str, removed: &str, added: &str) {
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0]["path_key"], key(own, a_file).as_str());
+    assert_eq!(
+        found[0]["removed"],
+        Value::from(hardcopy::fingerprint::lines(removed))
+    );
+    assert_eq!(
+        found[0]["added"],
+        Value::from(hardcopy::fingerprint::lines(added))
+    );
+}
+
+#[test]
+fn restoring_a_dirty_file_records_the_lines_it_lost() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "a.txt", "one\nmine\n");
+    let found = call_edits(&home, &own, || git(&own, &["checkout", "--", "a.txt"]));
+    assert_one_edit(&found, &own, "a.txt", "mine", "");
+}
+
+#[test]
+fn a_file_deleted_before_and_restored_by_the_call_records_every_line_added() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    std::fs::remove_file(own.join("a.txt")).expect("delete");
+    let found = call_edits(&home, &own, || git(&own, &["checkout", "--", "a.txt"]));
+    assert_one_edit(&found, &own, "a.txt", "", "one");
+}
+
+#[test]
+fn an_untracked_file_the_call_deletes_records_every_line_removed() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "b.txt", "gone\n");
+    let found = call_edits(&home, &own, || {
+        std::fs::remove_file(own.join("b.txt")).expect("delete");
+    });
+    assert_one_edit(&found, &own, "b.txt", "gone", "");
+}
