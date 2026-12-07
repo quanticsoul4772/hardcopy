@@ -600,6 +600,10 @@ fn shell_before(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     use crate::shell::{BeforeFile, BeforeState, Fingerprint};
     let bytes = payload::read_stdin().map_err(Fault::ReadStdin)?;
     let p = payload::parse(&bytes).map_err(Fault::Malformed)?;
+    // A background call gets no before-state and no comparison (007 FR-003, F06).
+    if p.tool_input.as_ref().is_some_and(|i| i.run_in_background) {
+        return Ok(());
+    }
     let session = p
         .session_id
         .as_deref()
@@ -670,6 +674,10 @@ fn shell_tool(
     trail_dir: &Path,
 ) -> Result<(), Fault> {
     use crate::shell::BeforeState;
+    // A background call gets no before-state and no comparison (007 FR-003, F06).
+    if p.tool_input.as_ref().is_some_and(|i| i.run_in_background) {
+        return Ok(());
+    }
     let id = call_id(p)?;
     let cwd = p.cwd.as_deref().unwrap_or_default();
     let state_path = data.join("shell").join(format!("{session}.{id}.json"));
