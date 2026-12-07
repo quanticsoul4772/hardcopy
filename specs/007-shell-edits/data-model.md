@@ -30,7 +30,12 @@ memory guard is separate and applies before and after the call (spec Clarificati
 No line text. Files are matched by `path_key`. The stored path covers a file that was not clean
 before the call and is clean after it (for example `git checkout -- <file>`), which git's status
 after the call no longer lists. A held path that redaction altered cannot be opened after the
-call; when git no longer lists it, it is recorded by path only with a fault.
+call; when git no longer lists it, it is recorded by path only with a fault. A held path is read
+only inside the stored repository root, so a held symbolic link whose target lies outside is
+recorded by path only with a fault. Known limits: a held link whose target is a file inside the
+repository is compared with that file's lines (links exist only with `core.symlinks` true); when
+the stored root was altered by redaction and the after-hook names the repository in another form,
+the files git lists are compared with HEAD and a held file can be recorded twice.
 
 Not written at all: for a call with `run_in_background` set (spec FR-003), and outside a git
 repository.
