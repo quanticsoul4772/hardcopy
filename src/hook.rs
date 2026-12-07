@@ -632,6 +632,8 @@ fn shell_before(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
                 Ok(Fingerprint::Lines(lines)) => (lines, true),
                 // Deleted before the call: a call that re-creates it adds every line.
                 Ok(Fingerprint::Missing) => (Vec::new(), true),
+                // A folder where git lists a file: the file is gone, as if deleted.
+                Ok(Fingerprint::NotText) if root.root.join(rel).is_dir() => (Vec::new(), true),
                 Ok(Fingerprint::NotText) => (Vec::new(), false),
                 Err(_) => {
                     unreadable += 1;
@@ -845,7 +847,7 @@ fn listed_items(
 ) -> Vec<ShellItem> {
     use crate::shell::Committed;
     let mut items = Vec::new();
-    for (rel, key, _) in candidates {
+    for (rel, key, full) in candidates {
         let baseline = match (held.get(key.as_str()), committed.get(rel)) {
             // Not compared: a file with no fingerprints that was already not clean (R3).
             (Some(f), _) if !f.fingerprinted => continue,
@@ -860,10 +862,16 @@ fn listed_items(
             ))),
             (None, _) => Ok(Vec::new()),
         };
-        // Keyed on the before-state's root, recorded as the file read (FR-002, FR-002a).
+        // Keyed on the before-state's root and recorded as the file read, resolved (FR-002,
+        // FR-002a); a file that is gone keeps the unresolved path its key is built on.
         let read = root.join(rel);
-        let shown = Shown::Raw(read.display().to_string());
-        items.push((key, read, shown, redactions, baseline));
+        let mut count = redactions;
+        let shown = if read.exists() {
+            Shown::Raw(read.display().to_string())
+        } else {
+            Shown::Redacted(paths::redacted_as_given(&full, &mut count))
+        };
+        items.push((key, read, shown, count, baseline));
     }
     items
 }

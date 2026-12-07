@@ -13,8 +13,8 @@ pub struct Entry {
     pub path: String,
     /// The path before a staged rename or copy.
     pub old_path: Option<String>,
-    /// The entry is a folder: git prints a nested repository with a trailing `/`, and [`status`]
-    /// also marks a path that is a directory on disk, such as a changed submodule.
+    /// The entry is a folder: marked by git's trailing slash (a nested repository), or by being a
+    /// folder on disk when its status has no D (a changed submodule); [`status`] marks the latter.
     pub folder: bool,
 }
 
