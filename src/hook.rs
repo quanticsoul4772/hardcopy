@@ -1400,6 +1400,55 @@ fn truncate(
 mod tests {
     use super::*;
 
+    fn held(path: &str, key: &str) -> crate::shell::BeforeFile {
+        crate::shell::BeforeFile {
+            path: path.into(),
+            path_key: key.into(),
+            lines: vec!["l".into()],
+            fingerprinted: true,
+        }
+    }
+
+    fn holding(files: Vec<crate::shell::BeforeFile>) -> crate::shell::BeforeState {
+        crate::shell::BeforeState {
+            v: 1,
+            ts: String::new(),
+            repo: String::new(),
+            repo_key: String::new(),
+            root: String::new(),
+            files,
+            unreadable: 0,
+        }
+    }
+
+    #[test]
+    fn a_held_path_resolved_through_a_link_is_read() {
+        let key = paths::file_key(r"c:\link\a.txt");
+        let state = holding(vec![held(r"c:\real\a.txt", &key)]);
+        let items = held_only(&state, &std::collections::HashSet::new(), 0);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].4.as_ref().ok(), Some(&vec!["l".to_string()]));
+    }
+
+    #[test]
+    fn a_redacted_held_path_is_not_compared_and_counts_its_marker() {
+        let state = holding(vec![held(r"c:\[REDACTED:key]\a.txt", "k")]);
+        let items = held_only(&state, &std::collections::HashSet::new(), 2);
+        assert_eq!(items.len(), 1);
+        assert!(matches!(items[0].4, Err(Some(Fault::NotCompared(_)))));
+        assert_eq!(items[0].3, 3);
+    }
+
+    #[test]
+    fn a_key_held_twice_gives_one_item() {
+        let key = paths::file_key(r"c:\r\a.txt");
+        let state = holding(vec![held(r"c:\r\a.txt", &key), held(r"c:\r\a.txt", &key)]);
+        assert_eq!(
+            held_only(&state, &std::collections::HashSet::new(), 0).len(),
+            1
+        );
+    }
+
     #[test]
     fn is_pick_handles_many_parts_and_nested_labels_quickly() {
         // A recursive match overflowed the stack on 10,000 parts, and nested labels with a

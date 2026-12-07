@@ -974,3 +974,34 @@ fn an_untracked_file_the_call_deletes_records_every_line_removed() {
     });
     assert_one_edit(&found, &own, "b.txt", "gone", "");
 }
+
+/// A junction `link` in `home` to `target`.
+fn junction(home: &Path, target: &Path) -> PathBuf {
+    let link = home.join("link");
+    let (from, to) = (link.display().to_string(), target.display().to_string());
+    run_in(home, "cmd", &["/c", "mklink", "/J", &from, &to]);
+    link
+}
+
+#[test]
+fn a_restored_file_in_a_repository_reached_through_a_junction_is_compared() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let link = junction(&home, &own);
+    write(&own, "a.txt", "one\nmine\n");
+    let found = call_edits(&home, &link, || git(&own, &["checkout", "--", "a.txt"]));
+    assert_one_edit(&found, &link, "a.txt", "mine", "");
+}
+
+#[test]
+fn a_call_seen_through_a_junction_before_and_the_real_folder_after_records_once() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let link = junction(&home, &own);
+    write(&own, "a.txt", "one\nmine\n");
+    let (before, session) = payload("shell-before-bash", &link, "call-1");
+    hook(&home, "shell-before", &before);
+    write(&own, "a.txt", "one\nmine\nmore\n");
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    assert_one_edit(&edits(&home, &session), &link, "a.txt", "", "more");
+}
