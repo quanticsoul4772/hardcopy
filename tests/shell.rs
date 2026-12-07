@@ -1005,3 +1005,15 @@ fn a_call_seen_through_a_junction_before_and_the_real_folder_after_records_once(
     hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
     assert_one_edit(&edits(&home, &session), &link, "a.txt", "", "more");
 }
+
+#[test]
+fn a_staged_case_only_rename_changed_by_the_call_records_once() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    // Not a.txt: scratch already holds it, and the file system ignores case.
+    write(&own, "B.txt", "one\n");
+    commit_all(&home, &own);
+    git(&own, &["mv", "B.txt", "b.txt"]);
+    let found = call_edits(&home, &own, || write(&own, "b.txt", "one\ntwo\n"));
+    assert_one_edit(&found, &own, "b.txt", "", "two");
+}

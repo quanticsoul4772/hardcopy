@@ -1420,11 +1420,11 @@ mod tests {
         }
     }
 
-    fn holding(files: Vec<crate::shell::BeforeFile>) -> crate::shell::BeforeState {
+    fn holding(repo: &str, files: Vec<crate::shell::BeforeFile>) -> crate::shell::BeforeState {
         crate::shell::BeforeState {
             v: 1,
             ts: String::new(),
-            repo: String::new(),
+            repo: repo.into(),
             repo_key: String::new(),
             root: String::new(),
             files,
@@ -1435,7 +1435,7 @@ mod tests {
     #[test]
     fn a_held_path_resolved_through_a_link_is_read() {
         let key = paths::file_key(r"c:\link\a.txt");
-        let state = holding(vec![held(r"c:\real\a.txt", &key)]);
+        let state = holding(r"c:\real", vec![held(r"c:\real\a.txt", &key)]);
         let items = held_only(&state, &std::collections::HashSet::new(), 0);
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].4.as_ref().ok(), Some(&vec!["l".to_string()]));
@@ -1443,7 +1443,10 @@ mod tests {
 
     #[test]
     fn a_redacted_held_path_is_not_compared_and_counts_its_marker() {
-        let state = holding(vec![held(r"c:\[REDACTED:key]\a.txt", "k")]);
+        let state = holding(
+            r"c:\[REDACTED:key]",
+            vec![held(r"c:\[REDACTED:key]\a.txt", "k")],
+        );
         let items = held_only(&state, &std::collections::HashSet::new(), 2);
         assert_eq!(items.len(), 1);
         assert!(matches!(items[0].4, Err(Some(Fault::NotCompared(_)))));
@@ -1453,11 +1456,41 @@ mod tests {
     #[test]
     fn a_key_held_twice_gives_one_item() {
         let key = paths::file_key(r"c:\r\a.txt");
-        let state = holding(vec![held(r"c:\r\a.txt", &key), held(r"c:\r\a.txt", &key)]);
+        let state = holding(
+            r"c:\r",
+            vec![held(r"c:\r\a.txt", &key), held(r"c:\r\a.txt", &key)],
+        );
         assert_eq!(
             held_only(&state, &std::collections::HashSet::new(), 0).len(),
             1
         );
+    }
+
+    #[test]
+    fn keys_follow_the_found_root_when_the_after_hook_gives_it_as_before() {
+        // A stored root is trimmed, so a folder ending in a space keys on the found root.
+        let found = crate::shell::Root {
+            root: PathBuf::from(r"D:\work "),
+            stored: String::new(),
+            given: r"d:\work".into(),
+            key: String::new(),
+            redactions: 0,
+        };
+        let mut state = holding(r"d:\work", vec![]);
+        state.root = r"d:\work".into();
+        assert_eq!(key_root(&state, &found), PathBuf::from(r"D:\work "));
+        state.root = r"d:\link".into();
+        assert_eq!(key_root(&state, &found), PathBuf::from(r"d:\link"));
+    }
+
+    #[test]
+    fn a_held_path_outside_the_repository_is_not_read() {
+        // A held link's stored path is its resolved target, which can lie outside (FR-003).
+        let key = paths::file_key(r"c:\r\link.txt");
+        let state = holding(r"c:\r", vec![held(r"c:\elsewhere\a.txt", &key)]);
+        let items = held_only(&state, &std::collections::HashSet::new(), 0);
+        assert_eq!(items.len(), 1);
+        assert!(matches!(items[0].4, Err(Some(Fault::NotCompared(_)))));
     }
 
     #[test]
