@@ -343,6 +343,28 @@ low). Decisions, in the order taken:
 - Q17: A folder standing where git lists a file, before or after the call? → A: it counts as that
   file deleted: held with no lines before the call, every line removed after it (#101 focused
   review). Parallax 88 vs 28 vs 20; owner chose it.
+- Q18: A tracked symbolic link that points at a folder, or a tracked file replaced by one? → A: it
+  is compared like any link, as its target text: the folder check does not follow links, so a file
+  replaced by such a link records its old lines removed and the target text added; the entry names
+  the link itself (its path as given, redacted and lowercased, not resolved), not the folder it
+  points at (007 tasks reviews). Parallax 80 vs 53 vs 32, and 82 on the entry's path; owner chose
+  each.
+- Q19: A repository whose folder the call gives as a Volume-GUID path (`\\?\Volume{…}\` or
+  `\\.\Volume{…}\`, with either slash)? → A: shell edits are not recorded there. Whenever
+  shell-before finds a repository from a working folder given as such a path, whether or not the
+  volume also has a drive letter, shell-before writes no before-state, shows one fault for the call
+  saying so and writes its fault marker, so tool stays silent (Q9); every such shell call shows it.
+  The prefix is matched without regard to case and with either slash, mixed or not; other device
+  paths (`\\?\GLOBALROOT\…`, `\\.\HarddiskVolumeN\`) are not covered by this rule. A folder given
+  that way outside any repository gets the silent "no repository" marker like any other (FR-006).
+  A PostToolUse payload whose folder is given that way follows FR-002's steps for finding the
+  repository (007 tasks reviews). Parallax 78 vs 62 vs 45, 82 vs 46 vs 15 on the form
+  given, 86 on outside a repository, 87 on either slash, 90 on scope and 82 on the device form;
+  owner chose each.
+- Q20: A submodule git lists as changed? → A: it stays skipped as before: no entry, no fault, not
+  counted; one listed as deleted is held as a deleted file (Q17). A path-only record was designed
+  and taken out after three reviews found it recorded `git add`, commits and HEAD moves; recording
+  submodules waits for its own design (007 tasks reviews). Parallax 76 vs 55 vs 18; owner chose it.
 
 ## Brief deviation
 
@@ -465,16 +487,21 @@ file and the time of the shell call.
   Clarifications Q12) is recorded like a file over 10 MiB; anything that is neither a regular file
   nor a link is not opened and is recorded by path only, except a folder standing where git lists
   a file, which counts as that file deleted (Clarifications Q17); a symbolic
-  link is fingerprinted as its target text (research R8).
+  link, also one that points at a folder, is fingerprinted as its target text (research R8;
+  Clarifications Q18).
 - A file that exists after the call but cannot be read (locked by another process): its path is
   recorded with no line fingerprints, and one fault is shown and logged, as 004 does for an edited
   file it cannot read.
 - Files git ignores (build output): never recorded.
 - Files outside the repository that holds the session's working folder, including files inside a
   submodule or another repository the command changes: not covered. A path in git's status that
-  is a folder (a nested repository, a submodule) is skipped, unless git lists it as deleted, when
-  it counts as the deleted file it replaced (Clarifications Q17): no trail entry, no fault, and it
-  does not count against the caps.
+  is a folder (a nested repository, a submodule) is skipped: no trail entry, no fault, and it does
+  not count against the caps; unless git lists it as deleted, when it counts as the deleted file it
+  replaced (Clarifications Q17).
+- A repository found from shell-before's working folder given as a Volume-GUID path
+  (`\\?\Volume{…}\` or `\\.\Volume{…}\`, with either slash), whether or not the volume has a drive
+  letter: shell edits are not recorded; each
+  shell call shows one fault saying so (Clarifications Q19).
 - Two shell calls running at once in one session: each PostToolUse compares against its own
   before-state, paired by the call's id. A file changed by a shell call and an Edit at the same
   moment is recorded by both, in trail order; which one a later warning names follows 004's
@@ -508,9 +535,11 @@ file and the time of the shell call.
 ### Functional Requirements
 
 - **FR-001**: Before each Bash or PowerShell call in a session whose working folder is in a git
-  repository, Hardcopy MUST record, as the call's before-state, the line fingerprints of every
-  not-clean file: every path git's status lists (staged or unstaged changes, additions, deletions,
-  renames, untracked files), except ignored files, folder entries and files under `.hardcopy`. At
+  repository, except when shell-before's working folder is given as a Volume-GUID path
+  (Clarifications Q19), Hardcopy MUST record, as the call's before-state, the line fingerprints of
+  every not-clean file: every path git's status lists (staged or unstaged changes, additions,
+  deletions, renames, untracked files), except ignored files, folder entries other than one git
+  lists as deleted (Clarifications Q17), and files under `.hardcopy`. At
   most 500 entries of git's status are kept (a staged rename is one entry with two paths), in the
   order git lists them; the left-out files are remembered by path key only, changes to them are
   not recorded for that call, and the number left out is recorded in the call's `shell` trail
@@ -536,7 +565,7 @@ file and the time of the shell call.
   otherwise from its content in the commit that was HEAD before the call (none for a file not in
   that commit, and none when the repository had no commit); after lines from the file on disk
   (none for a deleted file). The entry carries the path, redacted and normalized as for Edit and
-  Write, the path key, the fingerprints of the lines removed and added counted as feature 004 FR-002
+  Write (a link to a folder keeps its own path, not resolved; Clarifications Q18), the path key, the fingerprints of the lines removed and added counted as feature 004 FR-002
   counts them, and the tool name (`Bash` or `PowerShell`). Fingerprints ignore trailing whitespace
   and line endings, as 004's do, so a file that differs only in CRLF versus LF is unchanged. A
   file the before-state holds whose stored path is redacted, not absolute, outside the repository,
@@ -568,7 +597,7 @@ file and the time of the shell call.
 - **FR-006**: Outside a git repository Hardcopy MUST run no git command for the call and record
   nothing; the PreToolUse hook writes one empty "no repository" marker for the call and nothing
   else, and the PostToolUse hook, finding that marker, deletes it and shows nothing, also when
-  the call created or entered a repository (second review G01). Inside one, every fault (git missing or failing, a before-state that cannot be written
+  the call created or entered a repository (second review G01). Inside one, every fault (git missing or failing, a repository found from shell-before's working folder given as a Volume-GUID path (Clarifications Q19), a before-state that cannot be written
   or is missing at PostToolUse, a changed file that cannot be read after the call, an earlier HEAD
   that cannot be read; not a file that cannot be read for the before-state, second review G02)
   MUST be shown and logged as in
