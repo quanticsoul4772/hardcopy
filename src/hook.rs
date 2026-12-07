@@ -1513,6 +1513,18 @@ mod tests {
     }
 
     #[test]
+    fn a_held_file_redacted_only_in_its_resolved_form_is_read() {
+        // A junction target or a long name behind a short one can hold what the redactor flags.
+        let mut file = held(r"c:\[REDACTED:key]\a.txt", "k");
+        file.open = r"C:\R\A.txt".into();
+        let mut state = holding(r"c:\[REDACTED:key]", vec![file]);
+        state.root = r"c:\r".into();
+        let items = held_only(&state, &std::collections::HashSet::new(), 0, true);
+        assert_eq!(items[0].4.as_ref().ok(), Some(&vec!["l".to_string()]));
+        assert_eq!(items[0].3, 0);
+    }
+
+    #[test]
     fn a_relative_open_path_is_not_read() {
         // Stripping `\\?\` from a Volume-GUID path leaves a relative one.
         let mut file = held(r"volume{1}\a.txt", "k");

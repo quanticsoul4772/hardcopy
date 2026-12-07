@@ -833,11 +833,19 @@ fn a_file_in_a_nested_repository_records_nothing() {
     hook(&home, "shell-before", &before);
     // The nested repository is a folder entry in git's status, which the before-state skips.
     let states = home.join(".hardcopy").join("shell");
-    let held: String = before_states(&home)
-        .iter()
-        .map(|name| std::fs::read_to_string(states.join(name)).expect("before-state"))
-        .collect();
-    assert!(!held.contains("inner"), "{held}");
+    for name in before_states(&home) {
+        let state: Value = serde_json::from_str(
+            &std::fs::read_to_string(states.join(name)).expect("before-state"),
+        )
+        .expect("json");
+        for file in state["files"].as_array().expect("files") {
+            let path = file["path"].as_str().expect("path");
+            assert!(
+                !path.ends_with("\\inner") && !path.ends_with("\\inner\\"),
+                "{path}"
+            );
+        }
+    }
     write(&inner, "a.txt", "one\ninner change\n");
     let out = hook_out(&home, "tool", &payload("tool-bash", &own, "call-1").0);
     assert!(out.is_empty(), "{out}");
@@ -1001,6 +1009,9 @@ fn a_restored_file_in_a_repository_reached_through_a_junction_is_compared() {
     write(&own, "a.txt", "one\nmine\n");
     let found = call_edits(&home, &link, || git(&own, &["checkout", "--", "a.txt"]));
     assert_one_edit(&found, &link, "a.txt", "mine", "");
+    // Recorded under the resolved path, as Edit paths are (FR-002).
+    let resolved = hardcopy::paths::redacted_path(&own.join("a.txt").display().to_string(), &mut 0);
+    assert_eq!(found[0]["path"], resolved.as_str());
 }
 
 #[test]
