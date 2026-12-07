@@ -408,6 +408,10 @@ fn record(event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     // Decided first, so no fault of a shell call counts as a lost event (007 FR-006).
     ctx.shell =
         event == Event::Tool && matches!(p.tool_name.as_deref(), Some("Bash" | "PowerShell"));
+    // A background call does nothing, whatever else its payload holds (007 FR-003, F06).
+    if ctx.shell && p.tool_input.as_ref().is_some_and(|i| i.run_in_background) {
+        return Ok(());
+    }
     let session = p
         .session_id
         .as_deref()
@@ -674,10 +678,6 @@ fn shell_tool(
     trail_dir: &Path,
 ) -> Result<(), Fault> {
     use crate::shell::BeforeState;
-    // A background call gets no before-state and no comparison (007 FR-003, F06).
-    if p.tool_input.as_ref().is_some_and(|i| i.run_in_background) {
-        return Ok(());
-    }
     let id = call_id(p)?;
     let cwd = p.cwd.as_deref().unwrap_or_default();
     let state_path = data.join("shell").join(format!("{session}.{id}.json"));
