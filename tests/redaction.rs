@@ -131,7 +131,7 @@ fn identifiers_and_slash_paths_without_mixed_classes_are_left_alone() {
     for text in [
         "ConfigurationManagerFactoryBuilderImpl",
         "handleUserAuthenticationRequestCallback",
-        "D:/Projects/kurodyne/hardcopy/src/main",
+        "D:/Projects/example/app/src/main",
     ] {
         let out = redact(text);
         assert_eq!(out.text, text);

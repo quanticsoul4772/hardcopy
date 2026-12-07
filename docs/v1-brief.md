@@ -76,7 +76,7 @@ Waitlist: a section in the README and on hardcopy.sh with the $29 price and the 
 - Exec form with a real `.exe`; no `.cmd` shims, no `shell` field.
 - Read stdin as raw bytes, decode UTF-8 lossily. Write stdout as UTF-8.
 - Exit 0 always. Exit 2 is never used; exit 1 does not block and shows an error notice.
-- Path normalizer from `guard.py`: strip quotes and `\\?\` (environment variable expansion dropped 2026-11-10: every input is already expanded), map Git Bash `/d/...` to `D:`, finish with case-folded real path. In Rust use `dunce::canonicalize`.
+- Path normalizer from the owner's earlier hook guard script: strip quotes and `\\?\` (environment variable expansion dropped 2026-11-10: every input is already expanded), map Git Bash `/d/...` to `D:`, finish with case-folded real path. In Rust use `dunce::canonicalize`.
 - `doctor` checks `allowManagedHooksOnly`, `disableAllHooks`, Git Bash presence, PowerShell version, git 2.15 or later on PATH (used by the shell hooks (feature 007, registered in its last code change) inside a repository; amended 2026-12-05, feature 007), and points to the `/hooks` menu and `claude --debug` (Claude Code documents no single hook debug line; amended 2026-11-10).
 - Each feature is verified on the development machine under PowerShell 5.1 and 7 with Git Bash present. The full matrix, including an environment without Git Bash, is verified before each release (constitution Principle VII).
 

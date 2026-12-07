@@ -102,7 +102,7 @@ Decisions are recorded in spec.md Clarifications, "Spec audit 2026-11-12". Each 
 - [x] T034 Review findings: latest removal time in the framing line; read the file only when a line returns; BOM and UTF-16 decoding; a gap ends a turn (tests first, `src/revert.rs`, `src/hook.rs`, `tests/guard.rs`)
 - [x] T035 `revert-replay` applies the move rule (test first); re-run, 20 samples re-judged; README, quickstart and research.md updated (SC-002)
 - [x] T036 `scripts/measure-latency.ps1` re-seeds a removal and a turn end before each warning run; `guard` rows re-measured in PowerShell 5.1 and 7 (FR-009)
-- [x] T030 Full gate, then `quickstart.md` live in an isolated profile under `D:\Projects\kurodyne\hc-live\r004` (moved from `D:\hc-verify`), with the hooks under PowerShell 5.1 and 7; result recorded in research.md (billed; approved)
+- [x] T030 Full gate, then `quickstart.md` live in an isolated profile under `<test folder>\r004` (moved from `<scratch folder>`), with the hooks under PowerShell 5.1 and 7; result recorded in research.md (billed; approved)
 
 ## After /speckit-analyze 2026-11-12
 

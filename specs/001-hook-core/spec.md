@@ -13,32 +13,32 @@
 ### Session 2026-11-10
 
 - Q: What does purge delete by default? → A: Nothing. Purge requires an explicit scope (one
-  session, one working directory, or all) and refuses to run without one. (Parallax: 92 vs 45.)
+  session, one working directory, or all) and refuses to run without one. (Scored 92 vs 45.)
 - Q: How often is a repeated Hardcopy fault shown in a session? → A: Every time it happens.
 - Q: What happens to older trail data when a trail rotates? → A: Keep five rotated 10 MiB files
-  per session and delete older ones automatically. (Parallax: 60 vs 55 for keep-until-purged;
+  per session and delete older ones automatically. (Scored 60 vs 55 for keep-until-purged;
   five files scored 74 vs 66 for ten.) Revisit once 001's spikes measure real session sizes.
 - Q: Should uninstall also delete recorded trail data? → A: No. Uninstall removes only the
   hooks block and prints where the recorded data is and the purge command that deletes it.
-  (Parallax: 88 vs 52.)
+  (Scored 88 vs 52.)
 - Q: What does the show command do with no arguments? → A: It lists the current working
   directory's sessions with id, start time and entry count; given a session id, it prints that
-  session's trail. (Parallax: 82 vs 55.)
+  session's trail. (Scored 82 vs 55.)
 - Q: Does the `hardcopy doctor` command only report problems, or also fix them? → A: It reports; an
   explicit fix flag repairs only Hardcopy's own hooks block and never edits other settings.
-  (Parallax: 88 vs 78.)
+  (Scored 88 vs 78.)
 - Q: Does the trail record every prompt in full, or cap very large ones? → A: Prompts over
   16 KiB are stored with their beginning and end kept and the entry marked truncated. The 16 KiB
-  size is revisited after 001's spikes measure real prompt sizes. (Parallax: 78 vs 55.)
+  size is revisited after 001's spikes measure real prompt sizes. (Scored 78 vs 55.)
 - Q: What does install do when the settings file exists but is not valid JSON? → A: It
-  changes nothing and reports the file and where parsing failed. (Parallax: 88 vs 34.)
+  changes nothing and reports the file and where parsing failed. (Scored 88 vs 34.)
 - Q: Does PreToolUse record a trail entry in 001? → A: No. The hook is registered but records
-  nothing until feature 004 adds the reversion warning; this amends FR-003. (Parallax: 78 vs 58.)
+  nothing until feature 004 adds the reversion warning; this amends FR-003. (Scored 78 vs 58.)
 
 ### Release-gate checklist review 2026-11-10
 
-Decisions made by the owner while resolving `checklists/release-gate.md`, each after Parallax
-scored the options:
+Decisions made by the owner while resolving `checklists/release-gate.md`, each after the options
+were scored:
 
 - Fault message content: event, fault kind, the OS error message after redaction, and the error
   log path; never prompt or message text (CHK002; 86 vs 66).
@@ -86,8 +86,8 @@ scored the options:
 
 ### Analyze review 2026-11-10
 
-Decisions made by the owner while resolving the `/speckit-analyze` findings, each after Parallax
-scored the options:
+Decisions made by the owner while resolving the `/speckit-analyze` findings, each after the options
+were scored:
 
 - Hook timeouts follow the brief: 5 seconds for SessionStart, UserPromptSubmit and PreToolUse; 10
   seconds for Stop, PreCompact, PostToolUse and PostCompact (C1; 88 vs 55).
@@ -130,7 +130,7 @@ scored the options:
 - Doctor exits 3 for an unreadable settings file and for mixed groups; 1 only when it cannot run
   (F28; 90 vs 55).
 - Only recording invocations create in-progress markers; `guard` does not, and an invocation
-  without a valid session id creates none (F34; the owner chose this over Parallax's pick, 88,
+  without a valid session id creates none (F34; the owner chose this over the top-scored pick, 88,
   which included `guard`).
 
 ### Second analyze review 2026-11-10
@@ -175,13 +175,13 @@ scored the options:
 
 ### Spec audit 2026-11-12
 
-An audit of main against this spec listed behaviors no document settled. Each was scored with
-Parallax and decided by the owner.
+An audit of main against this spec listed behaviors no document settled. Each was scored
+and decided by the owner.
 
 - Paths (`cwd`, edited file paths) are normalized first, then each path component is redacted on
   its own; path separators are never part of an entropy token, and the marker keeps the
   documented form `[REDACTED:<kind>]`. Free-text fields keep the A2 token characters
-  (Parallax 92 vs 48).
+  (scored 92 vs 48).
 - A gap entry counts only faults that prevented a trail entry from being written; each error-log
   line records whether its event was lost (85 vs 60).
 - The known patterns also cover `password`, `passwd`, `secret`, `token` and `api_key` (any case,
@@ -239,13 +239,13 @@ Parallax and decided by the owner.
 - Release builds unwind on panic (C3).
 - From the feature 004 review: a `tool` payload missing `old_string` or `new_string` (Edit) or
   `content` (Write) is a malformed payload, a visible logged fault, and records no edit
-  (Parallax 88 vs 55).
+  (scored 88 vs 55).
 - The Input line names the description as written by Claude for /speckit-specify (decided in the
-  feature 004 audit, Parallax 85 vs 55).
+  feature 004 audit, scored 85 vs 55).
 
 ### After /speckit-analyze 2026-11-12
 
-Each item was scored with Parallax and decided by the owner.
+Each item was scored and decided by the owner.
 
 - `source` and `trigger` are redacted and kept only when they are a documented value (`startup`,
   `resume`, `clear`, `compact`, `fork`; `manual`, `auto`); anything else is stored as `other`
@@ -280,7 +280,7 @@ From the independent review and the second `/speckit-analyze`:
 - Documented `source` and `trigger` values match in any case and are stored lowercase; a value
   stored as `other` adds no redaction count; uninstall prints the data location and purge
   command on a refusal too (66 vs 61).
-- Live-check sessions run in `D:\Projects\kurodyne\hc-live`, which no parent CLAUDE.md reaches,
+- Live-check sessions run in `<test folder>`, which no parent CLAUDE.md reaches,
   emptied after each feature's PR (88 vs 45; folder named by the owner).
 - The constitution's per-commit gate exempts failing-test commits; the merge gate is unchanged
   (83 vs 58; amended in its own PR; the exact wording is the round-3 decision below, which
@@ -315,7 +315,7 @@ From the second review and the third `/speckit-analyze`:
 
 ### Sessions 2026-11-13 and 2026-11-14
 
-Each answer was decided by the owner; where scores are given it was scored with Parallax first.
+Each answer was decided by the owner; where scores are given it was scored first.
 
 - Q: Are the user's AskUserQuestion answers recorded, given FR-004 excludes tool output? → A: Yes.
   The `answers` in that tool's `tool_response` are the user's replies and are recorded as an
@@ -324,7 +324,7 @@ Each answer was decided by the owner; where scores are given it was scored with 
 - Q: How is an answer that picks an offered option told from a typed one? → A: The entry's
   `picked` flag is set when the reply is one of the question's option labels, or several joined
   by commas; the labels and question text are read from the call's `tool_input` only for this.
-  (2026-11-14, Parallax: 80 vs 74 vs 42.)
+  (2026-11-14, scored 80 vs 74 vs 42.)
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -676,7 +676,7 @@ run uninstall and compare the settings file to its pre-install state.
   pre-install content, except that an empty `hooks` object or empty event array present before
   install is removed, that a settings file that was missing or empty before install is left
   as `{}`, and that a settings object written on a single line comes back pretty-printed (owner
-  decision, Parallax 82 vs 55; Claude Code writes its settings file pretty-printed).
+  decision, scored 82 vs 55; Claude Code writes its settings file pretty-printed).
 - **SC-006**: Hook overhead per event is measured on Windows 11 and published in the README. No
   numeric target is set; the published measurement is the criterion.
 - **SC-007**: Redaction changes none of the committed known non-secrets (git SHAs, UUIDs, SHA-256

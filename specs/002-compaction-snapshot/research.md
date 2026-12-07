@@ -21,7 +21,7 @@ cannot carry a fault message alongside.
 
 **Decision**: print plain text only: the instruction block when there are items, followed by any
 fault as one line in 001's fault template. Faults are also logged as in 001. This replaces 001's
-fault JSON for this one hook (owner decision after spike S1, Parallax 82 vs 45 vs 40).
+fault JSON for this one hook (owner decision after spike S1, scored 82 vs 45 vs 40).
 
 **Rationale**: "for `PreCompact` stdout becomes compaction instructions" when the hook exits 0
 (the private hooks reference notes). Spike S1 showed that JSON does not help: a PreCompact hook printing

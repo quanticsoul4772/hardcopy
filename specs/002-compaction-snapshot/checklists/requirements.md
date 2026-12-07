@@ -31,5 +31,5 @@
 
 ## Notes
 
-- The three open questions (FR-003, FR-008, FR-012) were scored with Parallax and decided by the owner; see the spec's Clarifications.
+- The three open questions (FR-003, FR-008, FR-012) were scored and decided by the owner; see the spec's Clarifications.
 - Terms such as Markdown checkbox, line fingerprints and the 10,000-character limit are domain facts from the brief, not implementation choices.

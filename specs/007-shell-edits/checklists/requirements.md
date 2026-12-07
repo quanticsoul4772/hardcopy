@@ -31,6 +31,6 @@
 
 ## Notes
 
-- Two clarifications (Q1, Q2) answered by the owner after Parallax decide; recorded in the spec.
+- Two clarifications (Q1, Q2) answered by the owner after scoring; recorded in the spec.
 - The spec names git and the hook events because the owner's decision and constitution 1.4.0 fix
   them; that is the feature's scope, not a design choice left open.

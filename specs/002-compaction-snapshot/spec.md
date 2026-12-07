@@ -12,23 +12,23 @@
 
 ### Session 2026-11-11
 
-Each answer was scored with Parallax first; the owner chose.
+Each answer was scored first; the owner chose.
 
-- Q: Where do constraints and chosen or rejected options come from, given feature 003 owns the decision detector? → A: a keyword pass in 002 (never, do not, must, always for constraints; chose, rejected for options), replaced by 003's corroborated detector. Parallax 68 vs 62 (full detector in 002) vs 55 (empty until 003). This is a named deviation from the brief, which leaves decision capture to 003: without it, 002 could not meet SC-001. The pass is expected to be replaced, so it stays small.
-- Q: On which session starts is the working state injected? → A: compact, clear, resume and fork; not startup. Parallax 82 vs 66 vs 55.
-- Q: What is the shorter variant injected after compaction? → A: pointer line, constraints, chosen versus rejected, and next task only. Parallax 84 vs 62 vs 47. The premise that the compactor's summary keeps in-flight files and failed attempts is not verified; the plan's live compaction check looks at it.
-- Q: What counts as kept when the compactor's summary is compared with the snapshot? → A: a saved item is kept when every exact value in it appears in the summary (numbers with units, quoted text, file paths, identifiers and flags); an item with no exact values is kept when most of its significant words appear. Parallax 88 vs 52 (word overlap) vs 20 (whole sentence).
-- Q: Which recorded sessions feed a folder's working state? → A: the current session only; on `/clear`, the session just cleared, which is the folder's most recent earlier session. Parallax 82 vs 60 vs 46. A fork also starts with a new session id, so it uses the same rule as `/clear`.
-- Q: Which items does the instruction block ask the compactor to keep? → A: exactly the snapshot's constraints, options and in-flight files, so the request and the dropped check cover the same items. Parallax 82 vs 45 (everything up to 10,000 characters) vs 30 (store everything past the cap). Raised by the analyze step.
+- Q: Where do constraints and chosen or rejected options come from, given feature 003 owns the decision detector? → A: a keyword pass in 002 (never, do not, must, always for constraints; chose, rejected for options), replaced by 003's corroborated detector. Scored 68 vs 62 (full detector in 002) vs 55 (empty until 003). This is a named deviation from the brief, which leaves decision capture to 003: without it, 002 could not meet SC-001. The pass is expected to be replaced, so it stays small.
+- Q: On which session starts is the working state injected? → A: compact, clear, resume and fork; not startup. Scored 82 vs 66 vs 55.
+- Q: What is the shorter variant injected after compaction? → A: pointer line, constraints, chosen versus rejected, and next task only. Scored 84 vs 62 vs 47. The premise that the compactor's summary keeps in-flight files and failed attempts is not verified; the plan's live compaction check looks at it.
+- Q: What counts as kept when the compactor's summary is compared with the snapshot? → A: a saved item is kept when every exact value in it appears in the summary (numbers with units, quoted text, file paths, identifiers and flags); an item with no exact values is kept when most of its significant words appear. Scored 88 vs 52 (word overlap) vs 20 (whole sentence).
+- Q: Which recorded sessions feed a folder's working state? → A: the current session only; on `/clear`, the session just cleared, which is the folder's most recent earlier session. Scored 82 vs 60 vs 46. A fork also starts with a new session id, so it uses the same rule as `/clear`.
+- Q: Which items does the instruction block ask the compactor to keep? → A: exactly the snapshot's constraints, options and in-flight files, so the request and the dropped check cover the same items. Scored 82 vs 45 (everything up to 10,000 characters) vs 30 (store everything past the cap). Raised by the analyze step.
 
 ### Spec audit 2026-11-12
 
 An audit of main against this spec found behaviors the documents did not settle or that had
-drifted. Each was scored with Parallax and decided by the owner.
+drifted. Each was scored and decided by the owner.
 
 - The snapshot's constraints and options come from both 003's detector and this feature's keyword
   pass (chose or rejected for options; never, do not, must or always anywhere in a sentence for
-  constraints), de-duplicated by text; the ledger (003) keeps the detector only (Parallax 82 vs 30).
+  constraints), de-duplicated by text; the ledger (003) keeps the detector only (scored 82 vs 30).
 - Options are two kinds, chosen and rejected; a sentence is rejected when it says "rejected",
   "ruled out", "instead of", "rather than" or "not" outside its reason (analyze 2026-11-12, which
   replaced "not <X>" about the choice). Each carries its reason when the
@@ -64,7 +64,7 @@ drifted. Each was scored with Parallax and decided by the owner.
 
 ### After /speckit-analyze 2026-11-12
 
-Each item was scored with Parallax and decided by the owner. Code changes start with a failing
+Each item was scored and decided by the owner. Code changes start with a failing
 test committed on its own.
 
 - The fixes branch from the 001 repair (PR #19) and rebase onto main after it merges (82 vs 58).
@@ -180,7 +180,7 @@ From the review of B031–B033:
   with `<task-notification>`, is not taken as the next task (owner decision 2026-11-13, first real
   use).
 - `hardcopy show` prints the dropped count on the `post_compact` line only when at least one
-  saved item was dropped (decided after the live check, Parallax 86 vs 52).
+  saved item was dropped (decided after the live check, scored 86 vs 52).
 - When Claude Code abandons a compaction after PreCompact (seen live: `too_few_groups`), no
   PostCompact follows and the snapshot written at that PreCompact stands, since it holds the
   session's latest state (85 vs 42).
@@ -194,31 +194,31 @@ From the review of B031–B033:
   (research.md; recorded after /speckit-analyze 2026-11-12).
 - An option's reason is stored as `reason` and shown only inside the kept sentence.
 - The Input line names the description as written by Claude for /speckit-specify (decided in the
-  feature 004 audit, Parallax 85 vs 55).
+  feature 004 audit, scored 85 vs 55).
 - A snapshot file an earlier build saved, holding a constraint from an assistant message or a
   constraint or an option from a side agent's note, is not used at SessionStart; the block is rebuilt from the session's trail by the
-  current rules (decided 2026-11-14, Parallax 72 vs 60 vs 48). When that session has no trail
+  current rules (decided 2026-11-14, scored 72 vs 60 vs 48). When that session has no trail
   entries the file is used without those items, and the PostCompact dropped check never
   counts them.
 - The same sentence captured as a rule and as an option counts as two items; of two identical
   rules or two identical options only the newest is kept.
 - A picked AskUserQuestion answer in an approval prompt's fixed form ("Approve" alone or with one
-  more word, or "Decline") is not recorded as a choice or a decision (decided 2026-11-14, Parallax
+  more word, or "Decline") is not recorded as a choice or a decision (decided 2026-11-14, scored
   74 vs 68 vs 52 vs 30).
 
 ### Sessions 2026-11-13 and 2026-11-14
 
-Each answer was decided by the owner; where scores are given it was scored with Parallax first.
+Each answer was decided by the owner; where scores are given it was scored first.
 
 - Q: Is an AskUserQuestion answer captured? → A: An answer that is one of the offered option
   labels, or several joined by commas, is a chosen option, shown with the question's first
   sentence, unless it is an approval answer (FR-003); a typed answer goes through the keyword
-  pass as a prompt does, and the pass never reads the question. (2026-11-14, Parallax: 80 vs 74
+  pass as a prompt does, and the pass never reads the question. (2026-11-14, scored 80 vs 74
   vs 42.)
 - Q: Do assistant final messages and side-agent or background-task notices get the same capture
   rules as prompts? → A: No. The stricter rules of FR-003 apply to them. Under the earlier rules
   one session's 17 captured items were all false, 16 of them from these sources. (2026-11-14,
-  Parallax: 88 vs 70 vs 45.)
+  scored 88 vs 70 vs 45.)
 - Q: Can the next task come from an AskUserQuestion answer? → A: From the user's latest typed
   answer when it came after the latest prompt (2026-11-13). A picked option other than an approval
   answer is a captured option, and while it is the latest there is no next task from prompts or
@@ -230,7 +230,7 @@ Each answer was decided by the owner; where scores are given it was scored with 
   subagent's or a command's output, so it gives no constraint, no option and no next task, and no
   item line names it as a source. A side agent's note is still read under the stricter rules.
   This replaces what the answers above say about notifications; constitution VI names both cases
-  (1.5.0). (2026-11-14, Parallax: 82 vs 68 vs 45.) Known limits: a prompt whose first non-empty
+  (1.5.0). (2026-11-14, scored 82 vs 68 vs 45.) Known limits: a prompt whose first non-empty
   line starts with `<task-notification>` is a notification as a whole, so text the user adds
   below a pasted one is not captured; and a snapshot file an earlier build saved can hold an
   option from a notification, which is shown as from a side agent's note until the next PreCompact
@@ -242,12 +242,12 @@ Each answer was decided by the owner; where scores are given it was scored with 
   source; this replaces what the answers above say about that source line. A snapshot file an
   earlier build saved that holds a constraint or an option from a note is not used; the working
   state is rebuilt from the trail, which also ends the second known limit above. (2026-11-14,
-  Parallax: 85 vs 45 vs 40 vs 25.)
+  scored 85 vs 45 vs 40 vs 25.)
 - Q: How does a constraint the user promoted with `hardcopy promote` come back after compaction?
   → A: The working state also takes constraints from the folder's `DECISIONS.md`. (2026-11-14,
-  Parallax: 78 vs 62 vs 40.) Only the promoted ones: kind constraint, status ratified, `by`
+  scored 78 vs 62 vs 40.) Only the promoted ones: kind constraint, status ratified, `by`
   assistant or side agent. The user's own rules from earlier sessions are not carried.
-  (2026-11-14, Parallax: 82 vs 54 vs 38.) Its item line reads "(from DECISIONS.md at HH:MM)" with
+  (2026-11-14, scored 82 vs 54 vs 38.) Its item line reads "(from DECISIONS.md at HH:MM)" with
   the entry's time. A `DECISIONS.md` that cannot be read is a visible, logged fault and the
   working state is built without it. Known limits: `promote` leaves `by` unchanged, so a ledger
   written before proposed constraints existed can hold a ratified constraint by the assistant
@@ -262,13 +262,13 @@ Each answer was decided by the owner; where scores are given it was scored with 
 - Q: Constitution V required provenance on every injected line, and FR-010 exempted the framing
   line and the pointer line. Which gives way? → A: The constitution is amended (1.6.0): the rule
   applies to item lines, and the opening line and the pointer line are not items. The spec and
-  the code stay as they are. (2026-11-14, Parallax: 78 vs 55 vs 8.)
+  the code stay as they are. (2026-11-14, scored 78 vs 55 vs 8.)
 - Q: Is a working state that holds only promoted constraints empty? → A: No. When the session
   recorded nothing of its own, the promoted constraints are still saved before compaction, asked
   of the compactor, compared afterwards and shown at session start, and such a snapshot replaces
   another session's snapshot in the folder as any non-empty one does. A session with no trail
   entry at all still gets no block. The block's header names the session although these lines
-  came from the ledger. (2026-11-14, Parallax: 62 vs 58 vs 45.)
+  came from the ledger. (2026-11-14, scored 62 vs 58 vs 45.)
 - Q: One AskUserQuestion call holds both a typed answer and a picked one. Which is the next
   task? → A: The typed answer, whatever its place in the call; the picked option is still a
   captured option. (2026-11-14.)

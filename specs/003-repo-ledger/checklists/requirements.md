@@ -31,5 +31,5 @@
 
 ## Notes
 
-- The three open questions (FR-010, FR-011, the no-repository edge case) were scored with Parallax and decided by the owner; see the spec's Clarifications.
+- The three open questions (FR-010, FR-011, the no-repository edge case) were scored and decided by the owner; see the spec's Clarifications.
 - Command names, file names and git paths are the product's user-facing interface from the brief, not implementation choices.

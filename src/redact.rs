@@ -392,7 +392,7 @@ fn starts_its_line(bytes: &[u8], start: usize) -> bool {
     before[..name].iter().all(|b| matches!(b, b' ' | b'\t'))
 }
 
-/// A digit plus upper and lower case letters (owner decision, Parallax 86 vs 58): keeps plain
+/// A digit plus upper and lower case letters (owner decision, scored 86 vs 58): keeps plain
 /// identifiers and paths out of the entropy check while random keys still reach it.
 fn mixed_classes(run: &str) -> bool {
     let b = run.as_bytes();

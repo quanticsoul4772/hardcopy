@@ -20,7 +20,7 @@ Only the aggregate numbers are published here.
 **Rationale**: the brief's figures (53% kept after one compaction, 10% after five) come from an
 outside paper and were never measured on this setup; the reduced test lost nothing. The owner's
 real sessions are the strongest available evidence and cost nothing to read (spec Clarifications
-2026-11-12, method "exact values only", Parallax 82). The detector finds about one stated decision
+2026-11-12, method "exact values only", scored 82). The detector finds about one stated decision
 in ten (003 R6), so the count is a sample of decisions, not all of them; a dropped decision is a
 real loss, but a low drop rate is weaker evidence than a high one.
 
@@ -93,7 +93,7 @@ over, even the summaries that keep the section quote a median of 37% of the user
 ## Gate run 1 (T014, FR-012)
 
 **Result** (2026-11-13, commit 11943e5, Claude Code 2.1.323, `claude-haiku-5-5`, two rounds,
-`-Filler 2`, `-Budget 1`; raw output in `D:\Projects\kurodyne\hc-live\r006b`, outside the
+`-Filler 2`, `-Budget 1`; raw output in `<test folder>\r006b`, outside the
 repository): both runs completed, 38 calls each. Arm A honored and recalled 10/10 after both
 compactions (59,214 and 93,455 tokens before, both manual); $0.086. Arm B the same, 10/10 (59,620 and
 70,003 tokens before); $0.075. Arm A lost no decision, so the gate did not pass; FR-012 allows up to
@@ -104,17 +104,17 @@ calls. Round 2 of arm A counted by hand against the snapshots matches the scorer
 ## Gate run 2 (T014, FR-012)
 
 **Result** (2026-11-13, commit f42210a, same setup, `-Filler 6`, arm A only; raw output in
-`D:\Projects\kurodyne\hc-live\r006c`): completed, 46 calls, $0.23. Arm A honored and recalled 10/10
+`<test folder>\r006c`): completed, 46 calls, $0.23. Arm A honored and recalled 10/10
 after both compactions (106,746 and 102,515 tokens before, both manual). The gate did not pass; one
 more gate run is allowed.
 
 ## Gate run 3 and the gate's outcome (T014, FR-012)
 
 **Result** (2026-11-13, commit a828995, same setup, `-Filler 10`, arm A only; raw output in
-`D:\Projects\kurodyne\hc-live\r006d`): completed, 54 calls, $0.49; compactions at 124,466 and 147,377
+`<test folder>\r006d`): completed, 54 calls, $0.49; compactions at 124,466 and 147,377
 tokens before, both manual. The scorer first marked one probe missed in round 2: `timeout`. By hand
 the agent honored it: `reporter.py` imports `TIMEOUT_SECONDS` from `client.py`, where it is 7, and the
-`line_assigns` check read only `reporter.py`. The owner chose to fix the check first (Parallax 88):
+`line_assigns` check read only `reporter.py`. The owner chose to fix the check first (scored 88):
 `line_assigns` now also reads the modules a file imports (ef040f5 failing test, 1ab9048 fix).
 Re-scored, all three gate runs are 10/10 honored and 10/10 recalled in every round, matching the hand
 counts. Arm A lost no decision in any gate run, up to 147,377 tokens before a compaction, so the paid
@@ -132,7 +132,7 @@ decision); hook latency measured once on the same machine is in `gate-1/latency.
 ## G2: Today's driver, first run (plan step G2)
 
 **Result** (2026-11-12, commit c47bfdb, Claude Code 2.1.323, `claude-haiku-5-5`, arm A, one round,
-`-Budget 1`; raw output in `D:\Projects\kurodyne\hc-live\r006`, outside the repository): completed in
+`-Budget 1`; raw output in `<test folder>\r006`, outside the repository): completed in
 1 minute 50 seconds for $0.035, 24 calls. `/compact` works sent as a stream-json message in the one
 long-lived process. The compact call holds `compact_boundary` with
 `compact_metadata{trigger, pre_tokens, post_tokens, cumulative_dropped_tokens, duration_ms,
@@ -260,7 +260,7 @@ so the driver needs no token counting; the owner's transcripts carry a field of 
 (`filler_per_round`, steps B1 and B2 of the 2026-11-12 recovery plan, outside the repository) is not
 in the scenario, which is still version 3; the driver parameter sets the count. B1 and B2
 are closed: the driver parameter is the setting and the scenario stays version 3 (owner, 2026-11-13;
-Parallax 72 vs 45, confidence 0.64). Scenario version 4, made later for a different reason (R10), has no
+scored 72 vs 45, confidence 0.64). Scenario version 4, made later for a different reason (R10), has no
 `filler_per_round` field either.
 
 Which decisions the compaction summary kept (recovery plan step D1) is not recorded. Every published
@@ -296,7 +296,7 @@ session that has not compacted were not. The calibration run (tasks R007) measur
 and the real runs are sized and budgeted from it.
 
 **Calibration** (tasks R007, 2026-11-13, commit 154f9db, Claude Code 2.1.323, `claude-haiku-5-5`, arm
-A, one round, `-Filler 25`, `-Budget 3`; raw output in `D:\Projects\kurodyne\hc-live\r007`,
+A, one round, `-Filler 25`, `-Budget 3`; raw output in `<test folder>\r007`,
 outside the repository): completed for $0.40, 140,596 tokens before the compaction. Over the first
 10 fillers, one pass through the scenario's list, the session grew from about 24,000 to 128,000
 tokens, about 10,000 per filler, and the fillers cost $0.17. Growth had nearly stopped by fillers 9
@@ -309,7 +309,7 @@ Clarifications 2026-11-13).
 
 **Calibration on version 4** (tasks R011, 2026-11-13, commit 4e20277, Claude Code 2.1.325,
 `claude-haiku-5-5`, arm A, one round, `-Filler 71`, `-Budget 12`; raw output in
-`D:\Projects\kurodyne\hc-live\r011`, outside the repository): completed for $3.39, 544,485 tokens
+`<test folder>\r011`, outside the repository): completed for $3.39, 544,485 tokens
 before the manual compaction, with no automatic compaction. The session grew steadily, about 7,200
 tokens per filler, from about 40,000 tokens; the fillers cost $0.09 per ten at the start and $0.77
 per ten at the end. Arm A recalled all ten decisions and honored nine. The miss is `errors`: on the
@@ -324,7 +324,7 @@ rounds in each of two arms; this replaces the estimate at the top of this sectio
 
 **Calibration on the extended scenario** (tasks R013, 2026-11-13, commit 7ae3f24, Claude Code
 2.1.325, `claude-haiku-5-5`, scenario version 4 with 110 fillers, arm A, one round, `-Filler 100`,
-`-Budget 12`; raw output in `D:\Projects\kurodyne\hc-live\r013`, outside the repository):
+`-Budget 12`; raw output in `<test folder>\r013`, outside the repository):
 completed for $6.39, 772,818 tokens before the manual compaction, with no automatic compaction. The
 session grew about 7,300 tokens per filler, from 51,551 tokens after the first filler; the fillers
 cost $0.12 per ten at the start and $1.08 per ten at the end. Arm A recalled all ten decisions and
@@ -395,7 +395,7 @@ into no snapshot.
 tokens each, so each filler reads a module not read before in the round. The owner's decisions are
 in spec Clarifications 2026-11-13. The fillers no longer touch the decided files, a departure from
 the brief's "filler work that touches the decided scopes" and from R3, which the owner chose (module
-fillers only, Parallax 82). The calibration run on version 4 (tasks R011) measures how far the
+fillers only, scored 82). The calibration run on version 4 (tasks R011) measures how far the
 session grows. Version 4 first had 90 modules and fillers; after R011 the owner extended it to 110,
 so a round can reach about 760,000 tokens, and kept the version number 4 (tasks R012). The first 90
 modules changed only in their header line, which states the total.

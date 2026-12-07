@@ -75,7 +75,7 @@ MVP; US3 and US4 are P2. Sizes are binary (KiB, MiB) as in data-model.md.
 - [x] T027 Implement `src/errlog.rs` to pass T017, redacting `detail` through `src/redact.rs`
 - [x] T028 Record real payloads for all seven events and the edge cases (resume, fork, `/clear`, large paste, Stop continuation, Write call; automatic compaction is deferred to feature 002): a throwaway project in the session scratchpad points every hook at `fixtures record <event>`; run headless sessions; scrub with `fixtures scrub`; check with `leak-check`; commit only the scrubbed files to `tests/fixtures/payloads/`. Recording bills the account in the environment: ask the owner before running
 - [x] T029 Implement `src/main.rs` to pass T019: argument parsing and dispatch to every hook subcommand (through a minimal hook wrapper in `src/hook.rs` that T042 completes) and every user command (install, uninstall, doctor, show, purge). Command bodies are filled in by later tasks
-- [x] T030 Write `docs/provenance.md`: each source ported or consulted (the owner's Parallax and guard.py, with paths and licenses), the design ideas taken from research, and confirmation that no code, structure or text came from the AGPL projects named in `docs/research/` (constitution XI) (neutral descriptions since the publishing PR)
+- [x] T030 Write `docs/provenance.md`: each source ported or consulted (the owner's earlier MCP server and hook guard script, with paths and licenses), the design ideas taken from research, and confirmation that no code, structure or text came from the AGPL projects named in `docs/research/` (constitution XI) (neutral descriptions since the publishing PR)
 
 **Checkpoint**: building blocks pass their tests; fixtures are committed and leak-checked; the async-message question is answered.
 
@@ -290,4 +290,4 @@ committed on its own before its fix.
 - [x] B021 Independent review of round 3: the file key never resolved on disk; NOW.md groups by `path_key`; a non-object root reported before a duplicate key (tests `a_file_deleted_then_recreated_keeps_its_key`, `files_whose_paths_redact_alike_stay_apart_by_key`, `a_non_object_root_is_reported_before_a_nested_duplicate`)
 - [x] B022 Fourth analyze: NOW.md matches an entry without `path_key` by path (test `an_entry_without_a_key_matches_a_keyed_one_by_path`); `path_key` in FR-003, FR-005 and the plan; one path-order description everywhere; 004's spec describes matching by key; the superseded exemption bullet marked
 - [x] B023 Constitution amendment PR (version bump, Sync Impact Report, the round-3 wording) merged before this branch (done by #18)
-- [x] B008 Full gate and the live quickstart's affected steps in `D:\Projects\kurodyne\hc-live` (billed; approved)
+- [x] B008 Full gate and the live quickstart's affected steps in `<test folder>` (billed; approved)
