@@ -337,6 +337,9 @@ low). Decisions, in the order taken:
   (redacted, or outside the repository): is it recorded? → A: by path only with a fault, whether
   or not the call changed it, so a possible change is not lost (T022 review). Parallax 68 vs 42
   vs 6; FR-002 amended to match, Parallax 86 vs 47 vs 18; owner chose both.
+- Q16: How is a held file git no longer lists read? → A: by its path as given (`open`), so a link
+  is read as itself, with the checks of FR-002 (#101 review). Parallax 82 vs 55 vs 22; owner chose
+  it.
 
 ## Brief deviation
 
@@ -531,9 +534,10 @@ file and the time of the shell call.
   Write, the path key, the fingerprints of the lines removed and added counted as feature 004 FR-002
   counts them, and the tool name (`Bash` or `PowerShell`). Fingerprints ignore trailing whitespace
   and line endings, as 004's do, so a file that differs only in CRLF versus LF is unchanged. A
-  file the before-state holds whose stored path redaction altered, or whose stored path lies
-  outside the repository, cannot be read after the call; when git no longer lists it, it is
-  recorded by path only with a fault, whether or not the call changed it (Clarifications Q15).
+  file the before-state holds whose stored path is redacted, not absolute, outside the repository,
+  or reached through a folder that no longer leads to the repository cannot be read after the
+  call; when git no longer lists it, it is recorded by path only with a fault, whether or not the
+  call changed it (Clarifications Q15).
 - **FR-002a**: A shell edit's path MUST be the repository root, found from the session's working
   folder as given (not resolved through junctions or short names), joined with git's
   repository-relative path, and its path key MUST be computed from that path exactly as an Edit's
