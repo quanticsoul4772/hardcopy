@@ -845,7 +845,7 @@ fn listed_items(
 ) -> Vec<ShellItem> {
     use crate::shell::Committed;
     let mut items = Vec::new();
-    for (rel, key, full) in candidates {
+    for (rel, key, _) in candidates {
         let baseline = match (held.get(key.as_str()), committed.get(rel)) {
             // Not compared: a file with no fingerprints that was already not clean (R3).
             (Some(f), _) if !f.fingerprinted => continue,
@@ -860,7 +860,10 @@ fn listed_items(
             ))),
             (None, _) => Ok(Vec::new()),
         };
-        items.push((key, root.join(rel), Shown::Raw(full), redactions, baseline));
+        // Keyed on the before-state's root, recorded as the file read (FR-002, FR-002a).
+        let read = root.join(rel);
+        let shown = Shown::Raw(read.display().to_string());
+        items.push((key, read, shown, redactions, baseline));
     }
     items
 }
@@ -931,6 +934,8 @@ fn record_shell(
         let compared = baseline.and_then(|old| match crate::shell::fingerprint_file(&file) {
             Ok(Fingerprint::Lines(new)) => Ok(revert::net(&old, &new)),
             Ok(Fingerprint::Missing) => Ok(revert::net(&old, &[])),
+            // A file replaced by a folder is gone: every line removed.
+            Ok(Fingerprint::NotText) if file.is_dir() => Ok(revert::net(&old, &[])),
             Ok(Fingerprint::NotText) => Err(None),
             Err(e) => Err(Some(Fault::EditedFileRead(e))),
         });

@@ -155,8 +155,9 @@ fn status_with(repo: &Path, env: &[(&str, &OsStr)]) -> Result<Status, Error> {
         });
     }
     let mut status = parse_status(&out.stdout)?;
+    // A submodule is listed without a trailing slash; a deleted file now a folder is not one.
     for entry in &mut status.entries {
-        entry.folder |= repo.join(&entry.path).is_dir();
+        entry.folder |= !entry.status.contains('D') && repo.join(&entry.path).is_dir();
     }
     Ok(status)
 }
