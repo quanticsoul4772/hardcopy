@@ -157,6 +157,13 @@ mod tests {
     use std::path::PathBuf;
 
     #[test]
+    fn a_git_bash_drive_root_maps_to_the_drive_root() {
+        assert_eq!(backslashed("/d"), r"D:\");
+        assert_eq!(backslashed("/d/"), r"D:\");
+        assert_eq!(backslashed("/d/x"), r"D:\x");
+    }
+
+    #[test]
     fn a_device_unc_path_maps_to_the_network_path() {
         assert_eq!(backslashed(r"\\?\UNC\srv\share\q.py"), r"\\srv\share\q.py");
         assert_eq!(backslashed(r"\\?\unc\srv\share\q.py"), r"\\srv\share\q.py");

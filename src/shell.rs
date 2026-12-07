@@ -531,6 +531,31 @@ pub(crate) mod tests {
         parse_status(raw).expect("parse").entries
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn a_volume_path_finds_the_repository() {
+        let repo = repo(tmp("volume"));
+        let shown = repo.display().to_string();
+        let out = Command::new("mountvol")
+            .arg(&shown[..3])
+            .arg("/L")
+            .output()
+            .expect("mountvol");
+        let volume = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        assert!(volume.starts_with(r"\\?\Volume{"), "mountvol: {out:?}");
+        let cwd = format!("{volume}{}", &shown[3..]);
+        assert!(repo_root(&cwd).is_some(), "{cwd}");
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_folder_name_ending_in_a_space_is_found_as_given() {
+        let dir = tmp("space").join("work ");
+        std::fs::create_dir_all(&dir).expect("folder");
+        let repo = repo(dir);
+        assert!(repo_root(&repo.display().to_string()).is_some());
+    }
+
     #[test]
     fn a_committed_file_over_10_mib_comes_back_as_too_large() {
         let repo = repo(tmp("big"));
