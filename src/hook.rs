@@ -1429,10 +1429,35 @@ mod tests {
     fn held(path: &str, key: &str) -> crate::shell::BeforeFile {
         crate::shell::BeforeFile {
             path: path.into(),
+            open: String::new(),
             path_key: key.into(),
             lines: vec!["l".into()],
             fingerprinted: true,
         }
+    }
+
+    #[test]
+    fn a_held_file_is_read_by_its_open_path_in_its_own_case() {
+        // A lowercased path can miss a file on NTFS; a link is read as itself, not its target.
+        let key = paths::file_key(r"c:\link\a.txt");
+        let mut file = held(r"c:\real\a.txt", &key);
+        file.open = r"C:\Link\A.txt".into();
+        let mut state = holding(r"c:\real", vec![file]);
+        state.root = r"c:\link".into();
+        let items = held_only(&state, &std::collections::HashSet::new(), 0, true);
+        assert_eq!(items[0].1, PathBuf::from(r"C:\Link\A.txt"));
+        assert_eq!(items[0].4.as_ref().ok(), Some(&vec!["l".to_string()]));
+    }
+
+    #[test]
+    fn a_relative_open_path_is_not_read() {
+        // Stripping `\\?\` from a Volume-GUID path leaves a relative one.
+        let mut file = held(r"volume{1}\a.txt", "k");
+        file.open = r"Volume{1}\a.txt".into();
+        let mut state = holding(r"volume{1}", vec![file]);
+        state.root = r"volume{1}".into();
+        let items = held_only(&state, &std::collections::HashSet::new(), 0, true);
+        assert!(matches!(items[0].4, Err(Some(Fault::NotCompared(_)))));
     }
 
     fn holding(repo: &str, files: Vec<crate::shell::BeforeFile>) -> crate::shell::BeforeState {
@@ -1451,7 +1476,7 @@ mod tests {
     fn a_held_path_resolved_through_a_link_is_read() {
         let key = paths::file_key(r"c:\link\a.txt");
         let state = holding(r"c:\real", vec![held(r"c:\real\a.txt", &key)]);
-        let items = held_only(&state, &std::collections::HashSet::new(), 0);
+        let items = held_only(&state, &std::collections::HashSet::new(), 0, true);
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].4.as_ref().ok(), Some(&vec!["l".to_string()]));
     }
@@ -1462,7 +1487,7 @@ mod tests {
             r"c:\[REDACTED:key]",
             vec![held(r"c:\[REDACTED:key]\a.txt", "k")],
         );
-        let items = held_only(&state, &std::collections::HashSet::new(), 2);
+        let items = held_only(&state, &std::collections::HashSet::new(), 2, true);
         assert_eq!(items.len(), 1);
         assert!(matches!(items[0].4, Err(Some(Fault::NotCompared(_)))));
         assert_eq!(items[0].3, 3);
@@ -1476,7 +1501,7 @@ mod tests {
             vec![held(r"c:\r\a.txt", &key), held(r"c:\r\a.txt", &key)],
         );
         assert_eq!(
-            held_only(&state, &std::collections::HashSet::new(), 0).len(),
+            held_only(&state, &std::collections::HashSet::new(), 0, true).len(),
             1
         );
     }
@@ -1507,18 +1532,27 @@ mod tests {
             vec![held(r"c:\users\runner~1\r\a.txt", &key)],
         );
         state.root = r"c:\users\runner~1\r".into();
-        let items = held_only(&state, &std::collections::HashSet::new(), 0);
+        let items = held_only(&state, &std::collections::HashSet::new(), 0, true);
         assert_eq!(items[0].4.as_ref().ok(), Some(&vec!["l".to_string()]));
     }
 
     #[test]
     fn a_held_path_outside_the_repository_is_not_read() {
-        // A held link's stored path is its resolved target, which can lie outside (FR-003).
-        let key = paths::file_key(r"c:\r\link.txt");
-        let state = holding(r"c:\r", vec![held(r"c:\elsewhere\a.txt", &key)]);
-        let items = held_only(&state, &std::collections::HashSet::new(), 0);
-        assert_eq!(items.len(), 1);
+        // A held link's stored path is its resolved target, which can lie outside (FR-003); a
+        // sibling folder whose name starts with the root's is outside too.
+        let state = holding(
+            r"c:\r",
+            vec![
+                held(r"c:\elsewhere\a.txt", &paths::file_key(r"c:\r\link.txt")),
+                held(r"c:\r2\a.txt", &paths::file_key(r"c:\r\other.txt")),
+            ],
+        );
+        let mut state = state;
+        state.root = r"c:\users\runner~1\r".into();
+        let items = held_only(&state, &std::collections::HashSet::new(), 0, true);
+        assert_eq!(items.len(), 2);
         assert!(matches!(items[0].4, Err(Some(Fault::NotCompared(_)))));
+        assert!(matches!(items[1].4, Err(Some(Fault::NotCompared(_)))));
     }
 
     #[test]

@@ -829,9 +829,19 @@ fn a_file_in_a_nested_repository_records_nothing() {
     let home = sandbox();
     let own = scratch(&home, "own");
     let inner = scratch(&own, "inner");
-    assert_nothing_recorded(&home, &own, || {
-        write(&inner, "a.txt", "one\ninner change\n");
-    });
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    // The nested repository is a folder entry in git's status, which the before-state skips.
+    let states = home.join(".hardcopy").join("shell");
+    let held: String = before_states(&home)
+        .iter()
+        .map(|name| std::fs::read_to_string(states.join(name)).expect("before-state"))
+        .collect();
+    assert!(!held.contains("inner"), "{held}");
+    write(&inner, "a.txt", "one\ninner change\n");
+    let out = hook_out(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    assert!(out.is_empty(), "{out}");
+    assert!(edits(&home, &session).is_empty());
 }
 
 #[test]
@@ -1016,4 +1026,41 @@ fn a_staged_case_only_rename_changed_by_the_call_records_once() {
     git(&own, &["mv", "B.txt", "b.txt"]);
     let found = call_edits(&home, &own, || write(&own, "b.txt", "one\ntwo\n"));
     assert_one_edit(&found, &own, "b.txt", "", "two");
+}
+
+#[test]
+fn a_case_only_rename_by_the_call_records_nothing() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "B.txt", "one\n");
+    commit_all(&home, &own);
+    let found = call_edits(&home, &own, || git(&own, &["mv", "B.txt", "b.txt"]));
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_root_junction_re_pointed_by_the_call_is_not_read_through() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let other = scratch(&home, "other");
+    write(&other, "a.txt", "one\nother\n");
+    let link = junction(&home, &own);
+    std::fs::remove_file(own.join("a.txt")).expect("delete");
+    let (before, session) = payload("shell-before-bash", &link, "call-1");
+    hook(&home, "shell-before", &before);
+    // The call restores own's file and points the junction at another repository.
+    git(&own, &["checkout", "--", "a.txt"]);
+    let (from, to) = (link.display().to_string(), other.display().to_string());
+    run_in(&home, "cmd", &["/c", "rmdir", &from]);
+    run_in(&home, "cmd", &["/c", "mklink", "/J", &from, &to]);
+    let out = hook_out(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    let found = edits(&home, &session);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(
+        found[0]["added"],
+        Value::from(Vec::<String>::new()),
+        "{out}"
+    );
+    assert_eq!(found[0]["removed"], Value::from(Vec::<String>::new()));
+    assert!(!out.is_empty(), "a fault is shown");
 }
