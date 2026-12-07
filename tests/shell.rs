@@ -1092,3 +1092,67 @@ fn an_untracked_file_deleted_through_a_junction_is_recorded_under_its_resolved_p
     assert_one_edit(&found, &link, "b.txt", "gone", "");
     assert_eq!(found[0]["path"], resolved.as_str());
 }
+
+#[test]
+fn a_listed_file_is_recorded_under_the_path_read_when_the_junction_is_re_pointed() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let other = scratch(&home, "other");
+    let link = junction(&home, &own);
+    write(&own, "a.txt", "one\nmine\n");
+    let (before, session) = payload("shell-before-bash", &link, "call-1");
+    hook(&home, "shell-before", &before);
+    // The call changes own's file and points the junction at another repository.
+    write(&own, "a.txt", "one\nmine\nmore\n");
+    let (from, to) = (link.display().to_string(), other.display().to_string());
+    run_in(&home, "cmd", &["/c", "rmdir", &from]);
+    run_in(&home, "cmd", &["/c", "mklink", "/J", &from, &to]);
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    let found = edits(&home, &session);
+    assert_one_edit(&found, &link, "a.txt", "", "more");
+    let path = found[0]["path"].as_str().expect("path");
+    assert!(!path.contains("\\other\\"), "{path}");
+}
+
+/// The edits of a call that replaces `own`'s a.txt with a folder holding a file.
+fn replace_with_a_folder(home: &Path, own: &Path) -> Vec<Value> {
+    call_edits(home, own, || {
+        std::fs::remove_file(own.join("a.txt")).expect("delete");
+        std::fs::create_dir(own.join("a.txt")).expect("folder");
+        write(own, "a.txt/y", "two\n");
+    })
+}
+
+#[test]
+fn a_file_replaced_by_a_folder_records_its_lines_removed() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let found = replace_with_a_folder(&home, &own);
+    assert_eq!(found.len(), 2, "{found:?}");
+    let gone = found
+        .iter()
+        .find(|e| e["path_key"] == key(&own, "a.txt").as_str())
+        .expect("a.txt");
+    assert_eq!(
+        gone["removed"],
+        Value::from(hardcopy::fingerprint::lines("one"))
+    );
+    assert_eq!(gone["added"], Value::from(Vec::<String>::new()));
+}
+
+#[test]
+fn a_changed_file_replaced_by_a_folder_records_its_held_lines_removed() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "a.txt", "one\nmine\n");
+    let found = replace_with_a_folder(&home, &own);
+    let gone = found
+        .iter()
+        .find(|e| e["path_key"] == key(&own, "a.txt").as_str())
+        .expect("a.txt");
+    assert_eq!(
+        gone["removed"],
+        Value::from(hardcopy::fingerprint::lines("one\nmine"))
+    );
+    assert_eq!(gone["added"], Value::from(Vec::<String>::new()));
+}
