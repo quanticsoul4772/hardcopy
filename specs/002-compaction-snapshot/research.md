@@ -1,7 +1,7 @@
 # Research: Compaction Snapshot
 
-Evidence for the plan's decisions. Sources are `docs/research/notes/hooks_reference.md` (Claude
-Code hooks reference as of v2.1.322) and feature 001's `research.md`.
+Evidence for the plan's decisions. Sources are private research notes on the Claude
+Code hooks reference as of v2.1.322 and feature 001's `research.md`.
 
 ## R1: How does SessionStart inject the block?
 
@@ -11,7 +11,7 @@ Code hooks reference as of v2.1.322) and feature 001's `research.md`.
 
 **Rationale**: `additionalContext` is injected as a system reminder that Claude reads as plain
 text, capped at 10,000 characters, and the reference recommends factual statements over
-imperatives (hooks_reference.md lines 91 to 97, 114). One object keeps 001's rule that stdout is a
+imperatives (the private hooks reference notes). One object keeps 001's rule that stdout is a
 single JSON object.
 
 **Alternatives considered**: plain stdout, which also injects but is confused by stray output and
@@ -24,7 +24,7 @@ fault as one line in 001's fault template. Faults are also logged as in 001. Thi
 fault JSON for this one hook (owner decision after spike S1, Parallax 82 vs 45 vs 40).
 
 **Rationale**: "for `PreCompact` stdout becomes compaction instructions" when the hook exits 0
-(hooks_reference.md line 63). Spike S1 showed that JSON does not help: a PreCompact hook printing
+(the private hooks reference notes). Spike S1 showed that JSON does not help: a PreCompact hook printing
 `{"systemMessage": "..."}` had the message shown to the user only inside the hook's completion
 line after `/compact`, and its text was passed to the compactor as "Additional Instructions" and
 appeared in the summary. Plain text reaches the same two places, keeps the instruction block when
@@ -137,7 +137,7 @@ filling the context window bills noticeably more than the earlier runs. Code tre
 `auto` and `manual` the same.
 
 **Rationale**: 001 deferred it (research.md spike 4); the payload shape is documented as identical
-apart from `custom_instructions` being null (hooks_reference.md line 42).
+apart from `custom_instructions` being null (the private hooks reference notes).
 
 ## T025: Quickstart, live
 

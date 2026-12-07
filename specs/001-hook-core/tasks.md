@@ -75,7 +75,7 @@ MVP; US3 and US4 are P2. Sizes are binary (KiB, MiB) as in data-model.md.
 - [x] T027 Implement `src/errlog.rs` to pass T017, redacting `detail` through `src/redact.rs`
 - [x] T028 Record real payloads for all seven events and the edge cases (resume, fork, `/clear`, large paste, Stop continuation, Write call; automatic compaction is deferred to feature 002): a throwaway project in the session scratchpad points every hook at `fixtures record <event>`; run headless sessions; scrub with `fixtures scrub`; check with `leak-check`; commit only the scrubbed files to `tests/fixtures/payloads/`. Recording bills the account in the environment: ask the owner before running
 - [x] T029 Implement `src/main.rs` to pass T019: argument parsing and dispatch to every hook subcommand (through a minimal hook wrapper in `src/hook.rs` that T042 completes) and every user command (install, uninstall, doctor, show, purge). Command bodies are filled in by later tasks
-- [x] T030 Write `docs/provenance.md`: each source ported or consulted (the owner's Parallax and guard.py, with paths and licenses), the design ideas taken from research, and confirmation that no code, structure or text came from the AGPL projects named in `docs/research/` (constitution XI)
+- [x] T030 Write `docs/provenance.md`: each source ported or consulted (the owner's Parallax and guard.py, with paths and licenses), the design ideas taken from research, and confirmation that no code, structure or text came from the AGPL projects named in `docs/research/` (constitution XI) (neutral descriptions since the publishing PR)
 
 **Checkpoint**: building blocks pass their tests; fixtures are committed and leak-checked; the async-message question is answered.
 
