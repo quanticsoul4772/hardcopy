@@ -37,20 +37,19 @@ junction folder inside the repository is read through that junction; when the st
 altered by redaction, or its folder name ends in a space, and the after-hook names the repository
 in another form, the files git lists are compared with HEAD and a held file can be recorded twice;
 files whose names differ only in case share one key, as for Edit, so only one of them is recorded.
-A held file's entry carries the resolved path, as Edit's does, so a held link's entry names its
-target; a file the call deleted is recorded under the unresolved path its key is built on when git
+A held file's entry carries the resolved path, as Edit's does, so a held link to a file names its
+target (a link to a folder keeps its own path, spec Clarifications Q18); a file the call deleted is recorded under the unresolved path its key is built on when git
 still lists it, and under the path stored before the call when it does not, so after a folder-form
 change the two can differ in form; in a repository whose folder name ends in a space, held files git no longer lists are
-recorded by path only with a fault. A repository reached only through a Volume-GUID path
-(`\\?\Volume{…}\`) is stored without that prefix, as a relative path: its stored root cannot be
-reopened after the call, so a call that ends outside it records nothing, and held files git no
-longer lists are recorded by path only with a fault. Files git lists there are recorded under
-relative paths and keys too, which do not match an Edit of the same file named by a drive letter.
-A tracked symbolic link that points at a folder, or a tracked file replaced by one, is skipped like
-a folder, so its change is not recorded.
+recorded by path only with a fault. When a repository is found from shell-before's working folder
+given as a Volume-GUID path (`\\?\Volume{…}\` or `\\.\Volume{…}\`, with either slash) no before-state is
+written: shell-before shows one fault and writes its fault marker (spec Clarifications Q19). A link that
+points at a folder is recorded under its own path, not resolved, whether git lists it or the
+before-state holds it (spec Clarifications Q18).
 
-Not written at all: for a call with `run_in_background` set (spec FR-003), and outside a git
-repository.
+Not written at all: for a call with `run_in_background` set (spec FR-003), outside a git
+repository, and when a repository is found from shell-before's working folder given as a
+Volume-GUID path (spec Clarifications Q19).
 
 ## Trail entries added
 

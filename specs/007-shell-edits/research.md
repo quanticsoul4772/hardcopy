@@ -43,7 +43,7 @@ spec's Clarifications, "Independent review 2026-11-16".
   nothing (review F28). `fingerprint::line` trims trailing whitespace and `str::lines` splits CRLF.
 - Not compared: files left out of the before-state by its cap; files under the repository's
   `.hardcopy` folder (review F29); a path in git's status that is a folder (a nested repository or
-  a submodule); a file with no fingerprints that was already not clean before the call (review
+  a submodule) unless git lists it as deleted (spec Clarifications Q17, Q20); a file with no fingerprints that was already not clean before the call (review
   F07).
 - A rename staged before the call puts both paths in the before-state, and a file deleted before
   the call its path, as git lists them, so a later call does not record them again (review F15).
@@ -220,7 +220,8 @@ of ordinary source size; the sizes were not recorded:
   file it reads the same way. A file with more than 100,000 lines is recorded by path only (a
   memory guard separate from FR-013's per-entry budget; spec Clarifications Q12). The
   before-state's read stops after 10 MiB + 1 byte; 004's guard still reads the whole file. A
-  symbolic link is one line, its target text (on Windows without a `\\?\` prefix, with
+  symbolic link, also one that points at a folder (spec Clarifications Q18), is one line, its
+  target text (on Windows without a `\\?\` prefix, with
   `\\?\UNC\` turned into `\\`, and with forward slashes).
   Anything that is neither a regular file nor a link is not opened and is recorded by path only. A
   missing file, a path under what is now a file, or a link removed while it is read counts as
