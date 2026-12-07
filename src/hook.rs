@@ -742,6 +742,9 @@ type ShellItem = (
 enum Shown {
     Raw(String),
     Redacted(String),
+    /// A held file that was read: its path as given, resolved if it still exists when recorded,
+    /// else the path stored before the call.
+    Held(String, String),
 }
 
 /// The held files git no longer lists after the call (for example restored by
@@ -785,17 +788,19 @@ fn held_only(
                 || Ok(f.lines.clone()),
                 |why| Err(Some(Fault::NotCompared(why.to_string()))),
             );
-            // Recorded as Edit paths are, resolved, once found changed (FR-002).
-            let shown = if markers > 0 {
-                Shown::Redacted(open.clone())
+            // Recorded as Edit paths are, resolved (FR-002); a refused file under the path stored
+            // before the call, which no later change on disk can redirect.
+            let (shown, count) = if refused.is_some() {
+                let stored = f.path.matches("[REDACTED:").count();
+                (Shown::Redacted(f.path.clone()), redactions + stored)
             } else {
-                Shown::Raw(open.clone())
+                (Shown::Held(open.clone(), f.path.clone()), redactions)
             };
             (
                 f.path_key.clone(),
                 PathBuf::from(open),
                 shown,
-                redactions + markers,
+                count,
                 baseline,
             )
         })
@@ -944,6 +949,13 @@ fn record_shell(
         let path = match shown {
             Shown::Raw(full) => redacted_path(&full, &mut redactions),
             Shown::Redacted(path) => path,
+            Shown::Held(open, _) if Path::new(&open).exists() => {
+                redacted_path(&open, &mut redactions)
+            }
+            Shown::Held(_, stored) => {
+                redactions += stored.matches("[REDACTED:").count();
+                stored
+            }
         };
         let mut entry = base.clone();
         entry.edit = Some(Edit {
