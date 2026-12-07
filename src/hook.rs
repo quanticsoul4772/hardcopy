@@ -1497,6 +1497,19 @@ mod tests {
     }
 
     #[test]
+    fn a_held_path_under_the_root_as_given_is_read() {
+        // A file deleted before the call keeps its unresolved path, which can hold a short name.
+        let key = paths::file_key(r"c:\users\runner~1\r\a.txt");
+        let mut state = holding(
+            r"c:\users\runneradmin\r",
+            vec![held(r"c:\users\runner~1\r\a.txt", &key)],
+        );
+        state.root = r"c:\users\runner~1\r".into();
+        let items = held_only(&state, &std::collections::HashSet::new(), 0);
+        assert_eq!(items[0].4.as_ref().ok(), Some(&vec!["l".to_string()]));
+    }
+
+    #[test]
     fn a_held_path_outside_the_repository_is_not_read() {
         // A held link's stored path is its resolved target, which can lie outside (FR-003).
         let key = paths::file_key(r"c:\r\link.txt");
