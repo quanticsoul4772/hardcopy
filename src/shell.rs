@@ -290,11 +290,23 @@ pub struct Root {
 /// The repository at or above `cwd`, found from the folder as given; `None` outside one.
 #[must_use]
 pub fn repo_root(cwd: &str) -> Option<Root> {
-    // An empty path would be read as the process's own folder (as hook.rs notes for cwd).
-    if cwd.trim().is_empty() {
+    // Git Bash's /d/x and the \\?\ prefix name the folder D:\x; a \\?\ folder with no drive
+    // letter (such as \\?\Volume{...}\x) stays verbatim; elsewhere the folder is used as given.
+    let folder = if cfg!(windows) {
+        let mapped = crate::paths::backslashed(cwd);
+        if Path::new(&mapped).is_absolute() {
+            mapped
+        } else {
+            cwd.trim().to_string()
+        }
+    } else {
+        cwd.to_string()
+    };
+    // An empty or relative path would be read against the process's own folder (slice 5).
+    if cwd.trim().is_empty() || !Path::new(&folder).is_absolute() {
         return None;
     }
-    let root = crate::ledger::find_repo(Path::new(cwd))?.root;
+    let root = crate::ledger::find_repo(Path::new(&folder))?.root;
     let shown = root.display().to_string();
     let mut redactions = 0;
     let stored = crate::paths::redacted_path(&shown, &mut redactions);
@@ -523,6 +535,31 @@ pub(crate) mod tests {
 
     fn parsed(raw: &[u8]) -> Vec<Entry> {
         parse_status(raw).expect("parse").entries
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_volume_path_finds_the_repository() {
+        let repo = repo(tmp("volume"));
+        let shown = repo.display().to_string();
+        let out = Command::new("mountvol")
+            .arg(&shown[..3])
+            .arg("/L")
+            .output()
+            .expect("mountvol");
+        let volume = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        assert!(volume.starts_with(r"\\?\Volume{"), "mountvol: {out:?}");
+        let cwd = format!("{volume}{}", &shown[3..]);
+        assert!(repo_root(&cwd).is_some(), "{cwd}");
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_folder_name_ending_in_a_space_is_found_as_given() {
+        let dir = tmp("space").join("work ");
+        std::fs::create_dir_all(&dir).expect("folder");
+        let repo = repo(dir);
+        assert!(repo_root(&repo.display().to_string()).is_some());
     }
 
     #[test]

@@ -132,7 +132,9 @@ pub fn backslashed(raw: &str) -> String {
         && bytes[1].is_ascii_alphabetic()
         && (bytes.len() == 2 || bytes[2] == b'/')
     {
-        s = format!("{}:{}", char::from(bytes[1]).to_ascii_uppercase(), &s[2..]);
+        // `/d` alone is the drive's root, `D:\`, not the drive-relative `D:`.
+        let rest = if s.len() == 2 { "/" } else { &s[2..] };
+        s = format!("{}:{rest}", char::from(bytes[1]).to_ascii_uppercase());
     }
     s.replace('/', "\\")
 }
@@ -155,6 +157,13 @@ mod tests {
     use super::*;
     use std::ffi::OsString;
     use std::path::PathBuf;
+
+    #[test]
+    fn a_git_bash_drive_root_maps_to_the_drive_root() {
+        assert_eq!(backslashed("/d"), r"D:\");
+        assert_eq!(backslashed("/d/"), r"D:\");
+        assert_eq!(backslashed("/d/x"), r"D:\x");
+    }
 
     #[test]
     fn a_device_unc_path_maps_to_the_network_path() {
