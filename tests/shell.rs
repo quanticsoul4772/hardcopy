@@ -1156,3 +1156,33 @@ fn a_changed_file_replaced_by_a_folder_records_its_held_lines_removed() {
     );
     assert_eq!(gone["added"], Value::from(Vec::<String>::new()));
 }
+
+#[test]
+fn a_folder_replaced_by_a_file_records_every_line_added() {
+    // A tracked file replaced by a folder before the call counts as deleted (data model).
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    std::fs::remove_file(own.join("a.txt")).expect("delete");
+    std::fs::create_dir(own.join("a.txt")).expect("folder");
+    let found = call_edits(&home, &own, || {
+        std::fs::remove_dir(own.join("a.txt")).expect("remove folder");
+        write(&own, "a.txt", "one\ntwo\n");
+    });
+    assert_one_edit(&found, &own, "a.txt", "", "one\ntwo");
+}
+
+#[test]
+fn a_file_deleted_after_the_folder_form_changed_keeps_the_path_its_key_is_built_on() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let link = junction(&home, &own);
+    let (before, session) = payload("shell-before-bash", &link, "call-1");
+    hook(&home, "shell-before", &before);
+    std::fs::remove_file(own.join("a.txt")).expect("delete");
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    let found = edits(&home, &session);
+    assert_one_edit(&found, &link, "a.txt", "one", "");
+    let given =
+        hardcopy::paths::redacted_as_given(&link.join("a.txt").display().to_string(), &mut 0);
+    assert_eq!(found[0]["path"], given.as_str());
+}

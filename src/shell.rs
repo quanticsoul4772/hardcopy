@@ -679,6 +679,19 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_deleted_file_now_a_folder_is_not_marked_a_folder() {
+        // Its lines are gone; a folder entry would be skipped (007 review of #101).
+        let repo = repo(tmp("tofolder"));
+        std::fs::remove_file(repo.join("a.txt")).expect("delete");
+        std::fs::create_dir(repo.join("a.txt")).expect("folder");
+        std::fs::write(repo.join("a.txt").join("y"), "two\n").expect("file");
+        let entries = status(&repo).expect("status").entries;
+        let gone = entries.iter().find(|e| e.path == "a.txt").expect("a.txt");
+        assert_eq!(gone.status, " D");
+        assert!(!gone.folder);
+    }
+
+    #[test]
     fn status_of_a_folder_that_is_not_a_repository_is_an_error() {
         let dir = tmp("norepo");
         // A folder in the temp directory can still sit inside a repository; make sure it does not.
