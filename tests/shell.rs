@@ -760,3 +760,136 @@ fn a_relative_cwd_finds_no_repository() {
     hook(&home, "tool", &payload_cwd("tool-bash", "own", "call-1").0);
     assert!(edits(&home, &session).is_empty());
 }
+
+/// One call around `change` in `own`: tool prints nothing and records no edit.
+fn assert_nothing_recorded(home: &Path, own: &Path, change: impl FnOnce()) {
+    let (before, session) = payload("shell-before-bash", own, "call-1");
+    hook(home, "shell-before", &before);
+    change();
+    let out = hook_out(home, "tool", &payload("tool-bash", own, "call-1").0);
+    assert!(out.is_empty(), "{out}");
+    assert!(
+        edits(home, &session).is_empty(),
+        "{:?}",
+        edits(home, &session)
+    );
+}
+
+fn write(dir: &Path, name: &str, bytes: impl AsRef<[u8]>) {
+    std::fs::write(dir.join(name), bytes).expect("write");
+}
+
+#[test]
+fn a_call_that_changes_nothing_records_nothing() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    assert_nothing_recorded(&home, &own, || {});
+}
+
+#[test]
+fn committing_work_from_before_the_call_records_nothing() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "a.txt", "one\nchanged\n");
+    write(&own, "b.txt", "staged\n");
+    git(&own, &["add", "b.txt"]);
+    assert_nothing_recorded(&home, &own, || commit_all(&home, &own));
+}
+
+#[test]
+fn reordering_lines_records_nothing() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "a.txt", "one\ntwo\nthree\n");
+    commit_all(&home, &own);
+    assert_nothing_recorded(&home, &own, || write(&own, "a.txt", "three\none\ntwo\n"));
+}
+
+#[test]
+fn whitespace_or_line_endings_alone_record_nothing() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "a.txt", "one\ntwo\n");
+    commit_all(&home, &own);
+    assert_nothing_recorded(&home, &own, || write(&own, "a.txt", "one  \r\ntwo\r\n"));
+}
+
+#[test]
+fn an_ignored_file_records_nothing() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, ".gitignore", "*.log\n");
+    commit_all(&home, &own);
+    assert_nothing_recorded(&home, &own, || write(&own, "x.log", "noise\n"));
+}
+
+#[test]
+fn a_file_in_a_nested_repository_records_nothing() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let inner = scratch(&own, "inner");
+    assert_nothing_recorded(&home, &own, || {
+        write(&inner, "a.txt", "one\ninner change\n");
+    });
+}
+
+#[test]
+fn files_under_dot_hardcopy_record_nothing() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, ".gitignore", ".hardcopy/ignored.txt\n");
+    commit_all(&home, &own);
+    std::fs::create_dir_all(own.join(".hardcopy")).expect("folder");
+    assert_nothing_recorded(&home, &own, || {
+        write(&own, ".hardcopy/notes.txt", "notes\n");
+        write(&own, ".hardcopy/ignored.txt", "ignored\n");
+    });
+}
+
+#[test]
+fn unfingerprinted_files_changed_again_are_not_recorded() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "bin.dat", b"a\0b");
+    write(&own, "big.txt", vec![b'a'; 11 * 1024 * 1024]);
+    write(&own, "lock.txt", "one\n");
+    let lock = own.join("lock.txt");
+    // Unreadable at shell-before; a read deny also blocks writing, so it is lifted for the change.
+    deny_read(&lock, true);
+    assert_nothing_recorded(&home, &own, || {
+        deny_read(&lock, false);
+        write(&own, "bin.dat", b"a\0c");
+        write(&own, "big.txt", vec![b'b'; 11 * 1024 * 1024]);
+        write(&own, "lock.txt", "one\ntwo\n");
+    });
+}
+
+#[test]
+fn a_background_call_is_not_recorded_and_a_later_call_sees_its_change() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (before, session) = payload("shell-before-bash-background", &own, "bg-1");
+    hook(&home, "shell-before", &before);
+    assert!(
+        before_states(&home).is_empty(),
+        "{:?}",
+        before_states(&home)
+    );
+    hook(
+        &home,
+        "tool",
+        &payload("tool-bash-background", &own, "bg-1").0,
+    );
+    assert!(edits(&home, &session).is_empty());
+    let (later, later_session) = payload("shell-before-bash", &own, "call-2");
+    hook(&home, "shell-before", &later);
+    write(&own, "a.txt", "one\nfrom the background\n");
+    hook(&home, "tool", &payload("tool-bash", &own, "call-2").0);
+    let found = edits(&home, &later_session);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0]["path_key"], key(&own, "a.txt").as_str());
+    assert_eq!(
+        found[0]["added"],
+        Value::from(hardcopy::fingerprint::lines("from the background"))
+    );
+}
