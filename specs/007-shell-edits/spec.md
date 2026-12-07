@@ -13,23 +13,23 @@
 ### Session 2026-11-13
 
 - Base decision: How are the files a shell call changed found? → A: compare the repository's git
-  working tree before and after the call. Parallax decide 82 vs 61 (git after only) vs 28 (parse
+  working tree before and after the call. Scored 82 vs 61 (git after only) vs 28 (parse
   the command text); owner chose git before and after.
 - Q1: When a shell call re-adds lines an earlier edit removed, what happens? → A: a reversion notice
   after the call, naming the file, the removal time and the number of returning lines, recorded in
-  the trail. Parallax decide 85 vs 25 (record only); owner chose the notice.
+  the trail. Scored 85 vs 25 (record only); owner chose the notice.
 - Q2: When one call changes many files? → A: record changed files up to a fixed cap per call and
-  record how many were left out. Parallax decide 82 vs 74 (skip HEAD moves) vs 35 (record all);
+  record how many were left out. Scored 82 vs 74 (skip HEAD moves) vs 35 (record all);
   owner chose the cap.
 - Q3: When the repository has more not-clean files than fit in PreToolUse's 5 seconds? → A:
   fingerprint up to a fixed cap; changes to files beyond it are not recorded for that call, and the
-  number left out is recorded. Parallax decide 88 vs 45 (skip the call, trail note) vs 24 (skip
+  number left out is recorded. Scored 88 vs 45 (skip the call, trail note) vs 24 (skip
   the call, fault); owner chose the cap.
 - The shell reversion notice follows feature 004's delivery and rules without a separate question:
   reference text to the agent with a dated framing line, a move within one turn does not count,
   and a removal is reported at most once (consistency with 004 FR-001 and FR-004).
 - Q4: How is a large changed file handled? → A: files over 10 MiB, like binary files, are recorded
-  with their path only. Parallax decide 78 vs 55 (no limit) vs 52 (1 MiB); owner chose 10 MiB.
+  with their path only. Scored 78 vs 55 (no limit) vs 52 (1 MiB); owner chose 10 MiB.
 - After `/speckit-checklist` (2026-11-14), the owner had the agent evaluate the 28 items and fix the
   spec: path keys shared with Edit (FR-002a), line endings, renames, unreadable files, locks,
   repository bounds, the notice recorded as a `guard` entry, NOW.md regeneration, write locations,
@@ -39,14 +39,14 @@
 
 - Q5: What happens when a shell call moves HEAD? → A: the before-state stores HEAD's commit id,
   and when it differs after the call, files are also compared against that earlier commit.
-  Parallax decide 74 vs 66 (record only a note) vs 55 (state the limit); owner chose the comparison.
+  Scored 74 vs 66 (record only a note) vs 55 (state the limit); owner chose the comparison.
 - Q6: A repository with no commit yet? → A: an empty HEAD is stored, and a first commit counts as
-  a move from an empty commit. Parallax decide 82 vs 55 (today's method only) vs 28 (record
+  a move from an empty commit. Scored 82 vs 55 (today's method only) vs 28 (record
   nothing); owner chose the move.
 - Q7: The earlier commit cannot be read after the call? → A: one fault; files whose baseline is in
-  the before-state are still recorded. Parallax decide 88 vs 55 (record nothing) vs 18 (use the new
+  the before-state are still recorded. Scored 88 vs 55 (record nothing) vs 18 (use the new
   HEAD); owner chose the partial record.
-- After `/speckit-analyze` (2026-11-16), decided by the owner after Parallax: a folder in git's
+- After `/speckit-analyze` (2026-11-16), decided by the owner after scoring: a folder in git's
   status is skipped (88 vs 52 vs 18); a shell edit's removal time is its trail entry's time (68 vs
   55 vs 30); the notice's 2,000-character cap is stated in FR-010 (88 vs 62 vs 28); the worst case
   of the caps is measured before a byte budget is considered (80 vs 72 vs 28).
@@ -55,46 +55,46 @@
 
 - F01: How does the installer hold a second Hardcopy group on one event? → A: the installer is
   reworked first, in its own pull request with tests, so that one event can hold several Hardcopy
-  groups; this feature depends on it. Parallax 82 vs 66 vs 58; owner chose it.
+  groups; this feature depends on it. Scored 82 vs 66 vs 58; owner chose it.
 - F02: What limits how much one call writes to the trail? → A: two budgets. A file with more line
   fingerprints than a set number is recorded by path only; once a call's entries reach a set total
   size, its remaining files are recorded by path only and counted. The owner sets both numbers
-  after a measurement. Parallax 82 vs 70 vs 45 vs 30; owner chose it.
+  after a measurement. Scored 82 vs 70 vs 45 vs 30; owner chose it.
 - F03: A shell call that fails, times out or is interrupted? → A: open until recorded. T001 also
   records a failing and an interrupted call for each tool; what is registered is decided from
-  those. Parallax 82 vs 74 vs 30; owner chose it. (Not recorded: the interrupted and the timed-out
+  those. Scored 82 vs 74 vs 30; owner chose it. (Not recorded: the interrupted and the timed-out
   call; see the T001 outcome, Second independent review 2026-11-17.)
 - F04: Text files that contain zero bytes? → A: a file that begins with a UTF-8 or UTF-16
   byte-order mark is text and is fingerprinted; the zero-byte test for binary applies only to
-  files without one. Parallax 85 vs 62 vs 34; owner chose it.
+  files without one. Scored 85 vs 62 vs 34; owner chose it.
 - F05: Which repository is compared after a call? → A: the before-state stores the repository's
   root folder, and the after-step compares there, whatever working folder is reported afterwards.
-  Parallax 88 vs 52 vs 40; owner chose it.
+  Scored 88 vs 52 vs 40; owner chose it.
 - F06: Shell calls started in the background? → A: not recorded. The hooks read the flag that marks
   such a call and skip the before-state and the comparison; changes it makes later are seen by a
-  later call's comparison or not at all. Parallax 78 vs 55 vs 48; owner chose it.
+  later call's comparison or not at all. Scored 78 vs 55 vs 48; owner chose it.
 - F07: A file without fingerprints that was already not clean before the call? → A: not recorded
-  for that call. Parallax 80 vs 28 vs 22; owner chose it.
+  for that call. Scored 80 vs 28 vs 22; owner chose it.
 - F08: How much is compared when very many files changed? → A: two limits, 500 files recorded and
   a set number of candidates examined; the number recorded is the candidates not examined; the
-  owner sets the second number after a measurement. Parallax 78 vs 52 vs 38; owner chose it.
+  owner sets the second number after a measurement. Scored 78 vs 52 vs 38; owner chose it.
 - F09: Which parts of the brief are amended? → A: section 3's hook table and "Not used" line,
   section 2's sentence on Edit and Write, section 5's hook count, and section 6's sample settings
-  block. Parallax 82 vs 38; owner chose it.
+  block. Scored 82 vs 38; owner chose it.
 - F10: Where does the notice's text come from? → A: 004's warning function is split so that its
   dated opening line and its size limit are shared with the notice; 004's warning text does not
-  change. Parallax 82 vs 55 vs 30; owner chose it.
+  change. Scored 82 vs 55 vs 30; owner chose it.
 - F11: What does the speed criterion require? → A: no measured run over the timeout, and the
   slowest 5 in 100 runs under a target the owner sets after the first measurement of the built
-  feature; the median is published. Parallax 81 vs 68 vs 42; owner chose it.
+  feature; the median is published. Scored 81 vs 68 vs 42; owner chose it.
 - F12: A call that moved HEAD to commits that already existed? → A: Q5's comparison applies only
   when the earlier commit is an ancestor of the new HEAD and the new commits were made after the
   before-state was taken; otherwise no file is recorded and one `shell` entry notes that HEAD
-  moved. Parallax 86 vs 66 vs 62 vs 40; owner chose it.
+  moved. Scored 86 vs 66 vs 62 vs 40; owner chose it.
 - F13: How is "no git process outside a repository" proven? → A: by two tests: with no git on PATH,
   no fault is shown and nothing is written; and a compiled stand-in `git.exe` built by the test
-  tooling leaves no marker. Parallax 88 vs 72 vs 45; owner chose it.
-- F14 to F16, F18, F19 and F21 to F23, adopted as a batch (Parallax 86 vs 47 vs 28): the notice
+  tooling leaves no marker. Scored 88 vs 72 vs 45; owner chose it.
+- F14 to F16, F18, F19 and F21 to F23, adopted as a batch (scored 86 vs 47 vs 28): the notice
   test names a later turn, and three tests are added (a same-turn re-add is a move and gets no
   notice; lines under 8 characters do not count; after 004's warning fired the notice is not
   repeated); the before-state holds both paths of a rename staged before the call, and a file
@@ -107,40 +107,40 @@
   evaluated against this spec and the stale one is corrected.
 - F17: How often is a fault shown? → A: at most one message per shell call (after a failed
   before-step the after-step stays silent); shell faults are logged and are not marked as lost
-  events. Parallax 82 vs 55 vs 34 vs 30; owner chose it.
-- F20: Free or paid? → A: free. Parallax 90 vs 72 vs 8; owner chose it. The free-list wording
+  events. Scored 82 vs 55 vs 34 vs 30; owner chose it.
+- F20: Free or paid? → A: free. Scored 90 vs 72 vs 8; owner chose it. The free-list wording
   first recorded here was a misquote of the brief; see C04 in the second review.
 - F24: Do shell edits take part in 002's "was undone" items? → A: one way. A shell call's removals
   can mark an earlier Edit or Write as undone; shell edit entries are never themselves reported as
-  undone. Parallax 78 vs 55 vs 32; owner chose it.
-- F25 to F27 and F29 to F31, adopted as a batch (Parallax 88 vs 45 vs 35): `purge` also deletes the
+  undone. Scored 78 vs 55 vs 32; owner chose it.
+- F25 to F27 and F29 to F31, adopted as a batch (scored 88 vs 45 vs 35): `purge` also deletes the
   before-states of the sessions it purges; old before-states are cleaned up by either hook, and a
   before-state is deleted after its call is recorded; the brief's PostToolUse row already holds
   AskUserQuestion; files under the repository's `.hardcopy` folder are never recorded as shell
   edits; write locations are listed in the README alone (constitution IV); the document task also
   corrects 001's event list and tool names and 005's "all seven hooks".
 - F28: A file whose lines were only reordered, or that changed only in spacing? → A: not recorded;
-  a file is recorded only when the call removed or added at least one line. Parallax 88 vs 42 vs
+  a file is recorded only when the call removed or added at least one line. Scored 88 vs 42 vs
   30; owner chose it.
 - F32: A machine without python, sed, PowerShell 5.1 or PowerShell 7? → A: one test checks that all
   four are present and fails naming every missing one; the tests that use them assume they are
-  there. Parallax 82 vs 68 vs 15; owner chose it.
+  there. Scored 82 vs 68 vs 15; owner chose it.
 - Q8 (from `/speckit-plan`, 2026-11-16): The before-state's repository root was altered by
   redaction; how is the repository found after the call? → A: the before-state stores the redacted
   root and a key of the real one. PostToolUse uses the repository found from its working folder
   only when its key matches, falls back to the stored root when redaction left it unaltered, and
-  otherwise records nothing for the call and shows one fault. Parallax 82 vs 60 (unredacted root,
+  otherwise records nothing for the call and shows one fault. Scored 82 vs 60 (unredacted root,
   constitution amended) vs 55 (no fault); owner chose it.
 - Q9 (from `/speckit-plan`, 2026-11-16): PostToolUse finds no before-state and cannot tell whether
   PreToolUse already showed a fault; what does it do? → A: a PreToolUse hook that faults leaves a
   marker for the call. PostToolUse stays silent when it finds the marker and shows one fault when
-  it finds neither marker nor before-state. Parallax 88 vs 40 (always a fault) vs 35 (always
+  it finds neither marker nor before-state. Scored 88 vs 40 (always a fault) vs 35 (always
   silent); owner chose it.
 - Q10 (2026-11-17): Tests come before code and a test for a limit needs its number; when do the
   candidate limit (FR-011) and the two budgets (FR-013) get theirs? → A: the comparison before and
   after a call is built and tested first without these three limits; that core is then measured
   with FR-009's method; the owner sets the three numbers from the measurement; the limits are then
-  built, tests first. The core is not installed or released before the limits are in. Parallax 82
+  built, tests first. The core is not installed or released before the limits are in. Scored 82
   vs 62 (a stand-alone measuring script before any code) vs 57 (provisional numbers now); owner
   chose it.
 - Q11 (2026-11-17): One call both moves HEAD to commits that already existed and edits a file, or
@@ -150,7 +150,7 @@
   recorded; files changed only by the move are clean and stay unrecorded. An amend counts as the
   call's own commit: when the new HEAD was made after the before-state and has the same parent as
   the earlier commit, files are compared against the earlier commit. A rebase does not match that
-  test. Parallax 74 vs 68 (uncommitted edits only) vs 25 (nothing, as F12 was written); owner
+  test. Scored 74 vs 68 (uncommitted edits only) vs 25 (nothing, as F12 was written); owner
   chose it.
 
 ### Second independent review 2026-11-17
@@ -162,7 +162,7 @@ low). Decisions, in the order taken:
   failing-test commit, then a commit that passes the whole gate). → A: the tasks are regrouped by
   behavior into small pairs; each pair is one commit with that group's failing tests, then one
   code commit after which the whole gate passes. This also settles T03 (code tasks that claimed
-  tests needing later tasks). Parallax 82 vs 58 (one pair per phase) vs 47 (amend the
+  tests needing later tasks). Scored 82 vs 58 (one pair per phase) vs 47 (amend the
   constitution); owner chose it.
 - T01: git's commit times are whole seconds and the before-state's time has milliseconds, so "made
   after the before-state" misjudged a fast edit-and-commit. → A: git's log of HEAD moves (the
@@ -171,7 +171,7 @@ low). Decisions, in the order taken:
   commit, an amend or a first commit; any pull, checkout, reset, rebase or other entry makes it a
   move to existing commits. Where the repository keeps no such log, the fallback is the time
   test with the before-state's time cut to the whole second and the comparison inclusive, with
-  Q11's same-parent test for an amend. Parallax 82 vs 74 (the log only) vs 42 (whole seconds
+  Q11's same-parent test for an amend. Scored 82 vs 74 (the log only) vs 42 (whole seconds
   only); owner chose it.
 - C01: The research notes and the contract compared every file after the call's own commit
   against the earlier commit, and after a first commit against nothing, against FR-002. → A: a
@@ -186,7 +186,7 @@ low). Decisions, in the order taken:
   candidate limit. The first 500 changed files are recorded with line fingerprints; each further
   changed file found is recorded with its path only and counted with the path-only files; the
   number of candidates not examined is stored. The cap of 500 is a cap on entries with
-  fingerprints. Parallax 85 vs 72 (two counts, no path-only entries) vs 25 (stop at the 500th);
+  fingerprints. Scored 85 vs 72 (two counts, no path-only entries) vs 25 (stop at the 500th);
   owner chose it.
 - T02: The registration was built before the decision on failed and interrupted calls that can
   change it. → A: an ordering correction: that decision comes before the first registration test.
@@ -197,13 +197,13 @@ low). Decisions, in the order taken:
   marker for the call ("no repository"). PostToolUse, finding it, records nothing, shows nothing
   and deletes it. A fault is shown only when there is no before-state and no marker of either
   kind. Outside a repository the hooks therefore write that marker and nothing else, and still
-  start no git process. Parallax 72 vs 55 (keep the fault, state the limit) vs 28 (silent, log
+  start no git process. Scored 72 vs 55 (keep the fault, state the limit) vs 28 (silent, log
   only); owner chose it.
 - G02: A not-clean file cannot be read when the before-state is taken (for example held open by
   another program). → A: not a fault of the call. The file is stored without fingerprints, the
   before-state is written as usual, one line goes to the error log, no message is shown, and the
   call's `shell` entry carries the number of files that could not be read before the call. The
-  other files are recorded normally. Parallax 82 vs 70 (error-log line only) vs 45 (one message
+  other files are recorded normally. Scored 82 vs 70 (error-log line only) vs 45 (one message
   per call); owner chose it.
 - G03: One call brings removed lines back in several files. → A: one notice. After the dated
   opening line it has one line per file (the file, the time of the most recent matching removal,
@@ -211,7 +211,7 @@ low). Decisions, in the order taken:
   then a closing line with the number of files not listed. One `guard` entry is recorded for each
   listed file; a file that did not fit is not marked as reported, so a later warning or notice
   for it remains possible. Open point: the closing line names no file, like the "(and N more)"
-  line of 004's warning. Parallax 88 vs 28 (every file marked) vs 15 (one file named, all
+  line of 004's warning. Scored 88 vs 28 (every file marked) vs 15 (one file named, all
   marked); owner chose it.
 - Sixteen medium findings, adopted by the owner as a batch of proposals:
   - C03: a shell call shows one fault message wherever a marker can be written; when the data
@@ -250,7 +250,7 @@ low). Decisions, in the order taken:
   own pull request with a version bump, before this feature's code: principle VI allows line
   hashes of files that were already not clean before a shell call, held only in the before-state,
   which is deleted once the call is recorded or after one day. The wording is put to the owner
-  first. Parallax 82 vs 63 (whole-file hashes, path-only records) vs 28 (rule that the present
+  first. Scored 82 vs 63 (whole-file hashes, path-only records) vs 28 (rule that the present
   wording covers it); owner chose it.
 - K04: The PostToolUse hook is stopped at 10 seconds partway through. → A: two measures. The hook
   has its own deadline: at a set point before the 10 seconds it stops examining files, writes
@@ -258,14 +258,14 @@ low). Decisions, in the order taken:
   the built core is measured. And when the hook starts it renames the before-state to mark that
   recording has begun, and deletes it at the end; if the hook is stopped anyway, the next shell
   hook finds the leftover file, shows one message that an earlier call's recording was cut off,
-  logs it and deletes the file. No lost-event mark. Parallax 95 vs 82 (leftover detection only)
+  logs it and deletes the file. No lost-event mark. Scored 95 vs 82 (leftover detection only)
   vs 55 (own deadline only) vs 35 (001's cut-off marker); owner chose it.
 - G05: Nothing bounded the before-state's size. → A: two bounds. A file with more lines than the
   per-file budget of FR-013 (the same number, counted here on the file's lines) is stored in the
   before-state without fingerprints; and files are fingerprinted in git's order until the
   before-state reaches a set total size, the rest stored without fingerprints. The total size is
   one more number the owner sets after the built core is measured. In the core already: a trail
-  entry refused for being over 10 MiB is written again with its path only. Parallax 85 vs 55 (total
+  entry refused for being over 10 MiB is written again with its path only. Scored 85 vs 55 (total
   only) vs 48 (per file only); owner chose it.
 - Seventeen low findings, adopted by the owner as a batch of proposals:
   - C07: settled by G01; markers are looked for before the repository.
@@ -298,7 +298,7 @@ low). Decisions, in the order taken:
   - G13: known limit: for files under git filters (LFS, `working-tree-encoding`) the committed
     content is not the working-tree text, so a clean such file changed by a call records the
     stored lines as removed and the real lines as added.
-- After the second review (2026-11-17), decided by the owner after Parallax:
+- After the second review (2026-11-17), decided by the owner after scoring:
   - A revert and a cherry-pick count as the call's own commits, like a commit and an amend; a
     merge stays a move to existing commits (82 vs 55 vs 34).
   - Delivery: the design documents were merged first (#79); every later piece goes on a new
@@ -312,7 +312,7 @@ low). Decisions, in the order taken:
   `tool_response`), not PostToolUse; `run_in_background` is in the input when set; the PostToolUse
   payload's `cwd` already shows a folder change made by that call; `tool_response` is an object
   for both tools. Not recorded: a call that runs out of its time limit, and a call interrupted by
-  a person. Decided by the owner after Parallax: the failed-call event is registered too and
+  a person. Decided by the owner after scoring: the failed-call event is registered too and
   handled like PostToolUse (85 vs 50 vs 25); no second recording run for the time-limit case (70
   vs 55 vs 45).
 
@@ -323,31 +323,31 @@ low). Decisions, in the order taken:
   from the start, as a memory guard: a 10 MiB file of one-byte lines would otherwise build millions
   of fingerprints. It is separate from FR-013's per-entry budget, which counts removed plus added
   fingerprints and whose numbers stay open until the owner sets them after measurement; the
-  100,000 may be revisited then. Parallax 84 vs 34 vs 28; owner chose it.
+  100,000 may be revisited then. Scored 84 vs 34 vs 28; owner chose it.
 - Q13: #87 added doctor's git check without the brief amendment constitution I requires? → A: a
-  past departure; the git brief pull request (T019a) is the late fix, made next. Parallax 88 vs 42
+  past departure; the git brief pull request (T019a) is the late fix, made next. Scored 88 vs 42
   vs 10; owner chose it.
 - Q14: Registration in the feature's last pull request or its last code change? → A: the last code
-  change; Phase 7's document and measurement pull requests may follow. Parallax 78 vs 52 vs 22;
+  change; Phase 7's document and measurement pull requests may follow. Scored 78 vs 52 vs 22;
   owner chose it.
 
 ### Session 2026-12-07
 
 - Q15: A held file that git no longer lists after the call and whose stored path cannot be read
   (redacted, or outside the repository): is it recorded? → A: by path only with a fault, whether
-  or not the call changed it, so a possible change is not lost (T022 review). Parallax 68 vs 42
-  vs 6; FR-002 amended to match, Parallax 86 vs 47 vs 18; owner chose both.
+  or not the call changed it, so a possible change is not lost (T022 review). Scored 68 vs 42
+  vs 6; FR-002 amended to match, scored 86 vs 47 vs 18; owner chose both.
 - Q16: How is a held file git no longer lists read? → A: by its path as given (`open`), so a link
-  is read as itself, with the checks of FR-002 (#101 review). Parallax 82 vs 55 vs 22; owner chose
+  is read as itself, with the checks of FR-002 (#101 review). Scored 82 vs 55 vs 22; owner chose
   it.
 - Q17: A folder standing where git lists a file, before or after the call? → A: it counts as that
   file deleted: held with no lines before the call, every line removed after it (#101 focused
-  review). Parallax 88 vs 28 vs 20; owner chose it.
+  review). Scored 88 vs 28 vs 20; owner chose it.
 - Q18: A tracked symbolic link that points at a folder, or a tracked file replaced by one? → A: it
   is compared like any link, as its target text: the folder check does not follow links, so a file
   replaced by such a link records its old lines removed and the target text added; the entry names
   the link itself (its path as given, redacted and lowercased, not resolved), not the folder it
-  points at (007 tasks reviews). Parallax 80 vs 53 vs 32, and 82 on the entry's path; owner chose
+  points at (007 tasks reviews). Scored 80 vs 53 vs 32, and 82 on the entry's path; owner chose
   each.
 - Q19: A repository whose folder the call gives as a Volume-GUID path (`\\?\Volume{…}\` or
   `\\.\Volume{…}\`, with either slash)? → A: shell edits are not recorded there. Whenever
@@ -358,13 +358,13 @@ low). Decisions, in the order taken:
   paths (`\\?\GLOBALROOT\…`, `\\.\HarddiskVolumeN\`) are not covered by this rule. A folder given
   that way outside any repository gets the silent "no repository" marker like any other (FR-006).
   A PostToolUse payload whose folder is given that way follows FR-002's steps for finding the
-  repository (007 tasks reviews). Parallax 78 vs 62 vs 45, 82 vs 46 vs 15 on the form
+  repository (007 tasks reviews). Scored 78 vs 62 vs 45, 82 vs 46 vs 15 on the form
   given, 86 on outside a repository, 87 on either slash, 90 on scope and 82 on the device form;
   owner chose each.
 - Q20: A submodule git lists as changed? → A: it stays skipped as before: no entry, no fault, not
   counted; one listed as deleted is held as a deleted file (Q17). A path-only record was designed
   and taken out after three reviews found it recorded `git add`, commits and HEAD moves; recording
-  submodules waits for its own design (007 tasks reviews). Parallax 76 vs 55 vs 18; owner chose it.
+  submodules waits for its own design (007 tasks reviews). Scored 76 vs 55 vs 18; owner chose it.
 
 ## Brief deviation
 

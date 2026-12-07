@@ -12,23 +12,23 @@
 
 ### Session 2026-11-11
 
-Each answer was scored with Parallax first; the owner chose.
+Each answer was scored first; the owner chose.
 
-- Q: After a removed line has been added back once, does adding it again warn again? → A: once per removal: the line warns when it comes back, then stops counting until a later edit removes it again, so each remove-and-add cycle warns. Parallax 88 vs 47 (every re-addition) vs 34 (once per session).
-- Q: Does a line removed from one file warn when added to a different file? → A: same file only; moving code between files stays quiet. Parallax 82 vs 58 (plus long lines in any file) vs 34 (any file).
-- Q: What is the shortest line that can trigger a warning? → A: at least 8 non-space characters including a letter or digit. Parallax 88 vs 52 (three tokens) vs 47 (12 characters) vs 20 (any line with a letter).
-- Q: How much of the session's record does the guard read? → A: the whole session, the current trail file and every rotated file. Parallax 78 vs 70 (current file only) vs 55 (whole session with a budget).
-- Q: Is a warning recorded? → A: yes, as one entry in the session's trail naming the file, the number of returning lines and the removal time; no new write location. Parallax 78 vs 46 (write nothing).
+- Q: After a removed line has been added back once, does adding it again warn again? → A: once per removal: the line warns when it comes back, then stops counting until a later edit removes it again, so each remove-and-add cycle warns. Scored 88 vs 47 (every re-addition) vs 34 (once per session).
+- Q: Does a line removed from one file warn when added to a different file? → A: same file only; moving code between files stays quiet. Scored 82 vs 58 (plus long lines in any file) vs 34 (any file).
+- Q: What is the shortest line that can trigger a warning? → A: at least 8 non-space characters including a letter or digit. Scored 88 vs 52 (three tokens) vs 47 (12 characters) vs 20 (any line with a letter).
+- Q: How much of the session's record does the guard read? → A: the whole session, the current trail file and every rotated file. Scored 78 vs 70 (current file only) vs 55 (whole session with a budget).
+- Q: Is a warning recorded? → A: yes, as one entry in the session's trail naming the file, the number of returning lines and the removal time; no new write location. Scored 78 vs 46 (write nothing).
 
 ### Spec audit 2026-11-12
 
 An audit of main against this spec found behaviors the documents did not settle. Each was scored
-with Parallax and decided by the owner.
+and decided by the owner.
 
 - Before warning, the guard reads the file the call edits and warns only for returning lines the
   file does not already hold, so changes made outside the session (a git checkout, a manual edit)
   do not cause a false warning; the file's text is hashed and never stored. This amends the
-  input description's "only hashes ... from the hook payloads" and FR-005 (Parallax 78 vs 70;
+  input description's "only hashes ... from the hook payloads" and FR-005 (scored 78 vs 70;
   the owner confirmed the amendment).
 - A file that does not exist yet holds no lines; any other error reading the edited file is a
   visible logged fault, and that call gives no warning (88 vs 62 vs 8).
@@ -66,8 +66,8 @@ with Parallax and decided by the owner.
 
 ### After /speckit-analyze 2026-11-12
 
-Analyzed again on the 003 repair branch, after the 001–003 repairs. Each item was scored with
-Parallax and decided by the owner. Code changes start with a failing test committed on its own.
+Analyzed again on the 003 repair branch, after the 001–003 repairs. Each item was scored
+and decided by the owner. Code changes start with a failing test committed on its own.
 
 - Fixed test first (88 vs 55): a test checks that an `edited file not readable` fault is not a
   lost event, and one that a removal in a rotated trail file still warns; a guard payload fault
@@ -77,7 +77,7 @@ Parallax and decided by the owner. Code changes start with a failing test commit
   path redacted part by part, as the trail stores it; the 300-character path cut and the
   200-character line cut are recorded in FR-004 and the contract; `revert-replay` records
   `path_key` and lists how it differs from the live guard.
-- T030 runs live in `D:\Projects\kurodyne\hc-live` with the hooks under PowerShell 5.1 and 7,
+- T030 runs live in `<test folder>` with the hooks under PowerShell 5.1 and 7,
   after these fixes, and its result goes into research.md (92 vs 38).
 - FR-004, SC-001 and the plan's summary and Constitution Check rows are aligned with the code and
   decisions; the smaller wording items are left (88 vs 62).
@@ -193,6 +193,6 @@ If Hardcopy cannot read the session's record or the payload is malformed, the ed
 
 - The session's record of completed Edit calls from feature 001 (per-line fingerprints of old and new text, the normalized path and time) is the only source of removals; no new data is captured.
 - Feature 001's fingerprint ignores trailing whitespace and line endings; indentation changes make a different line.
-- Claude Code fires PostToolUse only for an Edit or Write that succeeded, so a failed edit records no removal. Checked for an Edit that fails input validation on 2026-11-13 (spec audit 2026-11-12, M7; Claude Code 2.1.323, `claude-haiku-5-5`; `run2.jsonl` and `hooks.log` in `D:\Projects\kurodyne\hc-live\m7`, outside the repository): an Edit whose `old_string` was not in the file returned the tool error "String to replace not found in file." before it ran, and no PreToolUse, PostToolUse or PostToolUseFailure hook fired for it, while PreToolUse and PostToolUse both fired for the Read before it. Hardcopy builds a removal from `tool_input.old_string` alone, so this rests on the hook not firing. A failure after the tool starts, such as a write error, and any failed Write were not tested and stay an assumption.
+- Claude Code fires PostToolUse only for an Edit or Write that succeeded, so a failed edit records no removal. Checked for an Edit that fails input validation on 2026-11-13 (spec audit 2026-11-12, M7; Claude Code 2.1.323, `claude-haiku-5-5`; `run2.jsonl` and `hooks.log` in `<test folder>\m7`, outside the repository): an Edit whose `old_string` was not in the file returned the tool error "String to replace not found in file." before it ran, and no PreToolUse, PostToolUse or PostToolUseFailure hook fired for it, while PreToolUse and PostToolUse both fired for the Read before it. Hardcopy builds a removal from `tool_input.old_string` alone, so this rests on the hook not firing. A failure after the tool starts, such as a write error, and any failed Write were not tested and stay an assumption.
 - The cross-session guard that matches ratified DECISIONS.md scopes is the paid tier and out of scope (brief section 5).
 - The warning reaches the agent through the PreToolUse hook's reference context output. No earlier feature has confirmed that the model sees PreToolUse context on Windows; planning confirms it with a live spike before building.

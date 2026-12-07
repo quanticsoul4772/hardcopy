@@ -2,7 +2,7 @@
 
 Commands the developer runs. Hook subcommands are in `hook-io.md`.
 
-Exit codes for every user command (owner decision, Parallax 85 vs 55):
+Exit codes for every user command (owner decision, scored 85 vs 55):
 
 | Code | Meaning |
 |---|---|

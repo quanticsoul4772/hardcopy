@@ -100,7 +100,7 @@ constitution names for CI.
 
 ## Technical decisions made by the owner during planning
 
-| Question | Decision | Parallax scores |
+| Question | Decision | Scores |
 |---|---|---|
 | Hashing crate | `sha2` (SHA-256) | sha2 82, blake3 74, xxhash-rust 55 |
 | Editing `settings.json` | Format-preserving editor: `jsonc-parser` 0.34 with the `cst` feature (MIT, no dependencies), byte-identical round trip | 68, re-serialize 62, hand-written 55 |

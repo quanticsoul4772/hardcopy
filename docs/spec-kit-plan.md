@@ -22,7 +22,7 @@ specify version
 Current setup, after PR #4:
 
 ```powershell
-cd D:\Projects\kurodyne\hardcopy
+cd <checkout>
 specify init --here --force --integration claude --script ps
 ```
 
@@ -30,7 +30,7 @@ specify init --here --force --integration claude --script ps
 |---|---|
 | `--here --force` | The repo already held `README.md` and `docs/`. `--force` only acknowledges a non-empty directory. |
 | `--integration claude` | Matches every other Spec Kit project on this machine. |
-| `--script ps` | Windows default; matches Parallax, residue and cutup. |
+| `--script ps` | Windows default. |
 
 Removed in PR #4 at the owner's request, because they were added without approval: `--no-model-invocation`, `--events false`, the git extension and a `.gitattributes` line-ending override.
 
@@ -42,7 +42,7 @@ Not adopted, with reason:
 
 ## 3. Constitution
 
-The constitution is `.specify/memory/constitution.md`, version 1.0.0, ratified 2026-11-10. Every principle, the quality gate, the workflow rules and the governance section were decided by the owner one at a time, with Parallax scoring the options. The earlier draft that stood here was replaced.
+The constitution is `.specify/memory/constitution.md`, version 1.0.0, ratified 2026-11-10. Every principle, the quality gate, the workflow rules and the governance section were decided by the owner one at a time, with each option scored. The earlier draft that stood here was replaced.
 
 ## 4. Feature map
 
@@ -70,7 +70,7 @@ Five free-tier features in build order, one gated paid feature. Each is one bran
 ```
 
 ```text
-/speckit-plan Rust single binary, edition 2024, crates serde, serde_json, dunce and one hashing crate only. Subcommands per hook event plus install, uninstall, doctor, show, purge. Port the transcript reader and payload contract from D:\Projects\mcp-parallax-m1\src (traits/trajectory.rs, checkpoint/trajectory.rs, checkpoint/contract.rs) and the byte-level stdin, path normalizer and exit-0 contract from D:\Projects\kaggle-playbook\tools\guard.py. Phase 0 research answers the five spikes in docs/v1-brief.md section 7 on this Windows 11 machine before the install design is fixed.
+/speckit-plan Rust single binary, edition 2024, crates serde, serde_json, dunce and one hashing crate only. Subcommands per hook event plus install, uninstall, doctor, show, purge. Port the transcript reader and payload contract from the owner's earlier MCP server (traits/trajectory.rs, checkpoint/trajectory.rs, checkpoint/contract.rs) and the byte-level stdin, path normalizer and exit-0 contract from the owner's earlier hook guard script. Phase 0 research answers the five spikes in docs/v1-brief.md section 7 on this Windows 11 machine before the install design is fixed.
 ```
 
 **002 compaction-snapshot**

@@ -31,5 +31,5 @@
 
 ## Notes
 
-- Four clarifications (model, runs per arm, claude-mem deferred, where it runs) were answered by the owner after Parallax scoring; see the spec's Clarifications.
+- Four clarifications (model, runs per arm, claude-mem deferred, where it runs) were answered by the owner after scoring; see the spec's Clarifications.
 - /compact, Sonnet and the CI runner are fixed by the brief and the owner, not implementation choices.

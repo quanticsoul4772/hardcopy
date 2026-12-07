@@ -31,5 +31,5 @@
 
 ## Notes
 
-- Three clarifications (repeat warnings, cross-file matches, shortest qualifying line) were answered by the owner after Parallax scoring; see the spec's Clarifications.
+- Three clarifications (repeat warnings, cross-file matches, shortest qualifying line) were answered by the owner after scoring; see the spec's Clarifications.
 - Hook names (PreToolUse, Edit, Write) and fingerprints are domain terms from the brief, not implementation choices.

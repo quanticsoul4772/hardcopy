@@ -31,5 +31,5 @@
 
 ## Notes
 
-- Five clarifications (publication, repositories, measurement split, binary in place, waitlist) were answered by the owner after Parallax scoring; see the spec's Clarifications.
+- Five clarifications (publication, repositories, measurement split, binary in place, waitlist) were answered by the owner after scoring; see the spec's Clarifications.
 - Target triples, exec form and SHA-256 are release requirements from the brief, not implementation choices.

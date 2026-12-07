@@ -12,27 +12,27 @@
 
 ### Session 2026-11-11
 
-Each answer was scored with Parallax first; the owner chose.
+Each answer was scored first; the owner chose.
 
-- Q: How do /now and /handoff reach the developer before feature 005's plugin? → A: as `hardcopy now` and `hardcopy handoff` commands only; the `/now` and `/handoff` slash commands arrive with the plugin in feature 005. Parallax 78 vs 72 (also install command files) vs 45. Named deviation: the brief lists `/now` and `/handoff` in the free tier; this feature builds their behavior and 005 adds the slash-command entry points, so no new write location is added now.
-- Q: Where does the ledger go when the working folder is not inside a git repository? → A: nowhere; the trail and snapshot still work. Parallax 78 vs 55 vs 24.
-- Q: How is `.hardcopy/` kept out of version control? → A: one `.hardcopy/` line in the clone's `.git/info/exclude`, added when the ledger is first created, never committed. Parallax 82 vs 70 (a `*` .gitignore inside the folder) vs 45 (the repository's .gitignore). Named deviation: the brief says install gitignores the folder and the README lists `<repo>/.gitignore`; install is global, so the ignore happens per repository at first write, and the README row changes to `.git/info/exclude`.
+- Q: How do /now and /handoff reach the developer before feature 005's plugin? → A: as `hardcopy now` and `hardcopy handoff` commands only; the `/now` and `/handoff` slash commands arrive with the plugin in feature 005. Scored 78 vs 72 (also install command files) vs 45. Named deviation: the brief lists `/now` and `/handoff` in the free tier; this feature builds their behavior and 005 adds the slash-command entry points, so no new write location is added now.
+- Q: Where does the ledger go when the working folder is not inside a git repository? → A: nowhere; the trail and snapshot still work. Scored 78 vs 55 vs 24.
+- Q: How is `.hardcopy/` kept out of version control? → A: one `.hardcopy/` line in the clone's `.git/info/exclude`, added when the ledger is first created, never committed. Scored 82 vs 70 (a `*` .gitignore inside the folder) vs 45 (the repository's .gitignore). Named deviation: the brief says install gitignores the folder and the README lists `<repo>/.gitignore`; install is global, so the ignore happens per repository at first write, and the README row changes to `.git/info/exclude`.
 
-- Q: When does a new decision automatically supersede an earlier one? → A: only when it uses an explicit change phrase ("instead of", "switch from", "switching from", "no longer", "stop using", "replace X with", "drop X") and shares a path or identifier with an earlier ratified entry; the most recent such entry is superseded. Parallax 82 vs 55 (never) vs 24 (shared scope alone).
-- Q: How does the developer opt in to sharing a repository's ledger? → A: per repository, with `hardcopy share` (removes the exclude line and records the choice inside `.hardcopy/` so it is not re-added) and `hardcopy unshare` (restores it). Parallax 83 vs 58 vs 34. Named deviation: the brief names a global `hardcopy install --shared`; sharing is a per-repository choice, so it becomes a per-repository command.
-- Q: Where does NOW.md's current phase come from? → A: from the developer, as optional phase text on `hardcopy handoff`; NOW.md shows the latest phase with its time until replaced. Parallax 82 vs 55 vs 34.
+- Q: When does a new decision automatically supersede an earlier one? → A: only when it uses an explicit change phrase ("instead of", "switch from", "switching from", "no longer", "stop using", "replace X with", "drop X") and shares a path or identifier with an earlier ratified entry; the most recent such entry is superseded. Scored 82 vs 55 (never) vs 24 (shared scope alone).
+- Q: How does the developer opt in to sharing a repository's ledger? → A: per repository, with `hardcopy share` (removes the exclude line and records the choice inside `.hardcopy/` so it is not re-added) and `hardcopy unshare` (restores it). Scored 83 vs 58 vs 34. Named deviation: the brief names a global `hardcopy install --shared`; sharing is a per-repository choice, so it becomes a per-repository command.
+- Q: Where does NOW.md's current phase come from? → A: from the developer, as optional phase text on `hardcopy handoff`; NOW.md shows the latest phase with its time until replaced. Scored 82 vs 55 vs 34.
 - Q: Who labels the detector's fixture, and is there a precision target? → A: the coding agent samples about 300 sentences from the owner's local transcripts and labels them against a written rubric; the owner does no review. Precision and recall are published with the note that the labels come from the coding agent and were not independently reviewed. No pass or fail target.
-- Q: The first labeled fixture measured precision 0.19: most constraint hits were narrative ("it was never pushed"). Which constraint rule ships? → A: a sentence is a constraint only when, after leading markdown and a bold label, it opens with never, don't, do not, always or no new, or contains "must". Parallax 72 vs 58 vs 24. Measured offline before the change at precision 0.64 and recall 0.08. (The fixture redrawn after the change measured 0.67 and 0.10, research.md R6; the spec audit's rules measure 0.70 and 0.10 on the same labels.)
+- Q: The first labeled fixture measured precision 0.19: most constraint hits were narrative ("it was never pushed"). Which constraint rule ships? → A: a sentence is a constraint only when, after leading markdown and a bold label, it opens with never, don't, do not, always or no new, or contains "must". Scored 72 vs 58 vs 24. Measured offline before the change at precision 0.64 and recall 0.08. (The fixture redrawn after the change measured 0.67 and 0.10, research.md R6; the spec audit's rules measure 0.70 and 0.10 on the same labels.)
 
 ### Spec audit 2026-11-12
 
 An audit of main against this spec found rules the documents did not settle or that drifted from
-them. Each was scored with Parallax and decided by the owner.
+them. Each was scored and decided by the owner.
 
 - A technical signal is what FR-001 lists: inline code, a file path, a snake_case, CamelCase or
   dotted identifier, a known tool or library name, a flag, or a number with a unit (a port number
   counts with the word "port" beside it); a bare number or plain quoted text alone is not one.
-  Precision and recall are re-measured on the labeled fixture (Parallax 82 vs 58).
+  Precision and recall are re-measured on the labeled fixture (scored 82 vs 58).
   (FR-001 holds the full list, which also names a version.)
 - Only a ratified entry supersedes; shared scope is a shared path or identifier, not a number or
   quoted text; restating a superseded decision records it again as a new ratified entry that
@@ -54,12 +54,12 @@ them. Each was scored with Parallax and decided by the owner.
   a decision (88 vs 42); two commitment phrases corroborate each other only within one sentence,
   and the brief is amended (82 vs 48); NOW.md's empty Constraints in force and In flight sections
   say "- none" and an empty Next task says "- none recorded", as the handoff block does (asked
-  without a Parallax score).
+  without a score).
 
 ### After /speckit-analyze 2026-11-12
 
-Analyzed again on the 002 repair branch, after the 001 and 002 repairs. Each item was scored with
-Parallax and decided by the owner. Code changes start with a failing test committed on its own.
+Analyzed again on the 002 repair branch, after the 001 and 002 repairs. Each item was scored
+and decided by the owner. Code changes start with a failing test committed on its own.
 
 - The brief is amended: the labeled fixture is about 300 sentences from prompts and assistant
   replies, since the detector reads both (82 vs 78 for naming the deviation here only).
@@ -116,46 +116,46 @@ From the second `/speckit-analyze` on these fixes (90 vs 58):
 - `hardcopy now` matches a session started at the repository root by the root's `cwd_key`, and one
   started in a subfolder by the root's backslash path prefix (Windows only).
 - The Input line names the description as written by Claude for /speckit-specify (decided in the
-  feature 004 audit, Parallax 85 vs 55).
+  feature 004 audit, scored 85 vs 55).
 - A constraint detected in the assistant's text, a side agent's note or a background task's
   notification is recorded as proposed; a decision from those sources and anything from the user
-  keep the hedge rule (decided 2026-11-14, Parallax 78 vs 70 vs 34 vs 12).
+  keep the hedge rule (decided 2026-11-14, scored 78 vs 70 vs 34 vs 12).
 - Such a proposed constraint is listed in DECISIONS.md only and left out of the compaction
   snapshot until promoted; the same sentence stated firmly by the user or the developer is recorded as
   their own entry, in force, and the proposed one is marked superseded, whatever leading list or
   quote marker it carries. Known limits: a twin that differs in trailing punctuation or is
   wrapped in bold is not matched and stays proposed, and the assistant repeating the sentence with a marker after the
   user stated it is recorded as a new proposed entry
-  (decided 2026-11-14, Parallax 82 vs 47 vs 28).
+  (decided 2026-11-14, scored 82 vs 47 vs 28).
 
 ### Sessions 2026-11-13 and 2026-11-14
 
-Each answer was decided by the owner; where scores are given it was scored with Parallax first.
+Each answer was decided by the owner; where scores are given it was scored first.
 
 - Q: Who is an entry `by` when it comes from a side agent's note or a background task's
   notification that Claude Code delivers as a prompt? → A: `side agent`. (2026-11-13.)
 - Q: What does an AskUserQuestion answer add to the ledger? → A: Each picked option other than an
   approval answer becomes a ratified decision with `by: user`, worded "<answer>, for: <the
   question's first sentence>"; the detector runs on each typed answer, never on the question.
-  (2026-11-14, Parallax: 80 vs 74 vs 42.) Read with FR-001: an answer that picks several
+  (2026-11-14, scored 80 vs 74 vs 42.) Read with FR-001: an answer that picks several
   offered options, joined by commas, is one decision, not one for each option.
 - Q: Is a background task's notification recorded in the ledger? → A: No. It can carry a
   subagent's or a command's output, so the detector is not run on it and it adds no entry. A side
   agent's note is still recorded with `by: side agent`. This replaces what the entries above say
-  about notifications; constitution VI names both cases (1.5.0). (2026-11-14, Parallax: 82 vs 68
+  about notifications; constitution VI names both cases (1.5.0). (2026-11-14, scored 82 vs 68
   vs 45.) Known limit: a prompt whose first non-empty line starts with `<task-notification>` is a
   notification as a whole, so text the user adds below a pasted one adds no entry.
 - Q: What status does a decision from a side agent's note get? → A: Proposed, like the note's
   constraints, and it is left out of the compaction snapshot and the injected block. A decision in
   the assistant's own text keeps the hedge rule. This replaces what the entries above say about a
-  decision from a note. (2026-11-14, Parallax: 85 vs 45 vs 40 vs 25.) When the assistant states
+  decision from a note. (2026-11-14, scored 85 vs 45 vs 40 vs 25.) When the assistant states
   the note's sentence as its own decision, that is recorded as the assistant's entry and the
   note's proposed one is marked superseded.
 - Q: FR-003 says a proposed constraint is not shown in the compaction snapshot until the user
   promotes it. How does a promoted one get there? → A: The snapshot reads the folder's
   `DECISIONS.md` and takes each constraint that is ratified and `by` assistant or side agent
   (002 FR-003). A promoted decision from a side agent's note is in force in the ledger and is not
-  carried into the snapshot. (2026-11-14, Parallax: 78 vs 62 vs 40, then 82 vs 54 vs 38.)
+  carried into the snapshot. (2026-11-14, scored 78 vs 62 vs 40, then 82 vs 54 vs 38.)
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -249,7 +249,7 @@ A solo developer's ledger does not show up in `git status`; a team that wants to
 - **FR-009**: `hardcopy promote <id>` MUST change that entry's status from proposed to ratified, change nothing else in DECISIONS.md, and regenerate NOW.md; an unknown id or an entry that is not proposed exits 1 with a message.
 - **FR-010**: `hardcopy now` MUST print NOW.md, and `hardcopy handoff` MUST write a handoff block (next task, in-flight files, open proposals, constraints in force) to NOW.md and print it; the optional phase text it was given is stored apart from the block, shown in NOW.md's Phase section with the time it was set, and printed before the block, and a handoff without phase text keeps the latest phase (FR-007). The `/now` and `/handoff` slash commands that run them arrive with the plugin in feature 005 (Clarifications). When a trail file of a candidate session exists but cannot be read, `now`, `handoff`, `decide` and `promote` refuse with exit 1 and change nothing (analyze 2026-11-12).
 - **FR-011**: When Hardcopy first creates `.hardcopy/` in a repository, the folder MUST be ignored by git unless the developer opted in to sharing, by adding one `.hardcopy/` line to `<gitdir>/info/exclude` (`info/exclude` in the common git directory, usually `<repo>/.git/info/exclude`) when it is not already there (Clarifications). `hardcopy share` opts a repository in and `hardcopy unshare` opts it back out (Clarifications).
-- **FR-012**: The compaction snapshot from feature 002 MUST take its constraints and chosen or rejected options from the detector in FR-001 to FR-003, with 002's keyword pass kept for the sentences the detector does not take (002 spec audit, Parallax 82 vs 30).
+- **FR-012**: The compaction snapshot from feature 002 MUST take its constraints and chosen or rejected options from the detector in FR-001 to FR-003, with 002's keyword pass kept for the sentences the detector does not take (002 spec audit, scored 82 vs 30).
 - **FR-013**: Every write to the ledger MUST go to locations listed in the README's "What it writes" section (constitution IV), MUST be serialized against other sessions writing the same repository, and every hook MUST exit 0 and show and log its faults (constitution II).
 - **FR-014**: The detector's precision and recall MUST be measured on a fixture of about 300 sentences sampled from the owner's local transcripts and labeled by the coding agent against a written rubric, kept local and untracked; only the numbers are published in the quickstart and the README, with the note that the labels were not independently reviewed (constitution VIII; Clarifications).
 

@@ -238,11 +238,11 @@ of ordinary source size; the sizes were not recorded:
   and exits with an error gets PostToolUseFailure, not PostToolUse. Its payload carries the same
   `tool_use_id` as the PreToolUse payload, an `error` text and `is_interrupt`, and no
   `tool_response`. Fixtures: `tool-failure-bash.json`, `tool-failure-powershell.json`.
-- Decision (Parallax 85 vs 50 vs 25; owner's choice): PostToolUseFailure on `Bash|PowerShell` is
+- Decision (scored 85 vs 50 vs 25; owner's choice): PostToolUseFailure on `Bash|PowerShell` is
   registered too, with the `tool` subcommand, and the call is compared and recorded exactly as
   after PostToolUse. The `error` text is not read.
 - Not recorded: a call that runs out of its time limit (the recording session skipped both such
-  calls) and a call interrupted by a person. Decision (Parallax 70 vs 55 vs 45; owner's choice): no
+  calls) and a call interrupted by a person. Decision (scored 70 vs 55 vs 45; owner's choice): no
   second recording run; whichever of the two registered events arrives for them is handled the
   same way, and no test covers them, since tests use recorded payloads only.
 - Alternatives considered: not registering the failure event and stating the limit (loses the
@@ -345,7 +345,7 @@ of ordinary source size; the sizes were not recorded:
   `tool_input.command` and `tool_response`; if it does not, it is extended first, test first.
 - Done 2026-11-17. The scrubber did not hash a shell call's command text, its description or a
   failed call's error text, and was extended first (#80). The recording hook was placed in a
-  scratch folder's own settings file, so no existing settings file was touched (Parallax 88 vs 62
+  scratch folder's own settings file, so no existing settings file was touched (scored 88 vs 62
   vs 28; owner's choice), and one session without a person ran the throwaway commands there
   (Claude Code 2.1.327; cost 0.52 USD). Of 20 payloads, 16 were scrubbed into
   `tests/fixtures/payloads` (#82): before and after a call that succeeds, fails, changes folder
