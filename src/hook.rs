@@ -737,13 +737,14 @@ type ShellItem = (
 );
 
 /// The held files git no longer lists after the call (for example restored by
-/// `git checkout --`), once per key, each read by its stored path; a resolved path opens the same
-/// file, a redacted one cannot be opened (FR-002, data model).
+/// `git checkout --`), once per key, each read by its stored path; that path is resolved, so it is
+/// read only when unredacted and inside the stored repository root (FR-002, FR-003, data model).
 fn held_only(
     before: &crate::shell::BeforeState,
     listed: &std::collections::HashSet<String>,
     redactions: usize,
 ) -> Vec<ShellItem> {
+    let inside = format!("{}\\", before.repo.trim_end_matches('\\'));
     let mut seen = std::collections::HashSet::new();
     before
         .files
@@ -753,12 +754,16 @@ fn held_only(
         })
         .map(|f| {
             let markers = f.path.matches("[REDACTED:").count();
-            let baseline = if markers == 0 {
-                Ok(f.lines.clone())
-            } else {
+            let baseline = if markers > 0 {
                 Err(Some(Fault::NotCompared(
                     "its stored path holds a redacted part".to_string(),
                 )))
+            } else if !f.path.starts_with(&inside) {
+                Err(Some(Fault::NotCompared(
+                    "its stored path lies outside the repository".to_string(),
+                )))
+            } else {
+                Ok(f.lines.clone())
             };
             let file = PathBuf::from(&f.path);
             (
@@ -770,6 +775,17 @@ fn held_only(
             )
         })
         .collect()
+}
+
+/// The root the keys of git-listed files are built on, so they match the keys shell-before built
+/// (FR-002a): the found root when the after-hook gave the repository as before (the stored root is
+/// trimmed and lowercased) or redaction altered the stored root, else the stored root.
+fn key_root(before: &crate::shell::BeforeState, found: &crate::shell::Root) -> PathBuf {
+    if before.root == found.given || before.root.contains("[REDACTED:") {
+        found.root.clone()
+    } else {
+        PathBuf::from(&before.root)
+    }
 }
 
 /// Compares the files of one shell call with `before` and records each changed one.
@@ -790,18 +806,15 @@ fn record_shell(
         .iter()
         .map(|f| (f.path_key.as_str(), f))
         .collect();
-    // Keys follow the before-state's root, whichever form of the folder the after-hook gave,
-    // unless redaction altered that root (FR-002a).
-    let key_root = if before.root.contains("[REDACTED:") {
-        root.root.clone()
-    } else {
-        PathBuf::from(&before.root)
-    };
+    let keys_on = key_root(before, &root);
+    // One candidate per key: a staged case-only rename lists both paths under one key.
+    let mut taken = std::collections::HashSet::new();
     let candidates: Vec<(&str, String, String)> = crate::shell::compared_paths(&status)
         .into_iter()
-        .map(|rel| {
-            let full = crate::shell::shell_path(&key_root, rel);
-            (rel, paths::file_key(&full), full)
+        .filter_map(|rel| {
+            let full = crate::shell::shell_path(&keys_on, rel);
+            let key = paths::file_key(&full);
+            taken.insert(key.clone()).then_some((rel, key, full))
         })
         .collect();
     let unheld: Vec<&str> = candidates
