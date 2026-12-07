@@ -347,6 +347,10 @@ pub struct BeforeState {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct BeforeFile {
     pub path: String,
+    /// The path as given, redacted but neither lowercased nor resolved: what is read for a file
+    /// git no longer lists after the call. Empty in a before-state written before it existed.
+    #[serde(default)]
+    pub open: String,
     pub path_key: String,
     pub lines: Vec<String>,
     /// False when `lines` was not computed: binary, too large or unreadable.

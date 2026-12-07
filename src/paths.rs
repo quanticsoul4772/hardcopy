@@ -46,6 +46,14 @@ pub fn redacted_as_given(raw: &str, redactions: &mut usize) -> String {
     lowered(&parts)
 }
 
+/// [`redacted_as_given`] without lowercasing: a path that can still be opened as named, since a
+/// lowercased one can miss a file whose letters NTFS folds differently (007 data model `open`).
+pub fn redacted_unlowered(raw: &str, redactions: &mut usize) -> String {
+    let (parts, count) = redact_components(&backslashed(raw));
+    *redactions += count;
+    parts.join("\\")
+}
+
 /// `text` on one line: each line break shown as `\n` or `\r`, so a file name cannot add lines
 /// where paths are listed.
 #[must_use]

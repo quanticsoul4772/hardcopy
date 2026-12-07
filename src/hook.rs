@@ -640,6 +640,7 @@ fn shell_before(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
             };
             BeforeFile {
                 path: redacted_path(&full, &mut 0),
+                open: paths::redacted_unlowered(&full, &mut 0),
                 path_key: paths::file_key(&full),
                 lines,
                 fingerprinted,
@@ -726,26 +727,35 @@ fn call_repo(cwd: &str, before: &crate::shell::BeforeState) -> Option<crate::she
         .or_else(|| crate::shell::repo_root(&before.root).filter(|r| r.key == before.repo_key))
 }
 
-/// One file to compare: key, file to read, stored path, redactions, before lines (`Err`: recorded
-/// by path only, with the fault to show when there is one).
+/// One file to compare: key, file to read, path to record, redactions, before lines (`Err`:
+/// recorded by path only, with the fault to show when there is one).
 type ShellItem = (
     String,
     PathBuf,
-    String,
+    Shown,
     usize,
     Result<Vec<String>, Option<Fault>>,
 );
 
+/// A shell entry's path: redacted already, or redacted only once the file is found changed, since
+/// redacting resolves the path on disk.
+enum Shown {
+    Raw(String),
+    Redacted(String),
+}
+
 /// The held files git no longer lists after the call (for example restored by
-/// `git checkout --`), once per key, each read by its stored path; that path is resolved, or as
-/// given for a file that was missing, so it is read only when unredacted and under the stored
-/// repository root in either form (FR-002, FR-003, data model).
+/// `git checkout --`), once per key, each read by its path as given (`open`, so a link is read as
+/// itself), and only when it is unredacted, absolute and under the stored repository root, as
+/// resolved or as given; the root as given counts only while it still leads to the repository
+/// (`root_ok`) (FR-002, FR-003, data model).
 fn held_only(
     before: &crate::shell::BeforeState,
     listed: &std::collections::HashSet<String>,
     redactions: usize,
+    root_ok: bool,
 ) -> Vec<ShellItem> {
-    let under = |root: &str| format!("{}\\", root.trim_end_matches('\\'));
+    let under = |root: &str| format!("{}\\", root.trim_end_matches('\\').to_lowercase());
     let (resolved, given) = (under(&before.repo), under(&before.root));
     let mut seen = std::collections::HashSet::new();
     before
@@ -755,28 +765,98 @@ fn held_only(
             f.fingerprinted && !listed.contains(&f.path_key) && seen.insert(f.path_key.as_str())
         })
         .map(|f| {
+            let open = if f.open.is_empty() { &f.path } else { &f.open };
+            let lower = open.to_lowercase();
             let markers = f.path.matches("[REDACTED:").count();
-            let baseline = if markers > 0 {
-                Err(Some(Fault::NotCompared(
-                    "its stored path holds a redacted part".to_string(),
-                )))
-            } else if !f.path.starts_with(&resolved) && !f.path.starts_with(&given) {
-                Err(Some(Fault::NotCompared(
-                    "its stored path lies outside the repository".to_string(),
-                )))
+            let refused = if markers > 0 {
+                Some("its stored path holds a redacted part")
+            } else if !Path::new(open).is_absolute() {
+                Some("its stored path is not absolute")
+            } else if lower.starts_with(&resolved) {
+                None
+            } else if !lower.starts_with(&given) {
+                Some("its stored path lies outside the repository")
+            } else if !root_ok {
+                Some("the folder the call began in no longer leads to the repository")
             } else {
-                Ok(f.lines.clone())
+                None
             };
-            let file = PathBuf::from(&f.path);
+            let baseline = refused.map_or_else(
+                || Ok(f.lines.clone()),
+                |why| Err(Some(Fault::NotCompared(why.to_string()))),
+            );
+            let shown = if f.open.is_empty() {
+                f.path.clone()
+            } else {
+                paths::redacted_as_given(&f.open, &mut 0)
+            };
             (
                 f.path_key.clone(),
-                file,
-                f.path.clone(),
+                PathBuf::from(open),
+                Shown::Redacted(shown),
                 redactions + markers,
                 baseline,
             )
         })
         .collect()
+}
+
+/// One candidate per key, since a staged case-only rename lists both paths under one key: the one
+/// whose path HEAD holds, so a rename the call makes compares with HEAD's content, else the first.
+fn one_per_key<'a>(
+    candidates: Vec<(&'a str, String, String)>,
+    committed: &std::collections::HashMap<&str, crate::shell::Committed>,
+) -> Vec<(&'a str, String, String)> {
+    let in_head = |rel: &str| {
+        matches!(
+            committed.get(rel),
+            Some(crate::shell::Committed::Content(_))
+        )
+    };
+    let mut at: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut kept: Vec<(&str, String, String)> = Vec::new();
+    for candidate in candidates {
+        if let Some(&i) = at.get(&candidate.1) {
+            if !in_head(kept[i].0) && in_head(candidate.0) {
+                kept[i] = candidate;
+            }
+        } else {
+            at.insert(candidate.1.clone(), kept.len());
+            kept.push(candidate);
+        }
+    }
+    kept
+}
+
+/// The files git lists after the call, each with its before lines: from the before-state when it
+/// held the file, else from HEAD (research R3).
+fn listed_items(
+    candidates: Vec<(&str, String, String)>,
+    held: &std::collections::HashMap<&str, &crate::shell::BeforeFile>,
+    committed: &std::collections::HashMap<&str, crate::shell::Committed>,
+    root: &Path,
+    redactions: usize,
+) -> Vec<ShellItem> {
+    use crate::shell::Committed;
+    let mut items = Vec::new();
+    for (rel, key, full) in candidates {
+        let baseline = match (held.get(key.as_str()), committed.get(rel)) {
+            // Not compared: a file with no fingerprints that was already not clean (R3).
+            (Some(f), _) if !f.fingerprinted => continue,
+            (Some(f), _) => Ok(f.lines.clone()),
+            // Binary or over 10 MiB in HEAD: its path only, as for a file on disk (R8).
+            (None, Some(Committed::Content(bytes))) => {
+                crate::shell::fingerprint_bytes(bytes).ok_or(None)
+            }
+            (None, Some(Committed::TooLarge)) => Err(None),
+            (None, Some(Committed::NotQueried)) => Err(Some(Fault::NotCompared(
+                "its path holds a line break".to_string(),
+            ))),
+            (None, _) => Ok(Vec::new()),
+        };
+        items.push((key, root.join(rel), Shown::Raw(full), redactions, baseline));
+    }
+    items
 }
 
 /// The root the keys of git-listed files are built on, so they match the keys shell-before built
@@ -809,14 +889,12 @@ fn record_shell(
         .map(|f| (f.path_key.as_str(), f))
         .collect();
     let keys_on = key_root(before, &root);
-    // One candidate per key: a staged case-only rename lists both paths under one key.
-    let mut taken = std::collections::HashSet::new();
+    let root_ok = crate::shell::repo_root(&before.root).is_some_and(|r| r.key == before.repo_key);
     let candidates: Vec<(&str, String, String)> = crate::shell::compared_paths(&status)
         .into_iter()
-        .filter_map(|rel| {
+        .map(|rel| {
             let full = crate::shell::shell_path(&keys_on, rel);
-            let key = paths::file_key(&full);
-            taken.insert(key.clone()).then_some((rel, key, full))
+            (rel, paths::file_key(&full), full)
         })
         .collect();
     let unheld: Vec<&str> = candidates
@@ -832,6 +910,7 @@ fn record_shell(
                 .map_err(|e| Fault::Git(format!("{e:?}")))?,
         )
         .collect();
+    let candidates = one_per_key(candidates, &committed);
     let base = base_entry(Event::Tool, p, session)?;
     let tool = p.tool_name.clone().unwrap_or_default();
     let trail = Trail::new(trail_dir.to_path_buf());
@@ -840,30 +919,9 @@ fn record_shell(
     let mut written = Ok(());
     let listed: std::collections::HashSet<String> =
         candidates.iter().map(|(_, key, _)| key.clone()).collect();
-    // Each item: key, file to read, stored path, redactions, before lines. `Err`: the file is
-    // recorded by path only, with the fault to show when there is one.
-    let mut items = Vec::new();
-    for (rel, key, full) in candidates {
-        let baseline = match (held.get(key.as_str()), committed.get(rel)) {
-            // Not compared: a file with no fingerprints that was already not clean (R3).
-            (Some(f), _) if !f.fingerprinted => continue,
-            (Some(f), _) => Ok(f.lines.clone()),
-            // Binary or over 10 MiB in HEAD: its path only, as for a file on disk (R8).
-            (None, Some(Committed::Content(bytes))) => {
-                crate::shell::fingerprint_bytes(bytes).ok_or(None)
-            }
-            (None, Some(Committed::TooLarge)) => Err(None),
-            (None, Some(Committed::NotQueried)) => Err(Some(Fault::NotCompared(
-                "its path holds a line break".to_string(),
-            ))),
-            (None, _) => Ok(Vec::new()),
-        };
-        let mut redactions = base.redactions;
-        let path = redacted_path(&full, &mut redactions);
-        items.push((key, root.root.join(rel), path, redactions, baseline));
-    }
-    items.extend(held_only(before, &listed, base.redactions));
-    for (key, file, path, redactions, baseline) in items {
+    let mut items = listed_items(candidates, &held, &committed, &root.root, base.redactions);
+    items.extend(held_only(before, &listed, base.redactions, root_ok));
+    for (key, file, shown, redactions, baseline) in items {
         let compared = baseline.and_then(|old| match crate::shell::fingerprint_file(&file) {
             Ok(Fingerprint::Lines(new)) => Ok(revert::net(&old, &new)),
             Ok(Fingerprint::Missing) => Ok(revert::net(&old, &[])),
@@ -880,6 +938,11 @@ fn record_shell(
                 }
                 (Vec::new(), Vec::new())
             }
+        };
+        let mut redactions = redactions;
+        let path = match shown {
+            Shown::Raw(full) => redacted_path(&full, &mut redactions),
+            Shown::Redacted(path) => path,
         };
         let mut entry = base.clone();
         entry.edit = Some(Edit {
