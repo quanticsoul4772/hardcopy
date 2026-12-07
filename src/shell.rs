@@ -290,11 +290,17 @@ pub struct Root {
 /// The repository at or above `cwd`, found from the folder as given; `None` outside one.
 #[must_use]
 pub fn repo_root(cwd: &str) -> Option<Root> {
-    // An empty path would be read as the process's own folder (as hook.rs notes for cwd).
-    if cwd.trim().is_empty() {
+    // Git Bash's /d/x and the \\?\ prefix name the folder D:\x; elsewhere it is used as given.
+    let folder = if cfg!(windows) {
+        crate::paths::backslashed(cwd)
+    } else {
+        cwd.trim().to_string()
+    };
+    // An empty or relative path would be read against the process's own folder (slice 5).
+    if !Path::new(&folder).is_absolute() {
         return None;
     }
-    let root = crate::ledger::find_repo(Path::new(cwd))?.root;
+    let root = crate::ledger::find_repo(Path::new(&folder))?.root;
     let shown = root.display().to_string();
     let mut redactions = 0;
     let stored = crate::paths::redacted_path(&shown, &mut redactions);
