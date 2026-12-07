@@ -39,7 +39,10 @@ in another form, the files git lists are compared with HEAD and a held file can 
 files whose names differ only in case share one key, as for Edit, so only one of them is recorded.
 A held file's entry carries the resolved path, as Edit's does, so a held link's entry names its
 target; in a repository whose folder name ends in a space, held files git no longer lists are
-recorded by path only with a fault.
+recorded by path only with a fault. A repository reached only through a Volume-GUID path
+(`\\?\Volume{…}\`) is stored without that prefix, as a relative path: its stored root cannot be
+reopened after the call, so a call that ends outside it records nothing, and held files git no
+longer lists are recorded by path only with a fault.
 
 Not written at all: for a call with `run_in_background` set (spec FR-003), and outside a git
 repository.
