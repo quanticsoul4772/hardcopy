@@ -765,6 +765,7 @@ fn a_relative_cwd_finds_no_repository() {
 fn assert_nothing_recorded(home: &Path, own: &Path, change: impl FnOnce()) {
     let (before, session) = payload("shell-before-bash", own, "call-1");
     hook(home, "shell-before", &before);
+    assert_eq!(before_states(home).len(), 1, "{:?}", before_states(home));
     change();
     let out = hook_out(home, "tool", &payload("tool-bash", own, "call-1").0);
     assert!(out.is_empty(), "{out}");
@@ -864,32 +865,60 @@ fn unfingerprinted_files_changed_again_are_not_recorded() {
     });
 }
 
-#[test]
-fn a_background_call_is_not_recorded_and_a_later_call_sees_its_change() {
+/// A background call on the `before` and `tool` fixtures: no before-state, and a file it changes
+/// while running is neither recorded nor shown.
+fn assert_background_not_recorded(before_fixture: &str, tool_fixture: &str) {
     let home = sandbox();
     let own = scratch(&home, "own");
-    let (before, session) = payload("shell-before-bash-background", &own, "bg-1");
+    let (before, session) = payload(before_fixture, &own, "bg-1");
     hook(&home, "shell-before", &before);
     assert!(
         before_states(&home).is_empty(),
         "{:?}",
         before_states(&home)
     );
-    hook(
-        &home,
-        "tool",
-        &payload("tool-bash-background", &own, "bg-1").0,
+    write(&own, "a.txt", "one\nfrom the background\n");
+    let out = hook_out(&home, "tool", &payload(tool_fixture, &own, "bg-1").0);
+    assert!(out.is_empty(), "{out}");
+    assert!(
+        trail(&home, &session).is_empty(),
+        "{:?}",
+        trail(&home, &session)
     );
-    assert!(edits(&home, &session).is_empty());
+    // Only shows that the background call left no state behind to confuse a later call.
     let (later, later_session) = payload("shell-before-bash", &own, "call-2");
     hook(&home, "shell-before", &later);
-    write(&own, "a.txt", "one\nfrom the background\n");
+    write(&own, "a.txt", "one\nfrom the background\nafter\n");
     hook(&home, "tool", &payload("tool-bash", &own, "call-2").0);
     let found = edits(&home, &later_session);
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0]["path_key"], key(&own, "a.txt").as_str());
     assert_eq!(
         found[0]["added"],
-        Value::from(hardcopy::fingerprint::lines("from the background"))
+        Value::from(hardcopy::fingerprint::lines("after"))
     );
+}
+
+#[test]
+fn a_bash_background_call_is_not_recorded() {
+    assert_background_not_recorded("shell-before-bash-background", "tool-bash-background");
+}
+
+#[test]
+fn a_powershell_background_call_is_not_recorded() {
+    assert_background_not_recorded(
+        "shell-before-powershell-background",
+        "tool-powershell-background",
+    );
+}
+
+#[test]
+fn a_background_tool_run_without_a_session_id_prints_nothing() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let mut p: Value =
+        serde_json::from_slice(&payload("tool-bash-background", &own, "bg-1").0).expect("json");
+    p.as_object_mut().expect("object").remove("session_id");
+    let out = hook_out(&home, "tool", p.to_string().as_bytes());
+    assert!(out.is_empty(), "{out}");
 }
