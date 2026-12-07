@@ -767,7 +767,7 @@ fn held_only(
         .map(|f| {
             let open = if f.open.is_empty() { &f.path } else { &f.open };
             let lower = open.to_lowercase();
-            let markers = f.path.matches("[REDACTED:").count();
+            let markers = open.matches("[REDACTED:").count();
             let refused = if markers > 0 {
                 Some("its stored path holds a redacted part")
             } else if !Path::new(open).is_absolute() {
@@ -785,15 +785,16 @@ fn held_only(
                 || Ok(f.lines.clone()),
                 |why| Err(Some(Fault::NotCompared(why.to_string()))),
             );
-            let shown = if f.open.is_empty() {
-                f.path.clone()
+            // Recorded as Edit paths are, resolved, once found changed (FR-002).
+            let shown = if markers > 0 {
+                Shown::Redacted(open.clone())
             } else {
-                paths::redacted_as_given(&f.open, &mut 0)
+                Shown::Raw(open.clone())
             };
             (
                 f.path_key.clone(),
                 PathBuf::from(open),
-                Shown::Redacted(shown),
+                shown,
                 redactions + markers,
                 baseline,
             )
