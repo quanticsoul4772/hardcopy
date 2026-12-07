@@ -290,14 +290,20 @@ pub struct Root {
 /// The repository at or above `cwd`, found from the folder as given; `None` outside one.
 #[must_use]
 pub fn repo_root(cwd: &str) -> Option<Root> {
-    // Git Bash's /d/x and the \\?\ prefix name the folder D:\x; elsewhere it is used as given.
+    // Git Bash's /d/x and the \\?\ prefix name the folder D:\x; a \\?\ folder with no drive
+    // letter (such as \\?\Volume{...}\x) stays verbatim; elsewhere the folder is used as given.
     let folder = if cfg!(windows) {
-        crate::paths::backslashed(cwd)
+        let mapped = crate::paths::backslashed(cwd);
+        if Path::new(&mapped).is_absolute() {
+            mapped
+        } else {
+            cwd.trim().to_string()
+        }
     } else {
-        cwd.trim().to_string()
+        cwd.to_string()
     };
     // An empty or relative path would be read against the process's own folder (slice 5).
-    if !Path::new(&folder).is_absolute() {
+    if cwd.trim().is_empty() || !Path::new(&folder).is_absolute() {
         return None;
     }
     let root = crate::ledger::find_repo(Path::new(&folder))?.root;
