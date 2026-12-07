@@ -340,6 +340,9 @@ low). Decisions, in the order taken:
 - Q16: How is a held file git no longer lists read? → A: by its path as given (`open`), so a link
   is read as itself, with the checks of FR-002 (#101 review). Parallax 82 vs 55 vs 22; owner chose
   it.
+- Q17: A folder standing where git lists a file, before or after the call? → A: it counts as that
+  file deleted: held with no lines before the call, every line removed after it (#101 focused
+  review). Parallax 88 vs 28 vs 20; owner chose it.
 
 ## Brief deviation
 
@@ -460,7 +463,8 @@ file and the time of the shell call.
   it is in flight but cannot trigger a warning (Clarifications Q4; review F04). UTF-32 and UTF-16
   with an odd byte count are binary; a file with more than 100,000 lines (a memory guard,
   Clarifications Q12) is recorded like a file over 10 MiB; anything that is neither a regular file
-  nor a link is not opened and is recorded by path only; a symbolic
+  nor a link is not opened and is recorded by path only, except a folder standing where git lists
+  a file, which counts as that file deleted (Clarifications Q17); a symbolic
   link is fingerprinted as its target text (research R8).
 - A file that exists after the call but cannot be read (locked by another process): its path is
   recorded with no line fingerprints, and one fault is shown and logged, as 004 does for an edited
@@ -468,8 +472,9 @@ file and the time of the shell call.
 - Files git ignores (build output): never recorded.
 - Files outside the repository that holds the session's working folder, including files inside a
   submodule or another repository the command changes: not covered. A path in git's status that
-  is a folder (a nested repository, a submodule) is skipped: no trail entry, no fault, and it does
-  not count against the caps.
+  is a folder (a nested repository, a submodule) is skipped, unless git lists it as deleted, when
+  it counts as the deleted file it replaced (Clarifications Q17): no trail entry, no fault, and it
+  does not count against the caps.
 - Two shell calls running at once in one session: each PostToolUse compares against its own
   before-state, paired by the call's id. A file changed by a shell call and an Edit at the same
   moment is recorded by both, in trail order; which one a later warning names follows 004's
