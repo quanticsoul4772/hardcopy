@@ -737,23 +737,27 @@ type ShellItem = (
 );
 
 /// The held files git no longer lists after the call (for example restored by
-/// `git checkout --`), each read by its stored path when redaction and resolution left it
-/// unaltered (FR-002, data model).
+/// `git checkout --`), once per key, each read by its stored path; a resolved path opens the same
+/// file, a redacted one cannot be opened (FR-002, data model).
 fn held_only(
     before: &crate::shell::BeforeState,
     listed: &std::collections::HashSet<String>,
     redactions: usize,
 ) -> Vec<ShellItem> {
+    let mut seen = std::collections::HashSet::new();
     before
         .files
         .iter()
-        .filter(|f| f.fingerprinted && !listed.contains(&f.path_key))
+        .filter(|f| {
+            f.fingerprinted && !listed.contains(&f.path_key) && seen.insert(f.path_key.as_str())
+        })
         .map(|f| {
-            let baseline = if paths::file_key(&f.path) == f.path_key {
+            let markers = f.path.matches("[REDACTED:").count();
+            let baseline = if markers == 0 {
                 Ok(f.lines.clone())
             } else {
                 Err(Some(Fault::NotCompared(
-                    "its stored path was altered by redaction or a link".to_string(),
+                    "its stored path holds a redacted part".to_string(),
                 )))
             };
             let file = PathBuf::from(&f.path);
@@ -761,7 +765,7 @@ fn held_only(
                 f.path_key.clone(),
                 file,
                 f.path.clone(),
-                redactions,
+                redactions + markers,
                 baseline,
             )
         })
@@ -786,10 +790,17 @@ fn record_shell(
         .iter()
         .map(|f| (f.path_key.as_str(), f))
         .collect();
+    // Keys follow the before-state's root, whichever form of the folder the after-hook gave,
+    // unless redaction altered that root (FR-002a).
+    let key_root = if before.root.contains("[REDACTED:") {
+        root.root.clone()
+    } else {
+        PathBuf::from(&before.root)
+    };
     let candidates: Vec<(&str, String, String)> = crate::shell::compared_paths(&status)
         .into_iter()
         .map(|rel| {
-            let full = crate::shell::shell_path(&root.root, rel);
+            let full = crate::shell::shell_path(&key_root, rel);
             (rel, paths::file_key(&full), full)
         })
         .collect();
