@@ -331,6 +331,19 @@ low). Decisions, in the order taken:
   change; Phase 7's document and measurement pull requests may follow. Parallax 78 vs 52 vs 22;
   owner chose it.
 
+### Session 2026-12-07
+
+- Q15: A held file that git no longer lists after the call and whose stored path cannot be read
+  (redacted, or outside the repository): is it recorded? → A: by path only with a fault, whether
+  or not the call changed it, so a possible change is not lost (T022 review). Parallax 68 vs 42
+  vs 6; FR-002 amended to match, Parallax 86 vs 47 vs 18; owner chose both.
+- Q16: How is a held file git no longer lists read? → A: by its path as given (`open`), so a link
+  is read as itself, with the checks of FR-002 (#101 review). Parallax 82 vs 55 vs 22; owner chose
+  it.
+- Q17: A folder standing where git lists a file, before or after the call? → A: it counts as that
+  file deleted: held with no lines before the call, every line removed after it (#101 focused
+  review). Parallax 88 vs 28 vs 20; owner chose it.
+
 ## Brief deviation
 
 `docs/v1-brief.md` section 3 (Hooks) lists "any Bash or PowerShell matcher" under "Not used", and
@@ -450,7 +463,8 @@ file and the time of the shell call.
   it is in flight but cannot trigger a warning (Clarifications Q4; review F04). UTF-32 and UTF-16
   with an odd byte count are binary; a file with more than 100,000 lines (a memory guard,
   Clarifications Q12) is recorded like a file over 10 MiB; anything that is neither a regular file
-  nor a link is not opened and is recorded by path only; a symbolic
+  nor a link is not opened and is recorded by path only, except a folder standing where git lists
+  a file, which counts as that file deleted (Clarifications Q17); a symbolic
   link is fingerprinted as its target text (research R8).
 - A file that exists after the call but cannot be read (locked by another process): its path is
   recorded with no line fingerprints, and one fault is shown and logged, as 004 does for an edited
@@ -458,8 +472,9 @@ file and the time of the shell call.
 - Files git ignores (build output): never recorded.
 - Files outside the repository that holds the session's working folder, including files inside a
   submodule or another repository the command changes: not covered. A path in git's status that
-  is a folder (a nested repository, a submodule) is skipped: no trail entry, no fault, and it does
-  not count against the caps.
+  is a folder (a nested repository, a submodule) is skipped, unless git lists it as deleted, when
+  it counts as the deleted file it replaced (Clarifications Q17): no trail entry, no fault, and it
+  does not count against the caps.
 - Two shell calls running at once in one session: each PostToolUse compares against its own
   before-state, paired by the call's id. A file changed by a shell call and an Edit at the same
   moment is recorded by both, in trail order; which one a later warning names follows 004's
@@ -523,7 +538,11 @@ file and the time of the shell call.
   (none for a deleted file). The entry carries the path, redacted and normalized as for Edit and
   Write, the path key, the fingerprints of the lines removed and added counted as feature 004 FR-002
   counts them, and the tool name (`Bash` or `PowerShell`). Fingerprints ignore trailing whitespace
-  and line endings, as 004's do, so a file that differs only in CRLF versus LF is unchanged.
+  and line endings, as 004's do, so a file that differs only in CRLF versus LF is unchanged. A
+  file the before-state holds whose stored path is redacted, not absolute, outside the repository,
+  or reached through a folder that no longer leads to the repository cannot be read after the
+  call; when git no longer lists it, it is recorded by path only with a fault, whether or not the
+  call changed it (Clarifications Q15).
 - **FR-002a**: A shell edit's path MUST be the repository root, found from the session's working
   folder as given (not resolved through junctions or short names), joined with git's
   repository-relative path, and its path key MUST be computed from that path exactly as an Edit's

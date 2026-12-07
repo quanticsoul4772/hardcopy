@@ -13,8 +13,8 @@ pub struct Entry {
     pub path: String,
     /// The path before a staged rename or copy.
     pub old_path: Option<String>,
-    /// The entry is a folder: git prints a nested repository with a trailing `/`, and [`status`]
-    /// also marks a path that is a directory on disk, such as a changed submodule.
+    /// The entry is a folder: marked by git's trailing slash (a nested repository), or by being a
+    /// folder on disk when its status has no D (a changed submodule); [`status`] marks the latter.
     pub folder: bool,
 }
 
@@ -155,8 +155,9 @@ fn status_with(repo: &Path, env: &[(&str, &OsStr)]) -> Result<Status, Error> {
         });
     }
     let mut status = parse_status(&out.stdout)?;
+    // A submodule is listed without a trailing slash; a deleted file now a folder is not one.
     for entry in &mut status.entries {
-        entry.folder |= repo.join(&entry.path).is_dir();
+        entry.folder |= !entry.status.contains('D') && repo.join(&entry.path).is_dir();
     }
     Ok(status)
 }
@@ -347,6 +348,10 @@ pub struct BeforeState {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct BeforeFile {
     pub path: String,
+    /// The path as given, redacted but neither lowercased nor resolved: what is read for a file
+    /// git no longer lists after the call. Empty in a before-state written before it existed.
+    #[serde(default)]
+    pub open: String,
     pub path_key: String,
     pub lines: Vec<String>,
     /// False when `lines` was not computed: binary, too large or unreadable.
@@ -671,6 +676,19 @@ pub(crate) mod tests {
         assert_eq!(paths(&entries), ["a.txt", "b.txt"]);
         assert_eq!(entries[0].status, " M");
         assert_eq!(entries[1].status, "??");
+    }
+
+    #[test]
+    fn a_deleted_file_now_a_folder_is_not_marked_a_folder() {
+        // Its lines are gone; a folder entry would be skipped (007 review of #101).
+        let repo = repo(tmp("tofolder"));
+        std::fs::remove_file(repo.join("a.txt")).expect("delete");
+        std::fs::create_dir(repo.join("a.txt")).expect("folder");
+        std::fs::write(repo.join("a.txt").join("y"), "two\n").expect("file");
+        let entries = status(&repo).expect("status").entries;
+        let gone = entries.iter().find(|e| e.path == "a.txt").expect("a.txt");
+        assert_eq!(gone.status, " D");
+        assert!(!gone.folder);
     }
 
     #[test]

@@ -17,7 +17,7 @@ else is a fault before any file name is built (spec FR-003).
 | `root` | the repository's root folder as the call's folder gave it, not resolved through junctions or short names, redacted and lowercased; the key of each file is built on it (spec FR-002a; second review of slice 1) |
 | `head` | HEAD's commit id at the PreToolUse run; an empty string when the repository has no commit yet |
 | `head_log` | the number of entries in HEAD's log of moves at the PreToolUse run; 0 when the repository keeps no such log (spec Clarifications, second review T01) |
-| `files` | objects for up to 500 entries of git's status (a staged rename is one entry with two objects): `path` (redacted and normalized as the trail stores Edit paths), `path_key` (as 001's), `lines` (line fingerprints; one, its target text, for a symbolic link; empty for a binary, over-10-MiB, over-100,000-line, special (neither a regular file nor a link) or unreadable file, and for a file deleted before the call, a path under what is now a file, or a link removed while it is read; research R8), `fingerprinted` (bool: false when `lines` was not computed; true with no lines for a file deleted before the call, so a call that re-creates it records every line as added; second review G08). A rename staged before the call has an object for each of its two paths. |
+| `files` | objects for up to 500 entries of git's status (a staged rename is one entry with two objects): `path` (redacted and normalized as the trail stores Edit paths), `open` (the path as given: redacted, neither lowercased nor resolved; what is read for a file git no longer lists after the call; empty in older before-states, which fall back to `path`), `path_key` (as 001's), `lines` (line fingerprints; one, its target text, for a symbolic link; empty for a binary, over-10-MiB, over-100,000-line, special (neither a regular file nor a link) or unreadable file, and for a file deleted before the call, a path under what is now a file, or a link removed while it is read; research R8), `fingerprinted` (bool: false when `lines` was not computed; true with no lines for a file deleted before the call or replaced by a folder (Clarifications Q17), so a call that re-creates it records every line as added; second review G08). A rename staged before the call has an object for each of its two paths. |
 | `unreadable` | the number of `files` that could not be read at the PreToolUse run; each has `fingerprinted` false; one error-log line, no message, no fault marker (spec, second review G02) |
 | `left_out` | path keys of the not-clean files beyond the cap (no paths, no fingerprints); PostToolUse skips them (spec FR-002) |
 
@@ -27,9 +27,27 @@ remaining files have `fingerprinted` false and no `lines`. Both numbers are open
 core is measured, and the bounds are built after that measurement, tests first; the 100,000-line
 memory guard is separate and applies before and after the call (spec Clarifications Q12).
 
-No line text. Files are matched by `path_key`. The stored path covers a file that was not clean
-before the call and is clean after it (for example `git checkout -- <file>`), which git's status
-after the call no longer lists.
+No line text. Files are matched by `path_key`. The stored `open` path covers a file that was not
+clean before the call and is clean after it (for example `git checkout -- <file>`), which git's
+status after the call no longer lists; a held symbolic link is then read as a link. It is read
+only when it holds no redaction marker, is absolute, and lies under the stored repository root as
+resolved or as given, the root as given counting only while it still leads to the repository;
+otherwise the file is recorded by path only with a fault. Known limits: a held file under a
+junction folder inside the repository is read through that junction; when the stored root was
+altered by redaction, or its folder name ends in a space, and the after-hook names the repository
+in another form, the files git lists are compared with HEAD and a held file can be recorded twice;
+files whose names differ only in case share one key, as for Edit, so only one of them is recorded.
+A held file's entry carries the resolved path, as Edit's does, so a held link's entry names its
+target; a file the call deleted is recorded under the unresolved path its key is built on when git
+still lists it, and under the path stored before the call when it does not, so after a folder-form
+change the two can differ in form; in a repository whose folder name ends in a space, held files git no longer lists are
+recorded by path only with a fault. A repository reached only through a Volume-GUID path
+(`\\?\Volume{…}\`) is stored without that prefix, as a relative path: its stored root cannot be
+reopened after the call, so a call that ends outside it records nothing, and held files git no
+longer lists are recorded by path only with a fault. Files git lists there are recorded under
+relative paths and keys too, which do not match an Edit of the same file named by a drive letter.
+A tracked symbolic link that points at a folder, or a tracked file replaced by one, is skipped like
+a folder, so its change is not recorded.
 
 Not written at all: for a call with `run_in_background` set (spec FR-003), and outside a git
 repository.

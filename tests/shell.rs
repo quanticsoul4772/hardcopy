@@ -760,3 +760,429 @@ fn a_relative_cwd_finds_no_repository() {
     hook(&home, "tool", &payload_cwd("tool-bash", "own", "call-1").0);
     assert!(edits(&home, &session).is_empty());
 }
+
+/// One call around `change` in `own`: tool prints nothing and records no edit.
+fn assert_nothing_recorded(home: &Path, own: &Path, change: impl FnOnce()) {
+    let (before, session) = payload("shell-before-bash", own, "call-1");
+    hook(home, "shell-before", &before);
+    assert_eq!(before_states(home).len(), 1, "{:?}", before_states(home));
+    change();
+    let out = hook_out(home, "tool", &payload("tool-bash", own, "call-1").0);
+    assert!(out.is_empty(), "{out}");
+    assert!(
+        edits(home, &session).is_empty(),
+        "{:?}",
+        edits(home, &session)
+    );
+}
+
+fn write(dir: &Path, name: &str, bytes: impl AsRef<[u8]>) {
+    std::fs::write(dir.join(name), bytes).expect("write");
+}
+
+#[test]
+fn a_call_that_changes_nothing_records_nothing() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    assert_nothing_recorded(&home, &own, || {});
+}
+
+#[test]
+fn committing_work_from_before_the_call_records_nothing() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "a.txt", "one\nchanged\n");
+    write(&own, "b.txt", "staged\n");
+    git(&own, &["add", "b.txt"]);
+    assert_nothing_recorded(&home, &own, || commit_all(&home, &own));
+}
+
+#[test]
+fn reordering_lines_records_nothing() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "a.txt", "one\ntwo\nthree\n");
+    commit_all(&home, &own);
+    assert_nothing_recorded(&home, &own, || write(&own, "a.txt", "three\none\ntwo\n"));
+}
+
+#[test]
+fn whitespace_or_line_endings_alone_record_nothing() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "a.txt", "one\ntwo\n");
+    commit_all(&home, &own);
+    assert_nothing_recorded(&home, &own, || write(&own, "a.txt", "one  \r\ntwo\r\n"));
+}
+
+#[test]
+fn an_ignored_file_records_nothing() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, ".gitignore", "*.log\n");
+    commit_all(&home, &own);
+    assert_nothing_recorded(&home, &own, || write(&own, "x.log", "noise\n"));
+}
+
+#[test]
+fn a_file_in_a_nested_repository_records_nothing() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    // A name no sandbox path holds, so finding it means the nested repository was held.
+    let inner = scratch(&own, "nested-q7");
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    // The nested repository is a folder entry in git's status, which the before-state skips.
+    let states = home.join(".hardcopy").join("shell");
+    for name in before_states(&home) {
+        let state: Value = serde_json::from_str(
+            &std::fs::read_to_string(states.join(name)).expect("before-state"),
+        )
+        .expect("json");
+        for file in state["files"].as_array().expect("files") {
+            for field in ["path", "open"] {
+                let text = file[field].as_str().unwrap_or_default();
+                assert!(!text.contains("nested-q7"), "{text}");
+            }
+        }
+    }
+    write(&inner, "a.txt", "one\ninner change\n");
+    let out = hook_out(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    assert!(out.is_empty(), "{out}");
+    assert!(edits(&home, &session).is_empty());
+}
+
+#[test]
+fn files_under_dot_hardcopy_record_nothing() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, ".gitignore", ".hardcopy/ignored.txt\n");
+    commit_all(&home, &own);
+    std::fs::create_dir_all(own.join(".hardcopy")).expect("folder");
+    assert_nothing_recorded(&home, &own, || {
+        write(&own, ".hardcopy/notes.txt", "notes\n");
+        write(&own, ".hardcopy/ignored.txt", "ignored\n");
+    });
+}
+
+#[test]
+fn unfingerprinted_files_changed_again_are_not_recorded() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "bin.dat", b"a\0b");
+    write(&own, "big.txt", vec![b'a'; 11 * 1024 * 1024]);
+    write(&own, "lock.txt", "one\n");
+    let lock = own.join("lock.txt");
+    // Unreadable at shell-before; a read deny also blocks writing, so it is lifted for the change.
+    deny_read(&lock, true);
+    assert_nothing_recorded(&home, &own, || {
+        deny_read(&lock, false);
+        write(&own, "bin.dat", b"a\0c");
+        write(&own, "big.txt", vec![b'b'; 11 * 1024 * 1024]);
+        write(&own, "lock.txt", "one\ntwo\n");
+    });
+}
+
+/// A background call on the `before` and `tool` fixtures: no before-state, and a file it changes
+/// while running is neither recorded nor shown.
+fn assert_background_not_recorded(before_fixture: &str, tool_fixture: &str) {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (before, session) = payload(before_fixture, &own, "bg-1");
+    hook(&home, "shell-before", &before);
+    assert!(
+        before_states(&home).is_empty(),
+        "{:?}",
+        before_states(&home)
+    );
+    write(&own, "a.txt", "one\nfrom the background\n");
+    let out = hook_out(&home, "tool", &payload(tool_fixture, &own, "bg-1").0);
+    assert!(out.is_empty(), "{out}");
+    assert!(
+        trail(&home, &session).is_empty(),
+        "{:?}",
+        trail(&home, &session)
+    );
+    // Only shows that the background call left no state behind to confuse a later call.
+    let (later, later_session) = payload("shell-before-bash", &own, "call-2");
+    hook(&home, "shell-before", &later);
+    write(&own, "a.txt", "one\nfrom the background\nafter\n");
+    hook(&home, "tool", &payload("tool-bash", &own, "call-2").0);
+    let found = edits(&home, &later_session);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0]["path_key"], key(&own, "a.txt").as_str());
+    assert_eq!(
+        found[0]["added"],
+        Value::from(hardcopy::fingerprint::lines("after"))
+    );
+}
+
+#[test]
+fn a_bash_background_call_is_not_recorded() {
+    assert_background_not_recorded("shell-before-bash-background", "tool-bash-background");
+}
+
+#[test]
+fn a_powershell_background_call_is_not_recorded() {
+    assert_background_not_recorded(
+        "shell-before-powershell-background",
+        "tool-powershell-background",
+    );
+}
+
+#[test]
+fn a_background_tool_run_without_a_session_id_prints_nothing() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let mut p: Value =
+        serde_json::from_slice(&payload("tool-bash-background", &own, "bg-1").0).expect("json");
+    p.as_object_mut().expect("object").remove("session_id");
+    let out = hook_out(&home, "tool", p.to_string().as_bytes());
+    assert!(out.is_empty(), "{out}");
+}
+
+/// The edits of one call around `change` in `own`.
+fn call_edits(home: &Path, own: &Path, change: impl FnOnce()) -> Vec<Value> {
+    let (before, session) = payload("shell-before-bash", own, "call-1");
+    hook(home, "shell-before", &before);
+    change();
+    hook(home, "tool", &payload("tool-bash", own, "call-1").0);
+    edits(home, &session)
+}
+
+/// Asserts one edit of `a_file` with these removed and added lines.
+fn assert_one_edit(found: &[Value], own: &Path, a_file: &str, removed: &str, added: &str) {
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0]["path_key"], key(own, a_file).as_str());
+    assert_eq!(
+        found[0]["removed"],
+        Value::from(hardcopy::fingerprint::lines(removed))
+    );
+    assert_eq!(
+        found[0]["added"],
+        Value::from(hardcopy::fingerprint::lines(added))
+    );
+}
+
+#[test]
+fn restoring_a_dirty_file_records_the_lines_it_lost() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "a.txt", "one\nmine\n");
+    let found = call_edits(&home, &own, || git(&own, &["checkout", "--", "a.txt"]));
+    assert_one_edit(&found, &own, "a.txt", "mine", "");
+}
+
+#[test]
+fn a_file_deleted_before_and_restored_by_the_call_records_every_line_added() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    std::fs::remove_file(own.join("a.txt")).expect("delete");
+    let found = call_edits(&home, &own, || git(&own, &["checkout", "--", "a.txt"]));
+    assert_one_edit(&found, &own, "a.txt", "", "one");
+}
+
+#[test]
+fn an_untracked_file_the_call_deletes_records_every_line_removed() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "b.txt", "gone\n");
+    let found = call_edits(&home, &own, || {
+        std::fs::remove_file(own.join("b.txt")).expect("delete");
+    });
+    assert_one_edit(&found, &own, "b.txt", "gone", "");
+}
+
+/// A junction `link` in `home` to `target`.
+fn junction(home: &Path, target: &Path) -> PathBuf {
+    let link = home.join("link");
+    let (from, to) = (link.display().to_string(), target.display().to_string());
+    run_in(home, "cmd", &["/c", "mklink", "/J", &from, &to]);
+    link
+}
+
+#[test]
+fn a_restored_file_in_a_repository_reached_through_a_junction_is_compared() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let link = junction(&home, &own);
+    write(&own, "a.txt", "one\nmine\n");
+    let found = call_edits(&home, &link, || git(&own, &["checkout", "--", "a.txt"]));
+    assert_one_edit(&found, &link, "a.txt", "mine", "");
+    // Recorded under the resolved path, as Edit paths are (FR-002).
+    let resolved = hardcopy::paths::redacted_path(&own.join("a.txt").display().to_string(), &mut 0);
+    assert_eq!(found[0]["path"], resolved.as_str());
+}
+
+#[test]
+fn a_call_seen_through_a_junction_before_and_the_real_folder_after_records_once() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let link = junction(&home, &own);
+    write(&own, "a.txt", "one\nmine\n");
+    let (before, session) = payload("shell-before-bash", &link, "call-1");
+    hook(&home, "shell-before", &before);
+    write(&own, "a.txt", "one\nmine\nmore\n");
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    assert_one_edit(&edits(&home, &session), &link, "a.txt", "", "more");
+}
+
+#[test]
+fn a_staged_case_only_rename_changed_by_the_call_records_once() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    // Not a.txt: scratch already holds it, and the file system ignores case.
+    write(&own, "B.txt", "one\n");
+    commit_all(&home, &own);
+    git(&own, &["mv", "B.txt", "b.txt"]);
+    let found = call_edits(&home, &own, || write(&own, "b.txt", "one\ntwo\n"));
+    assert_one_edit(&found, &own, "b.txt", "", "two");
+}
+
+#[test]
+fn a_case_only_rename_by_the_call_records_nothing() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "B.txt", "one\n");
+    commit_all(&home, &own);
+    let found = call_edits(&home, &own, || git(&own, &["mv", "B.txt", "b.txt"]));
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_root_junction_re_pointed_by_the_call_is_not_read_through() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let other = scratch(&home, "other");
+    write(&other, "a.txt", "one\nother\n");
+    let link = junction(&home, &own);
+    std::fs::remove_file(own.join("a.txt")).expect("delete");
+    let (before, session) = payload("shell-before-bash", &link, "call-1");
+    hook(&home, "shell-before", &before);
+    // The call restores own's file and points the junction at another repository.
+    git(&own, &["checkout", "--", "a.txt"]);
+    let (from, to) = (link.display().to_string(), other.display().to_string());
+    run_in(&home, "cmd", &["/c", "rmdir", &from]);
+    run_in(&home, "cmd", &["/c", "mklink", "/J", &from, &to]);
+    let out = hook_out(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    let found = edits(&home, &session);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(
+        found[0]["added"],
+        Value::from(Vec::<String>::new()),
+        "{out}"
+    );
+    assert_eq!(found[0]["removed"], Value::from(Vec::<String>::new()));
+    assert!(!out.is_empty(), "a fault is shown");
+    // Recorded under the path stored before the call, not where the junction now leads.
+    let path = found[0]["path"].as_str().expect("path");
+    assert!(!path.contains("\\other\\"), "{path}");
+}
+
+#[test]
+fn an_untracked_file_deleted_through_a_junction_is_recorded_under_its_resolved_path() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let link = junction(&home, &own);
+    write(&own, "b.txt", "gone\n");
+    let resolved = hardcopy::paths::redacted_path(&own.join("b.txt").display().to_string(), &mut 0);
+    let found = call_edits(&home, &link, || {
+        std::fs::remove_file(own.join("b.txt")).expect("delete");
+    });
+    assert_one_edit(&found, &link, "b.txt", "gone", "");
+    assert_eq!(found[0]["path"], resolved.as_str());
+}
+
+#[test]
+fn a_listed_file_is_recorded_under_the_path_read_when_the_junction_is_re_pointed() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let other = scratch(&home, "other");
+    let link = junction(&home, &own);
+    write(&own, "a.txt", "one\nmine\n");
+    let (before, session) = payload("shell-before-bash", &link, "call-1");
+    hook(&home, "shell-before", &before);
+    // The call changes own's file and points the junction at another repository.
+    write(&own, "a.txt", "one\nmine\nmore\n");
+    let (from, to) = (link.display().to_string(), other.display().to_string());
+    run_in(&home, "cmd", &["/c", "rmdir", &from]);
+    run_in(&home, "cmd", &["/c", "mklink", "/J", &from, &to]);
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    let found = edits(&home, &session);
+    assert_one_edit(&found, &link, "a.txt", "", "more");
+    let path = found[0]["path"].as_str().expect("path");
+    assert!(!path.contains("\\other\\"), "{path}");
+}
+
+/// The edits of a call that replaces `own`'s a.txt with a folder holding a file.
+fn replace_with_a_folder(home: &Path, own: &Path) -> Vec<Value> {
+    call_edits(home, own, || {
+        std::fs::remove_file(own.join("a.txt")).expect("delete");
+        std::fs::create_dir(own.join("a.txt")).expect("folder");
+        write(own, "a.txt/y", "two\n");
+    })
+}
+
+#[test]
+fn a_file_replaced_by_a_folder_records_its_lines_removed() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let found = replace_with_a_folder(&home, &own);
+    assert_eq!(found.len(), 2, "{found:?}");
+    let gone = found
+        .iter()
+        .find(|e| e["path_key"] == key(&own, "a.txt").as_str())
+        .expect("a.txt");
+    assert_eq!(
+        gone["removed"],
+        Value::from(hardcopy::fingerprint::lines("one"))
+    );
+    assert_eq!(gone["added"], Value::from(Vec::<String>::new()));
+}
+
+#[test]
+fn a_changed_file_replaced_by_a_folder_records_its_held_lines_removed() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "a.txt", "one\nmine\n");
+    let found = replace_with_a_folder(&home, &own);
+    let gone = found
+        .iter()
+        .find(|e| e["path_key"] == key(&own, "a.txt").as_str())
+        .expect("a.txt");
+    assert_eq!(
+        gone["removed"],
+        Value::from(hardcopy::fingerprint::lines("one\nmine"))
+    );
+    assert_eq!(gone["added"], Value::from(Vec::<String>::new()));
+}
+
+#[test]
+fn a_folder_replaced_by_a_file_records_every_line_added() {
+    // A tracked file replaced by a folder before the call counts as deleted (data model).
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    std::fs::remove_file(own.join("a.txt")).expect("delete");
+    std::fs::create_dir(own.join("a.txt")).expect("folder");
+    let found = call_edits(&home, &own, || {
+        std::fs::remove_dir(own.join("a.txt")).expect("remove folder");
+        write(&own, "a.txt", "one\ntwo\n");
+    });
+    assert_one_edit(&found, &own, "a.txt", "", "one\ntwo");
+}
+
+#[test]
+fn a_file_deleted_after_the_folder_form_changed_keeps_the_path_its_key_is_built_on() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let link = junction(&home, &own);
+    let (before, session) = payload("shell-before-bash", &link, "call-1");
+    hook(&home, "shell-before", &before);
+    std::fs::remove_file(own.join("a.txt")).expect("delete");
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    let found = edits(&home, &session);
+    assert_one_edit(&found, &link, "a.txt", "one", "");
+    let given =
+        hardcopy::paths::redacted_as_given(&link.join("a.txt").display().to_string(), &mut 0);
+    assert_eq!(found[0]["path"], given.as_str());
+}
