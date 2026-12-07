@@ -1526,6 +1526,16 @@ mod tests {
     }
 
     #[test]
+    fn a_marked_open_path_is_recorded_as_the_stored_path() {
+        // The stored path is lowercased and resolved, as an Edit path is (FR-002).
+        let mut file = held(r"c:\[REDACTED:key]\a.txt", "k");
+        file.open = r"C:\[REDACTED:key]\A.txt".into();
+        let state = holding(r"c:\[REDACTED:key]", vec![file]);
+        let items = held_only(&state, &std::collections::HashSet::new(), 0, true);
+        assert!(matches!(&items[0].2, Shown::Redacted(p) if p == r"c:\[REDACTED:key]\a.txt"));
+    }
+
+    #[test]
     fn a_relative_open_path_is_not_read() {
         // Stripping `\\?\` from a Volume-GUID path leaves a relative one.
         let mut file = held(r"volume{1}\a.txt", "k");

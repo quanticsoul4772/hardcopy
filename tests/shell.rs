@@ -828,7 +828,8 @@ fn an_ignored_file_records_nothing() {
 fn a_file_in_a_nested_repository_records_nothing() {
     let home = sandbox();
     let own = scratch(&home, "own");
-    let inner = scratch(&own, "inner");
+    // A name no sandbox path holds, so finding it means the nested repository was held.
+    let inner = scratch(&own, "nested-q7");
     let (before, session) = payload("shell-before-bash", &own, "call-1");
     hook(&home, "shell-before", &before);
     // The nested repository is a folder entry in git's status, which the before-state skips.
@@ -839,11 +840,10 @@ fn a_file_in_a_nested_repository_records_nothing() {
         )
         .expect("json");
         for file in state["files"].as_array().expect("files") {
-            let path = file["path"].as_str().expect("path");
-            assert!(
-                !path.ends_with("\\inner") && !path.ends_with("\\inner\\"),
-                "{path}"
-            );
+            for field in ["path", "open"] {
+                let text = file[field].as_str().unwrap_or_default();
+                assert!(!text.contains("nested-q7"), "{text}");
+            }
         }
     }
     write(&inner, "a.txt", "one\ninner change\n");
@@ -1074,4 +1074,21 @@ fn a_root_junction_re_pointed_by_the_call_is_not_read_through() {
     );
     assert_eq!(found[0]["removed"], Value::from(Vec::<String>::new()));
     assert!(!out.is_empty(), "a fault is shown");
+    // Recorded under the path stored before the call, not where the junction now leads.
+    let path = found[0]["path"].as_str().expect("path");
+    assert!(!path.contains("\\other\\"), "{path}");
+}
+
+#[test]
+fn an_untracked_file_deleted_through_a_junction_is_recorded_under_its_resolved_path() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let link = junction(&home, &own);
+    write(&own, "b.txt", "gone\n");
+    let resolved = hardcopy::paths::redacted_path(&own.join("b.txt").display().to_string(), &mut 0);
+    let found = call_edits(&home, &link, || {
+        std::fs::remove_file(own.join("b.txt")).expect("delete");
+    });
+    assert_one_edit(&found, &link, "b.txt", "gone", "");
+    assert_eq!(found[0]["path"], resolved.as_str());
 }
