@@ -42,7 +42,10 @@ target; in a repository whose folder name ends in a space, held files git no lon
 recorded by path only with a fault. A repository reached only through a Volume-GUID path
 (`\\?\Volume{…}\`) is stored without that prefix, as a relative path: its stored root cannot be
 reopened after the call, so a call that ends outside it records nothing, and held files git no
-longer lists are recorded by path only with a fault.
+longer lists are recorded by path only with a fault. Files git lists there are recorded under
+relative paths and keys too, which do not match an Edit of the same file named by a drive letter.
+A tracked symbolic link that points at a folder is skipped like a folder, so a change to it is not
+recorded.
 
 Not written at all: for a call with `run_in_background` set (spec FR-003), and outside a git
 repository.
