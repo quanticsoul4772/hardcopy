@@ -93,11 +93,17 @@ fn hook(home: &Path, sub: &str, stdin: &[u8]) {
 
 /// Runs a hook subcommand, which must exit 0, and returns its stdout.
 fn hook_out(home: &Path, sub: &str, stdin: &[u8]) -> String {
+    hook_out_with(home, sub, stdin, &[])
+}
+
+/// [`hook_out`] with extra environment variables for the hook.
+fn hook_out_with(home: &Path, sub: &str, stdin: &[u8], env: &[(&str, &OsStr)]) -> String {
     let mut child = Command::new(env!("CARGO_BIN_EXE_hardcopy"))
         .arg(sub)
         .current_dir(home)
         .env("USERPROFILE", home)
         .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+        .envs(env.iter().copied())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -2121,6 +2127,34 @@ fn a_pull_with_an_unreadable_earlier_commit_shows_one_fault_and_records_held_fil
     let message = v["systemMessage"].as_str().expect("message");
     assert_eq!(message.lines().count(), 1, "{message}");
     assert_one_edit(&edits(&home, &session), &own, "a.txt", "", "more\n");
+    assert_eq!(
+        the_shell_entry(&home, &session, "call-1")["head_moved"],
+        true
+    );
+}
+
+#[test]
+fn a_global_ref_storage_setting_does_not_change_how_heads_log_is_read() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let global = home.join("global.gitconfig");
+    write(
+        &home,
+        "global.gitconfig",
+        "[extensions]\n\trefStorage = reftable\n",
+    );
+    git(&own, &["switch", "-q", "-c", "other"]);
+    git(&own, &["checkout", "-q", "--orphan", "gh-pages"]);
+    git(&own, &["rm", "-rf", "-q", "."]);
+    let env = [("GIT_CONFIG_GLOBAL", global.as_os_str())];
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    assert_eq!(hook_out_with(&home, "shell-before", &before, &env), "");
+    write(&own, "index.html", "<p>\n");
+    git(&own, &["add", "."]);
+    git_t(&home, &own, &["commit", "-q", "-m", "page"]);
+    let after = payload("tool-bash", &own, "call-1").0;
+    assert_eq!(hook_out_with(&home, "tool", &after, &env), "");
+    assert_one_edit(&edits(&home, &session), &own, "index.html", "", "<p>\n");
 }
 
 #[test]
