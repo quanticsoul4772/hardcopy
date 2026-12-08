@@ -993,6 +993,233 @@ fn an_untracked_file_the_call_deletes_records_every_line_removed() {
     assert_one_edit(&found, &own, "b.txt", "gone", "");
 }
 
+/// The one edit in `found` whose path key is `name`'s in `repo`.
+fn edit_for<'a>(found: &'a [Value], repo: &Path, name: &str) -> &'a Value {
+    let k = key(repo, name);
+    let mut hits = found.iter().filter(|e| e["path_key"] == k.as_str());
+    let hit = hits
+        .next()
+        .unwrap_or_else(|| panic!("no edit of {name}: {found:?}"));
+    assert!(hits.next().is_none(), "two edits of {name}: {found:?}");
+    hit
+}
+
+#[test]
+fn a_tracked_file_the_call_deletes_records_every_line_removed() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let found = call_edits(&home, &own, || {
+        std::fs::remove_file(own.join("a.txt")).expect("delete");
+    });
+    assert_one_edit(&found, &own, "a.txt", "one", "");
+}
+
+#[test]
+fn git_mv_in_the_call_records_the_old_path_removed_and_the_new_path_added() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let found = call_edits(&home, &own, || git(&own, &["mv", "a.txt", "c.txt"]));
+    assert_eq!(found.len(), 2, "{found:?}");
+    let old = edit_for(&found, &own, "a.txt");
+    assert_eq!(
+        old["removed"],
+        Value::from(hardcopy::fingerprint::lines("one"))
+    );
+    assert_eq!(old["added"], serde_json::json!([]));
+    let new = edit_for(&found, &own, "c.txt");
+    assert_eq!(new["removed"], serde_json::json!([]));
+    assert_eq!(
+        new["added"],
+        Value::from(hardcopy::fingerprint::lines("one"))
+    );
+}
+
+#[test]
+fn a_rename_without_staging_records_both_paths() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let found = call_edits(&home, &own, || {
+        std::fs::rename(own.join("a.txt"), own.join("c.txt")).expect("rename");
+    });
+    assert_eq!(found.len(), 2, "{found:?}");
+    let old = edit_for(&found, &own, "a.txt");
+    assert_eq!(
+        old["removed"],
+        Value::from(hardcopy::fingerprint::lines("one"))
+    );
+    assert_eq!(old["added"], serde_json::json!([]));
+    let new = edit_for(&found, &own, "c.txt");
+    assert_eq!(new["removed"], serde_json::json!([]));
+    assert_eq!(
+        new["added"],
+        Value::from(hardcopy::fingerprint::lines("one"))
+    );
+}
+
+#[test]
+fn a_rename_and_a_delete_staged_before_the_call_are_not_recorded_when_left_alone() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "b.txt", "two\n");
+    commit_all(&home, &own);
+    git(&own, &["mv", "a.txt", "c.txt"]);
+    git(&own, &["rm", "-q", "b.txt"]);
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    let names = before_states(&home);
+    assert_eq!(names.len(), 1, "{names:?}");
+    let file = home.join(".hardcopy").join("shell").join(&names[0]);
+    let state: Value =
+        serde_json::from_slice(&std::fs::read(file).expect("before-state")).expect("json");
+    let held: Vec<&str> = state["files"]
+        .as_array()
+        .expect("files")
+        .iter()
+        .filter_map(|f| f["path_key"].as_str())
+        .collect();
+    for name in ["a.txt", "c.txt", "b.txt"] {
+        assert!(
+            held.contains(&key(&own, name).as_str()),
+            "{name} not held: {state}"
+        );
+    }
+    let out = hook_out(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    assert!(out.is_empty(), "{out}");
+    assert!(
+        edits(&home, &session).is_empty(),
+        "{:?}",
+        edits(&home, &session)
+    );
+}
+
+#[test]
+fn a_file_deleted_before_the_call_and_left_alone_is_not_recorded() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "b.txt", "two\n");
+    commit_all(&home, &own);
+    std::fs::remove_file(own.join("b.txt")).expect("delete");
+    assert_nothing_recorded(&home, &own, || {});
+}
+
+#[test]
+fn a_file_deleted_before_and_re_created_with_other_content_records_every_line_added() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    std::fs::remove_file(own.join("a.txt")).expect("delete");
+    let found = call_edits(&home, &own, || write(&own, "a.txt", "new\n"));
+    assert_one_edit(&found, &own, "a.txt", "", "new");
+}
+
+#[test]
+fn an_index_lock_does_not_stop_either_hook() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own.join(".git"), "index.lock", "");
+    let found = call_edits(&home, &own, || write(&own, "a.txt", "one\nmore\n"));
+    assert_one_edit(&found, &own, "a.txt", "", "more");
+}
+
+#[test]
+fn clean_binary_and_over_10_mib_files_changed_by_a_call_are_in_flight_by_path() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let big = "x\n".repeat(10 * 1024 * 1024 / 2 + 1);
+    write(&own, "bin.dat", b"a\0b\n");
+    write(&own, "big.txt", &big);
+    commit_all(&home, &own);
+    let found = call_edits(&home, &own, || {
+        write(&own, "bin.dat", b"a\0c\n");
+        write(&own, "big.txt", format!("{big}y\n"));
+    });
+    assert_eq!(found.len(), 2, "{found:?}");
+    for name in ["bin.dat", "big.txt"] {
+        let e = edit_for(&found, &own, name);
+        assert_eq!(e["removed"], serde_json::json!([]), "{name}");
+        assert_eq!(e["added"], serde_json::json!([]), "{name}");
+    }
+    let now = std::fs::read_to_string(own.join(".hardcopy").join("NOW.md")).expect("NOW.md");
+    let in_flight = now.split("## In flight").nth(1).expect("in-flight section");
+    assert!(in_flight.contains("bin.dat"), "{now}");
+    assert!(in_flight.contains("big.txt"), "{now}");
+}
+
+#[test]
+fn a_shell_change_and_an_edit_between_the_same_hooks_each_record() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    write(&own, "a.txt", "one\nshell\n");
+    let mut edit: Value =
+        serde_json::from_slice(&payload("tool-edit", &own, "edit-1").0).expect("json");
+    edit["session_id"] = session.clone().into();
+    edit["tool_input"]["file_path"] = own.join("a.txt").display().to_string().into();
+    edit["tool_input"]["old_string"] = "shell".into();
+    edit["tool_input"]["new_string"] = "edited".into();
+    write(&own, "a.txt", "one\nedited\n");
+    hook(&home, "tool", &serde_json::to_vec(&edit).expect("json"));
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    let found = edits(&home, &session);
+    assert_eq!(found.len(), 2, "{found:?}");
+    for e in &found {
+        assert_eq!(e["path_key"], key(&own, "a.txt").as_str());
+    }
+    assert_eq!(found[0]["tool"], "Edit");
+    assert_eq!(
+        found[0]["removed"],
+        Value::from(hardcopy::fingerprint::lines("shell"))
+    );
+    assert_eq!(
+        found[0]["added"],
+        Value::from(hardcopy::fingerprint::lines("edited"))
+    );
+    assert_eq!(found[1]["tool"], "Bash");
+    assert_eq!(found[1]["removed"], serde_json::json!([]));
+    assert_eq!(
+        found[1]["added"],
+        Value::from(hardcopy::fingerprint::lines("edited"))
+    );
+}
+
+#[test]
+fn interleaved_calls_each_compare_against_their_own_before_state() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (a_before, session) = payload("shell-before-bash", &own, "call-a");
+    hook(&home, "shell-before", &a_before);
+    // z.txt is in B's before-state only, so a swap of before-states changes what each records.
+    write(&own, "z.txt", "z\n");
+    hook(
+        &home,
+        "shell-before",
+        &payload("shell-before-bash", &own, "call-b").0,
+    );
+    write(&own, "x.txt", "x\n");
+    hook(&home, "tool", &payload("tool-bash", &own, "call-b").0);
+    let after_b = edits(&home, &session);
+    assert_one_edit(&after_b, &own, "x.txt", "", "x");
+    let left = before_states(&home);
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert!(left[0].to_string_lossy().contains("call-a"), "{left:?}");
+    write(&own, "y.txt", "y\n");
+    hook(&home, "tool", &payload("tool-bash", &own, "call-a").0);
+    let all = edits(&home, &session);
+    assert_eq!(all.len(), 4, "{all:?}");
+    for (name, line) in [("z.txt", "z"), ("x.txt", "x"), ("y.txt", "y")] {
+        assert_eq!(
+            edit_for(&all[1..], &own, name)["added"],
+            Value::from(hardcopy::fingerprint::lines(line)),
+            "{name}"
+        );
+    }
+    assert!(
+        before_states(&home).is_empty(),
+        "{:?}",
+        before_states(&home)
+    );
+}
+
 /// A junction `link` in `home` to `target`.
 fn junction(home: &Path, target: &Path) -> PathBuf {
     let link = home.join("link");
