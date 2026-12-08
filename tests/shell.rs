@@ -2015,3 +2015,149 @@ fn without_a_ref_log_a_pull_of_existing_commits_is_not_recorded() {
     });
     assert!(found.is_empty(), "{found:?}");
 }
+
+// Review of T029: fixes, test first.
+
+/// [`commit_all`] with both of git's dates set to `date`.
+fn commit_all_dated(home: &Path, repo: &Path, date: &str) {
+    git(repo, &["add", "."]);
+    let hooks = format!("core.hooksPath={}", home.join("no-hooks").display());
+    let ok = Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            hooks.as_str(),
+            "commit",
+            "-q",
+            "-m",
+            "dated",
+        ])
+        .env("GIT_AUTHOR_DATE", date)
+        .env("GIT_COMMITTER_DATE", date)
+        .status();
+    assert!(ok.is_ok_and(|s| s.success()), "dated commit");
+}
+
+#[test]
+fn a_committed_change_to_a_tracked_hardcopy_file_is_not_recorded() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    std::fs::create_dir_all(own.join(".hardcopy")).expect("folder");
+    write(&own, ".hardcopy/NOW.md", "a\n");
+    commit_all(&home, &own);
+    write(&own, ".hardcopy/NOW.md", "a\nb\n");
+    let found = own_call(&home, &own, || {
+        write(&own, "a.txt", "one\ntwo\n");
+        git_t(&home, &own, &["commit", "-q", "-a", "-m", "x"]);
+    });
+    assert_one_edit(&found, &own, "a.txt", "", "two\n");
+}
+
+#[test]
+fn a_first_commit_on_an_orphan_branch_is_the_calls_own() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    git(&own, &["switch", "-q", "-c", "other"]);
+    git(&own, &["checkout", "-q", "--orphan", "gh-pages"]);
+    git(&own, &["rm", "-rf", "-q", "."]);
+    let found = own_call(&home, &own, || {
+        write(&own, "index.html", "<p>\n");
+        git(&own, &["add", "."]);
+        git_t(&home, &own, &["commit", "-q", "-m", "page"]);
+    });
+    assert_one_edit(&found, &own, "index.html", "", "<p>\n");
+}
+
+#[test]
+fn a_soft_reset_over_a_deleted_file_records_nothing() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "old.txt", "x\n");
+    commit_all(&home, &own);
+    std::fs::remove_file(own.join("old.txt")).expect("delete");
+    commit_all(&home, &own);
+    let found = move_call(&home, &own, || {
+        git(&own, &["reset", "-q", "--soft", "HEAD~1"]);
+    });
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_soft_reset_over_a_changed_binary_file_records_nothing() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "bin.dat", [0u8, 1, 2, 0]);
+    commit_all(&home, &own);
+    write(&own, "bin.dat", [0u8, 3, 0]);
+    commit_all(&home, &own);
+    let found = move_call(&home, &own, || {
+        git(&own, &["reset", "-q", "--soft", "HEAD~1"]);
+    });
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_pull_with_an_unreadable_earlier_commit_shows_one_fault_and_records_held_files() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (up, branch) = upstream_ahead(&home, &own);
+    write(&own, "a.txt", "one\nheld\n");
+    let earlier = git_out(&own, &["rev-parse", "HEAD"]);
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    git(&own, &["pull", "-q", "--ff-only", &up, &branch]);
+    git(&own, &["switch", "-q", "-c", "x"]);
+    write(&own, "a.txt", "one\nheld\nmore\n");
+    drop_commit_object(&home, &own, &earlier);
+    let out = hook_out(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    let v: Value = serde_json::from_str(&out).expect("one fault shown");
+    let message = v["systemMessage"].as_str().expect("message");
+    assert_eq!(message.lines().count(), 1, "{message}");
+    assert_one_edit(&edits(&home, &session), &own, "a.txt", "", "more\n");
+}
+
+#[test]
+fn a_head_move_logged_with_an_empty_message_counts_as_a_move() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let back = git_out(&own, &["rev-parse", "--abbrev-ref", "HEAD"]);
+    git(&own, &["switch", "-q", "-c", "side"]);
+    write(&own, "c.txt", "side\n");
+    // Dated ahead, so the time test alone would take it for the call's own.
+    commit_all_dated(&home, &own, "2099-01-01T00:00:00Z");
+    git(&own, &["switch", "-q", &back]);
+    let side = git_out(&own, &["rev-parse", "side"]);
+    let found = move_call(&home, &own, || git(&own, &["update-ref", "HEAD", &side]));
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn an_own_commit_is_recorded_with_log_show_signature_set() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    git(&own, &["config", "log.showSignature", "true"]);
+    let found = own_call(&home, &own, || {
+        write(&own, "a.txt", "one\ntwo\n");
+        commit_all(&home, &own);
+    });
+    assert_one_edit(&found, &own, "a.txt", "", "two\n");
+}
+
+#[test]
+fn without_a_ref_log_a_commit_in_the_before_states_second_is_recorded() {
+    let home = sandbox();
+    let own = scratch_without_ref_log(&home, "own");
+    let found = own_call(&home, &own, || {
+        let ts = before_state(&home)["ts"].as_str().expect("ts").to_string();
+        write(&own, "a.txt", "one\ntwo\n");
+        commit_all_dated(&home, &own, &format!("{}Z", &ts[..19]));
+    });
+    assert_one_edit(&found, &own, "a.txt", "", "two\n");
+}
