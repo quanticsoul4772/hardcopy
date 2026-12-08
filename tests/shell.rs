@@ -2943,3 +2943,190 @@ fn without_a_ref_log_a_commit_in_the_before_states_second_is_recorded() {
     });
     assert_one_edit(&found, &own, "a.txt", "", "two\n");
 }
+
+// T071: tracked symbolic links. Creating a link needs Developer Mode or an administrator on
+// Windows; the helpers fail with that message rather than skipping (spec Clarifications Q18).
+
+/// A scratch repository that commits symbolic links as links (`core.symlinks` true).
+#[cfg(windows)]
+fn scratch_links(home: &Path, name: &str) -> PathBuf {
+    let repo = home.join(name);
+    std::fs::create_dir_all(&repo).expect("repo folder");
+    git(&repo, &["init", "-q"]);
+    git(&repo, &["config", "core.symlinks", "true"]);
+    repo
+}
+
+/// Creates a directory symbolic link with a relative target, naming the missing Windows privilege.
+#[cfg(windows)]
+fn dir_link(target: &str, link: &Path) {
+    std::os::windows::fs::symlink_dir(Path::new(target), link).unwrap_or_else(|e| {
+        panic!(
+            "creating the directory symbolic link {} -> {target} failed ({e}); \
+             this needs Developer Mode or an administrator (Windows error 1314)",
+            link.display()
+        )
+    });
+}
+
+/// [`dir_link`] for a file target.
+#[cfg(windows)]
+fn file_link(target: &str, link: &Path) {
+    std::os::windows::fs::symlink_file(Path::new(target), link).unwrap_or_else(|e| {
+        panic!(
+            "creating the file symbolic link {} -> {target} failed ({e}); \
+             this needs Developer Mode or an administrator (Windows error 1314)",
+            link.display()
+        )
+    });
+}
+
+/// Removes the link at `link` and makes it a directory link to `target`.
+#[cfg(windows)]
+fn relink_dir(target: &str, link: &Path) {
+    std::fs::remove_dir(link).expect("remove the old link");
+    dir_link(target, link);
+}
+
+/// Removes the link at `link` and makes it a file link to `target`.
+#[cfg(windows)]
+fn relink_file(target: &str, link: &Path) {
+    std::fs::remove_file(link).expect("remove the old link");
+    file_link(target, link);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_re_pointed_link_to_a_folder_records_its_targets_and_its_own_path() {
+    let home = sandbox();
+    let own = scratch_links(&home, "own");
+    std::fs::create_dir_all(own.join("folder-a")).expect("folder-a");
+    std::fs::create_dir_all(own.join("folder-b")).expect("folder-b");
+    dir_link("folder-a", &own.join("link"));
+    commit_all(&home, &own);
+
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    relink_dir("folder-b", &own.join("link"));
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+
+    let found = edits(&home, &session);
+    assert_eq!(found.len(), 1, "{found:?}");
+    let edit = &found[0];
+    assert_eq!(edit["tool"], "Bash");
+    assert_eq!(edit["path_key"], key(&own, "link").as_str());
+    assert_eq!(
+        edit["removed"],
+        Value::from(hardcopy::fingerprint::lines("folder-a"))
+    );
+    assert_eq!(
+        edit["added"],
+        Value::from(hardcopy::fingerprint::lines("folder-b"))
+    );
+    // The entry names the link itself, not the folder it points at.
+    assert_eq!(
+        edit["path"],
+        hardcopy::paths::redacted_as_given(&own.join("link").display().to_string(), &mut 0)
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn a_file_replaced_by_a_link_to_a_folder_records_its_lines_and_the_target() {
+    let home = sandbox();
+    let own = scratch_links(&home, "own");
+    std::fs::create_dir_all(own.join("folder")).expect("folder");
+    write(&own, "f.txt", "one\n");
+    commit_all(&home, &own);
+
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    std::fs::remove_file(own.join("f.txt")).expect("remove f.txt");
+    dir_link("folder", &own.join("f.txt"));
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+
+    let found = edits(&home, &session);
+    assert_eq!(found.len(), 1, "{found:?}");
+    let edit = &found[0];
+    assert_eq!(edit["path_key"], key(&own, "f.txt").as_str());
+    assert_eq!(
+        edit["removed"],
+        Value::from(hardcopy::fingerprint::lines("one"))
+    );
+    assert_eq!(
+        edit["added"],
+        Value::from(hardcopy::fingerprint::lines("folder"))
+    );
+    assert_eq!(
+        edit["path"],
+        hardcopy::paths::redacted_as_given(&own.join("f.txt").display().to_string(), &mut 0)
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn a_held_link_to_a_folder_keeps_its_own_path() {
+    let home = sandbox();
+    let own = scratch_links(&home, "own");
+    std::fs::create_dir_all(own.join("folder-a")).expect("folder-a");
+    std::fs::create_dir_all(own.join("folder-b")).expect("folder-b");
+    dir_link("folder-a", &own.join("link"));
+    commit_all(&home, &own);
+
+    // Not clean before the call: the link points at folder-b.
+    relink_dir("folder-b", &own.join("link"));
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    // The call restores it to HEAD (folder-a), so git no longer lists it.
+    relink_dir("folder-a", &own.join("link"));
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+
+    let found = edits(&home, &session);
+    assert_eq!(found.len(), 1, "{found:?}");
+    let edit = &found[0];
+    assert_eq!(edit["path_key"], key(&own, "link").as_str());
+    assert_eq!(
+        edit["removed"],
+        Value::from(hardcopy::fingerprint::lines("folder-b"))
+    );
+    assert_eq!(
+        edit["added"],
+        Value::from(hardcopy::fingerprint::lines("folder-a"))
+    );
+    assert_eq!(
+        edit["path"],
+        hardcopy::paths::redacted_as_given(&own.join("link").display().to_string(), &mut 0)
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn a_re_pointed_link_to_a_file_names_its_resolved_target() {
+    let home = sandbox();
+    let own = scratch_links(&home, "own");
+    write(&own, "a.txt", "one\n");
+    write(&own, "b.txt", "two\n");
+    file_link("a.txt", &own.join("link.txt"));
+    commit_all(&home, &own);
+
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    relink_file("b.txt", &own.join("link.txt"));
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+
+    let found = edits(&home, &session);
+    assert_eq!(found.len(), 1, "{found:?}");
+    let edit = &found[0];
+    assert_eq!(edit["path_key"], key(&own, "link.txt").as_str());
+    assert_eq!(
+        edit["removed"],
+        Value::from(hardcopy::fingerprint::lines("a.txt"))
+    );
+    assert_eq!(
+        edit["added"],
+        Value::from(hardcopy::fingerprint::lines("b.txt"))
+    );
+    // A link to a file names the file it points at, resolved as an Edit path is.
+    let resolved = hardcopy::paths::redacted_path(&own.join("b.txt").display().to_string(), &mut 0);
+    assert_eq!(edit["path"], resolved);
+}
