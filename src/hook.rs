@@ -604,9 +604,10 @@ fn call_id(p: &Payload) -> Result<&str, Fault> {
 }
 
 /// Feature 007: before a Bash or PowerShell call, writes the before-state of the repository the
-/// call works in (data model "Before-state file"). Writes nothing outside a repository.
+/// call works in (data model "Before-state file"). Outside a repository it writes the empty
+/// "no repository" marker and nothing else; a fault after the call id is known leaves a `.fault`
+/// marker so the after hook stays silent (FR-006; data model "Markers").
 fn shell_before(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
-    use crate::shell::{BeforeFile, BeforeState, Fingerprint};
     let bytes = payload::read_stdin().map_err(Fault::ReadStdin)?;
     let p = payload::parse(&bytes).map_err(Fault::Malformed)?;
     // A background call gets no before-state and no comparison (007 FR-003, F06).
@@ -623,9 +624,37 @@ fn shell_before(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     ctx.session = session.to_string();
     let id = call_id(&p)?;
     let data = ctx.data.clone().ok_or(Fault::NoDataDir)?;
+    let dir = data.join("shell");
     let Some(root) = crate::shell::repo_root(p.cwd.as_deref().unwrap_or_default()) else {
+        // Outside a repository the silent marker is the only write, and no git runs (FR-006).
+        write_marker(&dir, session, id, "norepo");
         return Ok(());
     };
+    let result = write_before_state(ctx, root, session, id, &dir);
+    if result.is_err() {
+        // The after hook finds the marker and stays silent, so the call shows one fault (Q9).
+        write_marker(&dir, session, id, "fault");
+    }
+    result
+}
+
+/// Writes an empty marker the after hook deletes: `.norepo` outside a repository, `.fault` after
+/// a fault (data model "Markers"). Best effort: when it cannot be written, each hook reports the
+/// call once instead (second review C03).
+fn write_marker(dir: &Path, session: &str, id: &str, kind: &str) {
+    let _ = std::fs::create_dir_all(dir);
+    let _ = std::fs::File::create(dir.join(format!("{session}.{id}.{kind}")));
+}
+
+/// Writes the call's before-state; its fault is left to the caller to mark (data model).
+fn write_before_state(
+    ctx: &Ctx,
+    root: crate::shell::Root,
+    session: &str,
+    id: &str,
+    dir: &Path,
+) -> Result<(), Fault> {
+    use crate::shell::{BeforeFile, BeforeState, Fingerprint};
     let status = crate::shell::status(&root.root).map_err(|e| Fault::Git(format!("{e:?}")))?;
     let git = |e: crate::shell::Error| Fault::Git(format!("{e:?}"));
     let head = crate::shell::head(&root.root).map_err(git)?;
@@ -688,8 +717,7 @@ fn shell_before(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
         head_log,
     };
     let json = serde_json::to_vec(&state).map_err(|e| Fault::BeforeStateWrite(e.into()))?;
-    let dir = data.join("shell");
-    std::fs::create_dir_all(&dir).map_err(Fault::BeforeStateWrite)?;
+    std::fs::create_dir_all(dir).map_err(Fault::BeforeStateWrite)?;
     // Written under a temporary name and renamed, so `tool` never reads half a file.
     let temp = dir.join(format!("{session}.{id}.json.{}.tmp", std::process::id()));
     std::fs::write(&temp, json).map_err(Fault::BeforeStateWrite)?;
@@ -700,8 +728,9 @@ fn shell_before(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
 }
 
 /// Feature 007: `tool` on a Bash or PowerShell call records each file the call changed, compared
-/// with the before-state (research R3), and regenerates NOW.md once. Once read, the before-state
-/// is deleted on every way out, faults included (data model).
+/// with the before-state (research R3), and regenerates NOW.md once. A marker for the call is
+/// deleted first and the hook stays silent (data model "Markers"); once read, the before-state is
+/// deleted on every way out, faults included.
 fn shell_tool(
     ctx: &mut Ctx,
     p: &Payload,
@@ -711,11 +740,17 @@ fn shell_tool(
 ) -> Result<(), Fault> {
     use crate::shell::BeforeState;
     let id = call_id(p)?;
+    let dir = data.join("shell");
+    // The before hook already reported this call, or it began outside a repository: delete the
+    // marker and stay silent, wherever this payload's folder is (Q9, G01).
+    if take_markers(&dir, session, id) {
+        return Ok(());
+    }
     let cwd = p.cwd.as_deref().unwrap_or_default();
-    let state_path = data.join("shell").join(format!("{session}.{id}.json"));
+    let state_path = dir.join(format!("{session}.{id}.json"));
     let raw = match std::fs::read(&state_path) {
         Ok(raw) => raw,
-        // shell-before writes nothing outside a repository.
+        // shell-before writes no before-state outside a repository.
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             return match crate::shell::repo_root(cwd) {
                 Some(_) => Err(Fault::NoBeforeState),
@@ -738,6 +773,20 @@ fn shell_tool(
             }
         })
         .and_then(|before| record_shell(ctx, p, session, data, trail_dir, &before))
+}
+
+/// Deletes the call's `.fault` and `.norepo` markers; true when one was found (data model
+/// "Markers"). Best effort: a marker that cannot be deleted is left for the one-day cleanup.
+fn take_markers(dir: &Path, session: &str, id: &str) -> bool {
+    let mut found = false;
+    for kind in ["fault", "norepo"] {
+        let path = dir.join(format!("{session}.{id}.{kind}"));
+        if path.is_file() {
+            found = true;
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+    found
 }
 
 /// Deletes its file when dropped, so a before-state goes on every way out of `tool`, a panic

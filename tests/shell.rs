@@ -1150,14 +1150,19 @@ fn a_relative_cwd_finds_no_repository() {
     let own = scratch(&home, "own");
     let (before, session) = payload_cwd("shell-before-bash", "own", "call-1");
     hook(&home, "shell-before", &before);
-    assert!(
-        before_states(&home).is_empty(),
-        "{:?}",
-        before_states(&home)
+    // A relative folder finds no repository, so the call leaves only the silent marker.
+    assert_eq!(
+        shell_file_names(&home),
+        [format!("{session}.call-1.norepo")]
     );
     std::fs::write(own.join("a.txt"), "one\nmine\n").expect("write");
     hook(&home, "tool", &payload_cwd("tool-bash", "own", "call-1").0);
     assert!(edits(&home, &session).is_empty());
+    assert!(
+        shell_file_names(&home).is_empty(),
+        "{:?}",
+        shell_file_names(&home)
+    );
 }
 
 /// One call around `change` in `own`: tool prints nothing and records no edit.
