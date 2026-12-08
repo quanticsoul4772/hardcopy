@@ -1646,3 +1646,370 @@ fn a_file_deleted_after_the_folder_form_changed_keeps_the_path_its_key_is_built_
         hardcopy::paths::redacted_as_given(&link.join("a.txt").display().to_string(), &mut 0);
     assert_eq!(found[0]["path"], given.as_str());
 }
+
+// T028: calls that move HEAD (spec Edge Cases, FR-002, Clarifications Q5-Q7, Q11).
+
+/// Runs git in `dir` and returns its trimmed output.
+fn git_out(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .expect("run git");
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+    String::from_utf8(out.stdout)
+        .expect("utf-8")
+        .trim()
+        .to_string()
+}
+
+/// Runs git in `repo` as the test user, with no signing and no hooks.
+fn git_t(home: &Path, repo: &Path, args: &[&str]) {
+    let hooks = format!("core.hooksPath={}", home.join("no-hooks").display());
+    let mut all = vec![
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.com",
+        "-c",
+        "commit.gpgsign=false",
+        "-c",
+        hooks.as_str(),
+    ];
+    all.extend_from_slice(args);
+    git(repo, &all);
+}
+
+/// A repository `name` in `home` with no commit.
+fn empty_repo(home: &Path, name: &str) -> PathBuf {
+    let repo = home.join(name);
+    std::fs::create_dir_all(&repo).expect("repo folder");
+    std::fs::create_dir_all(home.join("no-hooks")).expect("hooks folder");
+    git(&repo, &["init", "-q"]);
+    repo
+}
+
+/// [`scratch`] in a repository that keeps no log of HEAD's moves.
+fn scratch_without_ref_log(home: &Path, name: &str) -> PathBuf {
+    let repo = empty_repo(home, name);
+    git(&repo, &["config", "core.logAllRefUpdates", "false"]);
+    write(&repo, "a.txt", "one\n");
+    commit_all(home, &repo);
+    assert!(
+        !repo.join(".git").join("logs").join("HEAD").exists(),
+        "HEAD has a log"
+    );
+    repo
+}
+
+/// Commits `file` holding `text` on a new branch `branch`, then switches back.
+fn commit_on_branch(home: &Path, repo: &Path, branch: &str, file: &str, text: &str) {
+    let back = git_out(repo, &["rev-parse", "--abbrev-ref", "HEAD"]);
+    git(repo, &["switch", "-q", "-c", branch]);
+    write(repo, file, text);
+    commit_all(home, repo);
+    git(repo, &["switch", "-q", &back]);
+}
+
+/// A clone of `own` named `upstream` with one more commit, `e.txt`, dated long before the test so
+/// that the time test of a repository without a log never takes it for the call's own. Returns the
+/// clone and the branch to pull.
+fn upstream_ahead(home: &Path, own: &Path) -> (String, String) {
+    let up = home.join("upstream");
+    git(
+        home,
+        &[
+            "clone",
+            "-q",
+            &own.display().to_string(),
+            &up.display().to_string(),
+        ],
+    );
+    write(&up, "e.txt", "upstream\n");
+    git(&up, &["add", "."]);
+    let hooks = format!("core.hooksPath={}", home.join("no-hooks").display());
+    let ok = Command::new("git")
+        .arg("-C")
+        .arg(&up)
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            hooks.as_str(),
+            "commit",
+            "-q",
+            "-m",
+            "upstream",
+        ])
+        .env("GIT_AUTHOR_DATE", "2026-01-01T00:00:00Z")
+        .env("GIT_COMMITTER_DATE", "2026-01-01T00:00:00Z")
+        .status();
+    assert!(ok.is_ok_and(|s| s.success()), "upstream commit");
+    (
+        up.display().to_string(),
+        git_out(own, &["rev-parse", "--abbrev-ref", "HEAD"]),
+    )
+}
+
+/// Moves the loose object of commit `id` out of `repo`; a move, since Windows refuses to delete
+/// git's read-only object files.
+fn drop_commit_object(home: &Path, repo: &Path, id: &str) {
+    let object = repo
+        .join(".git")
+        .join("objects")
+        .join(&id[..2])
+        .join(&id[2..]);
+    assert!(object.is_file(), "not a loose object: {}", object.display());
+    std::fs::rename(&object, home.join(format!("dropped-{id}"))).expect("move object");
+}
+
+/// One call around `change` in `own` that is the call's own: no `shell` entry notes a HEAD move.
+/// Returns the call's edits.
+fn own_call(home: &Path, own: &Path, change: impl FnOnce()) -> Vec<Value> {
+    let (before, session) = payload("shell-before-bash", own, "call-1");
+    hook(home, "shell-before", &before);
+    change();
+    hook(home, "tool", &payload("tool-bash", own, "call-1").0);
+    let moved: Vec<Value> = shell_entries(home, &session)
+        .into_iter()
+        .filter(|e| e.get("head_moved").is_some())
+        .collect();
+    assert!(moved.is_empty(), "{moved:?}");
+    edits(home, &session)
+}
+
+/// One call around `change` in `own` that moves HEAD to commits that already existed: its `shell`
+/// entry notes the move. Returns the call's edits.
+fn move_call(home: &Path, own: &Path, change: impl FnOnce()) -> Vec<Value> {
+    let (before, session) = payload("shell-before-bash", own, "call-1");
+    hook(home, "shell-before", &before);
+    change();
+    hook(home, "tool", &payload("tool-bash", own, "call-1").0);
+    assert_eq!(
+        the_shell_entry(home, &session, "call-1")["head_moved"],
+        true
+    );
+    edits(home, &session)
+}
+
+#[test]
+fn a_call_that_edits_and_commits_a_file_records_the_edit() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let found = own_call(&home, &own, || {
+        write(&own, "a.txt", "one\ntwo\n");
+        commit_all(&home, &own);
+    });
+    assert_one_edit(&found, &own, "a.txt", "", "two\n");
+}
+
+#[test]
+fn a_first_commit_records_the_files_the_call_created_and_not_the_held_ones() {
+    let home = sandbox();
+    let own = empty_repo(&home, "own");
+    write(&own, "held.txt", "held\n");
+    let found = own_call(&home, &own, || {
+        write(&own, "new.txt", "a\nb\n");
+        commit_all(&home, &own);
+    });
+    assert_one_edit(&found, &own, "new.txt", "", "a\nb\n");
+}
+
+#[test]
+fn an_edit_and_an_amend_record_the_edit_and_no_head_move() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let found = own_call(&home, &own, || {
+        write(&own, "a.txt", "one\ntwo\n");
+        git_t(&home, &own, &["commit", "-q", "-a", "--amend", "--no-edit"]);
+    });
+    assert_one_edit(&found, &own, "a.txt", "", "two\n");
+}
+
+#[test]
+fn a_revert_records_the_lines_it_brings_back_as_added() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "a.txt", "one\ntwo\n");
+    commit_all(&home, &own);
+    write(&own, "a.txt", "one\n");
+    commit_all(&home, &own);
+    let found = own_call(&home, &own, || {
+        git_t(&home, &own, &["revert", "--no-edit", "HEAD"]);
+    });
+    assert_one_edit(&found, &own, "a.txt", "", "two\n");
+}
+
+#[test]
+fn a_cherry_pick_records_the_files_it_changed() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    commit_on_branch(&home, &own, "side", "c.txt", "side\n");
+    let found = own_call(&home, &own, || git_t(&home, &own, &["cherry-pick", "side"]));
+    assert_one_edit(&found, &own, "c.txt", "", "side\n");
+}
+
+#[test]
+fn a_merge_records_no_edit_and_notes_that_head_moved() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    commit_on_branch(&home, &own, "side", "c.txt", "side\n");
+    write(&own, "d.txt", "mine\n");
+    commit_all(&home, &own);
+    let found = move_call(&home, &own, || {
+        git_t(&home, &own, &["merge", "-q", "--no-edit", "side"]);
+    });
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_clean_branch_switch_records_no_edit_and_notes_that_head_moved() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    commit_on_branch(&home, &own, "side", "c.txt", "side\n");
+    let found = move_call(&home, &own, || git(&own, &["switch", "-q", "side"]));
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_hard_reset_to_an_older_commit_records_no_edit_and_notes_that_head_moved() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "a.txt", "one\ntwo\n");
+    commit_all(&home, &own);
+    let found = move_call(&home, &own, || {
+        git(&own, &["reset", "-q", "--hard", "HEAD~1"]);
+    });
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_soft_reset_to_the_parent_records_no_edit_and_notes_that_head_moved() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "a.txt", "one\ntwo\n");
+    commit_all(&home, &own);
+    let found = move_call(&home, &own, || {
+        git(&own, &["reset", "-q", "--soft", "HEAD~1"]);
+    });
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_soft_reset_and_a_new_commit_record_no_edit_and_note_that_head_moved() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "a.txt", "one\ntwo\n");
+    commit_all(&home, &own);
+    let found = move_call(&home, &own, || {
+        git(&own, &["reset", "-q", "--soft", "HEAD~1"]);
+        commit_all(&home, &own);
+    });
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_rebase_onto_existing_commits_records_no_edit_and_notes_that_head_moved() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    commit_on_branch(&home, &own, "side", "c.txt", "side\n");
+    write(&own, "d.txt", "mine\n");
+    commit_all(&home, &own);
+    let found = move_call(&home, &own, || {
+        git_t(&home, &own, &["rebase", "-q", "side"]);
+    });
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_pull_of_existing_commits_records_no_edit_and_notes_that_head_moved() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (up, branch) = upstream_ahead(&home, &own);
+    let found = move_call(&home, &own, || {
+        git(&own, &["pull", "-q", "--ff-only", &up, &branch]);
+    });
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_pull_and_an_edit_record_only_the_edited_file() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (up, branch) = upstream_ahead(&home, &own);
+    let found = move_call(&home, &own, || {
+        git(&own, &["pull", "-q", "--ff-only", &up, &branch]);
+        write(&own, "a.txt", "one\nmine\n");
+    });
+    assert_one_edit(&found, &own, "a.txt", "", "mine\n");
+}
+
+#[test]
+fn a_switch_and_an_edit_record_only_the_edited_file() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    commit_on_branch(&home, &own, "side", "c.txt", "side\n");
+    let found = move_call(&home, &own, || {
+        git(&own, &["switch", "-q", "side"]);
+        write(&own, "a.txt", "one\nmine\n");
+    });
+    assert_one_edit(&found, &own, "a.txt", "", "mine\n");
+}
+
+#[test]
+fn an_unreadable_earlier_commit_shows_one_fault_and_still_records_held_files() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "a.txt", "one\nheld\n");
+    let earlier = git_out(&own, &["rev-parse", "HEAD"]);
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    write(&own, "a.txt", "one\nheld\nmore\n");
+    write(&own, "b.txt", "b\n");
+    git(&own, &["add", "b.txt"]);
+    git_t(&home, &own, &["commit", "-q", "-m", "b"]);
+    drop_commit_object(&home, &own, &earlier);
+    let out = hook_out(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    let v: Value = serde_json::from_str(&out).expect("one fault shown");
+    let message = v["systemMessage"].as_str().expect("message");
+    assert_eq!(message.lines().count(), 1, "{message}");
+    assert_one_edit(&edits(&home, &session), &own, "a.txt", "", "more\n");
+}
+
+#[test]
+fn without_a_ref_log_an_own_commit_is_recorded() {
+    let home = sandbox();
+    let own = scratch_without_ref_log(&home, "own");
+    let found = own_call(&home, &own, || {
+        write(&own, "a.txt", "one\ntwo\n");
+        commit_all(&home, &own);
+    });
+    assert_one_edit(&found, &own, "a.txt", "", "two\n");
+}
+
+#[test]
+fn without_a_ref_log_an_amend_is_recorded() {
+    let home = sandbox();
+    let own = scratch_without_ref_log(&home, "own");
+    let found = own_call(&home, &own, || {
+        write(&own, "a.txt", "one\ntwo\n");
+        git_t(&home, &own, &["commit", "-q", "-a", "--amend", "--no-edit"]);
+    });
+    assert_one_edit(&found, &own, "a.txt", "", "two\n");
+}
+
+#[test]
+fn without_a_ref_log_a_pull_of_existing_commits_is_not_recorded() {
+    let home = sandbox();
+    let own = scratch_without_ref_log(&home, "own");
+    let (up, branch) = upstream_ahead(&home, &own);
+    let found = move_call(&home, &own, || {
+        git(&own, &["pull", "-q", "--ff-only", &up, &branch]);
+    });
+    assert!(found.is_empty(), "{found:?}");
+}
