@@ -328,6 +328,33 @@ fn a_call_that_ends_outside_any_repository_still_records_its_own() {
         .map(|e| e["path_key"].clone())
         .collect();
     assert_eq!(keys, [Value::from(key(&own, "a.txt"))]);
+    // NOW.md is regenerated in the repository the before-state names, not the plain folder.
+    let now = std::fs::read_to_string(own.join(".hardcopy").join("NOW.md")).unwrap_or_default();
+    assert!(now.contains("a.txt"), "{now}");
+    assert!(
+        !outside.join(".hardcopy").exists(),
+        "the plain folder got a ledger"
+    );
+    assert!(
+        before_states(&home).is_empty(),
+        "{:?}",
+        before_states(&home)
+    );
+}
+
+#[test]
+fn a_tool_with_an_empty_cwd_falls_back_to_the_stored_repository() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    std::fs::write(own.join("a.txt"), "one\nmine\n").expect("write");
+    // An empty working folder finds no repository, so the stored root is used (FR-002).
+    let out = hook_out(&home, "tool", &payload_cwd("tool-bash", "", "call-1").0);
+    assert!(out.is_empty(), "{out}");
+    assert_one_edit(&edits(&home, &session), &own, "a.txt", "", "mine");
+    let now = std::fs::read_to_string(own.join(".hardcopy").join("NOW.md")).unwrap_or_default();
+    assert!(now.contains("a.txt"), "{now}");
     assert!(
         before_states(&home).is_empty(),
         "{:?}",
@@ -350,6 +377,48 @@ fn a_call_whose_repository_is_gone_records_nothing_and_drops_its_before_state() 
         "{:?}",
         before_states(&home)
     );
+}
+
+#[test]
+fn a_redacted_root_the_after_folder_does_not_lead_to_faults_once_and_records_nothing() {
+    let home = sandbox();
+    // Built from parts so the source holds no secret-shaped string (no_secrets.rs).
+    let secret = format!("{}{}", "Build7xQ2mZ9", "pL4rT8vW1nK3jH6");
+    let own = scratch(&home, &secret);
+    let outside = home.join("plain");
+    std::fs::create_dir_all(&outside).expect("plain folder");
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    // The stored root is redacted, so it cannot be reopened after the call (Clarifications Q8).
+    let state = before_state(&home);
+    let root = state["root"].as_str().expect("root");
+    assert!(root.contains("[REDACTED:"), "{root}");
+    std::fs::write(own.join("a.txt"), "one\nmine\n").expect("write");
+    let out = hook_out(&home, "tool", &payload("tool-bash", &outside, "call-1").0);
+    // One fault, in systemMessage, and exit 0 (constitution II).
+    assert_eq!(out.matches("could not record tool").count(), 1, "{out}");
+    assert!(out.contains("repository was not found again"), "{out}");
+    assert!(
+        edits(&home, &session).is_empty(),
+        "{:?}",
+        edits(&home, &session)
+    );
+    assert!(shell_entries(&home, &session).is_empty());
+    assert!(
+        before_states(&home).is_empty(),
+        "{:?}",
+        before_states(&home)
+    );
+    // Logged once, and not counted as a lost event (FR-006).
+    let log = std::fs::read_to_string(home.join(".hardcopy").join("errors.log")).expect("log");
+    let faults: Vec<Value> = log
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).expect("log line is JSON"))
+        .filter(|line| line["kind"] == "the call's repository was not found again")
+        .collect();
+    assert_eq!(faults.len(), 1, "{log}");
+    assert_eq!(faults[0]["event"], "tool");
+    assert_eq!(faults[0]["lost"], false);
 }
 
 #[test]
