@@ -512,8 +512,7 @@ file and the time of the shell call.
   (second review G01). When there is no before-state and no marker of either kind (the
   PreToolUse hook timed out or never ran): one fault is shown and logged as in feature 001, and
   nothing is recorded for the call (Clarifications Q9).
-- The PostToolUse hook runs short of time. At its own deadline, [NEEDS CLARIFICATION: point
-  before the 10 seconds, set by the owner after the measurement of the built core], it stops
+- The PostToolUse hook runs short of time. At its own deadline, 8 seconds, it stops
   examining files, writes what it has and counts the rest as not examined in the `shell` entry;
   no message. If the hook is stopped by Claude Code anyway, the before-state, renamed when
   recording began, is left behind; the next shell hook shows one fault that an earlier call's
@@ -661,9 +660,8 @@ file and the time of the shell call.
   entry is recorded per listed file; a file that did not fit is not recorded as reported (second
   review G03).
 - **FR-011**: Per call, at most 500 changed files MUST be recorded with line fingerprints, in the
-  order git lists them, and at most [NEEDS CLARIFICATION: number, set by the owner after the
-  measurement of the built core, before the limit is built (Clarifications Q10)] candidate
-  files examined. Examining does not stop at the 500th recorded file: each further changed file
+  order git lists them, and at most 500 candidate files examined. Examining does not stop at the
+  500th recorded file: each further changed file
   found MUST be recorded with its path only and counted with the path-only files in the call's
   `shell` trail entry. When candidates remain unexamined, their number MUST be recorded there too
   (Clarifications Q2; research R4; review F08; second review C02).
@@ -686,21 +684,17 @@ file and the time of the shell call.
   runtime program: git 2.15 or later on PATH, used by the shell hooks (feature 007, registered in
   its last code change) inside a repository and checked by doctor; not linked, bundled or
   shipped."
-- **FR-013**: Per file, at most [NEEDS CLARIFICATION: number, set by the owner after the
-  measurement of the built core] line fingerprints are stored; a file over that is recorded with
-  its path only. Per call, once the entries written, taken in git's order, reach
-  [NEEDS CLARIFICATION: size, set by the owner after the measurement of the built core], the
-  remaining changed files are recorded with their paths only and counted in the call's `shell`
-  entry (review F02). The per-file budget counts the removed plus added line fingerprints of the
-  entry to be written, not the file's
-  length (second review T04). The before-state is bounded too: a file with more lines than the
-  per-file number is stored there without fingerprints, and once the before-state reaches
-  [NEEDS CLARIFICATION: total size, set by the owner after the measurement of the built core] the
-  remaining files are stored without fingerprints. A trail entry refused for being over 10 MiB
-  is written again with its path only; that fallback is part of the core (second review G05).
-  These two budgets, the before-state's bounds and
-  FR-011's candidate limit are built after that measurement, tests first; the feature is not
-  installed or released without them (Clarifications Q10).
+- **FR-013**: Per file, at most 10,000 line fingerprints or 512 KiB, whichever is reached first,
+  are stored; a file over that is recorded with its path only. Per call, once the entries written,
+  taken in git's order, reach 2 MiB, the remaining changed files are recorded with their paths only
+  and counted in the call's `shell` entry (review F02). The per-file budget counts the removed plus
+  added line fingerprints of the entry to be written, not the file's length (second review T04).
+  The before-state is bounded too: a file with more than 10,000 lines or more than 2 MiB of raw
+  bytes is stored there without fingerprints; once the files fingerprinted reach 16 MiB of raw
+  bytes, or the serialized before-state would exceed 10 MiB, the remaining files are stored without
+  fingerprints. A trail entry refused for being over 10 MiB is written again with its path only;
+  that fallback is part of the core (second review G05). These budgets, the before-state's bounds
+  and FR-011's candidate limit are built next, tests first (spec Clarifications Q10; T045).
 - **FR-014**: `hardcopy show` MUST print the tool's name for a shell edit entry and one line for a
   `shell` entry with its counts (review F19).
 - **FR-015**: In 002's "was undone" items, a shell call's removals MAY mark an earlier Edit or
@@ -732,8 +726,8 @@ file and the time of the shell call.
 - **SC-003**: A shell call that changes no file adds no trail entry for files.
 - **SC-004**: With FR-009's method, on a repository with 1,000 tracked files, no measured run
   exceeds 5 seconds for PreToolUse or 10 seconds for PostToolUse, and the slowest 5 in 100 runs
-  stay under [NEEDS CLARIFICATION: targets, set by the owner after the first measurement of the
-  built feature]; the median and these values are published (review F11). The first spawn of each
+  stay under 500 ms for PreToolUse (`shell-before`) and 500 ms for PostToolUse (`tool`); the median
+  and these values are published (review F11). The first spawn of each
   case is the cold run: it is reported on its own line and must also stay under 5 and 10 seconds;
   the median and the slowest 5 in 100 are taken over the warm runs.
 - **SC-005**: When a call changes more than 500 files, exactly 500 `tool` entries have line

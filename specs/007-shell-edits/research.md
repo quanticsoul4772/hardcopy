@@ -140,18 +140,18 @@ of ordinary source size; the sizes were not recorded:
   commands for a moved HEAD, the worst case of the caps (500 not-clean files near 10 MiB each), and
   a status with very many untracked files. The measurement of the built core covers them and
   states the file sizes used; the measurement of the finished feature repeats them for the README.
-- The before-state's size (spec, second review G05). It is written on every shell call and
+- The before-state's size (spec, second review G05; T045). It is written on every shell call and
   held up to 500 files' fingerprints with no bound on the total. Two bounds: the per-file budget
   applies to it (counted on the file's lines), and a total size after which the remaining files
-  are stored without fingerprints; the total is set by the owner after the core is measured. A
+  are stored without fingerprints; T045 set the per-file bound at 10,000 lines or 2 MiB of raw
+  bytes, the total at 16 MiB of raw bytes, and the serialized before-state at 10 MiB. A
   file left without fingerprints that was already not clean is not recorded for that call (review
   F07), so both bounds cost records for very large files only. In the core already: a trail entry
   refused for being over 10 MiB is written again by path only. Alternatives considered: the total
   alone (one huge early file uses up the allowance); the per-file bound alone (500 files just
   under it still add up).
-- Running short of time (spec, second review K04). Claude Code stops a hook at its timeout and
-  the hook cannot react. Two measures: PostToolUse has its own deadline, a point before the 10
-  seconds that the owner sets with the other numbers after the built core is measured, at which
+- Running short of time (spec, second review K04; T045). Claude Code stops a hook at its timeout
+  and the hook cannot react. Two measures: PostToolUse has its own deadline, 8 seconds, at which
   it stops examining files, writes what it has and counts the rest as not examined; and it
   renames the before-state to `.recording` while it works, so a hook that is stopped anyway
   leaves a file the next shell hook reports once and deletes. The counts stay the main bound and
@@ -160,6 +160,12 @@ of ordinary source size; the sizes were not recorded:
   as left behind only when older than one minute, so a parallel call's hook still at work is not
   reported. Alternatives considered: the deadline alone (a stop inside one slow operation leaves
   no trace); leftover detection alone; 001's cut-off marker (marks a lost event, against F17).
+- Set from the 2026-12-08 measurement (T044; PowerShell 5.1, 200 runs, 3 for the heavy case): 500
+  candidate files examined; 10,000 line fingerprints or 512 KiB per file entry and 2 MiB per call;
+  the before-state bounds above; the deadline at 8 seconds; the SC-004 targets 500 ms for
+  `shell-before` and 500 ms for `tool` on 1,000 tracked files. On 1,000 tracked files the medians
+  were 147.1 ms for `shell-before` and 117.9 ms for `tool`; the 500 x 10 MiB worst case was
+  9,305.7 ms, over the 5 s PreToolUse timeout, which the before-state bounds must cut.
 - Alternatives considered: a time budget instead of counts (results would vary run to run and
   could not be tested deterministically; a deadline now exists beside the counts, K04); fixed speed targets before any measurement of the built
   feature (review F11); a stand-alone measuring script before any code (measures git and file

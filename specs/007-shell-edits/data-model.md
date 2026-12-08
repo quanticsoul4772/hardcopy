@@ -22,11 +22,11 @@ else is a fault before any file name is built (spec FR-003).
 | `left_out` | path keys of the not-clean files beyond the cap (no paths, no fingerprints); PostToolUse skips them (spec FR-002) |
 | `left_out_entries` | how many entries of git's status `left_out` makes up, a staged rename counting as one; 0 in older before-states; the `shell` entry reports it as `before_left_out` (spec SC-005) |
 
-Size bounds (spec FR-013; second review G05): a file with more lines than the per-file budget has
-`fingerprinted` false and no `lines`; once the file reaches the total size set by the owner, the
-remaining files have `fingerprinted` false and no `lines`. Both numbers are open until the built
-core is measured, and the bounds are built after that measurement, tests first; the 100,000-line
-memory guard is separate and applies before and after the call (spec Clarifications Q12).
+Size bounds (spec FR-013; T045): a file with more than 10,000 lines or more than 2 MiB of raw
+bytes has `fingerprinted` false and no `lines`; once the files fingerprinted reach 16 MiB of raw
+bytes, or the serialized before-state would exceed 10 MiB, the remaining files have `fingerprinted`
+false and no `lines`. The 100,000-line memory guard is separate and applies before and after the
+call (spec Clarifications Q12).
 
 No line text. Files are matched by `path_key`. The stored `open` path covers a file that was not
 clean before the call and is clean after it (for example `git checkout -- <file>`), which git's
@@ -57,8 +57,8 @@ Volume-GUID path (spec Clarifications Q19).
 - Shell edit: `event` `tool`, `edit` as 001's data model, with `tool` `Bash` or `PowerShell`. One
   per file from which the call removed or to which it added at least one line; at most 500 per
   call carry fingerprints. A changed file beyond those 500 (spec FR-011), a file over the per-file
-  fingerprint budget, and every file after the call's size budget is reached (spec FR-013), has
-  its path and path key and no fingerprints.
+  fingerprint budget (10,000 line fingerprints or 512 KiB), and every file after the call's size
+  budget is reached (2 MiB; spec FR-013), has its path and path key and no fingerprints.
 - `shell`: `event` `shell`, `tool_use_id` hash (`hex16`), and whichever of these applies:
   `before_left_out` (counted entries beyond the before cap, a staged rename counting as one),
   `after_unexamined` (candidates not examined),
@@ -116,13 +116,11 @@ name looks like a secret. `tool` therefore (spec FR-002; Clarifications Q8):
    unaltered);
 3. otherwise records nothing for the call, shows one fault, and deletes the before-state.
 
-## Open points
+## Set limits (T045)
 
-Each waits on a recording or a measurement and is decided by the owner then.
-
-1. Five numbers set from the measurement of the built core, before the limits are built (spec
-   Clarifications Q10; second review K04, G05): the candidate limit (spec FR-011), the per-file
-   fingerprint budget and the per-call size budget (spec FR-013), the before-state's total size
-   (spec FR-013), and PostToolUse's own deadline (spec Edge Cases).
-2. The targets for the slowest 5 in 100 runs, set from the measurement of the finished feature
-   (spec SC-004).
+The measurement of the built core set the limits: 500 candidate files examined (spec FR-011);
+10,000 line fingerprints or 512 KiB per file entry and 2 MiB per call (spec FR-013); before-state
+bounds of 2 MiB raw per file, 16 MiB of raw bytes fingerprinted in total and a 10 MiB serialized
+cap (spec FR-013); and PostToolUse's own deadline at 8 seconds (spec Edge Cases). The SC-004
+targets are 500 ms for `shell-before` and 500 ms for `tool` (slowest 5 in 100 on 1,000 tracked
+files).
