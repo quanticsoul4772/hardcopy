@@ -157,7 +157,10 @@ fn status_with(repo: &Path, env: &[(&str, &OsStr)]) -> Result<Status, Error> {
     let mut status = parse_status(&out.stdout)?;
     // A submodule is listed without a trailing slash; a deleted file now a folder is not one.
     for entry in &mut status.entries {
-        entry.folder |= !entry.status.contains('D') && repo.join(&entry.path).is_dir();
+        // A symlink to a folder is a link, not a folder (spec Clarifications Q18).
+        entry.folder |= !entry.status.contains('D')
+            && std::fs::symlink_metadata(repo.join(&entry.path))
+                .is_ok_and(|meta| meta.file_type().is_dir());
     }
     Ok(status)
 }

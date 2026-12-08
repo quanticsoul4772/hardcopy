@@ -690,7 +690,7 @@ fn write_before_state(
                 // Deleted before the call: a call that re-creates it adds every line.
                 Ok(Fingerprint::Missing) => (Vec::new(), true),
                 // A folder where git lists a file: the file is gone, as if deleted.
-                Ok(Fingerprint::NotText) if root.root.join(rel).is_dir() => (Vec::new(), true),
+                Ok(Fingerprint::NotText) if is_real_dir(&root.root.join(rel)) => (Vec::new(), true),
                 Ok(Fingerprint::NotText) => (Vec::new(), false),
                 Err(_) => {
                     unreadable += 1;
@@ -921,6 +921,25 @@ enum Shown {
     /// A held file that was read: its path as given, resolved if it still exists when recorded,
     /// else the path stored before the call.
     Held(String, String),
+}
+
+/// Whether `path` is a real folder, not a link to one (spec Clarifications Q18).
+fn is_real_dir(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_dir())
+}
+
+/// A shell entry's recorded path: a link to a folder keeps its own path, while every other path
+/// is resolved as an Edit path is (spec Clarifications Q18).
+fn shown_path(raw: &str, redactions: &mut usize) -> String {
+    let path = Path::new(raw);
+    let link_to_folder = std::fs::symlink_metadata(path)
+        .is_ok_and(|meta| meta.file_type().is_symlink())
+        && std::fs::metadata(path).is_ok_and(|meta| meta.is_dir());
+    if link_to_folder {
+        paths::redacted_as_given(raw, redactions)
+    } else {
+        redacted_path(raw, redactions)
+    }
 }
 
 /// The held files git no longer lists after the call (for example restored by
@@ -1364,11 +1383,9 @@ fn record_shell(
         };
         let mut redactions = redactions;
         let path = match shown {
-            Shown::Raw(full) => redacted_path(&full, &mut redactions),
+            Shown::Raw(full) => shown_path(&full, &mut redactions),
             Shown::Redacted(path) => path,
-            Shown::Held(open, _) if Path::new(&open).exists() => {
-                redacted_path(&open, &mut redactions)
-            }
+            Shown::Held(open, _) if Path::new(&open).exists() => shown_path(&open, &mut redactions),
             Shown::Held(_, stored) => {
                 redactions += stored.matches("[REDACTED:").count();
                 stored
@@ -1420,7 +1437,7 @@ fn compared_lines(
         Ok(Fingerprint::Lines(new)) => Ok(revert::net(&old, &new)),
         Ok(Fingerprint::Missing) => Ok(revert::net(&old, &[])),
         // A file replaced by a folder is gone: every line removed.
-        Ok(Fingerprint::NotText) if file.is_dir() => Ok(revert::net(&old, &[])),
+        Ok(Fingerprint::NotText) if is_real_dir(file) => Ok(revert::net(&old, &[])),
         Ok(Fingerprint::NotText) => Err(None),
         Err(e) => Err(Some(Fault::EditedFileRead(e))),
     });
