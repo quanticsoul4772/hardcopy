@@ -539,6 +539,177 @@ mod show_and_purge {
         assert_eq!(hc(&home, &work, &["show", "../a"]).status.code(), Some(2));
     }
 
+    fn show_lines(home: &Path, work: &Path, id: &str) -> Vec<String> {
+        let out = hc(home, work, &["show", id]);
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        stdout(&out).lines().map(str::to_string).collect()
+    }
+
+    /// The summary (third field) of each `show` line.
+    fn summaries(lines: &[String]) -> Vec<String> {
+        lines
+            .iter()
+            .map(|line| line.splitn(3, "  ").nth(2).unwrap_or_default().to_string())
+            .collect()
+    }
+
+    fn write_session(home: &Path, id: &str, entries: &[String]) {
+        write(&trail(home).join(format!("{id}.jsonl")), entries);
+    }
+
+    #[test]
+    fn show_prefixes_a_bash_edit_with_its_tool_name() {
+        let home = sandbox();
+        let work = home.join("work");
+        std::fs::create_dir_all(&work).expect("work");
+        let w = norm(&work);
+        write_session(
+            &home,
+            "s",
+            &[entry(
+                "s",
+                &w,
+                "2026-11-11T10:00:00.000Z",
+                "tool",
+                &json!({"edit": {"tool": "Bash", "path": r"c:\work\a.txt",
+                                 "removed": ["x"], "added": ["y", "z"]}}),
+            )],
+        );
+        assert_eq!(
+            summaries(&show_lines(&home, &work, "s")),
+            [r"Bash c:\work\a.txt -1 +2"]
+        );
+    }
+
+    #[test]
+    fn show_prefixes_a_powershell_edit_with_its_tool_name() {
+        let home = sandbox();
+        let work = home.join("work");
+        std::fs::create_dir_all(&work).expect("work");
+        let w = norm(&work);
+        write_session(
+            &home,
+            "s",
+            &[entry(
+                "s",
+                &w,
+                "2026-11-11T10:00:00.000Z",
+                "tool",
+                &json!({"edit": {"tool": "PowerShell", "path": r"c:\work\b.txt",
+                                 "removed": [], "added": ["n"]}}),
+            )],
+        );
+        assert_eq!(
+            summaries(&show_lines(&home, &work, "s")),
+            [r"PowerShell c:\work\b.txt -0 +1"]
+        );
+    }
+
+    #[test]
+    fn show_keeps_edit_and_write_summaries_unchanged() {
+        let home = sandbox();
+        let work = home.join("work");
+        std::fs::create_dir_all(&work).expect("work");
+        let w = norm(&work);
+        write_session(
+            &home,
+            "s",
+            &[
+                entry(
+                    "s",
+                    &w,
+                    "2026-11-11T10:00:00.000Z",
+                    "tool",
+                    &json!({"edit": {"tool": "Edit", "path": r"c:\work\c.txt",
+                                     "removed": ["x"], "added": []}}),
+                ),
+                entry(
+                    "s",
+                    &w,
+                    "2026-11-11T10:00:01.000Z",
+                    "tool",
+                    &json!({"edit": {"tool": "Write", "path": r"c:\work\d.txt",
+                                     "removed": [], "added": ["a", "b"]}}),
+                ),
+            ],
+        );
+        assert_eq!(
+            summaries(&show_lines(&home, &work, "s")),
+            [r"c:\work\c.txt -1 +0", r"c:\work\d.txt -0 +2"]
+        );
+    }
+
+    #[test]
+    fn show_prints_a_shell_entrys_counts_and_head_moved_note() {
+        let home = sandbox();
+        let work = home.join("work");
+        std::fs::create_dir_all(&work).expect("work");
+        let w = norm(&work);
+        let extras = [
+            json!({"before_left_out": 2, "after_unexamined": 3, "path_only": 4,
+                   "before_unreadable": 1, "head_moved": true,
+                   "tool_use_id": "deadbeefdeadbeef"}),
+            json!({"path_only": 5}),
+            json!({"head_moved": true}),
+            json!({"before_left_out": 1, "head_moved": true}),
+            json!({"after_unexamined": 7, "before_unreadable": 2}),
+        ];
+        let entries: Vec<String> = extras
+            .iter()
+            .enumerate()
+            .map(|(i, extra)| {
+                entry(
+                    "h",
+                    &w,
+                    &format!("2026-11-11T10:00:0{i}.000Z"),
+                    "shell",
+                    extra,
+                )
+            })
+            .collect();
+        write_session(&home, "h", &entries);
+        let lines = show_lines(&home, &work, "h");
+        assert_eq!(
+            summaries(&lines),
+            [
+                "before left out 2, 3 unexamined, 4 path only, 1 unreadable, HEAD moved",
+                "5 path only",
+                "HEAD moved",
+                "before left out 1, HEAD moved",
+                "7 unexamined, 2 unreadable",
+            ]
+        );
+        assert!(
+            !lines.join("\n").contains("deadbeef"),
+            "the tool_use_id hash is shown: {lines:?}"
+        );
+    }
+
+    #[test]
+    fn show_leaves_an_unknown_events_summary_empty() {
+        let home = sandbox();
+        let work = home.join("work");
+        std::fs::create_dir_all(&work).expect("work");
+        let w = norm(&work);
+        write_session(
+            &home,
+            "u",
+            &[entry(
+                "u",
+                &w,
+                "2026-11-11T10:00:00.000Z",
+                "mystery",
+                &json!({}),
+            )],
+        );
+        assert_eq!(summaries(&show_lines(&home, &work, "u")), [""]);
+    }
+
     fn files(home: &Path) -> Vec<String> {
         let mut names: Vec<String> = std::fs::read_dir(trail(home))
             .expect("dir")
