@@ -241,6 +241,12 @@ const SHELL_STALE: Duration = Duration::from_hours(24);
 /// The most candidate files `PostToolUse` examines for one call, held-only files included
 /// (FR-011; T045).
 const CANDIDATE_LIMIT: usize = 1_000;
+/// The most line fingerprints one file entry may carry (FR-013; T045).
+const PER_FILE_FINGERPRINTS: usize = 10_000;
+/// The largest serialized file entry, in bytes (FR-013; T045).
+const PER_FILE_ENTRY_BYTES: usize = 512 * 1024;
+/// The most serialized entry bytes one call writes before the rest are path only (FR-013; T045).
+const PER_CALL_ENTRY_BYTES: usize = 2 * 1024 * 1024;
 
 /// One invocation's state: who to report for, what to clean up, what to say.
 struct Ctx {
@@ -1441,18 +1447,13 @@ fn record_shell(
         base.redactions,
     );
     items.extend(held_items);
+    let mut written_bytes: usize = 0;
     for (key, file, shown, redactions, baseline) in items {
         let Some((removed, added)) = compared_lines(ctx, &file, baseline) else {
             continue;
         };
-        // Past the cap, a changed file is recorded by path only (spec FR-011).
         let fingerprints = !removed.is_empty() || !added.is_empty();
-        let over_cap = fingerprints && recorded >= crate::shell::CAP;
-        let (removed, added) = if over_cap {
-            (Vec::new(), Vec::new())
-        } else {
-            (removed, added)
-        };
+        let count = removed.len() + added.len();
         let mut redactions = redactions;
         let path = match shown {
             Shown::Raw(full) => shown_path(&full, &mut redactions),
@@ -1472,10 +1473,16 @@ fn record_shell(
             added,
         });
         entry.redactions = redactions;
+        let (path_only_entry, size) = budget_entry(&mut entry, count, recorded, written_bytes)?;
         match append_edit(&trail, &entry, &log) {
-            Ok(by_path) if over_cap || by_path => path_only += 1,
-            Ok(_) if fingerprints => recorded += 1,
-            Ok(_) => {}
+            Ok(by_path) => {
+                written_bytes += size;
+                if path_only_entry || by_path {
+                    path_only += 1;
+                } else if fingerprints {
+                    recorded += 1;
+                }
+            }
             Err(e) => {
                 written = Err(Fault::Write(e));
                 break;
@@ -1577,6 +1584,46 @@ fn write_shell_entry(
     shell.before_unreadable = (before.unreadable > 0).then_some(before.unreadable);
     shell.head_moved = head_moved.then_some(true);
     trail.append_after_gap(&shell, log).map_err(Fault::Write)
+}
+
+/// The serialized size of a trail entry's line, in bytes, without the newline (FR-013).
+fn entry_size(entry: &Entry) -> Result<usize, Fault> {
+    serde_json::to_string(entry)
+        .map(|text| text.len())
+        .map_err(|e| Fault::Write(e.into()))
+}
+
+/// Whether the entry is over the call's or its own entry budget, and the serialized size of what
+/// is written (its fingerprints cleared when over) (FR-011, FR-013).
+fn budget_entry(
+    entry: &mut Entry,
+    count: usize,
+    recorded: usize,
+    written_bytes: usize,
+) -> Result<(bool, usize), Fault> {
+    let fingerprints = count > 0;
+    let over_cap = fingerprints && recorded >= crate::shell::CAP;
+    let over_call = fingerprints && written_bytes >= PER_CALL_ENTRY_BYTES;
+    let mut path_only = over_cap || over_call;
+    let mut size = 0;
+    if !path_only && fingerprints {
+        if count > PER_FILE_FINGERPRINTS {
+            path_only = true;
+        } else {
+            size = entry_size(entry)?;
+            path_only = size > PER_FILE_ENTRY_BYTES;
+        }
+    }
+    if path_only && fingerprints {
+        if let Some(edit) = entry.edit.as_mut() {
+            edit.removed.clear();
+            edit.added.clear();
+        }
+        size = entry_size(entry)?;
+    } else if size == 0 {
+        size = entry_size(entry)?;
+    }
+    Ok((path_only, size))
 }
 
 /// Appends one shell edit entry to the trail; an entry the trail refuses as too large is written
