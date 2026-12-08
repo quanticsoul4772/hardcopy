@@ -629,11 +629,8 @@ fn shell_before(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     let status = crate::shell::status(&root.root).map_err(|e| Fault::Git(format!("{e:?}")))?;
     let git = |e: crate::shell::Error| Fault::Git(format!("{e:?}"));
     let head = crate::shell::head(&root.root).map_err(git)?;
-    let head_log = if head.is_empty() {
-        0
-    } else {
-        crate::shell::head_log(&root.root).map_err(git)?.len()
-    };
+    // Read with no commit too: an orphan branch's log already holds the repository's moves.
+    let head_log = crate::shell::head_log(&root.root).map_err(git)?.len();
     let mut unreadable = 0;
     let (kept, left, left_out_entries) = crate::shell::capped_paths(&status, crate::shell::CAP);
     let left_out: Vec<String> = left
@@ -1018,14 +1015,26 @@ fn head_plan(
     repo: &Path,
     before: &crate::shell::BeforeState,
 ) -> Result<HeadPlan, Fault> {
+    // `cat-file --batch` answers "missing" for a gone commit without failing, so it is asked first.
+    let readable = |earlier: &str| {
+        if earlier.is_empty() {
+            return Ok(());
+        }
+        match crate::shell::commit_readable(repo, earlier) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(Fault::EarlierCommit("the commit is missing".to_string())),
+            Err(e) => Err(Fault::EarlierCommit(format!("{e:?}"))),
+        }
+    };
     let plan = head_move(repo, before).and_then(|moved| match moved {
         HeadMove::Still => Ok(HeadPlan::default()),
-        HeadMove::Existing(earlier) => Ok(HeadPlan {
+        HeadMove::Existing(earlier) => readable(&earlier).map(|()| HeadPlan {
             head_moved: true,
             earlier: Some(earlier),
             ..HeadPlan::default()
         }),
         HeadMove::Own(earlier) => {
+            readable(&earlier)?;
             let extra = if earlier.is_empty() {
                 crate::shell::head_files(repo).map_err(|e| Fault::Git(format!("{e:?}")))?
             } else {
@@ -1079,7 +1088,12 @@ fn shell_candidates<'a>(
     let mut seen = std::collections::HashSet::new();
     let candidates: Vec<Candidate> = crate::shell::compared_paths(status)
         .into_iter()
-        .chain(plan.extra.iter().map(String::as_str))
+        .chain(
+            plan.extra
+                .iter()
+                .map(String::as_str)
+                .filter(|rel| !crate::shell::in_hardcopy(rel)),
+        )
         .filter(|rel| seen.insert(*rel))
         .map(|rel| {
             let full = crate::shell::shell_path(keys_on, rel);
@@ -1137,15 +1151,22 @@ fn shell_candidates<'a>(
     Ok((candidates, in_head))
 }
 
-/// Whether `file` holds the same lines as the earlier commit's content of it.
+/// Whether `file` holds what the earlier commit held there: the same lines, the same bytes when
+/// either side is not text, or nothing at all.
 fn untouched(file: &Path, earlier: Option<&crate::shell::Committed>) -> bool {
-    let Some(crate::shell::Committed::Content(bytes)) = earlier else {
-        return false;
-    };
-    matches!(
-        (crate::shell::fingerprint_bytes(bytes), crate::shell::fingerprint_file(file)),
-        (Some(old), Ok(crate::shell::Fingerprint::Lines(new))) if old == new
-    )
+    use crate::shell::{Committed, Fingerprint, fingerprint_bytes, fingerprint_file, read_capped};
+    match earlier {
+        Some(Committed::NotCommitted) => matches!(fingerprint_file(file), Ok(Fingerprint::Missing)),
+        Some(Committed::Content(bytes)) => match (fingerprint_bytes(bytes), fingerprint_file(file))
+        {
+            (Some(old), Ok(Fingerprint::Lines(new))) => old == new,
+            _ => std::fs::File::open(file)
+                .ok()
+                .and_then(|f| read_capped(f).ok().flatten())
+                .is_some_and(|now| now == *bytes),
+        },
+        _ => false,
+    }
 }
 
 /// Compares the files of one shell call with `before` and records each changed one.

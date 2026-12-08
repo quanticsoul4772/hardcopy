@@ -49,8 +49,13 @@ spec's Clarifications, "Independent review 2026-11-16".
   the call its path, as git lists them, so a later call does not record them again (review F15).
 - HEAD moves (spec Clarifications Q5-Q7, Q11; review F12; second review T01, C01). PreToolUse
   stores `git rev-parse --verify -q HEAD` (empty when there is no commit) and the number of
-  entries in HEAD's log of moves (`git log -g --format=%gs HEAD`, counted; zero when the
-  repository keeps no such log). At PostToolUse, when HEAD differs:
+  entries in HEAD's log of moves: the lines of its log file (`git rev-parse --git-path
+  logs/HEAD`, in the form `git update-ref` documents), so an entry whose commit is gone, one made
+  before HEAD's first commit and one with no message all count; zero when the repository keeps no
+  such log. An entry with no message is not the call's own. In a repository whose refs are not
+  stored as files (`extensions.refStorage`), `git log -g --format=%gs HEAD` is read instead; it
+  drops entries whose commit is gone and reads nothing while HEAD has no commit. At PostToolUse,
+  when HEAD differs:
   - Whose move it was is read from that log first (T01). The entries added since the before-state
     are read; the move is the call's own when every one of them is a commit, an amend, a first
     commit, a revert or a cherry-pick (git's entry texts begin `commit:`, `commit (amend):`,

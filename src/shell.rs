@@ -371,6 +371,13 @@ pub struct BeforeFile {
     pub fingerprinted: bool,
 }
 
+/// Whether the repository-relative `path` is under the repository's `.hardcopy` folder, which
+/// the shell hooks never compare (research R3).
+#[must_use]
+pub fn in_hardcopy(path: &str) -> bool {
+    path.starts_with(".hardcopy/")
+}
+
 /// The paths of `status` the shell hooks compare: no folder entries and nothing under the
 /// repository's `.hardcopy` folder (research R3); a staged rename gives both of its paths.
 #[must_use]
@@ -380,7 +387,7 @@ pub fn compared_paths(status: &Status) -> Vec<&str> {
         .iter()
         .filter(|e| !e.folder)
         .flat_map(|e| std::iter::once(e.path.as_str()).chain(e.old_path.as_deref()))
-        .filter(|p| !p.starts_with(".hardcopy/"))
+        .filter(|p| !in_hardcopy(p))
         .collect()
 }
 
@@ -399,7 +406,7 @@ pub fn capped_paths(status: &Status, cap: usize) -> (Vec<&str>, Vec<&str>, usize
     for e in status.entries.iter().filter(|e| !e.folder) {
         let paths: Vec<&str> = std::iter::once(e.path.as_str())
             .chain(e.old_path.as_deref())
-            .filter(|p| !p.starts_with(".hardcopy/"))
+            .filter(|p| !in_hardcopy(p))
             .collect();
         if paths.is_empty() {
             continue;
@@ -517,14 +524,15 @@ pub fn committed(repo: &Path, rev: &str, paths: &[&str]) -> Result<Vec<Committed
 }
 
 /// Runs git with `args` in `repo` as [`status`] does: the first git on `PATH`, no variables that
-/// point it at another repository, no optional locks.
+/// point it at another repository, no optional locks; signatures are never printed, so the user's
+/// `log.showSignature` cannot add lines to the output.
 fn run_git(repo: &Path, args: &[&str]) -> Result<std::process::Output, Error> {
     let name = format!("git{}", std::env::consts::EXE_SUFFIX);
     let git = crate::doctor::on_path(&name, std::env::var_os("PATH"), &|p: &Path| p.is_file())
         .ok_or(Error::Missing)?;
     let mut command = Command::new(git);
     command
-        .arg("--no-optional-locks")
+        .args(["--no-optional-locks", "-c", "log.showSignature=false"])
         .args(args)
         .current_dir(repo);
     for name in REDIRECTS {
@@ -580,13 +588,47 @@ pub fn head(repo: &Path) -> Result<String, Error> {
     }
 }
 
-/// The texts of the entries of HEAD's log of moves, newest first, such as `commit: <message>`;
-/// none when the repository keeps no such log.
+/// The texts of the entries of HEAD's log of moves, newest first, such as `commit: <message>`; an
+/// entry written with no message has an empty text. None when the repository keeps no such log.
+///
+/// The log file is read itself (its lines are documented under `git update-ref`), so entries
+/// whose commit is gone and entries made before HEAD's first commit count. A repository whose refs
+/// are not stored as files is read through `git log -g`, which drops entries whose commit is gone
+/// and reads nothing while HEAD has no commit (research R3).
 ///
 /// # Errors
 /// See [`Error`].
 pub fn head_log(repo: &Path) -> Result<Vec<String>, Error> {
-    git_text(repo, &["log", "-g", "-z", "--format=%gs", "HEAD"]).map(|t| nul_list(&t))
+    let storage = run_git(repo, &["config", "--get", "extensions.refStorage"])?;
+    let storage = String::from_utf8_lossy(&storage.stdout).trim().to_string();
+    if !storage.is_empty() && storage != "files" {
+        if head(repo)?.is_empty() {
+            return Ok(Vec::new());
+        }
+        // The marker keeps an entry with no message from vanishing between the NULs.
+        let text = git_text(repo, &["log", "-g", "-z", "--format=x%gs", "HEAD"])?;
+        return Ok(text
+            .split('\0')
+            .filter(|t| !t.is_empty())
+            .map(|t| t.strip_prefix('x').unwrap_or(t).to_string())
+            .collect());
+    }
+    let path = git_text(repo, &["rev-parse", "--git-path", "logs/HEAD"])?;
+    let raw = match std::fs::read(repo.join(path.trim())) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(Error::Malformed(format!("HEAD's log: {e}"))),
+    };
+    Ok(String::from_utf8_lossy(&raw)
+        .lines()
+        .filter(|line| !line.is_empty())
+        .map(|line| {
+            line.split_once('\t')
+                .map_or("", |(_, text)| text)
+                .to_string()
+        })
+        .rev()
+        .collect())
 }
 
 /// Whether commit `earlier` is an ancestor of commit `later`.
@@ -618,12 +660,21 @@ pub fn committer_times(repo: &Path, range: &str) -> Result<Vec<i64>, Error> {
         .collect()
 }
 
-/// The parents of `commit`, as git prints them: ids separated by spaces, empty for a first commit.
+/// The parents of `commit`, as git prints them: one id per line, empty for a first commit.
 ///
 /// # Errors
 /// See [`Error`].
 pub fn parents(repo: &Path, commit: &str) -> Result<String, Error> {
-    git_text(repo, &["log", "-1", "--format=%P", commit]).map(|p| p.trim().to_string())
+    git_text(repo, &["rev-parse", &format!("{commit}^@")]).map(|p| p.trim().to_string())
+}
+
+/// Whether `id` names a commit whose object can be read.
+///
+/// # Errors
+/// See [`Error`].
+pub fn commit_readable(repo: &Path, id: &str) -> Result<bool, Error> {
+    let out = run_git(repo, &["cat-file", "-e", &format!("{id}^{{commit}}")])?;
+    Ok(out.status.success())
 }
 
 /// The tracked files whose working-tree content differs from `commit`, renames listed as both
