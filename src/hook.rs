@@ -623,7 +623,7 @@ fn shell_before(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     };
     let status = crate::shell::status(&root.root).map_err(|e| Fault::Git(format!("{e:?}")))?;
     let mut unreadable = 0;
-    let (kept, left) = crate::shell::capped_paths(&status, crate::shell::CAP);
+    let (kept, left, left_out_entries) = crate::shell::capped_paths(&status, crate::shell::CAP);
     let left_out: Vec<String> = left
         .into_iter()
         .map(|rel| paths::file_key(&crate::shell::shell_path(&root.root, rel)))
@@ -674,6 +674,7 @@ fn shell_before(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
         files,
         unreadable,
         left_out,
+        left_out_entries,
     };
     let json = serde_json::to_vec(&state).map_err(|e| Fault::BeforeStateWrite(e.into()))?;
     let dir = data.join("shell");
@@ -1054,7 +1055,7 @@ fn write_shell_entry(
     before: &crate::shell::BeforeState,
     path_only: usize,
 ) -> Result<(), Fault> {
-    let before_left_out = before.left_out.len();
+    let before_left_out = before.left_out_entries;
     if before_left_out == 0 && path_only == 0 && before.unreadable == 0 {
         return Ok(());
     }
@@ -1718,6 +1719,7 @@ mod tests {
             files,
             unreadable: 0,
             left_out: Vec::new(),
+            left_out_entries: 0,
         }
     }
 
