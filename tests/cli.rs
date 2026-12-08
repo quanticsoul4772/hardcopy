@@ -553,6 +553,26 @@ mod show_and_purge {
         f.set_modified(SystemTime::now() - age).expect("mtime");
     }
 
+    fn shell(home: &Path) -> PathBuf {
+        let dir = home.join(".hardcopy").join("shell");
+        std::fs::create_dir_all(&dir).expect("shell dir");
+        dir
+    }
+
+    fn shell_files(home: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(shell(home))
+            .expect("dir")
+            .map(|e| e.expect("entry").file_name().to_string_lossy().to_string())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn shell_entry(home: &Path, name: &str, age: Duration) {
+        let f = std::fs::File::create(shell(home).join(name)).expect("shell file");
+        f.set_modified(SystemTime::now() - age).expect("mtime");
+    }
+
     #[test]
     fn purge_without_a_scope_or_with_a_bad_id_deletes_nothing() {
         let (home, work) = recorded();
@@ -680,6 +700,76 @@ mod show_and_purge {
         let out = hc(&home, &work, &["purge", "--session", "nosuchsession"]);
         assert_eq!(out.status.code(), Some(1));
         assert_eq!(files(&home), before);
+    }
+
+    #[test]
+    fn purge_session_deletes_its_shell_files_and_leaves_other_sessions() {
+        let (home, work) = recorded();
+        for (name, age) in [
+            ("a.001.json", Duration::ZERO),
+            ("a.001.recording", Duration::ZERO),
+            ("a.001.fault", Duration::ZERO),
+            ("a.001.norepo", Duration::ZERO),
+            ("a.001.json.999.tmp", Duration::from_mins(1)),
+            ("a.002.json.998.tmp", Duration::ZERO),
+            ("b.001.json", Duration::ZERO),
+        ] {
+            shell_entry(&home, name, age);
+        }
+        let out = hc(&home, &work, &["purge", "--session", "a"]);
+        assert_eq!(out.status.code(), Some(0));
+        assert_eq!(
+            shell_files(&home),
+            ["a.002.json.998.tmp", "b.001.json"],
+            "an old .tmp is deleted, a fresh one is kept, and b is untouched"
+        );
+    }
+
+    #[test]
+    fn purge_session_works_for_a_session_with_shell_files_and_no_trail() {
+        let home = sandbox();
+        let work = home.join("work");
+        std::fs::create_dir_all(&work).expect("work");
+        shell_entry(&home, "solo.001.json", Duration::ZERO);
+        shell_entry(&home, "solo.001.fault", Duration::ZERO);
+        let out = hc(&home, &work, &["purge", "--session", "solo"]);
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(shell_files(&home).is_empty(), "{:?}", shell_files(&home));
+    }
+
+    #[test]
+    fn purge_dir_deletes_shell_files_of_sessions_in_scope() {
+        let (home, work) = recorded();
+        shell_entry(&home, "a.001.json", Duration::ZERO);
+        shell_entry(&home, "b.001.json", Duration::ZERO);
+        shell_entry(&home, "c.001.json", Duration::ZERO);
+        let out = hc(
+            &home,
+            &home,
+            &["purge", "--dir", &work.display().to_string()],
+        );
+        assert_eq!(out.status.code(), Some(0));
+        assert_eq!(
+            shell_files(&home),
+            ["b.001.json", "c.001.json"],
+            "only session a started in work"
+        );
+    }
+
+    #[test]
+    fn purge_all_deletes_shell_files_including_a_shell_only_session() {
+        let (home, work) = recorded();
+        shell_entry(&home, "a.001.json", Duration::ZERO);
+        shell_entry(&home, "b.001.recording", Duration::ZERO);
+        shell_entry(&home, "solo.001.fault", Duration::ZERO);
+        assert_eq!(hc(&home, &work, &["purge", "--all"]).status.code(), Some(0));
+        assert!(shell_files(&home).is_empty(), "{:?}", shell_files(&home));
+        assert!(shell(&home).is_dir(), "the shell folder was removed");
     }
 
     #[test]
