@@ -1026,7 +1026,9 @@ fn head_plan(
             Err(e) => Err(Fault::EarlierCommit(format!("{e:?}"))),
         }
     };
-    let plan = head_move(repo, before).and_then(|moved| match moved {
+    let moved = head_move(repo, before);
+    let existing = matches!(moved, Ok(HeadMove::Existing(_)));
+    let plan = moved.and_then(|moved| match moved {
         HeadMove::Still => Ok(HeadPlan::default()),
         HeadMove::Existing(earlier) => readable(&earlier).map(|()| HeadPlan {
             head_moved: true,
@@ -1054,6 +1056,7 @@ fn head_plan(
             ctx.fault(Event::Tool.trail_name(), &fault);
             Ok(HeadPlan {
                 held_only: true,
+                head_moved: existing,
                 ..HeadPlan::default()
             })
         }

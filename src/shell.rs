@@ -599,7 +599,10 @@ pub fn head(repo: &Path) -> Result<String, Error> {
 /// # Errors
 /// See [`Error`].
 pub fn head_log(repo: &Path) -> Result<Vec<String>, Error> {
-    let storage = run_git(repo, &["config", "--get", "extensions.refStorage"])?;
+    let storage = run_git(
+        repo,
+        &["config", "--local", "--get", "extensions.refStorage"],
+    )?;
     let storage = String::from_utf8_lossy(&storage.stdout).trim().to_string();
     if !storage.is_empty() && storage != "files" {
         if head(repo)?.is_empty() {

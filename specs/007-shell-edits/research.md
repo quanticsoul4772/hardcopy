@@ -54,8 +54,9 @@ spec's Clarifications, "Independent review 2026-11-16".
   before HEAD's first commit and one with no message all count; zero when the repository keeps no
   such log. An entry with no message is not the call's own. In a repository whose refs are not
   stored as files (`extensions.refStorage`), `git log -g --format=%gs HEAD` is read instead; it
-  drops entries whose commit is gone and reads nothing while HEAD has no commit. At PostToolUse,
-  when HEAD differs:
+  drops entries whose commit is gone and reads nothing while HEAD has no commit, so there a first
+  commit on an orphan branch whose log already holds other moves counts as a move and its files
+  are not recorded (known limit). At PostToolUse, when HEAD differs:
   - Whose move it was is read from that log first (T01). The entries added since the before-state
     are read; the move is the call's own when every one of them is a commit, an amend, a first
     commit, a revert or a cherry-pick (git's entry texts begin `commit:`, `commit (amend):`,
@@ -87,7 +88,8 @@ spec's Clarifications, "Independent review 2026-11-16".
     move and was carried across it is compared against a before-state taken on the other commit,
     so its entry can include lines the move changed. A file that was clean before the call and
     whose content equals the earlier commit's was not touched by the call and is not recorded (a
-    soft reset, for example).
+    soft reset, for example). Known limit: a file that a move brings in and the same call deletes
+    looks the same and is not recorded either.
   - With no earlier commit, a first commit counts as a move from an empty commit:
     `git ls-tree -r --name-only -z HEAD` lists the files. A file the before-state holds is
     compared against the before-state; only a file the call itself created has an empty baseline
