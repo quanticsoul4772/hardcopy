@@ -1982,6 +1982,17 @@ fn before_state(home: &Path) -> Value {
     serde_json::from_slice(&std::fs::read(file).expect("before-state")).expect("json")
 }
 
+/// The before-state's entry for `name`.
+fn held_file<'a>(state: &'a Value, repo: &Path, name: &str) -> &'a Value {
+    let file_key = key(repo, name);
+    state["files"]
+        .as_array()
+        .expect("files")
+        .iter()
+        .find(|f| f["path_key"] == file_key.as_str())
+        .unwrap_or_else(|| panic!("{name} not in the before-state"))
+}
+
 /// The session's `shell` trail entries.
 fn shell_entries(home: &Path, session: &str) -> Vec<Value> {
     trail(home, session)
@@ -2212,6 +2223,120 @@ fn a_call_over_the_per_call_budget_records_the_rest_by_path_only() {
         let name = format!("b{f:02}.txt");
         assert!(now.contains(&name), "{name} missing:\n{now}");
     }
+}
+
+#[test]
+fn a_file_over_the_before_state_line_budget_is_stored_without_fingerprints() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "big.txt", numbered_lines("old", 10_001));
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    let state = before_state(&home);
+    let held = held_file(&state, &own, "big.txt");
+    assert_eq!(held["fingerprinted"], false, "{held}");
+    assert_eq!(held["lines"], serde_json::json!([]), "{held}");
+
+    write(&own, "big.txt", numbered_lines("new", 10_001));
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    assert!(
+        edits(&home, &session).is_empty(),
+        "{:?}",
+        edits(&home, &session)
+    );
+}
+
+#[test]
+fn a_file_over_the_before_state_raw_byte_budget_is_stored_without_fingerprints() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let size = 2 * 1024 * 1024 + 1;
+    write(&own, "big.txt", "a".repeat(size));
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    let state = before_state(&home);
+    let held = held_file(&state, &own, "big.txt");
+    assert_eq!(held["fingerprinted"], false, "{held}");
+    assert_eq!(held["lines"], serde_json::json!([]), "{held}");
+
+    write(&own, "big.txt", "b".repeat(size));
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    assert!(
+        edits(&home, &session).is_empty(),
+        "{:?}",
+        edits(&home, &session)
+    );
+}
+
+#[test]
+fn files_after_the_before_state_raw_total_are_stored_without_fingerprints() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let size = 2 * 1024 * 1024;
+    for f in 0..9 {
+        write(&own, &format!("f{f:02}.txt"), "a".repeat(size));
+    }
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    let state = before_state(&home);
+    let files = state["files"].as_array().expect("files");
+    assert_eq!(files.len(), 9, "{state}");
+    let fingerprinted = files
+        .iter()
+        .filter(|f| f["fingerprinted"].as_bool() == Some(true))
+        .count();
+    assert_eq!(fingerprinted, 8, "{state}");
+    let held = held_file(&state, &own, "f08.txt");
+    assert_eq!(held["fingerprinted"], false, "{held}");
+    assert_eq!(held["lines"], serde_json::json!([]), "{held}");
+
+    write(&own, "f08.txt", "b".repeat(size));
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    assert!(
+        edits(&home, &session).is_empty(),
+        "{:?}",
+        edits(&home, &session)
+    );
+}
+
+#[test]
+fn files_after_the_before_state_serialized_total_are_stored_without_fingerprints() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let files = 32;
+    for f in 0..files {
+        write(&own, &format!("g{f:02}.txt"), numbered_lines("x", 10_000));
+    }
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    let names = before_states(&home);
+    assert_eq!(names.len(), 1, "{names:?}");
+    let bytes = std::fs::read(shell_dir(&home).join(&names[0])).expect("before-state");
+    assert!(
+        bytes.len() <= 10 * 1024 * 1024,
+        "before-state is {} bytes",
+        bytes.len()
+    );
+    let state: Value = serde_json::from_slice(&bytes).expect("json");
+    let held = state["files"].as_array().expect("files");
+    assert_eq!(held.len(), files, "{state}");
+    assert_eq!(held.first().expect("first")["fingerprinted"], true);
+    assert_eq!(held.last().expect("last")["fingerprinted"], false);
+    let trimmed = held
+        .iter()
+        .filter(|f| f["fingerprinted"].as_bool() == Some(false))
+        .count();
+    assert!(trimmed >= 1, "{trimmed} trimmed");
+
+    write(&own, "g31.txt", numbered_lines("y", 10_000));
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    let changed = key(&own, "g31.txt");
+    assert!(
+        edits(&home, &session)
+            .iter()
+            .all(|e| e["path_key"] != changed.as_str()),
+        "the trimmed file was recorded"
+    );
 }
 
 #[test]
