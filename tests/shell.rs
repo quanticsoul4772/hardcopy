@@ -2110,6 +2110,110 @@ fn more_than_1000_candidates_examine_1000_and_count_the_rest() {
     assert_eq!(shell["after_unexamined"], 2);
 }
 
+/// `count` lines, each `prefix` followed by its index.
+fn numbered_lines(prefix: &str, count: usize) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    for i in 0..count {
+        let _ = writeln!(out, "{prefix}{i}");
+    }
+    out
+}
+
+#[test]
+fn a_change_over_the_per_file_budget_is_recorded_by_path_only() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let old = numbered_lines("old", 10_001);
+    let new = numbered_lines("new", 10_001);
+    write(&own, "big.txt", old.as_bytes());
+    commit_all(&home, &own);
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    write(&own, "big.txt", new.as_bytes());
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+
+    let found = edits(&home, &session);
+    assert_eq!(found.len(), 1, "{}", found.len());
+    assert_eq!(found[0]["path_key"], key(&own, "big.txt").as_str());
+    let removed = found[0]["removed"].as_array().map_or(0, Vec::len);
+    let added = found[0]["added"].as_array().map_or(0, Vec::len);
+    assert_eq!(removed, 0, "removed {removed}");
+    assert_eq!(added, 0, "added {added}");
+    assert_eq!(the_shell_entry(&home, &session, "call-1")["path_only"], 1);
+    let now = std::fs::read_to_string(own.join(".hardcopy").join("NOW.md")).unwrap_or_default();
+    assert!(now.contains("big.txt"), "{now}");
+}
+
+#[test]
+fn a_call_over_the_per_call_budget_records_the_rest_by_path_only() {
+    let files: usize = 8;
+    let lines: usize = 5_000;
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let old = numbered_lines("old", lines);
+    let new = numbered_lines("new", lines);
+    for f in 0..files {
+        write(&own, &format!("b{f:02}.txt"), old.as_bytes());
+    }
+    commit_all(&home, &own);
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    for f in 0..files {
+        write(&own, &format!("b{f:02}.txt"), new.as_bytes());
+    }
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+
+    // The serialized tool-entry lines, in git's order: their byte length and whether path only.
+    let trail = home
+        .join(".hardcopy")
+        .join("trail")
+        .join(format!("{session}.jsonl"));
+    let text = std::fs::read_to_string(&trail).expect("trail");
+    let entries: Vec<(usize, bool)> = text
+        .lines()
+        .filter_map(|line| {
+            let v: Value = serde_json::from_str(line).expect("json");
+            if v["event"] != "tool" {
+                return None;
+            }
+            let empty = v["edit"]["removed"] == serde_json::json!([])
+                && v["edit"]["added"] == serde_json::json!([]);
+            Some((line.len(), empty))
+        })
+        .collect();
+    assert_eq!(entries.len(), files, "{entries:?}");
+    let k = entries.iter().take_while(|(_, empty)| !empty).count();
+    assert!(k >= 1, "nothing was fingerprinted: {entries:?}");
+    assert!(
+        k < entries.len(),
+        "no entry was recorded by path only: k={k}"
+    );
+    assert!(
+        entries[k..].iter().all(|(_, empty)| *empty),
+        "a fingerprinted entry follows a path-only one: {entries:?}"
+    );
+    let total_before = |end: usize| -> usize { entries[..end].iter().map(|(n, _)| *n).sum() };
+    assert!(
+        total_before(k - 1) < 2 * 1024 * 1024,
+        "the crossing entry began past the budget"
+    );
+    assert!(
+        total_before(k) >= 2 * 1024 * 1024,
+        "the budget was not reached at the crossing: {}",
+        total_before(k)
+    );
+    assert_eq!(
+        the_shell_entry(&home, &session, "call-1")["path_only"],
+        files - k
+    );
+    let now = std::fs::read_to_string(own.join(".hardcopy").join("NOW.md")).unwrap_or_default();
+    for f in 0..files {
+        let name = format!("b{f:02}.txt");
+        assert!(now.contains(&name), "{name} missing:\n{now}");
+    }
+}
+
 #[test]
 fn a_not_clean_file_unreadable_at_shell_before_is_stored_without_fingerprints() {
     let home = sandbox();
