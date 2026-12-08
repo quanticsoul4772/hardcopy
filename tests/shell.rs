@@ -8,6 +8,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 
 fn works(program: impl AsRef<OsStr>, args: &[&str]) -> bool {
     Command::new(program)
@@ -321,6 +322,39 @@ fn payload_with_call_id(name: &str, repo: &Path, id: Option<&str>) -> Vec<u8> {
             value.as_object_mut().expect("object").remove("tool_use_id");
         }
     }
+    serde_json::to_vec(&value).expect("json")
+}
+
+/// Creates an empty file in the before-state folder and returns its path.
+fn shell_file(home: &Path, name: &str) -> PathBuf {
+    let dir = shell_dir(home);
+    std::fs::create_dir_all(&dir).expect("shell folder");
+    let path = dir.join(name);
+    std::fs::write(&path, "").expect("shell file");
+    path
+}
+
+/// Sets `path`'s modified time to `age` before now.
+fn age_file(path: &Path, age: Duration) {
+    let older = std::time::SystemTime::now()
+        .checked_sub(age)
+        .expect("age in range");
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .open(path)
+        .expect("open to age");
+    file.set_times(std::fs::FileTimes::new().set_modified(older))
+        .expect("set modified time");
+}
+
+/// A `tool` payload with `run_in_background` set in its input.
+fn background_tool_payload(name: &str, repo: &Path, id: &str) -> Vec<u8> {
+    let (bytes, _) = payload(name, repo, id);
+    let mut value: Value = serde_json::from_slice(&bytes).expect("json");
+    value["tool_input"]
+        .as_object_mut()
+        .expect("tool_input")
+        .insert("run_in_background".into(), true.into());
     serde_json::to_vec(&value).expect("json")
 }
 
@@ -804,6 +838,217 @@ fn two_faults_in_one_run_are_joined_into_one_message_with_two_log_lines() {
     assert_eq!(log.len(), 2, "{log:?}");
     assert!(log.iter().all(|line| line["lost"] == false), "{log:?}");
     assert_eq!(edits(&home, &session).len(), 2);
+}
+
+// T034: leftover files. `tool` renames its before-state to `.recording` while recording; a stale
+// one is reported once and deleted; old before-states and markers are cleaned up; a background
+// `tool` discards the before-state a normal `shell-before` left (FR-008; second review K04).
+
+#[test]
+fn tool_renames_the_before_state_to_recording_while_it_records_and_deletes_it_at_the_end() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    let state = shell_dir(&home).join(format!("{session}.call-1.json"));
+    assert!(state.is_file(), "no before-state");
+    let recording = shell_dir(&home).join(format!("{session}.call-1.recording"));
+    // The stand-in git waits, so the rename can be watched while the hook records.
+    let mut child = Command::new(env!("CARGO_BIN_EXE_hardcopy"))
+        .arg("tool")
+        .env("USERPROFILE", &home)
+        .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+        .env("PATH", standin(&home))
+        .env("STANDIN_SLEEP_MS", "500")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn hardcopy");
+    let _ = child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(&payload("tool-bash", &own, "call-1").0);
+    let mut seen = false;
+    for _ in 0..60 {
+        std::thread::sleep(Duration::from_millis(50));
+        if recording.is_file() {
+            seen = true;
+            break;
+        }
+    }
+    let out = child.wait_with_output().expect("wait");
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert!(seen, "the before-state was not renamed to .recording");
+    assert!(
+        !recording.exists(),
+        "the .recording file was not deleted at the end"
+    );
+    assert!(!state.exists(), "the before-state was left behind");
+    assert!(
+        shell_file_names(&home).is_empty(),
+        "{:?}",
+        shell_file_names(&home)
+    );
+}
+
+#[test]
+fn a_stale_recording_makes_the_next_shell_before_report_one_cut_off_fault() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let recording = shell_file(&home, "other-session.old-call.recording");
+    age_file(&recording, Duration::from_mins(2));
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    let out = hook_out(&home, "shell-before", &before);
+    assert!(
+        out.contains("an earlier call's recording was cut off"),
+        "{out}"
+    );
+    assert_system_message_only(&out);
+    let log = error_log(&home);
+    assert_eq!(log.len(), 1, "{log:?}");
+    assert_eq!(log[0]["kind"], "an earlier call's recording was cut off");
+    assert_eq!(log[0]["lost"], false);
+    assert!(!recording.exists(), "the stale .recording was not deleted");
+    // The cut-off does not stop this call's own before-state.
+    assert!(
+        shell_dir(&home)
+            .join(format!("{session}.call-1.json"))
+            .is_file(),
+        "the call's before-state was not written"
+    );
+}
+
+#[test]
+fn a_stale_recording_makes_the_next_tool_report_one_cut_off_fault() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (before, _) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    let recording = shell_file(&home, "other-session.old-call.recording");
+    age_file(&recording, Duration::from_mins(2));
+    let out = hook_out(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    assert!(
+        out.contains("an earlier call's recording was cut off"),
+        "{out}"
+    );
+    assert_system_message_only(&out);
+    let log = error_log(&home);
+    assert_eq!(log.len(), 1, "{log:?}");
+    assert_eq!(log[0]["kind"], "an earlier call's recording was cut off");
+    assert_eq!(log[0]["lost"], false);
+    assert!(!recording.exists(), "the stale .recording was not deleted");
+}
+
+#[test]
+fn a_young_recording_is_left_alone() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let recording = shell_file(&home, "other-session.old-call.recording");
+    let (before, _) = payload("shell-before-bash", &own, "call-1");
+    let out = hook_out(&home, "shell-before", &before);
+    assert!(out.is_empty(), "{out}");
+    assert!(recording.is_file(), "a young .recording was deleted");
+    assert!(error_log(&home).is_empty(), "{:?}", error_log(&home));
+}
+
+#[test]
+fn a_recording_of_the_current_call_is_not_reported() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    let recording = shell_file(&home, &format!("{session}.call-1.recording"));
+    age_file(&recording, Duration::from_mins(2));
+    let out = hook_out(&home, "shell-before", &before);
+    assert!(out.is_empty(), "{out}");
+    assert!(
+        recording.is_file(),
+        "the current call's .recording was deleted"
+    );
+    assert!(error_log(&home).is_empty(), "{:?}", error_log(&home));
+}
+
+/// Creates the old before-states and markers T034's cleanup tests expect to disappear.
+fn old_shell_files(home: &Path, temp: &str) -> Vec<PathBuf> {
+    let two_days = Duration::from_hours(48);
+    [
+        "old-session.old-call.json".to_string(),
+        "old-session.old-call.fault".to_string(),
+        "old-session.old-call.norepo".to_string(),
+        format!("old-session.old-call.json.{temp}.tmp"),
+    ]
+    .iter()
+    .map(|name| {
+        let path = shell_file(home, name);
+        age_file(&path, two_days);
+        path
+    })
+    .collect()
+}
+
+#[test]
+fn a_shell_before_deletes_old_before_states_markers_and_temp_files() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let old = old_shell_files(&home, "123");
+    let young = shell_file(&home, "young-session.young-call.fault");
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    let out = hook_out(&home, "shell-before", &before);
+    assert!(out.is_empty(), "{out}");
+    for path in &old {
+        assert!(!path.exists(), "not deleted: {}", path.display());
+    }
+    assert!(young.is_file(), "a young marker was deleted");
+    assert!(
+        shell_dir(&home)
+            .join(format!("{session}.call-1.json"))
+            .is_file(),
+        "the call's own before-state was deleted"
+    );
+}
+
+#[test]
+fn a_tool_deletes_old_before_states_markers_and_temp_files() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (before, _) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    let old = old_shell_files(&home, "456");
+    let young = shell_file(&home, "young-session.young-call.norepo");
+    let out = hook_out(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    assert!(out.is_empty(), "{out}");
+    for path in &old {
+        assert!(!path.exists(), "not deleted: {}", path.display());
+    }
+    assert!(young.is_file(), "a young marker was deleted");
+}
+
+#[test]
+fn a_background_tool_discards_the_before_state_and_markers_and_stays_silent() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    let state = shell_dir(&home).join(format!("{session}.call-1.json"));
+    assert!(state.is_file(), "no before-state");
+    let fault = call_marker(&home, &session, "call-1", "fault");
+    let norepo = call_marker(&home, &session, "call-1", "norepo");
+    std::fs::write(&fault, "").expect("fault marker");
+    std::fs::write(&norepo, "").expect("norepo marker");
+    let out = hook_out(
+        &home,
+        "tool",
+        &background_tool_payload("tool-bash", &own, "call-1"),
+    );
+    assert!(out.is_empty(), "{out}");
+    assert!(!state.exists(), "the before-state was not deleted");
+    assert!(!fault.exists(), "the .fault marker was not deleted");
+    assert!(!norepo.exists(), "the .norepo marker was not deleted");
+    assert!(
+        edits(&home, &session).is_empty(),
+        "a background call recorded something"
+    );
 }
 
 /// Commits everything in `repo`, with no signing and no hooks.
