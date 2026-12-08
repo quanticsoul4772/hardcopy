@@ -114,6 +114,8 @@ pub enum Fault {
     NotCompared(String),
     /// HEAD moved during a shell call and the commit before it could not be read (research R3).
     EarlierCommit(String),
+    /// A stopped `tool` left a `.recording` that a later shell hook found (second review K04).
+    RecordingCutOff,
 }
 
 impl Fault {
@@ -140,6 +142,8 @@ impl Fault {
                 | Self::RepoGone
                 | Self::NotCompared(_)
                 | Self::EarlierCommit(_)
+                // A stopped recording found later is not a lost event of this call.
+                | Self::RecordingCutOff
         )
     }
 
@@ -156,6 +160,7 @@ impl Fault {
             Self::TranscriptRead(_) => format!("could not read the transcript during {event}"),
             Self::EmptyCwd | Self::NoCwd => format!("recorded {event} without its folder"),
             Self::NotCompared(_) => format!("recorded a file by path only during {event}"),
+            Self::RecordingCutOff => "found a stopped recording".to_string(),
             _ => format!("could not record {event}"),
         }
     }
@@ -191,6 +196,7 @@ impl Fault {
             Self::RepoGone => "the call's repository was not found again".into(),
             Self::NotCompared(_) => "a changed file was recorded by path only".into(),
             Self::EarlierCommit(_) => "the commit before the call could not be read".into(),
+            Self::RecordingCutOff => "an earlier call's recording was cut off".into(),
         }
     }
 
@@ -222,6 +228,10 @@ impl Fault {
 
 /// A marker older than this belongs to an invocation that was cut off.
 const STALE: Duration = Duration::from_secs(30);
+/// A `.recording` file older than this was left by a stopped shell `tool` (second review K04).
+const RECORDING_STALE: Duration = Duration::from_mins(1);
+/// A before-state, marker or temporary copy older than this is deleted by the next shell hook.
+const SHELL_STALE: Duration = Duration::from_hours(24);
 
 /// One invocation's state: who to report for, what to clean up, what to say.
 struct Ctx {
@@ -413,8 +423,10 @@ fn record(event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     // Decided first, so no fault of a shell call counts as a lost event (007 FR-006).
     ctx.shell =
         event == Event::Tool && matches!(p.tool_name.as_deref(), Some("Bash" | "PowerShell"));
-    // A background call does nothing, whatever else its payload holds (007 FR-003, F06).
+    // A background call records nothing; drop any before-state a normal shell-before left
+    // (T022 review; 007 FR-003, F06).
     if ctx.shell && p.tool_input.as_ref().is_some_and(|i| i.run_in_background) {
+        discard_background(ctx, &p);
         return Ok(());
     }
     let session = p
@@ -625,6 +637,8 @@ fn shell_before(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     let id = call_id(&p)?;
     let data = ctx.data.clone().ok_or(Fault::NoDataDir)?;
     let dir = data.join("shell");
+    clean_shell_dir(&dir);
+    clean_stopped_recordings(ctx, Event::ShellBefore.trail_name(), &dir, session, id);
     let Some(root) = crate::shell::repo_root(p.cwd.as_deref().unwrap_or_default()) else {
         // Outside a repository the silent marker is the only write, and no git runs (FR-006).
         write_marker(&dir, session, id, "norepo");
@@ -741,6 +755,8 @@ fn shell_tool(
     use crate::shell::BeforeState;
     let id = call_id(p)?;
     let dir = data.join("shell");
+    clean_shell_dir(&dir);
+    clean_stopped_recordings(ctx, Event::Tool.trail_name(), &dir, session, id);
     // The before hook already reported this call, or it began outside a repository: delete the
     // marker and stay silent, wherever this payload's folder is (Q9, G01).
     if take_markers(&dir, session, id) {
@@ -762,7 +778,13 @@ fn shell_tool(
             return Err(Fault::BeforeStateRead(e.to_string()));
         }
     };
-    let _remove = RemoveOnDrop(state_path);
+    // Renamed while recording, so a stopped hook leaves a `.recording` the next one reports
+    // (data model "Lifecycle"; second review K04).
+    let recording = dir.join(format!("{session}.{id}.recording"));
+    if let Err(e) = std::fs::rename(&state_path, &recording) {
+        return Err(Fault::BeforeStateRead(e.to_string()));
+    }
+    let _remove = RemoveOnDrop(recording);
     serde_json::from_slice::<BeforeState>(&raw)
         .map_err(|e| Fault::BeforeStateRead(e.to_string()))
         .and_then(|s| {
@@ -787,6 +809,80 @@ fn take_markers(dir: &Path, session: &str, id: &str) -> bool {
         }
     }
     found
+}
+
+/// A background `tool` records nothing; it drops the before-state and markers a normal
+/// `shell-before` left, best effort and silently (T022 review; 007 FR-003, F06).
+fn discard_background(ctx: &Ctx, p: &Payload) {
+    let Some(session) = p.session_id.as_deref().filter(|id| session::is_valid(id)) else {
+        return;
+    };
+    let Some(id) = p.tool_use_id.as_deref().filter(|id| session::is_valid(id)) else {
+        return;
+    };
+    let Some(data) = ctx.data.as_deref() else {
+        return;
+    };
+    let dir = data.join("shell");
+    let _ = std::fs::remove_file(dir.join(format!("{session}.{id}.json")));
+    take_markers(&dir, session, id);
+}
+
+/// Deletes old before-states, markers and temporary copies in the shell folder, for any session
+/// (data model "Lifecycle"; spec FR-008).
+fn clean_shell_dir(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for path in entries.filter_map(|entry| entry.ok().map(|entry| entry.path())) {
+        let Some(name) = path.file_name().and_then(std::ffi::OsStr::to_str) else {
+            continue;
+        };
+        let extension = name.rsplit_once('.').map(|(_, rest)| rest);
+        let old = extension.is_some_and(|ext| {
+            ["json", "fault", "norepo", "tmp"]
+                .into_iter()
+                .any(|known| ext.eq_ignore_ascii_case(known))
+        });
+        if !old {
+            continue;
+        }
+        let Ok(mtime) = std::fs::metadata(&path).and_then(|meta| meta.modified()) else {
+            continue;
+        };
+        if mtime.elapsed().unwrap_or_default() <= SHELL_STALE {
+            continue;
+        }
+        let _ = std::fs::remove_file(&path);
+    }
+}
+
+/// Reports and deletes other calls' `.recording` files older than [`RECORDING_STALE`], one fault
+/// per file whose removal succeeds (data model "Lifecycle"; second review K04).
+fn clean_stopped_recordings(ctx: &mut Ctx, event: &str, dir: &Path, session: &str, id: &str) {
+    let own = format!("{session}.{id}.recording");
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for path in entries.filter_map(|entry| entry.ok().map(|entry| entry.path())) {
+        let Some(name) = path.file_name().and_then(std::ffi::OsStr::to_str) else {
+            continue;
+        };
+        if name == own.as_str() || !name.ends_with(".recording") {
+            continue;
+        }
+        let Ok(mtime) = std::fs::metadata(&path).and_then(|meta| meta.modified()) else {
+            continue;
+        };
+        if mtime.elapsed().unwrap_or_default() <= RECORDING_STALE {
+            continue; // a sibling call still recording
+        }
+        // Only the invocation whose delete succeeds reports it, so parallel siblings report once.
+        if std::fs::remove_file(&path).is_err() {
+            continue;
+        }
+        ctx.fault(event, &Fault::RecordingCutOff);
+    }
 }
 
 /// Deletes its file when dropped, so a before-state goes on every way out of `tool`, a panic
