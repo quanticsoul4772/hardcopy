@@ -342,6 +342,9 @@ pub struct BeforeState {
     pub files: Vec<BeforeFile>,
     /// How many of `files` could not be read.
     pub unreadable: usize,
+    /// Path keys of the not-clean files beyond the cap; the call does not record them.
+    #[serde(default)]
+    pub left_out: Vec<String>,
 }
 
 /// One path that was not clean before the call.
@@ -369,6 +372,34 @@ pub fn compared_paths(status: &Status) -> Vec<&str> {
         .flat_map(|e| std::iter::once(e.path.as_str()).chain(e.old_path.as_deref()))
         .filter(|p| !p.starts_with(".hardcopy/"))
         .collect()
+}
+
+/// Entries of git's status a before-state holds, and changed files a call records with
+/// fingerprints (spec FR-001, FR-011).
+pub const CAP: usize = 500;
+
+/// [`compared_paths`] split after the first `cap` counted entries: the kept paths and the
+/// left-out ones. A staged rename is one entry with two paths (spec FR-001).
+#[must_use]
+pub fn capped_paths(status: &Status, cap: usize) -> (Vec<&str>, Vec<&str>) {
+    let (mut kept, mut left) = (Vec::new(), Vec::new());
+    let mut counted = 0;
+    for e in status.entries.iter().filter(|e| !e.folder) {
+        let paths: Vec<&str> = std::iter::once(e.path.as_str())
+            .chain(e.old_path.as_deref())
+            .filter(|p| !p.starts_with(".hardcopy/"))
+            .collect();
+        if paths.is_empty() {
+            continue;
+        }
+        counted += 1;
+        if counted <= cap {
+            kept.extend(paths);
+        } else {
+            left.extend(paths);
+        }
+    }
+    (kept, left)
 }
 
 /// What HEAD holds for one repository-relative path.

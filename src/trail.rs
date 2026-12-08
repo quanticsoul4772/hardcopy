@@ -101,6 +101,20 @@ pub struct Entry {
     /// On `guard`: a reversion warning that was given (feature 004).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warning: Option<Warning>,
+    /// On `shell`: the call's id as `hex16` and the counts of what the call left out or recorded
+    /// by path only (007 data model "Trail entries added").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_use_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub before_left_out: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub after_unexamined: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path_only: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub before_unreadable: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub head_moved: Option<bool>,
     pub redactions: usize,
 }
 
@@ -123,6 +137,12 @@ impl Default for Entry {
             gap: None,
             dropped: None,
             warning: None,
+            tool_use_id: None,
+            before_left_out: None,
+            after_unexamined: None,
+            path_only: None,
+            before_unreadable: None,
+            head_moved: None,
             redactions: 0,
         }
     }
