@@ -3130,3 +3130,106 @@ fn a_re_pointed_link_to_a_file_names_its_resolved_target() {
     let resolved = hardcopy::paths::redacted_path(&own.join("b.txt").display().to_string(), &mut 0);
     assert_eq!(edit["path"], resolved);
 }
+
+// T073: a repository found from a Volume-GUID working folder is not recorded (spec Clarifications
+// Q19). The paths are built with `mountvol` from the temp drive, as the shell unit test does.
+
+/// The temp drive's Volume-GUID path, such as `\\?\Volume{GUID}\`.
+#[cfg(windows)]
+fn temp_volume() -> String {
+    let shown = std::env::temp_dir().display().to_string();
+    let out = Command::new("mountvol")
+        .arg(&shown[..3])
+        .arg("/L")
+        .output()
+        .expect("mountvol");
+    assert!(out.status.success(), "mountvol: {out:?}");
+    let volume = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    assert!(volume.starts_with(r"\\?\Volume{"), "mountvol: {volume:?}");
+    volume
+}
+
+/// `base` with all backslashes, all forward slashes, mixed slashes, and a lowercase prefix.
+#[cfg(windows)]
+fn slash_forms(base: &str) -> Vec<String> {
+    let forward = base.replace('\\', "/");
+    let mixed: String = base
+        .chars()
+        .enumerate()
+        .map(|(i, c)| if c == '\\' && i % 2 == 0 { '/' } else { c })
+        .collect();
+    vec![base.to_string(), forward, mixed, base.to_lowercase()]
+}
+
+#[cfg(windows)]
+#[test]
+fn a_volume_guid_repository_path_faults_once_and_records_nothing() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let volume = temp_volume();
+    let shown = own.display().to_string();
+    let question = format!("{volume}{}", &shown[3..]);
+    let device = question.replacen(r"\\?\", r"\\.\", 1);
+    let mut forms = slash_forms(&question);
+    forms.extend(slash_forms(&device));
+
+    for cwd in forms {
+        let (before, session) = payload_cwd("shell-before-bash", &cwd, "call-1");
+        let out = hook_out(&home, "shell-before", &before);
+        assert!(out.contains("shell edits are not recorded"), "{cwd}: {out}");
+        assert_system_message_only(&out);
+        assert!(
+            !call_marker(&home, &session, "call-1", "json").exists(),
+            "{cwd}: a before-state was written"
+        );
+        let fault = call_marker(&home, &session, "call-1", "fault");
+        assert!(
+            fault.is_file(),
+            "{cwd}: no fault marker: {:?}",
+            shell_file_names(&home)
+        );
+        let log = error_log(&home);
+        let last = log.last().expect("a log line");
+        assert_eq!(
+            last["kind"],
+            "shell edits are not recorded in a repository given as a volume GUID path",
+            "{cwd}"
+        );
+        assert_eq!(last["lost"], false, "{cwd}");
+        // `tool` finds the fault marker, deletes it, and records nothing.
+        let out = hook_out(&home, "tool", &payload_cwd("tool-bash", &cwd, "call-1").0);
+        assert!(out.is_empty(), "{cwd}: {out}");
+        assert!(!fault.exists(), "{cwd}: the fault marker was not deleted");
+        assert!(edits(&home, &session).is_empty(), "{cwd}: recorded an edit");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_volume_guid_folder_outside_a_repository_writes_only_the_silent_marker() {
+    let home = sandbox();
+    let outside = home.join("plain");
+    std::fs::create_dir_all(&outside).expect("plain folder");
+    let volume = temp_volume();
+    let shown = outside.display().to_string();
+    let cwd = format!("{volume}{}", &shown[3..]);
+    let (before, session) = payload_cwd("shell-before-bash", &cwd, "call-2");
+    let out = hook_out(&home, "shell-before", &before);
+    assert!(out.is_empty(), "{cwd}: {out}");
+    let norepo = call_marker(&home, &session, "call-2", "norepo");
+    assert!(
+        norepo.is_file(),
+        "{cwd}: no .norepo marker: {:?}",
+        shell_file_names(&home)
+    );
+    assert!(
+        !call_marker(&home, &session, "call-2", "fault").exists(),
+        "{cwd}: a fault marker was written"
+    );
+    let out = hook_out(&home, "tool", &payload_cwd("tool-bash", &cwd, "call-2").0);
+    assert!(out.is_empty(), "{cwd}: {out}");
+    assert!(
+        !norepo.exists(),
+        "{cwd}: the .norepo marker was not deleted"
+    );
+}
