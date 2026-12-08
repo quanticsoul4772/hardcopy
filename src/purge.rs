@@ -55,6 +55,7 @@ pub fn purge(dir: &Path, scope: &Scope) -> Report {
             .ok()
             .filter(|f| f.try_lock().is_ok());
         let mut paths = deletable(dir, &id);
+        paths.extend(shell_deletable(dir, &id));
         if held.is_some() {
             paths.push(lock);
         }
@@ -152,9 +153,21 @@ fn companions(dir: &Path, snapshot: &Path) -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
-/// Every session id with any file in `dir`: the file name up to its first dot.
+/// Every session id with a trail file or a file in the before-state folder: the file name up to
+/// its first dot, so `--all` also purges a session that has shell files and no trail.
 fn all_ids(dir: &Path) -> Vec<String> {
-    let mut ids: Vec<String> = std::fs::read_dir(dir)
+    let mut ids = ids_in(dir);
+    if let Some(shell) = shell_dir(dir) {
+        ids.extend(ids_in(&shell));
+    }
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
+/// The session ids of the files in one folder, the file name up to its first dot.
+fn ids_in(dir: &Path) -> Vec<String> {
+    std::fs::read_dir(dir)
         .map(|entries| {
             entries
                 .filter_map(|e| e.ok()?.file_name().into_string().ok())
@@ -162,10 +175,7 @@ fn all_ids(dir: &Path) -> Vec<String> {
                 .filter(|id| crate::session::is_valid(id))
                 .collect()
         })
-        .unwrap_or_default();
-    ids.sort();
-    ids.dedup();
-    ids
+        .unwrap_or_default()
 }
 
 /// A `.tmp` file modified less than [`STALE`] ago.
@@ -197,4 +207,56 @@ fn deletable(dir: &Path, id: &str) -> Vec<PathBuf> {
         }
     }
     out
+}
+
+/// The before-state folder beside the trail folder, `~/.hardcopy/shell`.
+fn shell_dir(trail_dir: &Path) -> Option<PathBuf> {
+    trail_dir.parent().map(|d| d.join("shell"))
+}
+
+/// Whether `id` has any file in the before-state folder (a session with no trail may have one).
+#[must_use]
+pub fn has_shell_files(trail_dir: &Path, id: &str) -> bool {
+    let Some(dir) = shell_dir(trail_dir) else {
+        return false;
+    };
+    let prefix = format!("{id}.");
+    std::fs::read_dir(dir).is_ok_and(|entries| {
+        entries.filter_map(Result::ok).any(|e| {
+            e.file_name()
+                .to_str()
+                .is_some_and(|n| n.starts_with(&prefix))
+        })
+    })
+}
+
+/// The session's files in the before-state folder: before-states (`.json`), `.recording` files and
+/// markers (`.fault`, `.norepo`) always, and `.tmp` copies only when their write is not live
+/// (spec FR-008; second review K04).
+fn shell_deletable(trail_dir: &Path, id: &str) -> Vec<PathBuf> {
+    let Some(dir) = shell_dir(trail_dir) else {
+        return Vec::new();
+    };
+    let prefix = format!("{id}.");
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|path| {
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                return false;
+            };
+            if !name.starts_with(&prefix) {
+                return false;
+            }
+            let extension = path.extension().and_then(|e| e.to_str());
+            let is = |want: &str| extension.is_some_and(|e| e.eq_ignore_ascii_case(want));
+            if is("tmp") {
+                !fresh_tmp(path)
+            } else {
+                is("json") || is("recording") || is("fault") || is("norepo")
+            }
+        })
+        .collect()
 }
