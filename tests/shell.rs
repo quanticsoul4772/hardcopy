@@ -358,6 +358,43 @@ fn background_tool_payload(name: &str, repo: &Path, id: &str) -> Vec<u8> {
     serde_json::to_vec(&value).expect("json")
 }
 
+/// A payload with `secret` planted in `tool_input.command` and in `tool_response`, neither of
+/// which the shell hooks read.
+fn payload_with_shell_secret(name: &str, repo: &Path, id: &str, secret: &str) -> (Vec<u8>, String) {
+    let (bytes, session) = payload(name, repo, id);
+    let mut value: Value = serde_json::from_slice(&bytes).expect("json");
+    value["tool_input"]
+        .as_object_mut()
+        .expect("tool_input")
+        .insert("command".into(), format!("cat {secret}").into());
+    value["tool_response"] = serde_json::json!({ "stdout": secret });
+    (serde_json::to_vec(&value).expect("json"), session)
+}
+
+/// Every file under `dir`, recursively.
+fn files_under(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return out;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            out.extend(files_under(&path));
+        } else {
+            out.push(path);
+        }
+    }
+    out
+}
+
+/// Whether a stored path ends in the `.txt` extension.
+fn ends_in_txt(path: &str) -> bool {
+    std::path::Path::new(path)
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("txt"))
+}
+
 /// Denies (or restores) read access to `file` for Everyone, by SID so no name lookup is needed.
 fn deny_read(file: &Path, deny: bool) {
     let args = if deny {
@@ -507,6 +544,74 @@ fn a_redacted_root_the_after_folder_does_not_lead_to_faults_once_and_records_not
     assert_eq!(faults.len(), 1, "{log}");
     assert_eq!(faults[0]["event"], "tool");
     assert_eq!(faults[0]["lost"], false);
+}
+
+#[test]
+fn a_secret_in_a_shell_edit_path_or_payload_is_redacted_everywhere() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    // Built from parts so the source holds no secret-shaped string (no_secrets.rs).
+    let secret = format!("{}{}", "Build7xQ2mZ9", "pL4rT8vW1nK3jH6");
+    let name = format!("{secret}.txt");
+    std::fs::write(own.join(&name), "one\n").expect("write");
+    let (before, session) = payload_with_shell_secret("shell-before-bash", &own, "call-1", &secret);
+    hook(&home, "shell-before", &before);
+
+    // The before-state holds the file's redacted path.
+    let names = before_states(&home);
+    assert_eq!(names.len(), 1, "{names:?}");
+    let before_text =
+        std::fs::read_to_string(shell_dir(&home).join(&names[0])).expect("before-state");
+    assert!(!before_text.contains(&secret), "{before_text}");
+    let state: Value = serde_json::from_str(&before_text).expect("json");
+    let held = state["files"]
+        .as_array()
+        .expect("files")
+        .iter()
+        .find(|f| f["path"].as_str().is_some_and(ends_in_txt))
+        .expect("the secret-named file is in the before-state");
+    assert!(
+        held["path"].as_str().expect("path").contains("[REDACTED:"),
+        "{held}"
+    );
+    assert!(
+        held["open"].as_str().expect("open").contains("[REDACTED:"),
+        "{held}"
+    );
+
+    // The call changes the file; the trail records its redacted path.
+    std::fs::write(own.join(&name), "one\nmine\n").expect("write");
+    let after = payload_with_shell_secret("tool-bash", &own, "call-1", &secret).0;
+    hook(&home, "tool", &after);
+    let found = edits(&home, &session);
+    let edit = found
+        .iter()
+        .find(|e| e["path"].as_str().is_some_and(ends_in_txt))
+        .expect("a shell edit entry");
+    assert!(
+        edit["path"].as_str().expect("path").contains("[REDACTED:"),
+        "{edit}"
+    );
+    assert_eq!(
+        edit["added"],
+        Value::from(hardcopy::fingerprint::lines("mine"))
+    );
+
+    // NOW.md shows the redacted path, and no stored file anywhere holds the secret.
+    let now = std::fs::read_to_string(own.join(".hardcopy").join("NOW.md")).unwrap_or_default();
+    assert!(now.contains("[REDACTED:"), "{now}");
+    assert!(!now.contains(&secret), "{now}");
+    for root in [home.join(".hardcopy"), own.join(".hardcopy")] {
+        for path in files_under(&root) {
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                assert!(
+                    !text.contains(&secret),
+                    "secret in {}:\n{text}",
+                    path.display()
+                );
+            }
+        }
+    }
 }
 
 #[test]
