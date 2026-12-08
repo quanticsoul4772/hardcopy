@@ -1630,10 +1630,21 @@ mod tests {
             }),
             ..Entry::default()
         };
-        let _ = append_edit(&trail, &entry, &log);
+        assert!(
+            matches!(append_edit(&trail, &entry, &log), Ok(true)),
+            "the refused entry is reported as rewritten by path only"
+        );
+        let mut small = entry;
+        if let Some(edit) = small.edit.as_mut() {
+            edit.removed.truncate(1);
+        }
+        assert!(
+            matches!(append_edit(&trail, &small, &log), Ok(false)),
+            "an entry that fits is written as it is"
+        );
         let text = std::fs::read_to_string(dir.join("trail").join("s1.jsonl")).unwrap_or_default();
         let lines: Vec<&str> = text.lines().collect();
-        assert_eq!(lines.len(), 1, "{text}");
+        assert_eq!(lines.len(), 2, "{text}");
         let written: serde_json::Value = serde_json::from_str(lines[0]).expect("json");
         assert_eq!(written["edit"]["path_key"], "k");
         assert_eq!(written["edit"]["removed"], serde_json::json!([]));

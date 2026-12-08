@@ -1277,13 +1277,13 @@ fn more_than_500_changed_files_give_500_fingerprinted_entries_and_the_rest_path_
     let home = sandbox();
     let own = scratch(&home, "own");
     for i in 0..502 {
-        write(&own, &format!("f{i:03}.txt"), "x\n");
+        write(&own, &format!("f{i:03}.txt"), "x\nold\n");
     }
     commit_all(&home, &own);
     let (before, session) = payload("shell-before-bash", &own, "call-1");
     hook(&home, "shell-before", &before);
     for i in 0..502 {
-        write(&own, &format!("f{i:03}.txt"), "x\ny\n");
+        write(&own, &format!("f{i:03}.txt"), "x\nnew\n");
     }
     hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
     let found = edits(&home, &session);
@@ -1294,11 +1294,15 @@ fn more_than_500_changed_files_give_500_fingerprinted_entries_and_the_rest_path_
             key(&own, &format!("f{i:03}.txt")).as_str(),
             "{i}"
         );
-        let added = if i < 500 {
-            Value::from(hardcopy::fingerprint::lines("y"))
+        let (removed, added) = if i < 500 {
+            (
+                Value::from(hardcopy::fingerprint::lines("old")),
+                Value::from(hardcopy::fingerprint::lines("new")),
+            )
         } else {
-            serde_json::json!([])
+            (serde_json::json!([]), serde_json::json!([]))
         };
+        assert_eq!(e["removed"], removed, "{i}");
         assert_eq!(e["added"], added, "{i}");
     }
     assert_eq!(the_shell_entry(&home, &session, "call-1")["path_only"], 2);
@@ -1318,6 +1322,10 @@ fn a_not_clean_file_unreadable_at_shell_before_is_stored_without_fingerprints() 
     deny_read(&own.join("b.txt"), false);
     assert!(out.is_empty(), "{out}");
     assert_eq!(lines(&log), logged + 1);
+    let text = std::fs::read_to_string(&log).expect("errors.log");
+    let line: Value =
+        serde_json::from_str(text.lines().last().expect("a log line")).expect("log line is JSON");
+    assert_eq!(line["lost"], false, "{line}");
     let state = before_state(&home);
     let held = state["files"]
         .as_array()
@@ -1330,6 +1338,11 @@ fn a_not_clean_file_unreadable_at_shell_before_is_stored_without_fingerprints() 
     assert_eq!(
         the_shell_entry(&home, &session, "call-1")["before_unreadable"],
         1
+    );
+    assert!(
+        trail(&home, &session).iter().all(|e| e["event"] != "gap"),
+        "{:?}",
+        trail(&home, &session)
     );
 }
 
@@ -1356,6 +1369,32 @@ fn counted_entries_skip_folders_and_hardcopy_files_and_a_staged_rename_counts_on
             .len(),
         1
     );
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    assert_eq!(
+        the_shell_entry(&home, &session, "call-1")["before_left_out"],
+        1
+    );
+}
+
+#[test]
+fn a_staged_rename_past_the_cap_counts_as_one_left_out_entry() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "y.txt", "y\n");
+    commit_all(&home, &own);
+    for i in 0..500 {
+        write(&own, &format!("f{i:03}.txt"), "x\n");
+    }
+    git(&own, &["add", "."]);
+    // z.txt sorts after the 500 staged files, so the rename is the entry left out.
+    git(&own, &["mv", "y.txt", "z.txt"]);
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    let left = before_state(&home)["left_out"]
+        .as_array()
+        .expect("left_out")
+        .len();
+    assert_eq!(left, 2);
     hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
     assert_eq!(
         the_shell_entry(&home, &session, "call-1")["before_left_out"],
