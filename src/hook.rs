@@ -116,6 +116,8 @@ pub enum Fault {
     EarlierCommit(String),
     /// A stopped `tool` left a `.recording` that a later shell hook found (second review K04).
     RecordingCutOff,
+    /// The call's repository was found from a working folder given as a Volume-GUID path (Q19).
+    VolumeGuidPath,
 }
 
 impl Fault {
@@ -144,6 +146,7 @@ impl Fault {
                 | Self::EarlierCommit(_)
                 // A stopped recording found later is not a lost event of this call.
                 | Self::RecordingCutOff
+                | Self::VolumeGuidPath
         )
     }
 
@@ -197,6 +200,9 @@ impl Fault {
             Self::NotCompared(_) => "a changed file was recorded by path only".into(),
             Self::EarlierCommit(_) => "the commit before the call could not be read".into(),
             Self::RecordingCutOff => "an earlier call's recording was cut off".into(),
+            Self::VolumeGuidPath => {
+                "shell edits are not recorded in a repository given as a volume GUID path".into()
+            }
         }
     }
 
@@ -615,6 +621,17 @@ fn call_id(p: &Payload) -> Result<&str, Fault> {
     }
 }
 
+/// Whether `raw` is a Volume-GUID path such as `\\?\Volume{…}\…` or `\\.\Volume{…}\…`, with
+/// either slash and any case (spec Clarifications Q19). Other device paths are not covered.
+fn is_volume_guid_path(raw: &str) -> bool {
+    let normalized = raw
+        .trim()
+        .trim_matches('"')
+        .replace('/', "\\")
+        .to_ascii_lowercase();
+    normalized.starts_with(r"\\?\volume{") || normalized.starts_with(r"\\.\volume{")
+}
+
 /// Feature 007: before a Bash or PowerShell call, writes the before-state of the repository the
 /// call works in (data model "Before-state file"). Outside a repository it writes the empty
 /// "no repository" marker and nothing else; a fault after the call id is known leaves a `.fault`
@@ -644,7 +661,13 @@ fn shell_before(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
         write_marker(&dir, session, id, "norepo");
         return Ok(());
     };
-    let result = write_before_state(ctx, root, session, id, &dir);
+    let result = if is_volume_guid_path(p.cwd.as_deref().unwrap_or_default()) {
+        // A repository found from a Volume-GUID path is not recorded; the fault marker written
+        // below keeps `tool` silent (spec Clarifications Q19).
+        Err(Fault::VolumeGuidPath)
+    } else {
+        write_before_state(ctx, root, session, id, &dir)
+    };
     if result.is_err() {
         // The after hook finds the marker and stays silent, so the call shows one fault (Q9).
         write_marker(&dir, session, id, "fault");

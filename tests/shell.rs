@@ -3134,10 +3134,10 @@ fn a_re_pointed_link_to_a_file_names_its_resolved_target() {
 // T073: a repository found from a Volume-GUID working folder is not recorded (spec Clarifications
 // Q19). The paths are built with `mountvol` from the temp drive, as the shell unit test does.
 
-/// The temp drive's Volume-GUID path, such as `\\?\Volume{GUID}\`.
+/// The Volume-GUID path of the drive holding `path`, such as `\\?\Volume{GUID}\`.
 #[cfg(windows)]
-fn temp_volume() -> String {
-    let shown = std::env::temp_dir().display().to_string();
+fn volume_of(path: &Path) -> String {
+    let shown = path.display().to_string();
     let out = Command::new("mountvol")
         .arg(&shown[..3])
         .arg("/L")
@@ -3166,7 +3166,7 @@ fn slash_forms(base: &str) -> Vec<String> {
 fn a_volume_guid_repository_path_faults_once_and_records_nothing() {
     let home = sandbox();
     let own = scratch(&home, "own");
-    let volume = temp_volume();
+    let volume = volume_of(&own);
     let shown = own.display().to_string();
     let question = format!("{volume}{}", &shown[3..]);
     let device = question.replacen(r"\\?\", r"\\.\", 1);
@@ -3210,7 +3210,7 @@ fn a_volume_guid_folder_outside_a_repository_writes_only_the_silent_marker() {
     let home = sandbox();
     let outside = home.join("plain");
     std::fs::create_dir_all(&outside).expect("plain folder");
-    let volume = temp_volume();
+    let volume = volume_of(&outside);
     let shown = outside.display().to_string();
     let cwd = format!("{volume}{}", &shown[3..]);
     let (before, session) = payload_cwd("shell-before-bash", &cwd, "call-2");
