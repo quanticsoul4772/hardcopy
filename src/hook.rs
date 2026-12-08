@@ -623,7 +623,12 @@ fn shell_before(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     };
     let status = crate::shell::status(&root.root).map_err(|e| Fault::Git(format!("{e:?}")))?;
     let mut unreadable = 0;
-    let files: Vec<BeforeFile> = crate::shell::compared_paths(&status)
+    let (kept, left, left_out_entries) = crate::shell::capped_paths(&status, crate::shell::CAP);
+    let left_out: Vec<String> = left
+        .into_iter()
+        .map(|rel| paths::file_key(&crate::shell::shell_path(&root.root, rel)))
+        .collect();
+    let files: Vec<BeforeFile> = kept
         .into_iter()
         .map(|rel| {
             let full = crate::shell::shell_path(&root.root, rel);
@@ -649,14 +654,27 @@ fn shell_before(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
             }
         })
         .collect();
+    let ts = time::now().map_err(Fault::Clock)?;
+    if unreadable > 0 {
+        // One log line and no message: the call goes on with these files unfingerprinted.
+        ctx.log(
+            ts.clone(),
+            Event::ShellBefore.trail_name(),
+            "unreadable before the call",
+            format!("{unreadable} not-clean file(s) could not be read"),
+            false,
+        );
+    }
     let state = BeforeState {
         v: 1,
-        ts: time::now().map_err(Fault::Clock)?,
+        ts,
         repo: root.stored,
         repo_key: root.key,
         root: root.given,
         files,
         unreadable,
+        left_out,
+        left_out_entries,
     };
     let json = serde_json::to_vec(&state).map_err(|e| Fault::BeforeStateWrite(e.into()))?;
     let dir = data.join("shell");
@@ -896,7 +914,7 @@ fn record_shell(
     trail_dir: &Path,
     before: &crate::shell::BeforeState,
 ) -> Result<(), Fault> {
-    use crate::shell::{Committed, Fingerprint};
+    use crate::shell::Committed;
     let cwd = p.cwd.as_deref().unwrap_or_default();
     let root = call_repo(cwd, before).ok_or(Fault::RepoGone)?;
     let status = crate::shell::status(&root.root).map_err(|e| Fault::Git(format!("{e:?}")))?;
@@ -913,6 +931,8 @@ fn record_shell(
             let full = crate::shell::shell_path(&keys_on, rel);
             (rel, paths::file_key(&full), full)
         })
+        // A file left out of the before-state by its cap is not recorded (spec FR-002).
+        .filter(|(_, key, _)| !before.left_out.contains(key))
         .collect();
     let unheld: Vec<&str> = candidates
         .iter()
@@ -934,29 +954,22 @@ fn record_shell(
     let log = ErrLog::new(data.join("errors.log"));
     let mut last = None;
     let mut written = Ok(());
+    let (mut recorded, mut path_only) = (0, 0);
     let listed: std::collections::HashSet<String> =
         candidates.iter().map(|(_, key, _)| key.clone()).collect();
     let mut items = listed_items(candidates, &held, &committed, &root.root, base.redactions);
     items.extend(held_only(before, &listed, base.redactions, root_ok));
     for (key, file, shown, redactions, baseline) in items {
-        let compared = baseline.and_then(|old| match crate::shell::fingerprint_file(&file) {
-            Ok(Fingerprint::Lines(new)) => Ok(revert::net(&old, &new)),
-            Ok(Fingerprint::Missing) => Ok(revert::net(&old, &[])),
-            // A file replaced by a folder is gone: every line removed.
-            Ok(Fingerprint::NotText) if file.is_dir() => Ok(revert::net(&old, &[])),
-            Ok(Fingerprint::NotText) => Err(None),
-            Err(e) => Err(Some(Fault::EditedFileRead(e))),
-        });
-        let (removed, added) = match compared {
-            Ok((removed, added)) if removed.is_empty() && added.is_empty() => continue,
-            Ok(lines) => lines,
-            // Recorded by path only; a fault's reason is shown (spec Edge Cases, FR-006).
-            Err(fault) => {
-                if let Some(f) = fault {
-                    ctx.fault(Event::Tool.trail_name(), &f);
-                }
-                (Vec::new(), Vec::new())
-            }
+        let Some((removed, added)) = compared_lines(ctx, &file, baseline) else {
+            continue;
+        };
+        // Past the cap, a changed file is recorded by path only (spec FR-011).
+        let fingerprints = !removed.is_empty() || !added.is_empty();
+        let over_cap = fingerprints && recorded >= crate::shell::CAP;
+        let (removed, added) = if over_cap {
+            (Vec::new(), Vec::new())
+        } else {
+            (removed, added)
         };
         let mut redactions = redactions;
         let path = match shown {
@@ -979,11 +992,19 @@ fn record_shell(
             added,
         });
         entry.redactions = redactions;
-        if let Err(e) = trail.append_after_gap(&entry, &log) {
-            written = Err(Fault::Write(e));
-            break;
+        match append_edit(&trail, &entry, &log) {
+            Ok(by_path) if over_cap || by_path => path_only += 1,
+            Ok(_) if fingerprints => recorded += 1,
+            Ok(_) => {}
+            Err(e) => {
+                written = Err(Fault::Write(e));
+                break;
+            }
         }
         last = Some(entry);
+    }
+    if written.is_ok() {
+        written = write_shell_entry(&trail, &log, base, p, before, path_only);
     }
     // NOW.md follows what was written, even when a write failed partway (FR-004), in the
     // repository that was compared.
@@ -993,6 +1014,76 @@ fn record_shell(
         update_ledger(ctx, Event::Tool, p, &entry, trail_dir, &Ledger::new(&repo));
     }
     written
+}
+
+/// The lines one shell call removed from and added to `file`, compared with `baseline`; `None`
+/// when it changed nothing. A file that cannot be compared is recorded by path only, and a
+/// fault's reason is shown (spec Edge Cases, FR-006).
+fn compared_lines(
+    ctx: &mut Ctx,
+    file: &Path,
+    baseline: Result<Vec<String>, Option<Fault>>,
+) -> Option<(Vec<String>, Vec<String>)> {
+    use crate::shell::Fingerprint;
+    let compared = baseline.and_then(|old| match crate::shell::fingerprint_file(file) {
+        Ok(Fingerprint::Lines(new)) => Ok(revert::net(&old, &new)),
+        Ok(Fingerprint::Missing) => Ok(revert::net(&old, &[])),
+        // A file replaced by a folder is gone: every line removed.
+        Ok(Fingerprint::NotText) if file.is_dir() => Ok(revert::net(&old, &[])),
+        Ok(Fingerprint::NotText) => Err(None),
+        Err(e) => Err(Some(Fault::EditedFileRead(e))),
+    });
+    match compared {
+        Ok((removed, added)) if removed.is_empty() && added.is_empty() => None,
+        Ok(lines) => Some(lines),
+        Err(fault) => {
+            if let Some(f) = fault {
+                ctx.fault(Event::Tool.trail_name(), &f);
+            }
+            Some((Vec::new(), Vec::new()))
+        }
+    }
+}
+
+/// Writes the call's `shell` entry when a count is above zero (007 data model "Trail entries
+/// added"); `head_moved` and `after_unexamined` come with T028 and T046.
+fn write_shell_entry(
+    trail: &Trail,
+    log: &ErrLog,
+    base: Entry,
+    p: &Payload,
+    before: &crate::shell::BeforeState,
+    path_only: usize,
+) -> Result<(), Fault> {
+    let before_left_out = before.left_out_entries;
+    if before_left_out == 0 && path_only == 0 && before.unreadable == 0 {
+        return Ok(());
+    }
+    let mut shell = base;
+    shell.event = "shell";
+    shell.tool_use_id = Some(crate::fingerprint::hex16(call_id(p)?.as_bytes()));
+    shell.before_left_out = (before_left_out > 0).then_some(before_left_out);
+    shell.path_only = (path_only > 0).then_some(path_only);
+    shell.before_unreadable = (before.unreadable > 0).then_some(before.unreadable);
+    trail.append_after_gap(&shell, log).map_err(Fault::Write)
+}
+
+/// Appends one shell edit entry to the trail; an entry the trail refuses as too large is written
+/// again by path only (second review G05). Returns whether that happened.
+fn append_edit(trail: &Trail, entry: &Entry, log: &ErrLog) -> io::Result<bool> {
+    match trail.append_after_gap(entry, log) {
+        Ok(()) => Ok(false),
+        Err(e) if e.kind() == io::ErrorKind::InvalidData => {
+            let mut by_path = entry.clone();
+            if let Some(edit) = by_path.edit.as_mut() {
+                edit.removed.clear();
+                edit.added.clear();
+            }
+            trail.append_after_gap(&by_path, log)?;
+            Ok(true)
+        }
+        Err(e) => Err(e),
+    }
 }
 
 /// Whether `fault` during `event` lost a trail entry, logged so the gap reads as a turn end.
@@ -1515,6 +1606,53 @@ fn truncate(
 mod tests {
     use super::*;
 
+    #[test]
+    fn an_edit_the_trail_refuses_as_too_large_is_written_again_by_path_only() {
+        crate::test_sweep::sweep_old_sandboxes();
+        let dir = std::env::temp_dir().join(format!(
+            "hardcopy-append-edit-{}-{}",
+            std::process::id(),
+            crate::test_sweep::started()
+        ));
+        crate::test_sweep::mark(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("sandbox");
+        let trail = Trail::with_cap(dir.join("trail"), 600);
+        let log = ErrLog::new(dir.join("errors.log"));
+        let entry = Entry {
+            event: "tool",
+            session: "s1".into(),
+            edit: Some(Edit {
+                tool: "Bash".into(),
+                path: r"c:\r\a.txt".into(),
+                path_key: "k".into(),
+                removed: (0..100).map(|i| format!("{i:032x}")).collect(),
+                added: Vec::new(),
+            }),
+            ..Entry::default()
+        };
+        assert!(
+            matches!(append_edit(&trail, &entry, &log), Ok(true)),
+            "the refused entry is reported as rewritten by path only"
+        );
+        let mut small = entry;
+        if let Some(edit) = small.edit.as_mut() {
+            edit.removed.truncate(1);
+        }
+        assert!(
+            matches!(append_edit(&trail, &small, &log), Ok(false)),
+            "an entry that fits is written as it is"
+        );
+        let text = std::fs::read_to_string(dir.join("trail").join("s1.jsonl")).unwrap_or_default();
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 2, "{text}");
+        let written: serde_json::Value = serde_json::from_str(lines[0]).expect("json");
+        assert_eq!(written["edit"]["path_key"], "k");
+        assert_eq!(written["edit"]["removed"], serde_json::json!([]));
+        assert_eq!(written["edit"]["added"], serde_json::json!([]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     fn held(path: &str, key: &str) -> crate::shell::BeforeFile {
         crate::shell::BeforeFile {
             path: path.into(),
@@ -1580,6 +1718,8 @@ mod tests {
             root: String::new(),
             files,
             unreadable: 0,
+            left_out: Vec::new(),
+            left_out_entries: 0,
         }
     }
 

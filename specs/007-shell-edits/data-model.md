@@ -20,6 +20,7 @@ else is a fault before any file name is built (spec FR-003).
 | `files` | objects for up to 500 entries of git's status (a staged rename is one entry with two objects): `path` (redacted and normalized as the trail stores Edit paths), `open` (the path as given: redacted, neither lowercased nor resolved; what is read for a file git no longer lists after the call; empty in older before-states, which fall back to `path`), `path_key` (as 001's), `lines` (line fingerprints; one, its target text, for a symbolic link; empty for a binary, over-10-MiB, over-100,000-line, special (neither a regular file nor a link) or unreadable file, and for a file deleted before the call, a path under what is now a file, or a link removed while it is read; research R8), `fingerprinted` (bool: false when `lines` was not computed; true with no lines for a file deleted before the call or replaced by a folder (Clarifications Q17), so a call that re-creates it records every line as added; second review G08). A rename staged before the call has an object for each of its two paths. |
 | `unreadable` | the number of `files` that could not be read at the PreToolUse run; each has `fingerprinted` false; one error-log line, no message, no fault marker (spec, second review G02) |
 | `left_out` | path keys of the not-clean files beyond the cap (no paths, no fingerprints); PostToolUse skips them (spec FR-002) |
+| `left_out_entries` | how many entries of git's status `left_out` makes up, a staged rename counting as one; 0 in older before-states; the `shell` entry reports it as `before_left_out` (spec SC-005) |
 
 Size bounds (spec FR-013; second review G05): a file with more lines than the per-file budget has
 `fingerprinted` false and no `lines`; once the file reaches the total size set by the owner, the
@@ -59,7 +60,8 @@ Volume-GUID path (spec Clarifications Q19).
   fingerprint budget, and every file after the call's size budget is reached (spec FR-013), has
   its path and path key and no fingerprints.
 - `shell`: `event` `shell`, `tool_use_id` hash (`hex16`), and whichever of these applies:
-  `before_left_out` (files beyond the before cap), `after_unexamined` (candidates not examined),
+  `before_left_out` (counted entries beyond the before cap, a staged rename counting as one),
+  `after_unexamined` (candidates not examined),
   `path_only` (files recorded without fingerprints under FR-011 or FR-013), `head_moved` (true when HEAD
   moved to commits that already existed, so files changed only by the move were not recorded),
   `before_unreadable` (not-clean files that could not be read for the before-state; the
