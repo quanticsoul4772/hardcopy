@@ -660,7 +660,7 @@ file and the time of the shell call.
   entry is recorded per listed file; a file that did not fit is not recorded as reported (second
   review G03).
 - **FR-011**: Per call, at most 500 changed files MUST be recorded with line fingerprints, in the
-  order git lists them, and at most 500 candidate files examined. Examining does not stop at the
+  order git lists them, and at most 1,000 candidate files examined. Examining does not stop at the
   500th recorded file: each further changed file
   found MUST be recorded with its path only and counted with the path-only files in the call's
   `shell` trail entry. When candidates remain unexamined, their number MUST be recorded there too

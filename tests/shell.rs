@@ -2063,6 +2063,54 @@ fn more_than_500_changed_files_give_500_fingerprinted_entries_and_the_rest_path_
 }
 
 #[test]
+fn more_than_1000_candidates_examine_1000_and_count_the_rest() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    for i in 0..1002 {
+        write(&own, &format!("g{i:04}.txt"), "x\nold\n");
+    }
+    commit_all(&home, &own);
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    for i in 0..1002 {
+        write(&own, &format!("g{i:04}.txt"), "x\nnew\n");
+    }
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+
+    let found = edits(&home, &session);
+    assert_eq!(found.len(), 1000, "{}", found.len());
+    // The first 500 examined changed files carry fingerprints; the next 500 are path-only.
+    for (i, e) in found[..500].iter().enumerate() {
+        assert_eq!(
+            e["removed"],
+            Value::from(hardcopy::fingerprint::lines("old")),
+            "{i}"
+        );
+        assert_eq!(
+            e["added"],
+            Value::from(hardcopy::fingerprint::lines("new")),
+            "{i}"
+        );
+    }
+    for (i, e) in found[500..].iter().enumerate() {
+        assert_eq!(e["removed"], serde_json::json!([]), "{}", i + 500);
+        assert_eq!(e["added"], serde_json::json!([]), "{}", i + 500);
+    }
+    // The last two candidates are not examined and get no entry.
+    for name in ["g1000.txt", "g1001.txt"] {
+        assert!(
+            !found
+                .iter()
+                .any(|e| e["path_key"] == key(&own, name).as_str()),
+            "{name} was recorded"
+        );
+    }
+    let shell = the_shell_entry(&home, &session, "call-1");
+    assert_eq!(shell["path_only"], 500);
+    assert_eq!(shell["after_unexamined"], 2);
+}
+
+#[test]
 fn a_not_clean_file_unreadable_at_shell_before_is_stored_without_fingerprints() {
     let home = sandbox();
     let own = scratch(&home, "own");

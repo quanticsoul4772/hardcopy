@@ -118,7 +118,7 @@ name looks like a secret. `tool` therefore (spec FR-002; Clarifications Q8):
 
 ## Set limits (T045)
 
-The measurement of the built core set the limits: 500 candidate files examined (spec FR-011);
+The measurement of the built core set the limits: 1,000 candidate files examined (spec FR-011);
 10,000 line fingerprints or 512 KiB per file entry and 2 MiB per call (spec FR-013); before-state
 bounds of 2 MiB raw per file, 16 MiB of raw bytes fingerprinted in total and a 10 MiB serialized
 cap (spec FR-013); and PostToolUse's own deadline at 8 seconds (spec Edge Cases). The SC-004

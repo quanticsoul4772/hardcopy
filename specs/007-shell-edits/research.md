@@ -160,7 +160,7 @@ of ordinary source size; the sizes were not recorded:
   as left behind only when older than one minute, so a parallel call's hook still at work is not
   reported. Alternatives considered: the deadline alone (a stop inside one slow operation leaves
   no trace); leftover detection alone; 001's cut-off marker (marks a lost event, against F17).
-- Set from the 2026-12-08 measurement (T044; PowerShell 5.1, 200 runs, 3 for the heavy case): 500
+- Set from the 2026-12-08 measurement (T044; PowerShell 5.1, 200 runs, 3 for the heavy case): 1,000
   candidate files examined; 10,000 line fingerprints or 512 KiB per file entry and 2 MiB per call;
   the before-state bounds above; the deadline at 8 seconds; the SC-004 targets 500 ms for
   `shell-before` and 500 ms for `tool` on 1,000 tracked files. On 1,000 tracked files the medians
