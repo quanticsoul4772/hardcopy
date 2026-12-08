@@ -881,6 +881,11 @@ mod tests {
         json!({"event": "tool", "ts": ts, "edit": {"tool": "Edit", "path": path, "removed": removed, "added": added}})
     }
 
+    fn shell_edit(ts: &str, tool: &str, path: &str, removed: &[&str], added: &[&str]) -> Value {
+        json!({"event": "tool", "ts": ts,
+               "edit": {"tool": tool, "path": path, "removed": removed, "added": added}})
+    }
+
     fn of(items: &[Item], kind: Kind) -> Vec<&Item> {
         items.iter().filter(|i| i.kind == kind).collect()
     }
@@ -1024,6 +1029,68 @@ mod tests {
             (r[0].source, r[0].ts.as_str()),
             (Source::Edit, "2026-11-11T10:09:00.000Z")
         );
+    }
+
+    #[test]
+    fn a_shell_removal_marks_an_earlier_edit_undone() {
+        let items = from_entries(&[
+            edit("2026-11-11T10:00:00.000Z", r"c:\w\a.rs", &[], &["new1"]),
+            shell_edit(
+                "2026-11-11T10:05:00.000Z",
+                "Bash",
+                r"c:\w\a.rs",
+                &["new1"],
+                &[],
+            ),
+        ]);
+        let r = of(&items, Kind::Reverted);
+        assert_eq!(r.len(), 1, "{items:?}");
+        assert!(
+            r[0].text.starts_with(r"Edit to c:\w\a.rs at "),
+            "{}",
+            r[0].text
+        );
+        assert!(r[0].text.contains(" was undone at "), "{}", r[0].text);
+    }
+
+    #[test]
+    fn a_shell_removal_marks_an_earlier_write_undone() {
+        let write = json!({"event": "tool", "ts": "2026-11-11T10:00:00.000Z",
+            "edit": {"tool": "Write", "path": r"c:\w\b.rs", "removed": [], "added": ["written"]}});
+        let items = from_entries(&[
+            write,
+            shell_edit(
+                "2026-11-11T10:05:00.000Z",
+                "PowerShell",
+                r"c:\w\b.rs",
+                &["written"],
+                &[],
+            ),
+        ]);
+        assert_eq!(of(&items, Kind::Reverted).len(), 1, "{items:?}");
+    }
+
+    #[test]
+    fn a_shell_edit_is_never_reported_as_undone() {
+        for tool in ["Bash", "PowerShell"] {
+            let items = from_entries(&[
+                shell_edit(
+                    "2026-11-11T10:00:00.000Z",
+                    tool,
+                    r"c:\w\a.rs",
+                    &[],
+                    &["from the shell"],
+                ),
+                edit(
+                    "2026-11-11T10:05:00.000Z",
+                    r"c:\w\a.rs",
+                    &["from the shell"],
+                    &[],
+                ),
+            ]);
+            assert!(of(&items, Kind::Reverted).is_empty(), "{tool}: {items:?}");
+            assert_eq!(of(&items, Kind::File).len(), 1, "{tool}: {items:?}");
+        }
     }
 
     #[test]

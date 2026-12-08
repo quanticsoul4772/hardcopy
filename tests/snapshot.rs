@@ -68,6 +68,29 @@ fn edit(home: &Path, session: &str, file: &str, old: &str, new: &str) {
     );
 }
 
+/// Appends a shell `tool` entry (as the shell hooks write one) to the session's trail.
+fn shell_edit(
+    home: &Path,
+    session: &str,
+    ts: &str,
+    tool: &str,
+    file: &str,
+    removed: &[&str],
+    added: &[&str],
+) {
+    let dir = home.join(".hardcopy").join("trail");
+    std::fs::create_dir_all(&dir).expect("trail dir");
+    let path = dir.join(format!("{session}.jsonl"));
+    let mut text = std::fs::read_to_string(&path).unwrap_or_default();
+    text.push_str(
+        &json!({"event": "tool", "ts": ts,
+                "edit": {"tool": tool, "path": file, "removed": removed, "added": added}})
+        .to_string(),
+    );
+    text.push('\n');
+    std::fs::write(&path, text).expect("write trail");
+}
+
 fn reply(home: &Path, session: &str, text: &str) {
     run(
         home,
@@ -199,6 +222,49 @@ fn an_edit_that_keeps_a_line_and_adds_after_it_does_not_undo_the_write() {
     pre_compact(&home, "s1");
     let block = context(&session_start(&home, "s1", "resume")).expect("block");
     assert!(!block.contains("was undone"), "{block}");
+}
+
+#[test]
+fn the_block_reports_an_edit_undone_by_a_shell_removal() {
+    let home = sandbox();
+    prompt(&home, "s1", "The timeout must be 5 seconds.");
+    edit(&home, "s1", r"C:\work\proj\a.rs", "", "new line");
+    let new_line = hardcopy::fingerprint::line("new line");
+    shell_edit(
+        &home,
+        "s1",
+        "2026-11-11T10:05:00.000Z",
+        "Bash",
+        r"c:\work\proj\a.rs",
+        &[new_line.as_str()],
+        &[],
+    );
+    pre_compact(&home, "s1");
+    let block = context(&session_start(&home, "s1", "resume")).expect("block");
+    assert!(block.contains("was undone"), "{block}");
+}
+
+#[test]
+fn the_block_does_not_report_a_shell_edit_as_undone() {
+    for tool in ["Bash", "PowerShell"] {
+        let home = sandbox();
+        prompt(&home, "s1", "The timeout must be 5 seconds.");
+        let shell_line = hardcopy::fingerprint::line("from the shell");
+        shell_edit(
+            &home,
+            "s1",
+            "2026-11-11T10:00:00.000Z",
+            tool,
+            r"c:\work\proj\b.rs",
+            &[],
+            &[shell_line.as_str()],
+        );
+        edit(&home, "s1", r"C:\work\proj\b.rs", "from the shell", "");
+        pre_compact(&home, "s1");
+        let block = context(&session_start(&home, "s1", "resume")).expect("block");
+        assert!(!block.contains("was undone"), "{tool}: {block}");
+        assert!(block.contains("b.rs"), "{tool}: {block}");
+    }
 }
 
 #[test]
