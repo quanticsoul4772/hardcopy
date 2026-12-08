@@ -80,7 +80,9 @@ spec's Clarifications, "Independent review 2026-11-16".
     file that was clean before the call and the before-state for one that was not, so an edit
     made beside the move is recorded (Q11). Known limit: a file that was not clean before the
     move and was carried across it is compared against a before-state taken on the other commit,
-    so its entry can include lines the move changed.
+    so its entry can include lines the move changed. A file that was clean before the call and
+    whose content equals the earlier commit's was not touched by the call and is not recorded (a
+    soft reset, for example).
   - With no earlier commit, a first commit counts as a move from an empty commit:
     `git ls-tree -r --name-only -z HEAD` lists the files. A file the before-state holds is
     compared against the before-state; only a file the call itself created has an empty baseline

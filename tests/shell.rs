@@ -1908,7 +1908,9 @@ fn a_soft_reset_and_a_new_commit_record_no_edit_and_note_that_head_moved() {
     commit_all(&home, &own);
     let found = move_call(&home, &own, || {
         git(&own, &["reset", "-q", "--soft", "HEAD~1"]);
-        commit_all(&home, &own);
+        // Its own message: the same message in the same second would make the same commit.
+        git(&own, &["add", "."]);
+        git_t(&home, &own, &["commit", "-q", "-m", "again"]);
     });
     assert!(found.is_empty(), "{found:?}");
 }

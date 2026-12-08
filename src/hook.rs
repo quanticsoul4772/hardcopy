@@ -112,6 +112,8 @@ pub enum Fault {
     RepoGone,
     /// A changed file was recorded by path only; the detail says why.
     NotCompared(String),
+    /// HEAD moved during a shell call and the commit before it could not be read (research R3).
+    EarlierCommit(String),
 }
 
 impl Fault {
@@ -137,6 +139,7 @@ impl Fault {
                 | Self::BeforeStateRead(_)
                 | Self::RepoGone
                 | Self::NotCompared(_)
+                | Self::EarlierCommit(_)
         )
     }
 
@@ -187,6 +190,7 @@ impl Fault {
             Self::BeforeStateRead(_) => "before-state unreadable".into(),
             Self::RepoGone => "the call's repository was not found again".into(),
             Self::NotCompared(_) => "a changed file was recorded by path only".into(),
+            Self::EarlierCommit(_) => "the commit before the call could not be read".into(),
         }
     }
 
@@ -206,7 +210,8 @@ impl Fault {
             Self::SnapshotRead(message)
             | Self::Git(message)
             | Self::BeforeStateRead(message)
-            | Self::NotCompared(message) => message.clone(),
+            | Self::NotCompared(message)
+            | Self::EarlierCommit(message) => message.clone(),
             Self::Malformed(e) => format!("line {}, column {}", e.line(), e.column()),
             Self::Clock(e) => e.to_string(),
             _ => return None,
@@ -622,6 +627,13 @@ fn shell_before(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
         return Ok(());
     };
     let status = crate::shell::status(&root.root).map_err(|e| Fault::Git(format!("{e:?}")))?;
+    let git = |e: crate::shell::Error| Fault::Git(format!("{e:?}"));
+    let head = crate::shell::head(&root.root).map_err(git)?;
+    let head_log = if head.is_empty() {
+        0
+    } else {
+        crate::shell::head_log(&root.root).map_err(git)?.len()
+    };
     let mut unreadable = 0;
     let (kept, left, left_out_entries) = crate::shell::capped_paths(&status, crate::shell::CAP);
     let left_out: Vec<String> = left
@@ -675,6 +687,8 @@ fn shell_before(_event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
         unreadable,
         left_out,
         left_out_entries,
+        head: Some(head),
+        head_log,
     };
     let json = serde_json::to_vec(&state).map_err(|e| Fault::BeforeStateWrite(e.into()))?;
     let dir = data.join("shell");
@@ -905,6 +919,235 @@ fn key_root(before: &crate::shell::BeforeState, found: &crate::shell::Root) -> P
     }
 }
 
+/// How HEAD moved during a shell call (research R3).
+enum HeadMove {
+    /// HEAD is where it was, or the before-state was written before it stored HEAD.
+    Still,
+    /// The call's own commits, amends, reverts or cherry-picks since the earlier commit (empty
+    /// for a first commit).
+    Own(String),
+    /// A move from the earlier commit to commits that already existed.
+    Existing(String),
+}
+
+/// The texts with which HEAD's log begins an entry for a move that is the call's own.
+const OWN_MOVES: [&str; 5] = [
+    "commit:",
+    "commit (amend):",
+    "commit (initial):",
+    "revert:",
+    "cherry-pick:",
+];
+
+/// How HEAD moved in `repo` since `before`: by the entries HEAD's log gained, else by the time
+/// test. A failed read of HEAD's log or the earlier commit is [`Fault::EarlierCommit`].
+fn head_move(repo: &Path, before: &crate::shell::BeforeState) -> Result<HeadMove, Fault> {
+    let Some(earlier) = before.head.clone() else {
+        return Ok(HeadMove::Still);
+    };
+    let now = crate::shell::head(repo).map_err(|e| Fault::Git(format!("{e:?}")))?;
+    if now == earlier {
+        return Ok(HeadMove::Still);
+    }
+    if now.is_empty() {
+        return Ok(HeadMove::Existing(earlier));
+    }
+    let lost = |e: crate::shell::Error| Fault::EarlierCommit(format!("{e:?}"));
+    let log = crate::shell::head_log(repo).map_err(lost)?;
+    let added = log.len().saturating_sub(before.head_log);
+    let own = if added > 0 {
+        log[..added]
+            .iter()
+            .all(|text| OWN_MOVES.iter().any(|own| text.starts_with(own)))
+    } else {
+        let since = before
+            .ts
+            .parse::<jiff::Timestamp>()
+            .map_err(|e| Fault::BeforeStateRead(e.to_string()))?
+            .as_second();
+        own_by_time(repo, &earlier, &now, since).map_err(lost)?
+    };
+    Ok(if own {
+        HeadMove::Own(earlier)
+    } else {
+        HeadMove::Existing(earlier)
+    })
+}
+
+/// The time test, for a call HEAD's log shows nothing of: every commit since `earlier` (every
+/// commit `now` reaches, for a first commit) has a committer time at or after `since`, `earlier`
+/// being an ancestor of `now`; or `now` has such a time and `earlier`'s parents (an amend).
+fn own_by_time(
+    repo: &Path,
+    earlier: &str,
+    now: &str,
+    since: i64,
+) -> Result<bool, crate::shell::Error> {
+    use crate::shell::{committer_times, is_ancestor, parents};
+    let fresh = |times: Vec<i64>| !times.is_empty() && times.iter().all(|&t| t >= since);
+    if earlier.is_empty() {
+        return Ok(fresh(committer_times(repo, now)?));
+    }
+    if is_ancestor(repo, earlier, now)? {
+        return Ok(fresh(committer_times(repo, &format!("{earlier}..{now}"))?));
+    }
+    Ok(fresh(committer_times(repo, &format!("{now}^!"))?)
+        && parents(repo, now)? == parents(repo, earlier)?)
+}
+
+/// What HEAD's move during a shell call means for the comparison (research R3).
+#[derive(Default)]
+struct HeadPlan {
+    /// HEAD moved to commits that already existed.
+    head_moved: bool,
+    /// HEAD moved by the call's own commits.
+    own: bool,
+    /// The commit before the call, when HEAD moved; empty when there was none.
+    earlier: Option<String>,
+    /// After the call's own commits, the files that differ from `earlier` (every file HEAD holds,
+    /// for a first commit).
+    extra: Vec<String>,
+    /// Only files the before-state held are compared: the commit before the call is unreadable.
+    held_only: bool,
+}
+
+/// The [`HeadPlan`] of a shell call; a commit before the call that cannot be read is one fault,
+/// shown here.
+fn head_plan(
+    ctx: &mut Ctx,
+    repo: &Path,
+    before: &crate::shell::BeforeState,
+) -> Result<HeadPlan, Fault> {
+    let plan = head_move(repo, before).and_then(|moved| match moved {
+        HeadMove::Still => Ok(HeadPlan::default()),
+        HeadMove::Existing(earlier) => Ok(HeadPlan {
+            head_moved: true,
+            earlier: Some(earlier),
+            ..HeadPlan::default()
+        }),
+        HeadMove::Own(earlier) => {
+            let extra = if earlier.is_empty() {
+                crate::shell::head_files(repo).map_err(|e| Fault::Git(format!("{e:?}")))?
+            } else {
+                crate::shell::changed_since(repo, &earlier)
+                    .map_err(|e| Fault::EarlierCommit(format!("{e:?}")))?
+            };
+            Ok(HeadPlan {
+                own: true,
+                earlier: Some(earlier),
+                extra,
+                ..HeadPlan::default()
+            })
+        }
+    });
+    match plan {
+        Err(fault @ Fault::EarlierCommit(_)) => {
+            ctx.fault(Event::Tool.trail_name(), &fault);
+            Ok(HeadPlan {
+                held_only: true,
+                ..HeadPlan::default()
+            })
+        }
+        other => other,
+    }
+}
+
+/// One file to compare: its repository-relative path, its key and the path the key is built on.
+type Candidate<'a> = (&'a str, String, String);
+
+/// The files one shell call is compared on, one per key, and the committed content each file the
+/// before-state did not hold compares with (research R3). They are the files git lists and, after
+/// the call's own commits, those that differ from the commit before them, whose content is then
+/// the baseline; after a move to existing commits the baseline is HEAD's, and a file whose content
+/// the earlier commit holds was not touched by the call and is left out. A file left out of the
+/// before-state by its cap is not recorded (spec FR-002).
+fn shell_candidates<'a>(
+    ctx: &mut Ctx,
+    repo: &Path,
+    keys_on: &Path,
+    status: &'a crate::shell::Status,
+    before: &crate::shell::BeforeState,
+    held: &std::collections::HashMap<&str, &crate::shell::BeforeFile>,
+    plan: &'a HeadPlan,
+) -> Result<
+    (
+        Vec<Candidate<'a>>,
+        std::collections::HashMap<&'a str, crate::shell::Committed>,
+    ),
+    Fault,
+> {
+    let mut seen = std::collections::HashSet::new();
+    let candidates: Vec<Candidate> = crate::shell::compared_paths(status)
+        .into_iter()
+        .chain(plan.extra.iter().map(String::as_str))
+        .filter(|rel| seen.insert(*rel))
+        .map(|rel| {
+            let full = crate::shell::shell_path(keys_on, rel);
+            (rel, paths::file_key(&full), full)
+        })
+        .filter(|(_, key, _)| !before.left_out.contains(key))
+        .filter(|(_, key, _)| !plan.held_only || held.contains_key(key.as_str()))
+        .collect();
+    let is_held = |c: &Candidate| held.contains_key(c.1.as_str());
+    let unheld: Vec<&str> = candidates
+        .iter()
+        .filter(|c| !is_held(c))
+        .map(|c| c.0)
+        .collect();
+    let in_head: std::collections::HashMap<&str, crate::shell::Committed> = unheld
+        .iter()
+        .copied()
+        .zip(
+            crate::shell::committed(repo, "HEAD", &unheld)
+                .map_err(|e| Fault::Git(format!("{e:?}")))?,
+        )
+        .collect();
+    let candidates = one_per_key(candidates, &in_head);
+    let Some(earlier) = plan.earlier.as_deref().filter(|e| !e.is_empty()) else {
+        // A first commit by the call compares every file it holds with nothing.
+        let first_commit = plan.own;
+        return Ok((
+            candidates,
+            if first_commit {
+                std::collections::HashMap::new()
+            } else {
+                in_head
+            },
+        ));
+    };
+    let at_earlier: std::collections::HashMap<&str, crate::shell::Committed> =
+        match crate::shell::committed(repo, earlier, &unheld) {
+            Ok(found) => unheld.iter().copied().zip(found).collect(),
+            Err(e) => {
+                ctx.fault(
+                    Event::Tool.trail_name(),
+                    &Fault::EarlierCommit(format!("{e:?}")),
+                );
+                let kept = candidates.into_iter().filter(|c| is_held(c)).collect();
+                return Ok((kept, std::collections::HashMap::new()));
+            }
+        };
+    if plan.own {
+        return Ok((candidates, at_earlier));
+    }
+    let candidates = candidates
+        .into_iter()
+        .filter(|c| is_held(c) || !untouched(&repo.join(c.0), at_earlier.get(c.0)))
+        .collect();
+    Ok((candidates, in_head))
+}
+
+/// Whether `file` holds the same lines as the earlier commit's content of it.
+fn untouched(file: &Path, earlier: Option<&crate::shell::Committed>) -> bool {
+    let Some(crate::shell::Committed::Content(bytes)) = earlier else {
+        return false;
+    };
+    matches!(
+        (crate::shell::fingerprint_bytes(bytes), crate::shell::fingerprint_file(file)),
+        (Some(old), Ok(crate::shell::Fingerprint::Lines(new))) if old == new
+    )
+}
+
 /// Compares the files of one shell call with `before` and records each changed one.
 fn record_shell(
     ctx: &mut Ctx,
@@ -914,7 +1157,6 @@ fn record_shell(
     trail_dir: &Path,
     before: &crate::shell::BeforeState,
 ) -> Result<(), Fault> {
-    use crate::shell::Committed;
     let cwd = p.cwd.as_deref().unwrap_or_default();
     let root = call_repo(cwd, before).ok_or(Fault::RepoGone)?;
     let status = crate::shell::status(&root.root).map_err(|e| Fault::Git(format!("{e:?}")))?;
@@ -925,29 +1167,9 @@ fn record_shell(
         .collect();
     let keys_on = key_root(before, &root);
     let root_ok = crate::shell::repo_root(&before.root).is_some_and(|r| r.key == before.repo_key);
-    let candidates: Vec<(&str, String, String)> = crate::shell::compared_paths(&status)
-        .into_iter()
-        .map(|rel| {
-            let full = crate::shell::shell_path(&keys_on, rel);
-            (rel, paths::file_key(&full), full)
-        })
-        // A file left out of the before-state by its cap is not recorded (spec FR-002).
-        .filter(|(_, key, _)| !before.left_out.contains(key))
-        .collect();
-    let unheld: Vec<&str> = candidates
-        .iter()
-        .filter(|(_, key, _)| !held.contains_key(key.as_str()))
-        .map(|(rel, _, _)| *rel)
-        .collect();
-    let committed: std::collections::HashMap<&str, Committed> = unheld
-        .iter()
-        .copied()
-        .zip(
-            crate::shell::committed(&root.root, &unheld)
-                .map_err(|e| Fault::Git(format!("{e:?}")))?,
-        )
-        .collect();
-    let candidates = one_per_key(candidates, &committed);
+    let plan = head_plan(ctx, &root.root, before)?;
+    let (candidates, baselines) =
+        shell_candidates(ctx, &root.root, &keys_on, &status, before, &held, &plan)?;
     let base = base_entry(Event::Tool, p, session)?;
     let tool = p.tool_name.clone().unwrap_or_default();
     let trail = Trail::new(trail_dir.to_path_buf());
@@ -957,7 +1179,7 @@ fn record_shell(
     let (mut recorded, mut path_only) = (0, 0);
     let listed: std::collections::HashSet<String> =
         candidates.iter().map(|(_, key, _)| key.clone()).collect();
-    let mut items = listed_items(candidates, &held, &committed, &root.root, base.redactions);
+    let mut items = listed_items(candidates, &held, &baselines, &root.root, base.redactions);
     items.extend(held_only(before, &listed, base.redactions, root_ok));
     for (key, file, shown, redactions, baseline) in items {
         let Some((removed, added)) = compared_lines(ctx, &file, baseline) else {
@@ -1004,7 +1226,7 @@ fn record_shell(
         last = Some(entry);
     }
     if written.is_ok() {
-        written = write_shell_entry(&trail, &log, base, p, before, path_only);
+        written = write_shell_entry(&trail, &log, base, p, before, path_only, plan.head_moved);
     }
     // NOW.md follows what was written, even when a write failed partway (FR-004), in the
     // repository that was compared.
@@ -1045,8 +1267,8 @@ fn compared_lines(
     }
 }
 
-/// Writes the call's `shell` entry when a count is above zero (007 data model "Trail entries
-/// added"); `head_moved` and `after_unexamined` come with T028 and T046.
+/// Writes the call's `shell` entry when a count is above zero or HEAD moved to commits that
+/// already existed (007 data model "Trail entries added"); `after_unexamined` comes with T046.
 fn write_shell_entry(
     trail: &Trail,
     log: &ErrLog,
@@ -1054,9 +1276,10 @@ fn write_shell_entry(
     p: &Payload,
     before: &crate::shell::BeforeState,
     path_only: usize,
+    head_moved: bool,
 ) -> Result<(), Fault> {
     let before_left_out = before.left_out_entries;
-    if before_left_out == 0 && path_only == 0 && before.unreadable == 0 {
+    if before_left_out == 0 && path_only == 0 && before.unreadable == 0 && !head_moved {
         return Ok(());
     }
     let mut shell = base;
@@ -1065,6 +1288,7 @@ fn write_shell_entry(
     shell.before_left_out = (before_left_out > 0).then_some(before_left_out);
     shell.path_only = (path_only > 0).then_some(path_only);
     shell.before_unreadable = (before.unreadable > 0).then_some(before.unreadable);
+    shell.head_moved = head_moved.then_some(true);
     trail.append_after_gap(&shell, log).map_err(Fault::Write)
 }
 
@@ -1720,6 +1944,8 @@ mod tests {
             unreadable: 0,
             left_out: Vec::new(),
             left_out_entries: 0,
+            head: None,
+            head_log: 0,
         }
     }
 

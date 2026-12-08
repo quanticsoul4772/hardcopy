@@ -348,6 +348,13 @@ pub struct BeforeState {
     /// How many entries of git's status `left_out` makes up: a staged rename is one (SC-005).
     #[serde(default)]
     pub left_out_entries: usize,
+    /// HEAD's commit id, empty when there was no commit; `None` in a before-state written before
+    /// it existed, which skips the comparison of HEAD (research R3).
+    #[serde(default)]
+    pub head: Option<String>,
+    /// How many entries HEAD's log of moves held; 0 when the repository keeps no such log.
+    #[serde(default)]
+    pub head_log: usize,
 }
 
 /// One path that was not clean before the call.
@@ -420,12 +427,13 @@ pub enum Committed {
     NotQueried,
 }
 
-/// HEAD's content of each repository-relative path, read through one `git cat-file --batch`
-/// process (research R3), one answer per path in order.
+/// The content at revision `rev` (such as `HEAD` or a commit id) of each repository-relative
+/// path, read through one `git cat-file --batch` process (research R3), one answer per path in
+/// order.
 ///
 /// # Errors
 /// See [`Error`].
-pub fn committed(repo: &Path, paths: &[&str]) -> Result<Vec<Committed>, Error> {
+pub fn committed(repo: &Path, rev: &str, paths: &[&str]) -> Result<Vec<Committed>, Error> {
     use std::io::{BufRead, BufReader, Read, Write};
     let asked = |p: &&str| !p.contains(['\n', '\r']);
     if !paths.iter().any(asked) {
@@ -449,7 +457,8 @@ pub fn committed(repo: &Path, paths: &[&str]) -> Result<Vec<Committed>, Error> {
     let mut stdin = child.stdin.take().ok_or_else(broken)?;
     let mut queries = String::new();
     for p in paths.iter().filter(|p| asked(p)) {
-        queries.push_str("HEAD:");
+        queries.push_str(rev);
+        queries.push(':');
         queries.push_str(p);
         queries.push('\n');
     }
@@ -505,6 +514,133 @@ pub fn committed(repo: &Path, paths: &[&str]) -> Result<Vec<Committed>, Error> {
         });
     }
     Ok(found)
+}
+
+/// Runs git with `args` in `repo` as [`status`] does: the first git on `PATH`, no variables that
+/// point it at another repository, no optional locks.
+fn run_git(repo: &Path, args: &[&str]) -> Result<std::process::Output, Error> {
+    let name = format!("git{}", std::env::consts::EXE_SUFFIX);
+    let git = crate::doctor::on_path(&name, std::env::var_os("PATH"), &|p: &Path| p.is_file())
+        .ok_or(Error::Missing)?;
+    let mut command = Command::new(git);
+    command
+        .arg("--no-optional-locks")
+        .args(args)
+        .current_dir(repo);
+    for name in REDIRECTS {
+        command.env_remove(name);
+    }
+    command.output().map_err(|e| {
+        if repo.is_dir() {
+            Error::Start(e)
+        } else {
+            Error::NoFolder
+        }
+    })
+}
+
+/// The error of a git run that exited with an error.
+fn failed(out: &std::process::Output) -> Error {
+    Error::Failed {
+        code: out.status.code(),
+        stderr: String::from_utf8_lossy(&out.stderr).trim().to_string(),
+    }
+}
+
+/// [`run_git`]'s output as text, failing unless git exits 0.
+fn git_text(repo: &Path, args: &[&str]) -> Result<String, Error> {
+    let out = run_git(repo, args)?;
+    if !out.status.success() {
+        return Err(failed(&out));
+    }
+    String::from_utf8(out.stdout).map_err(|e| Error::Malformed(e.to_string()))
+}
+
+/// The NUL-separated names in `text`; a list ends with NUL or is empty.
+fn nul_list(text: &str) -> Vec<String> {
+    text.split('\0')
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// HEAD's commit id; empty when the repository has no commit yet.
+///
+/// # Errors
+/// See [`Error`].
+pub fn head(repo: &Path) -> Result<String, Error> {
+    let out = run_git(repo, &["rev-parse", "--verify", "-q", "HEAD"])?;
+    match out.status.code() {
+        Some(0) => String::from_utf8(out.stdout)
+            .map(|id| id.trim().to_string())
+            .map_err(|e| Error::Malformed(e.to_string())),
+        // `--verify -q` exits 1 and prints nothing when HEAD names no commit.
+        Some(1) if out.stdout.is_empty() => Ok(String::new()),
+        _ => Err(failed(&out)),
+    }
+}
+
+/// The texts of the entries of HEAD's log of moves, newest first, such as `commit: <message>`;
+/// none when the repository keeps no such log.
+///
+/// # Errors
+/// See [`Error`].
+pub fn head_log(repo: &Path) -> Result<Vec<String>, Error> {
+    git_text(repo, &["log", "-g", "-z", "--format=%gs", "HEAD"]).map(|t| nul_list(&t))
+}
+
+/// Whether commit `earlier` is an ancestor of commit `later`.
+///
+/// # Errors
+/// See [`Error`].
+pub fn is_ancestor(repo: &Path, earlier: &str, later: &str) -> Result<bool, Error> {
+    let out = run_git(repo, &["merge-base", "--is-ancestor", earlier, later])?;
+    match out.status.code() {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        _ => Err(failed(&out)),
+    }
+}
+
+/// The committer times, in seconds since 1970, of the commits `range` names, such as
+/// `<commit>..HEAD`.
+///
+/// # Errors
+/// See [`Error`].
+pub fn committer_times(repo: &Path, range: &str) -> Result<Vec<i64>, Error> {
+    git_text(repo, &["log", "--format=%ct", range])?
+        .lines()
+        .map(|t| {
+            t.trim()
+                .parse()
+                .map_err(|_| Error::Malformed(format!("committer time {t:?}")))
+        })
+        .collect()
+}
+
+/// The parents of `commit`, as git prints them: ids separated by spaces, empty for a first commit.
+///
+/// # Errors
+/// See [`Error`].
+pub fn parents(repo: &Path, commit: &str) -> Result<String, Error> {
+    git_text(repo, &["log", "-1", "--format=%P", commit]).map(|p| p.trim().to_string())
+}
+
+/// The tracked files whose working-tree content differs from `commit`, renames listed as both
+/// paths.
+///
+/// # Errors
+/// See [`Error`].
+pub fn changed_since(repo: &Path, commit: &str) -> Result<Vec<String>, Error> {
+    git_text(repo, &["diff", "--no-renames", "--name-only", "-z", commit]).map(|t| nul_list(&t))
+}
+
+/// Every file HEAD holds.
+///
+/// # Errors
+/// See [`Error`].
+pub fn head_files(repo: &Path) -> Result<Vec<String>, Error> {
+    git_text(repo, &["ls-tree", "-r", "--name-only", "-z", "HEAD"]).map(|t| nul_list(&t))
 }
 
 #[cfg(test)]
@@ -609,7 +745,7 @@ pub(crate) mod tests {
         std::fs::write(repo.join("big.txt"), vec![b'a'; 11 * 1024 * 1024]).expect("write");
         git(&repo, &["add", "big.txt"]);
         git(&repo, &["commit", "-q", "-m", "big"]);
-        let got = committed(&repo, &["big.txt", "a.txt"]).expect("cat-file");
+        let got = committed(&repo, "HEAD", &["big.txt", "a.txt"]).expect("cat-file");
         assert_eq!(
             got,
             [Committed::TooLarge, Committed::Content(b"one\n".to_vec())]
@@ -623,7 +759,7 @@ pub(crate) mod tests {
         std::fs::write(repo.join("d").join("x.txt"), "x\n").expect("write");
         git(&repo, &["add", "d"]);
         git(&repo, &["commit", "-q", "-m", "folder"]);
-        let got = committed(&repo, &["d", "a.txt"]).expect("cat-file");
+        let got = committed(&repo, "HEAD", &["d", "a.txt"]).expect("cat-file");
         assert_eq!(
             got,
             [
@@ -639,7 +775,7 @@ pub(crate) mod tests {
         std::fs::write(repo.join("b.txt"), "two\n").expect("write");
         git(&repo, &["add", "b.txt"]);
         git(&repo, &["commit", "-q", "-m", "two"]);
-        let got = committed(&repo, &["a.txt", "bad\nname", "b.txt"]).expect("cat-file");
+        let got = committed(&repo, "HEAD", &["a.txt", "bad\nname", "b.txt"]).expect("cat-file");
         assert_eq!(
             got,
             [
