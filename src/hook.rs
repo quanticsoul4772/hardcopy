@@ -238,6 +238,9 @@ const STALE: Duration = Duration::from_secs(30);
 const RECORDING_STALE: Duration = Duration::from_mins(1);
 /// A before-state, marker or temporary copy older than this is deleted by the next shell hook.
 const SHELL_STALE: Duration = Duration::from_hours(24);
+/// The most candidate files `PostToolUse` examines for one call, held-only files included
+/// (FR-011; T045).
+const CANDIDATE_LIMIT: usize = 1_000;
 
 /// One invocation's state: who to report for, what to clean up, what to say.
 struct Ctx {
@@ -1254,6 +1257,22 @@ fn head_plan(
 /// One file to compare: its repository-relative path, its key and the path the key is built on.
 type Candidate<'a> = (&'a str, String, String);
 
+/// The candidates one shell call is examined on, and those beyond [`CANDIDATE_LIMIT`] that are
+/// not examined (FR-011; T045).
+struct Candidates<'a> {
+    /// The candidates examined, at most [`CANDIDATE_LIMIT`] listed files.
+    kept: Vec<Candidate<'a>>,
+    /// The committed content of each file the before-state did not hold.
+    baselines: std::collections::HashMap<&'a str, crate::shell::Committed>,
+    /// Every candidate key before the limit, so a held file that was also a candidate is not added
+    /// back by [`held_only`].
+    listed_keys: std::collections::HashSet<String>,
+    /// How many listed candidates were examined; the rest of [`CANDIDATE_LIMIT`] is for held files.
+    examined: usize,
+    /// Listed candidates beyond the limit, examined no further.
+    unexamined: usize,
+}
+
 /// The files one shell call is compared on, one per key, and the committed content each file the
 /// before-state did not hold compares with (research R3). They are the files git lists and, after
 /// the call's own commits, those that differ from the commit before them, whose content is then
@@ -1268,15 +1287,9 @@ fn shell_candidates<'a>(
     before: &crate::shell::BeforeState,
     held: &std::collections::HashMap<&str, &crate::shell::BeforeFile>,
     plan: &'a HeadPlan,
-) -> Result<
-    (
-        Vec<Candidate<'a>>,
-        std::collections::HashMap<&'a str, crate::shell::Committed>,
-    ),
-    Fault,
-> {
+) -> Result<Candidates<'a>, Fault> {
     let mut seen = std::collections::HashSet::new();
-    let candidates: Vec<Candidate> = crate::shell::compared_paths(status)
+    let mut candidates: Vec<Candidate> = crate::shell::compared_paths(status)
         .into_iter()
         .chain(
             plan.extra
@@ -1292,6 +1305,11 @@ fn shell_candidates<'a>(
         .filter(|(_, key, _)| !before.left_out.contains(key))
         .filter(|(_, key, _)| !plan.held_only || held.contains_key(key.as_str()))
         .collect();
+    let listed_keys: std::collections::HashSet<String> =
+        candidates.iter().map(|c| c.1.clone()).collect();
+    let examined = candidates.len().min(CANDIDATE_LIMIT);
+    let unexamined = candidates.len() - examined;
+    candidates.truncate(examined);
     let is_held = |c: &Candidate| held.contains_key(c.1.as_str());
     let unheld: Vec<&str> = candidates
         .iter()
@@ -1310,14 +1328,17 @@ fn shell_candidates<'a>(
     let Some(earlier) = plan.earlier.as_deref().filter(|e| !e.is_empty()) else {
         // A first commit by the call compares every file it holds with nothing.
         let first_commit = plan.own;
-        return Ok((
-            candidates,
-            if first_commit {
+        return Ok(Candidates {
+            kept: candidates,
+            baselines: if first_commit {
                 std::collections::HashMap::new()
             } else {
                 in_head
             },
-        ));
+            listed_keys,
+            examined,
+            unexamined,
+        });
     };
     let at_earlier: std::collections::HashMap<&str, crate::shell::Committed> =
         match crate::shell::committed(repo, earlier, &unheld) {
@@ -1328,17 +1349,35 @@ fn shell_candidates<'a>(
                     &Fault::EarlierCommit(format!("{e:?}")),
                 );
                 let kept = candidates.into_iter().filter(|c| is_held(c)).collect();
-                return Ok((kept, std::collections::HashMap::new()));
+                return Ok(Candidates {
+                    kept,
+                    baselines: std::collections::HashMap::new(),
+                    listed_keys,
+                    examined,
+                    unexamined,
+                });
             }
         };
     if plan.own {
-        return Ok((candidates, at_earlier));
+        return Ok(Candidates {
+            kept: candidates,
+            baselines: at_earlier,
+            listed_keys,
+            examined,
+            unexamined,
+        });
     }
-    let candidates = candidates
+    let kept = candidates
         .into_iter()
         .filter(|c| is_held(c) || !untouched(&repo.join(c.0), at_earlier.get(c.0)))
         .collect();
-    Ok((candidates, in_head))
+    Ok(Candidates {
+        kept,
+        baselines: in_head,
+        listed_keys,
+        examined,
+        unexamined,
+    })
 }
 
 /// Whether `file` holds what the earlier commit held there: the same lines, the same bytes when
@@ -1379,8 +1418,8 @@ fn record_shell(
     let keys_on = key_root(before, &root);
     let root_ok = crate::shell::repo_root(&before.root).is_some_and(|r| r.key == before.repo_key);
     let plan = head_plan(ctx, &root.root, before)?;
-    let (candidates, baselines) =
-        shell_candidates(ctx, &root.root, &keys_on, &status, before, &held, &plan)?;
+    let candidates = shell_candidates(ctx, &root.root, &keys_on, &status, before, &held, &plan)?;
+    let mut after_unexamined = candidates.unexamined;
     let base = base_entry(Event::Tool, p, session)?;
     let tool = p.tool_name.clone().unwrap_or_default();
     let trail = Trail::new(trail_dir.to_path_buf());
@@ -1388,10 +1427,20 @@ fn record_shell(
     let mut last = None;
     let mut written = Ok(());
     let (mut recorded, mut path_only) = (0, 0);
-    let listed: std::collections::HashSet<String> =
-        candidates.iter().map(|(_, key, _)| key.clone()).collect();
-    let mut items = listed_items(candidates, &held, &baselines, &root.root, base.redactions);
-    items.extend(held_only(before, &listed, base.redactions, root_ok));
+    let mut held_items = held_only(before, &candidates.listed_keys, base.redactions, root_ok);
+    let remaining = CANDIDATE_LIMIT.saturating_sub(candidates.examined);
+    if held_items.len() > remaining {
+        after_unexamined += held_items.len() - remaining;
+        held_items.truncate(remaining);
+    }
+    let mut items = listed_items(
+        candidates.kept,
+        &held,
+        &candidates.baselines,
+        &root.root,
+        base.redactions,
+    );
+    items.extend(held_items);
     for (key, file, shown, redactions, baseline) in items {
         let Some((removed, added)) = compared_lines(ctx, &file, baseline) else {
             continue;
@@ -1435,7 +1484,18 @@ fn record_shell(
         last = Some(entry);
     }
     if written.is_ok() {
-        written = write_shell_entry(&trail, &log, base, p, before, path_only, plan.head_moved);
+        written = write_shell_entry(
+            &trail,
+            &log,
+            base,
+            p,
+            before,
+            ShellCounts {
+                path_only,
+                head_moved: plan.head_moved,
+                after_unexamined,
+            },
+        );
     }
     // NOW.md follows what was written, even when a write failed partway (FR-004), in the
     // repository that was compared.
@@ -1476,25 +1536,43 @@ fn compared_lines(
     }
 }
 
+/// The counts and note a `shell` entry carries (007 data model "Trail entries added").
+#[derive(Clone, Copy)]
+struct ShellCounts {
+    path_only: usize,
+    head_moved: bool,
+    after_unexamined: usize,
+}
+
 /// Writes the call's `shell` entry when a count is above zero or HEAD moved to commits that
-/// already existed (007 data model "Trail entries added"); `after_unexamined` comes with T046.
+/// already existed (007 data model "Trail entries added").
 fn write_shell_entry(
     trail: &Trail,
     log: &ErrLog,
     base: Entry,
     p: &Payload,
     before: &crate::shell::BeforeState,
-    path_only: usize,
-    head_moved: bool,
+    counts: ShellCounts,
 ) -> Result<(), Fault> {
+    let ShellCounts {
+        path_only,
+        head_moved,
+        after_unexamined,
+    } = counts;
     let before_left_out = before.left_out_entries;
-    if before_left_out == 0 && path_only == 0 && before.unreadable == 0 && !head_moved {
+    if before_left_out == 0
+        && path_only == 0
+        && before.unreadable == 0
+        && !head_moved
+        && after_unexamined == 0
+    {
         return Ok(());
     }
     let mut shell = base;
     shell.event = "shell";
     shell.tool_use_id = Some(crate::fingerprint::hex16(call_id(p)?.as_bytes()));
     shell.before_left_out = (before_left_out > 0).then_some(before_left_out);
+    shell.after_unexamined = (after_unexamined > 0).then_some(after_unexamined);
     shell.path_only = (path_only > 0).then_some(path_only);
     shell.before_unreadable = (before.unreadable > 0).then_some(before.unreadable);
     shell.head_moved = head_moved.then_some(true);
