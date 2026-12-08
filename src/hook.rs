@@ -979,7 +979,7 @@ fn record_shell(
             added,
         });
         entry.redactions = redactions;
-        if let Err(e) = trail.append_after_gap(&entry, &log) {
+        if let Err(e) = append_edit(&trail, &entry, &log) {
             written = Err(Fault::Write(e));
             break;
         }
@@ -993,6 +993,11 @@ fn record_shell(
         update_ledger(ctx, Event::Tool, p, &entry, trail_dir, &Ledger::new(&repo));
     }
     written
+}
+
+/// Appends one shell edit entry to the trail.
+fn append_edit(trail: &Trail, entry: &Entry, log: &ErrLog) -> io::Result<()> {
+    trail.append_after_gap(entry, log)
 }
 
 /// Whether `fault` during `event` lost a trail entry, logged so the gap reads as a turn end.
@@ -1514,6 +1519,39 @@ fn truncate(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_edit_the_trail_refuses_as_too_large_is_written_again_by_path_only() {
+        let dir = std::env::temp_dir().join(format!(
+            "hardcopy-append-edit-{}-{}",
+            std::process::id(),
+            crate::fingerprint::hex16(b"append-edit")
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let trail = Trail::with_cap(dir.join("trail"), 600);
+        let log = ErrLog::new(dir.join("errors.log"));
+        let entry = Entry {
+            event: "tool",
+            session: "s1".into(),
+            edit: Some(Edit {
+                tool: "Bash".into(),
+                path: r"c:\r\a.txt".into(),
+                path_key: "k".into(),
+                removed: (0..100).map(|i| format!("{i:032x}")).collect(),
+                added: Vec::new(),
+            }),
+            ..Entry::default()
+        };
+        let _ = append_edit(&trail, &entry, &log);
+        let text = std::fs::read_to_string(dir.join("trail").join("s1.jsonl")).unwrap_or_default();
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 1, "{text}");
+        let written: serde_json::Value = serde_json::from_str(lines[0]).expect("json");
+        assert_eq!(written["edit"]["path_key"], "k");
+        assert_eq!(written["edit"]["removed"], serde_json::json!([]));
+        assert_eq!(written["edit"]["added"], serde_json::json!([]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn held(path: &str, key: &str) -> crate::shell::BeforeFile {
         crate::shell::BeforeFile {

@@ -1220,6 +1220,200 @@ fn interleaved_calls_each_compare_against_their_own_before_state() {
     );
 }
 
+/// The one before-state file, parsed.
+fn before_state(home: &Path) -> Value {
+    let names = before_states(home);
+    assert_eq!(names.len(), 1, "{names:?}");
+    let file = home.join(".hardcopy").join("shell").join(&names[0]);
+    serde_json::from_slice(&std::fs::read(file).expect("before-state")).expect("json")
+}
+
+/// The session's `shell` trail entries.
+fn shell_entries(home: &Path, session: &str) -> Vec<Value> {
+    trail(home, session)
+        .into_iter()
+        .filter(|e| e["event"] == "shell")
+        .collect()
+}
+
+/// The one `shell` entry of the session, for call `id`.
+fn the_shell_entry(home: &Path, session: &str, id: &str) -> Value {
+    let found = shell_entries(home, session);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(
+        found[0]["tool_use_id"],
+        hardcopy::fingerprint::hex16(id.as_bytes()).as_str()
+    );
+    found[0].clone()
+}
+
+#[test]
+fn more_than_500_not_clean_entries_before_the_call_are_left_out_and_counted() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    for i in 0..502 {
+        write(&own, &format!("f{i:03}.txt"), "x\n");
+    }
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    let state = before_state(&home);
+    assert_eq!(state["files"].as_array().expect("files").len(), 500);
+    assert_eq!(state["left_out"].as_array().expect("left_out").len(), 2);
+    write(&own, "f501.txt", "x\ny\n");
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    assert!(
+        edits(&home, &session).is_empty(),
+        "{:?}",
+        edits(&home, &session)
+    );
+    assert_eq!(
+        the_shell_entry(&home, &session, "call-1")["before_left_out"],
+        2
+    );
+}
+
+#[test]
+fn more_than_500_changed_files_give_500_fingerprinted_entries_and_the_rest_path_only() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    for i in 0..502 {
+        write(&own, &format!("f{i:03}.txt"), "x\n");
+    }
+    commit_all(&home, &own);
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    for i in 0..502 {
+        write(&own, &format!("f{i:03}.txt"), "x\ny\n");
+    }
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    let found = edits(&home, &session);
+    assert_eq!(found.len(), 502, "{}", found.len());
+    for (i, e) in found.iter().enumerate() {
+        assert_eq!(
+            e["path_key"],
+            key(&own, &format!("f{i:03}.txt")).as_str(),
+            "{i}"
+        );
+        let added = if i < 500 {
+            Value::from(hardcopy::fingerprint::lines("y"))
+        } else {
+            serde_json::json!([])
+        };
+        assert_eq!(e["added"], added, "{i}");
+    }
+    assert_eq!(the_shell_entry(&home, &session, "call-1")["path_only"], 2);
+}
+
+#[test]
+fn a_not_clean_file_unreadable_at_shell_before_is_stored_without_fingerprints() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "b.txt", "x\n");
+    let log = home.join(".hardcopy").join("errors.log");
+    let lines = |p: &Path| std::fs::read_to_string(p).map_or(0, |t| t.lines().count());
+    let logged = lines(&log);
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    deny_read(&own.join("b.txt"), true);
+    let out = hook_out(&home, "shell-before", &before);
+    deny_read(&own.join("b.txt"), false);
+    assert!(out.is_empty(), "{out}");
+    assert_eq!(lines(&log), logged + 1);
+    let state = before_state(&home);
+    let held = state["files"]
+        .as_array()
+        .expect("files")
+        .iter()
+        .find(|f| f["path_key"] == key(&own, "b.txt").as_str())
+        .expect("b.txt held");
+    assert_eq!(held["fingerprinted"], false);
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    assert_eq!(
+        the_shell_entry(&home, &session, "call-1")["before_unreadable"],
+        1
+    );
+}
+
+#[test]
+fn counted_entries_skip_folders_and_hardcopy_files_and_a_staged_rename_counts_once() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    git(&own, &["mv", "a.txt", "c.txt"]);
+    for i in 0..500 {
+        write(&own, &format!("f{i:03}.txt"), "x\n");
+    }
+    let nested = own.join("nested");
+    std::fs::create_dir_all(&nested).expect("nested folder");
+    git(&nested, &["init", "-q"]);
+    write(&nested, "n.txt", "n\n");
+    std::fs::create_dir_all(own.join(".hardcopy")).expect(".hardcopy folder");
+    write(&own.join(".hardcopy"), "extra.txt", "e\n");
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    assert_eq!(
+        before_state(&home)["left_out"]
+            .as_array()
+            .expect("left_out")
+            .len(),
+        1
+    );
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    assert_eq!(
+        the_shell_entry(&home, &session, "call-1")["before_left_out"],
+        1
+    );
+}
+
+#[test]
+fn a_call_that_changes_nothing_writes_no_shell_entry() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    assert!(shell_entries(&home, &session).is_empty());
+}
+
+#[test]
+fn a_deleted_submodule_is_held_as_deleted_and_counts_against_the_cap() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let sub = scratch(&home, "sub");
+    let sub_path = sub.display().to_string();
+    git(
+        &own,
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            "-q",
+            &sub_path,
+            "sub",
+        ],
+    );
+    commit_all(&home, &own);
+    std::fs::remove_dir_all(own.join("sub")).expect("delete submodule folder");
+    for i in 0..500 {
+        write(&own, &format!("z{i:03}.txt"), "x\n");
+    }
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    let state = before_state(&home);
+    assert!(
+        state["files"]
+            .as_array()
+            .expect("files")
+            .iter()
+            .any(|f| f["path_key"] == key(&own, "sub").as_str()),
+        "{state}"
+    );
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    assert_eq!(
+        the_shell_entry(&home, &session, "call-1")["before_left_out"],
+        1
+    );
+}
+
 /// A junction `link` in `home` to `target`.
 fn junction(home: &Path, target: &Path) -> PathBuf {
     let link = home.join("link");
