@@ -270,6 +270,60 @@ fn before_states(home: &Path) -> Vec<std::ffi::OsString> {
         .collect()
 }
 
+/// The before-state folder, `~/.hardcopy/shell`.
+fn shell_dir(home: &Path) -> PathBuf {
+    home.join(".hardcopy").join("shell")
+}
+
+/// The marker path of a call: `<session>.<id>.fault` or `.norepo` (data model "Markers").
+fn call_marker(home: &Path, session: &str, id: &str, kind: &str) -> PathBuf {
+    shell_dir(home).join(format!("{session}.{id}.{kind}"))
+}
+
+/// Every name in the before-state folder, sorted; empty when the folder does not exist.
+fn shell_file_names(home: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(shell_dir(home))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// The session's error-log lines, parsed.
+fn error_log(home: &Path) -> Vec<Value> {
+    std::fs::read_to_string(home.join(".hardcopy").join("errors.log"))
+        .unwrap_or_default()
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).expect("log line is JSON"))
+        .collect()
+}
+
+/// The hook printed only one `systemMessage` fault, never a permission decision (constitution II).
+fn assert_system_message_only(out: &str) {
+    let value: Value =
+        serde_json::from_str(out).unwrap_or_else(|e| panic!("not fault JSON: {e}: {out}"));
+    let object = value.as_object().expect("fault object");
+    assert_eq!(object.len(), 1, "{out}");
+    assert!(object.contains_key("systemMessage"), "{out}");
+    assert!(!object.contains_key("permissionDecision"), "{out}");
+}
+
+/// A payload whose `tool_use_id` is removed (`None`) or set to `id` (`Some`).
+fn payload_with_call_id(name: &str, repo: &Path, id: Option<&str>) -> Vec<u8> {
+    let (bytes, _) = payload(name, repo, "call-1");
+    let mut value: Value = serde_json::from_slice(&bytes).expect("json");
+    match id {
+        Some(id) => value["tool_use_id"] = id.into(),
+        None => {
+            value.as_object_mut().expect("object").remove("tool_use_id");
+        }
+    }
+    serde_json::to_vec(&value).expect("json")
+}
+
 /// Denies (or restores) read access to `file` for Everyone, by SID so no name lookup is needed.
 fn deny_read(file: &Path, deny: bool) {
     let args = if deny {
@@ -480,6 +534,276 @@ fn a_git_failure_after_the_call_shows_a_fault_and_drops_the_before_state() {
         "{:?}",
         before_states(&home)
     );
+}
+
+// T032: markers and faults. Each fault is one `systemMessage`, logged with `lost:false`, exit 0,
+// and never a permission decision (spec FR-006, FR-008; data model "Markers").
+
+#[test]
+fn a_shell_before_without_git_faults_once_leaves_a_fault_marker_and_tool_removes_it() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let no_git = home.join("no-git");
+    std::fs::create_dir_all(&no_git).expect("no-git folder");
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    let env = [("PATH", no_git.as_os_str())];
+    let out = hook_out_with(&home, "shell-before", &before, &env);
+    assert_system_message_only(&out);
+    assert!(
+        out.contains("git could not list the repository's files"),
+        "{out}"
+    );
+    let log = error_log(&home);
+    assert_eq!(log.len(), 1, "{log:?}");
+    assert_eq!(log[0]["event"], "shell_before");
+    assert_eq!(log[0]["lost"], false);
+    let fault = call_marker(&home, &session, "call-1", "fault");
+    assert!(
+        fault.is_file(),
+        "no .fault marker: {:?}",
+        shell_file_names(&home)
+    );
+    // The after hook deletes the marker and stays silent.
+    let out = hook_out(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    assert!(out.is_empty(), "{out}");
+    assert!(!fault.exists(), "the .fault marker was not deleted");
+    assert!(edits(&home, &session).is_empty());
+    assert!(
+        shell_file_names(&home).is_empty(),
+        "{:?}",
+        shell_file_names(&home)
+    );
+}
+
+#[test]
+fn a_before_state_blocked_by_a_folder_faults_once_leaves_a_fault_marker_and_tool_removes_it() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    // A folder where the before-state file would go makes the rename fail (T06's method).
+    let blocked = shell_dir(&home).join(format!("{session}.call-1.json"));
+    std::fs::create_dir_all(&blocked).expect("blocking folder");
+    let out = hook_out(&home, "shell-before", &before);
+    assert_system_message_only(&out);
+    assert!(out.contains("before-state not writable"), "{out}");
+    let log = error_log(&home);
+    assert_eq!(log.len(), 1, "{log:?}");
+    assert_eq!(log[0]["lost"], false);
+    let fault = call_marker(&home, &session, "call-1", "fault");
+    assert!(
+        fault.is_file(),
+        "no .fault marker: {:?}",
+        shell_file_names(&home)
+    );
+    let out = hook_out(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    assert!(out.is_empty(), "{out}");
+    assert!(!fault.exists(), "the .fault marker was not deleted");
+}
+
+#[test]
+fn a_tool_with_no_before_state_and_no_marker_inside_a_repository_faults_once() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (_, session) = payload("tool-bash", &own, "call-1");
+    let out = hook_out(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    assert_system_message_only(&out);
+    assert!(out.contains("no before-state for this call"), "{out}");
+    let log = error_log(&home);
+    assert_eq!(log.len(), 1, "{log:?}");
+    assert_eq!(log[0]["event"], "tool");
+    assert_eq!(log[0]["lost"], false);
+    assert!(edits(&home, &session).is_empty());
+    assert!(
+        shell_file_names(&home).is_empty(),
+        "{:?}",
+        shell_file_names(&home)
+    );
+}
+
+#[test]
+fn shell_before_outside_a_repository_writes_only_a_norepo_marker_and_runs_no_git() {
+    let home = sandbox();
+    let outside = home.join("plain");
+    std::fs::create_dir_all(&outside).expect("plain folder");
+    let standin_dir = standin(&home);
+    let ran = home.join("git-ran");
+    let (before, session) = payload("shell-before-bash", &outside, "call-1");
+    let env = [
+        ("PATH", standin_dir.as_os_str()),
+        ("STANDIN_MARKER", ran.as_os_str()),
+    ];
+    let out = hook_out_with(&home, "shell-before", &before, &env);
+    assert!(out.is_empty(), "{out}");
+    assert!(!ran.exists(), "git was started outside a repository");
+    let norepo = call_marker(&home, &session, "call-1", "norepo");
+    assert!(
+        norepo.is_file(),
+        "no .norepo marker: {:?}",
+        shell_file_names(&home)
+    );
+    // Nothing but the marker.
+    assert_eq!(
+        shell_file_names(&home),
+        [format!("{session}.call-1.norepo")]
+    );
+}
+
+#[test]
+fn a_tool_deletes_a_norepo_marker_even_when_its_cwd_is_outside_the_repository() {
+    let home = sandbox();
+    let outside = home.join("plain");
+    std::fs::create_dir_all(&outside).expect("plain folder");
+    let (before, session) = payload("shell-before-bash", &outside, "call-1");
+    hook(&home, "shell-before", &before);
+    let norepo = call_marker(&home, &session, "call-1", "norepo");
+    assert!(
+        norepo.is_file(),
+        "no .norepo marker: {:?}",
+        shell_file_names(&home)
+    );
+    let elsewhere = home.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).expect("elsewhere folder");
+    let out = hook_out(&home, "tool", &payload("tool-bash", &elsewhere, "call-1").0);
+    assert!(out.is_empty(), "{out}");
+    assert!(!norepo.exists(), "the .norepo marker was not deleted");
+}
+
+#[test]
+fn a_call_starting_outside_a_repository_and_running_git_init_shows_no_fault() {
+    let home = sandbox();
+    let dir = home.join("becomes-repo");
+    std::fs::create_dir_all(&dir).expect("folder");
+    let (before, session) = payload("shell-before-bash", &dir, "call-1");
+    hook(&home, "shell-before", &before);
+    // The call creates the repository before the after hook runs.
+    git(&dir, &["init", "-q"]);
+    let out = hook_out(&home, "tool", &payload("tool-bash", &dir, "call-1").0);
+    assert!(out.is_empty(), "a normal call showed a fault: {out}");
+    assert!(!call_marker(&home, &session, "call-1", "norepo").exists());
+    assert!(
+        trail(&home, &session)
+            .iter()
+            .all(|entry| entry["event"] != "tool"),
+        "{:?}",
+        trail(&home, &session)
+    );
+}
+
+#[test]
+fn a_missing_or_unsafe_call_id_faults_once_in_each_hook_and_creates_no_files() {
+    for (sub, fixture, id) in [
+        ("shell-before", "shell-before-bash", None),
+        ("shell-before", "shell-before-bash", Some("../escape")),
+        ("tool", "tool-bash", None),
+        ("tool", "tool-bash", Some("../escape")),
+    ] {
+        let home = sandbox();
+        let own = scratch(&home, "own");
+        let (_, session) = payload(fixture, &own, "call-1");
+        let out = hook_out(&home, sub, &payload_with_call_id(fixture, &own, id));
+        assert_system_message_only(&out);
+        assert!(out.contains("tool_use_id"), "{sub} {id:?}: {out}");
+        let log = error_log(&home);
+        assert_eq!(log.len(), 1, "{sub} {id:?}: {log:?}");
+        let expected = if id.is_some() {
+            "tool_use_id is not 1 to 128 letters, digits, _ or -"
+        } else {
+            "payload has no tool_use_id"
+        };
+        assert_eq!(log[0]["kind"], expected, "{sub} {id:?}");
+        assert_eq!(log[0]["lost"], false, "{sub} {id:?}");
+        assert!(
+            shell_file_names(&home).is_empty(),
+            "{sub} {id:?}: {:?}",
+            shell_file_names(&home)
+        );
+        assert!(edits(&home, &session).is_empty(), "{sub} {id:?}");
+    }
+}
+
+#[test]
+fn an_unparseable_before_state_faults_once_records_nothing_and_is_deleted() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (_, session) = payload("tool-bash", &own, "call-1");
+    let dir = shell_dir(&home);
+    std::fs::create_dir_all(&dir).expect("shell folder");
+    let state = dir.join(format!("{session}.call-1.json"));
+    std::fs::write(&state, b"{ not json").expect("write");
+    let out = hook_out(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    assert_system_message_only(&out);
+    assert!(out.contains("before-state unreadable"), "{out}");
+    let log = error_log(&home);
+    assert_eq!(log.len(), 1, "{log:?}");
+    assert_eq!(log[0]["lost"], false);
+    assert!(!state.exists(), "the bad before-state was not deleted");
+    assert!(edits(&home, &session).is_empty());
+    assert!(
+        shell_file_names(&home).is_empty(),
+        "{:?}",
+        shell_file_names(&home)
+    );
+}
+
+#[test]
+fn a_before_state_with_another_version_faults_once_records_nothing_and_is_deleted() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (_, session) = payload("tool-bash", &own, "call-1");
+    let dir = shell_dir(&home);
+    std::fs::create_dir_all(&dir).expect("shell folder");
+    let state = dir.join(format!("{session}.call-1.json"));
+    let shown = own.display().to_string();
+    let another = serde_json::json!({
+        "v": 2,
+        "ts": "2026-12-08T00:00:00Z",
+        "repo": shown,
+        "repo_key": "k",
+        "root": shown,
+        "files": [],
+        "unreadable": 0,
+    });
+    std::fs::write(&state, serde_json::to_vec(&another).expect("json")).expect("write");
+    let out = hook_out(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    assert_system_message_only(&out);
+    assert!(out.contains("version 2"), "{out}");
+    let log = error_log(&home);
+    assert_eq!(log.len(), 1, "{log:?}");
+    assert_eq!(log[0]["lost"], false);
+    assert!(!state.exists(), "the bad before-state was not deleted");
+    assert!(edits(&home, &session).is_empty());
+    assert!(
+        shell_file_names(&home).is_empty(),
+        "{:?}",
+        shell_file_names(&home)
+    );
+}
+
+#[test]
+fn two_faults_in_one_run_are_joined_into_one_message_with_two_log_lines() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "b.txt", "one\n");
+    commit_all(&home, &own);
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    write(&own, "a.txt", "one\nA\n");
+    write(&own, "b.txt", "one\nB\n");
+    deny_read(&own.join("a.txt"), true);
+    deny_read(&own.join("b.txt"), true);
+    let out = hook_out(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    deny_read(&own.join("a.txt"), false);
+    deny_read(&own.join("b.txt"), false);
+    assert_system_message_only(&out);
+    assert_eq!(
+        out.matches("could not read the edited file").count(),
+        2,
+        "{out}"
+    );
+    let log = error_log(&home);
+    assert_eq!(log.len(), 2, "{log:?}");
+    assert!(log.iter().all(|line| line["lost"] == false), "{log:?}");
+    assert_eq!(edits(&home, &session).len(), 2);
 }
 
 /// Commits everything in `repo`, with no signing and no hooks.
