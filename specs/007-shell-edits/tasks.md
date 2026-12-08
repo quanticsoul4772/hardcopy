@@ -91,8 +91,8 @@ Binary tests are in `tests/shell.rs` unless named, on a scratch git repository a
 - [x] T039 [US1] Make T038 pass. If the earlier pairs alone pass it, the test is committed with a note saying so and this task is ticked with it. (Done 2026-12-08: no code needed; the redaction test passed on arrival and is committed with it.)
 - [x] T040 [US1] Failing tests in `tests/cli.rs`: `hardcopy show` prints the tool's name for a shell edit entry, and for a `shell` entry one line with its counts and the HEAD-moved note (spec FR-014; review F19; second review S02). (Done 2026-12-08: the show tests pass after T041; the Edit/Write and unknown-event cases passed on arrival.)
 - [x] T041 [US1] Make T040 pass in `src/show.rs`. (Done 2026-12-08: `show` prefixes a shell edit with `Bash`/`PowerShell` and prints a `shell` entry's present counts and `HEAD moved` note; `Edit`/`Write` and unknown-event output is unchanged.)
-- [ ] T042 [US1] Failing tests in `src/state.rs` and `tests/snapshot.rs`: a shell call's removals mark an earlier Edit as undone in 002's wording; a shell edit entry whose lines a later Edit removes is not reported as undone (spec FR-015; review F24).
-- [ ] T043 [US1] Make T042 pass in `src/state.rs`.
+- [x] T042 [US1] Failing tests in `src/state.rs` and `tests/snapshot.rs`: a shell call's removals mark an earlier Edit as undone in 002's wording; a shell edit entry whose lines a later Edit removes is not reported as undone (spec FR-015; review F24). (Done 2026-12-08: the undo tests pass after T043; the shell-removal-marks-undone cases passed on arrival.)
+- [x] T043 [US1] Make T042 pass in `src/state.rs`. (Done 2026-12-08: a shell edit still marks earlier Edit/Write changes undone and stays in the in-flight list, but is no longer tracked as undoable itself; the tool-entry handling moved to `tool_entry` to keep `from_entries` within the line limit.)
 
 T071 to T074 (spec Clarifications Q18, Q19) were added on 2026-12-07; they are taken after T043, before Phase 4.
 
