@@ -2898,6 +2898,19 @@ fn a_call_that_edits_and_commits_a_file_records_the_edit() {
 }
 
 #[test]
+fn a_call_that_creates_a_branch_edits_and_commits_records_the_edit() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let found = own_call(&home, &own, || {
+        // `checkout -b` adds a log entry whose old and new commits are the same.
+        git(&own, &["checkout", "-q", "-b", "fix"]);
+        write(&own, "a.txt", "one\ntwo\n");
+        commit_all(&home, &own);
+    });
+    assert_one_edit(&found, &own, "a.txt", "", "two\n");
+}
+
+#[test]
 fn a_first_commit_records_the_files_the_call_created_and_not_the_held_ones() {
     let home = sandbox();
     let own = empty_repo(&home, "own");
