@@ -247,6 +247,16 @@ const PER_FILE_FINGERPRINTS: usize = 10_000;
 const PER_FILE_ENTRY_BYTES: usize = 512 * 1024;
 /// The most serialized entry bytes one call writes before the rest are path only (FR-013; T045).
 const PER_CALL_ENTRY_BYTES: usize = 2 * 1024 * 1024;
+/// The most raw bytes one file may have and still be fingerprinted for a call's before-state
+/// (FR-013; T045).
+const BEFORE_FILE_BYTES: u64 = 2 * 1024 * 1024;
+/// The most lines one file may have and still be fingerprinted for a call's before-state
+/// (FR-013; T045).
+const BEFORE_FILE_LINES: usize = 10_000;
+/// The most raw bytes one before-state fingerprints in total (FR-013; T045).
+const BEFORE_RAW_BYTES: u64 = 16 * 1024 * 1024;
+/// The largest serialized before-state, in bytes (FR-013; T045).
+const BEFORE_STATE_BYTES: usize = 10 * 1024 * 1024;
 
 /// One invocation's state: who to report for, what to clean up, what to say.
 struct Ctx {
@@ -700,7 +710,7 @@ fn write_before_state(
     id: &str,
     dir: &Path,
 ) -> Result<(), Fault> {
-    use crate::shell::{BeforeFile, BeforeState, Fingerprint};
+    use crate::shell::{BeforeFile, BeforeState};
     let status = crate::shell::status(&root.root).map_err(|e| Fault::Git(format!("{e:?}")))?;
     let git = |e: crate::shell::Error| Fault::Git(format!("{e:?}"));
     let head = crate::shell::head(&root.root).map_err(git)?;
@@ -712,32 +722,21 @@ fn write_before_state(
         .into_iter()
         .map(|rel| paths::file_key(&crate::shell::shell_path(&root.root, rel)))
         .collect();
-    let files: Vec<BeforeFile> = kept
-        .into_iter()
-        .map(|rel| {
-            let full = crate::shell::shell_path(&root.root, rel);
-            let (lines, fingerprinted) = match crate::shell::fingerprint_file(&root.root.join(rel))
-            {
-                Ok(Fingerprint::Lines(lines)) => (lines, true),
-                // Deleted before the call: a call that re-creates it adds every line.
-                Ok(Fingerprint::Missing) => (Vec::new(), true),
-                // A folder where git lists a file: the file is gone, as if deleted.
-                Ok(Fingerprint::NotText) if is_real_dir(&root.root.join(rel)) => (Vec::new(), true),
-                Ok(Fingerprint::NotText) => (Vec::new(), false),
-                Err(_) => {
-                    unreadable += 1;
-                    (Vec::new(), false)
-                }
-            };
-            BeforeFile {
-                path: redacted_path(&full, &mut 0),
-                open: paths::redacted_unlowered(&full, &mut 0),
-                path_key: paths::file_key(&full),
-                lines,
-                fingerprinted,
-            }
-        })
-        .collect();
+    let mut bounds = BeforeBounds {
+        raw_bytes: 0,
+        past_total: false,
+    };
+    let mut files: Vec<BeforeFile> = Vec::new();
+    for rel in kept {
+        let path = root.root.join(rel);
+        let full = crate::shell::shell_path(&root.root, rel);
+        // Missing and folder-replaces-file count 0 toward the total (FR-013).
+        let raw = std::fs::symlink_metadata(&path)
+            .ok()
+            .filter(|meta| !meta.is_dir())
+            .map_or(0, |meta| meta.len());
+        files.push(hold_file(&path, &full, raw, &mut bounds, &mut unreadable));
+    }
     let ts = time::now().map_err(Fault::Clock)?;
     if unreadable > 0 {
         // One log line and no message: the call goes on with these files unfingerprinted.
@@ -749,7 +748,7 @@ fn write_before_state(
             false,
         );
     }
-    let state = BeforeState {
+    let mut state = BeforeState {
         v: 1,
         ts,
         repo: root.stored,
@@ -762,7 +761,7 @@ fn write_before_state(
         head: Some(head),
         head_log,
     };
-    let json = serde_json::to_vec(&state).map_err(|e| Fault::BeforeStateWrite(e.into()))?;
+    let json = trim_before_state(&mut state)?;
     std::fs::create_dir_all(dir).map_err(Fault::BeforeStateWrite)?;
     // Written under a temporary name and renamed, so `tool` never reads half a file.
     let temp = dir.join(format!("{session}.{id}.json.{}.tmp", std::process::id()));
@@ -771,6 +770,82 @@ fn write_before_state(
         let _ = std::fs::remove_file(&temp);
         Fault::BeforeStateWrite(e)
     })
+}
+
+/// The before-state's running raw-byte total and whether it is past its total-size bound
+/// (FR-013).
+struct BeforeBounds {
+    raw_bytes: u64,
+    past_total: bool,
+}
+
+/// One file's before-state entry, within the before-state's per-file and running bounds
+/// (FR-013): `fingerprinted` false and no lines when it is over them.
+fn hold_file(
+    path: &Path,
+    full: &str,
+    raw: u64,
+    bounds: &mut BeforeBounds,
+    unreadable: &mut usize,
+) -> crate::shell::BeforeFile {
+    use crate::shell::Fingerprint;
+    let (mut lines, mut fingerprinted) = if bounds.past_total || raw > BEFORE_FILE_BYTES {
+        (Vec::new(), false)
+    } else {
+        match crate::shell::fingerprint_file(path) {
+            Ok(Fingerprint::Lines(lines)) => (lines, true),
+            // Deleted before the call: a call that re-creates it adds every line.
+            Ok(Fingerprint::Missing) => (Vec::new(), true),
+            // A folder where git lists a file: the file is gone, as if deleted.
+            Ok(Fingerprint::NotText) if is_real_dir(path) => (Vec::new(), true),
+            Ok(Fingerprint::NotText) => (Vec::new(), false),
+            Err(_) => {
+                *unreadable += 1;
+                (Vec::new(), false)
+            }
+        }
+    };
+    if fingerprinted {
+        if lines.len() > BEFORE_FILE_LINES {
+            lines.clear();
+            fingerprinted = false;
+        } else if bounds.raw_bytes.saturating_add(raw) > BEFORE_RAW_BYTES {
+            bounds.past_total = true;
+            lines.clear();
+            fingerprinted = false;
+        } else {
+            bounds.raw_bytes += raw;
+        }
+    }
+    crate::shell::BeforeFile {
+        path: redacted_path(full, &mut 0),
+        open: paths::redacted_unlowered(full, &mut 0),
+        path_key: paths::file_key(full),
+        lines,
+        fingerprinted,
+    }
+}
+
+/// Trims fingerprinted files from the end until the serialized before-state is within its budget
+/// (FR-013); returns the JSON bytes to write.
+fn trim_before_state(state: &mut crate::shell::BeforeState) -> Result<Vec<u8>, Fault> {
+    let mut json = serde_json::to_vec(state).map_err(|e| Fault::BeforeStateWrite(e.into()))?;
+    if json.len() <= BEFORE_STATE_BYTES {
+        return Ok(json);
+    }
+    let mut i = state.files.len();
+    while i > 0 {
+        i -= 1;
+        if state.files[i].fingerprinted {
+            state.files[i].lines.clear();
+            state.files[i].fingerprinted = false;
+            json = serde_json::to_vec(state).map_err(|e| Fault::BeforeStateWrite(e.into()))?;
+            if json.len() <= BEFORE_STATE_BYTES {
+                break;
+            }
+        }
+    }
+    Ok(json)
 }
 
 /// Feature 007: `tool` on a Bash or PowerShell call records each file the call changed, compared
