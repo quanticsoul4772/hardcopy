@@ -849,7 +849,17 @@ fn hold_file(
 /// Trims fingerprinted files from the end until the serialized before-state is within its budget
 /// (FR-013); returns the JSON bytes to write.
 fn trim_before_state(state: &mut crate::shell::BeforeState) -> Result<Vec<u8>, Fault> {
-    let mut json = serde_json::to_vec(state).map_err(|e| Fault::BeforeStateWrite(e.into()))?;
+    trim_before_state_with(state, |state| {
+        serde_json::to_vec(state).map_err(|e| Fault::BeforeStateWrite(e.into()))
+    })
+}
+
+/// [`trim_before_state`] with the serializer given, so a test can count the work.
+fn trim_before_state_with(
+    state: &mut crate::shell::BeforeState,
+    serialize: impl Fn(&crate::shell::BeforeState) -> Result<Vec<u8>, Fault>,
+) -> Result<Vec<u8>, Fault> {
+    let mut json = serialize(state)?;
     if json.len() <= BEFORE_STATE_BYTES {
         return Ok(json);
     }
@@ -859,7 +869,7 @@ fn trim_before_state(state: &mut crate::shell::BeforeState) -> Result<Vec<u8>, F
         if state.files[i].fingerprinted {
             state.files[i].lines.clear();
             state.files[i].fingerprinted = false;
-            json = serde_json::to_vec(state).map_err(|e| Fault::BeforeStateWrite(e.into()))?;
+            json = serialize(state)?;
             if json.len() <= BEFORE_STATE_BYTES {
                 break;
             }
@@ -2663,6 +2673,31 @@ mod tests {
             head: None,
             head_log: 0,
         }
+    }
+
+    #[test]
+    fn trimming_a_large_before_state_serializes_a_bounded_number_of_times() {
+        let files = (0..200)
+            .map(|i| crate::shell::BeforeFile {
+                path: format!("f{i}.txt"),
+                open: String::new(),
+                path_key: format!("k{i}"),
+                lines: vec!["x".to_string()],
+                fingerprinted: true,
+            })
+            .collect();
+        let mut state = holding(r"c:\r", files);
+        let calls = std::cell::Cell::new(0);
+        let serialize = |state: &crate::shell::BeforeState| {
+            calls.set(calls.get() + 1);
+            let any = state.files.iter().any(|f| f.fingerprinted);
+            let len = if any { BEFORE_STATE_BYTES + 1 } else { 1 };
+            Ok(vec![0u8; len])
+        };
+        let json = trim_before_state_with(&mut state, serialize).expect("trim");
+        assert_eq!(json.len(), 1);
+        assert!(calls.get() <= 16, "{} serializations", calls.get());
+        assert!(state.files.iter().all(|f| !f.fingerprinted));
     }
 
     #[test]

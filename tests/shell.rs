@@ -1074,6 +1074,57 @@ fn a_recording_of_the_current_call_is_not_reported() {
     assert!(error_log(&home).is_empty(), "{:?}", error_log(&home));
 }
 
+#[test]
+fn a_live_recording_older_than_the_call_is_not_reported_as_cut_off() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    let state = shell_dir(&home).join(format!("{session}.call-1.json"));
+    age_file(&state, Duration::from_mins(2));
+    let recording = shell_dir(&home).join(format!("{session}.call-1.recording"));
+    // The stand-in git waits, so the live recording can be watched while `tool` records.
+    let mut child = Command::new(env!("CARGO_BIN_EXE_hardcopy"))
+        .arg("tool")
+        .env("USERPROFILE", &home)
+        .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+        .env("PATH", standin(&home))
+        .env("STANDIN_SLEEP_MS", "4000")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn hardcopy");
+    let _ = child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(&payload("tool-bash", &own, "call-1").0);
+    let mut seen = false;
+    for _ in 0..60 {
+        std::thread::sleep(Duration::from_millis(50));
+        if recording.is_file() {
+            seen = true;
+            break;
+        }
+    }
+    assert!(seen, "the before-state was not renamed to .recording");
+    // A parallel call's shell-before must leave the live recording alone.
+    let out = hook_out(
+        &home,
+        "shell-before",
+        &payload("shell-before-bash", &own, "call-2").0,
+    );
+    assert!(!out.contains("recording was cut off"), "{out}");
+    assert!(recording.is_file(), "the live recording was deleted");
+    let out = child.wait_with_output().expect("wait");
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert!(
+        !recording.exists(),
+        "the recording was not deleted at the end"
+    );
+}
+
 /// Creates the old before-states and markers T034's cleanup tests expect to disappear.
 fn old_shell_files(home: &Path, temp: &str) -> Vec<PathBuf> {
     let two_days = Duration::from_hours(48);
