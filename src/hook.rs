@@ -901,7 +901,10 @@ fn shell_tool(
                 Err(Fault::BeforeStateRead(format!("version {}", s.v)))
             }
         })
-        .and_then(|before| record_shell(ctx, p, session, data, trail_dir, &before))
+        .and_then(|before| {
+            let mut now: fn() -> std::time::Instant = std::time::Instant::now;
+            record_shell(ctx, p, session, data, trail_dir, &mut now, &before)
+        })
 }
 
 /// Deletes the call's `.fault` and `.norepo` markers; true when one was found (data model
@@ -1486,6 +1489,7 @@ fn record_shell(
     session: &str,
     data: &Path,
     trail_dir: &Path,
+    _now: &mut dyn FnMut() -> std::time::Instant,
     before: &crate::shell::BeforeState,
 ) -> Result<(), Fault> {
     let cwd = p.cwd.as_deref().unwrap_or_default();
@@ -2623,5 +2627,140 @@ mod tests {
             assert!(out.len() <= MAX_TEXT, "{} bytes", out.len());
             assert!(out.starts_with('😀') && out.ends_with('😀'));
         }
+    }
+
+    fn git(dir: &Path, args: &[&str]) {
+        let ok = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .status();
+        assert!(ok.is_ok_and(|s| s.success()), "git {args:?}");
+    }
+
+    /// A repository of four committed files, ready to modify.
+    fn shell_repo(dir: &Path, hooks: &Path) {
+        std::fs::create_dir_all(dir).expect("repo folder");
+        git(dir, &["init", "-q"]);
+        for name in ["a.txt", "b.txt", "c.txt", "d.txt"] {
+            std::fs::write(dir.join(name), "base\n").expect("write");
+        }
+        git(dir, &["add", "."]);
+        let hooks = format!("core.hooksPath={}", hooks.display());
+        git(
+            dir,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                &hooks,
+                "commit",
+                "-q",
+                "-m",
+                "first",
+            ],
+        );
+    }
+
+    #[test]
+    fn the_deadline_stops_examining_files_and_counts_the_rest() {
+        use crate::shell::BeforeState;
+        crate::test_sweep::sweep_old_sandboxes();
+        let home = std::env::temp_dir().join(format!(
+            "hardcopy-deadline-{}-{}",
+            std::process::id(),
+            crate::test_sweep::started()
+        ));
+        crate::test_sweep::mark(&home);
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).expect("sandbox");
+        let repo = home.join("repo");
+        let hooks = home.join("no-hooks");
+        std::fs::create_dir_all(&hooks).expect("hooks");
+        shell_repo(&repo, &hooks);
+
+        let session = "s1";
+        let id = "call-1";
+        let data = home.join("data");
+        let shell = data.join("shell");
+        std::fs::create_dir_all(&shell).expect("shell folder");
+        let mut ctx = Ctx {
+            data: Some(data.clone()),
+            session: session.to_string(),
+            marker: None,
+            messages: Vec::new(),
+            context: None,
+            instructions: None,
+            shell: true,
+        };
+        let cwd = repo.display().to_string();
+        let root = crate::shell::repo_root(&cwd).expect("repository root");
+
+        // Not clean before the call: every file holds "old"; the call makes it "new".
+        for name in ["a.txt", "b.txt", "c.txt", "d.txt"] {
+            std::fs::write(repo.join(name), "old\n").expect("write");
+        }
+        write_before_state(&ctx, root, session, id, &shell).expect("before-state");
+        let state_path = shell.join(format!("{session}.{id}.json"));
+        let before: BeforeState =
+            serde_json::from_slice(&std::fs::read(&state_path).expect("read")).expect("json");
+        for name in ["a.txt", "b.txt", "c.txt", "d.txt"] {
+            std::fs::write(repo.join(name), "new\n").expect("write");
+        }
+        let p = crate::payload::Payload {
+            session_id: Some(session.to_string()),
+            cwd: Some(cwd),
+            tool_name: Some("Bash".to_string()),
+            tool_use_id: Some(id.to_string()),
+            ..crate::payload::Payload::default()
+        };
+
+        // The clock passes the first four calls and is past the eight-second deadline from the
+        // fifth: examining stops partway, the rest are counted, and nothing is shown.
+        let start = std::time::Instant::now();
+        let mut calls = 0_u32;
+        let mut clock = move || {
+            let n = calls;
+            calls += 1;
+            if n < 4 {
+                start
+            } else {
+                start + std::time::Duration::from_secs(8)
+            }
+        };
+        let trail_dir = home.join("trail");
+        record_shell(
+            &mut ctx, &p, session, &data, &trail_dir, &mut clock, &before,
+        )
+        .expect("records");
+
+        let text =
+            std::fs::read_to_string(trail_dir.join(format!("{session}.jsonl"))).unwrap_or_default();
+        let entries: Vec<serde_json::Value> = text
+            .lines()
+            .map(|line| serde_json::from_str(line).expect("json"))
+            .collect();
+        let edits: Vec<&serde_json::Value> =
+            entries.iter().filter(|e| e["event"] == "tool").collect();
+        let shell_entry: Vec<&serde_json::Value> =
+            entries.iter().filter(|e| e["event"] == "shell").collect();
+        assert!(
+            edits.len() < 4,
+            "the deadline did not stop examining: {} entries: {text}",
+            edits.len()
+        );
+        assert!(!edits.is_empty(), "nothing was examined: {text}");
+        assert_eq!(shell_entry.len(), 1, "{text}");
+        assert_eq!(
+            shell_entry[0]["after_unexamined"],
+            4 - edits.len(),
+            "{text}"
+        );
+        assert!(ctx.messages.is_empty(), "{:?}", ctx.messages);
+        let _ = std::fs::remove_dir_all(&home);
     }
 }
