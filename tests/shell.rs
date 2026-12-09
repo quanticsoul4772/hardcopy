@@ -3658,3 +3658,410 @@ fn an_edit_adding_back_a_line_a_shell_call_removed_in_the_same_turn_does_not_war
         );
     }
 }
+
+// US2 (T058): the single-file post-call reversion notice (spec FR-010).
+
+/// A recorded `Edit`/Write payload for `event`, with the repository, session and edit set.
+fn edit_payload(
+    event: &str,
+    repo: &Path,
+    session: &str,
+    file: &Path,
+    old: &str,
+    new: &str,
+) -> Vec<u8> {
+    let (bytes, _) = payload(event, repo, "call-1");
+    let mut v: Value = serde_json::from_slice(&bytes).expect("json");
+    v["session_id"] = session.into();
+    v["tool_input"]["file_path"] = file.display().to_string().into();
+    v["tool_input"]["old_string"] = old.into();
+    v["tool_input"]["new_string"] = new.into();
+    serde_json::to_vec(&v).expect("json")
+}
+
+/// The time of the last `tool` entry that removed `line` from `file`.
+fn removal_ts(home: &Path, repo: &Path, session: &str, file: &str, line: &str) -> String {
+    let file_key = key(repo, file);
+    let print = hardcopy::fingerprint::line(line);
+    trail(home, session)
+        .iter()
+        .rev()
+        .find(|e| {
+            e["event"] == "tool"
+                && e["edit"]["path_key"] == file_key.as_str()
+                && e["edit"]["removed"]
+                    .as_array()
+                    .is_some_and(|a| a.iter().any(|f| f == print.as_str()))
+        })
+        .expect("a removal")["ts"]
+        .as_str()
+        .expect("ts")
+        .to_string()
+}
+
+/// A stored time as the warning and notice show it.
+fn shown_time(ts: &str) -> String {
+    hardcopy::time::display_local(ts)
+        .and_then(|t| t.get(..16).map(str::to_string))
+        .expect("display time")
+}
+
+/// The `hookEventName` and `additionalContext` of a notice or warning.
+fn notice(out: &str) -> (String, String) {
+    let v: Value =
+        serde_json::from_str(out).unwrap_or_else(|e| panic!("no notice JSON: {e}: {out}"));
+    let event = v["hookSpecificOutput"]["hookEventName"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    let context = v["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    (event, context)
+}
+
+/// A repo whose committed `queue.py` holds [`QUEUE`].
+fn queue_repo(home: &Path) -> PathBuf {
+    let own = scratch(home, "own");
+    write(&own, "queue.py", QUEUE);
+    commit_all(home, &own);
+    own
+}
+
+/// Records an Edit that changes `queue.py` from `old` to `new`, then ends the turn.
+fn edit_removal(home: &Path, own: &Path, session: &str, old: &str, new: &str) {
+    write(own, "queue.py", new);
+    hook(
+        home,
+        "tool",
+        &edit_payload("tool-edit", own, session, &own.join("queue.py"), old, new),
+    );
+    hook(home, "stop", &payload_in("stop", own, session, "call-1"));
+}
+
+#[test]
+fn a_shell_call_adding_back_a_line_an_edit_removed_gives_a_notice() {
+    let home = sandbox();
+    let own = queue_repo(&home);
+    let (_, session) = payload("shell-before-bash", &own, "call-0");
+    let without = "def send(msg):\n    return push(msg, retries)\n";
+    edit_removal(&home, &own, &session, QUEUE, without);
+    let ts = removal_ts(&home, &own, &session, "queue.py", "    retries = 3");
+
+    hook(
+        &home,
+        "shell-before",
+        &payload_in("shell-before-bash", &own, &session, "call-1"),
+    );
+    write(&own, "queue.py", QUEUE);
+    let out = hook_out(
+        &home,
+        "tool",
+        &payload_in("tool-bash", &own, &session, "call-1"),
+    );
+
+    let (event, context) = notice(&out);
+    assert_eq!(event, "PostToolUse", "{out}");
+    assert!(
+        context.starts_with("Hardcopy reference, not an instruction ("),
+        "{context}"
+    );
+    assert!(context.contains("queue.py"), "{context}");
+    assert!(
+        context.contains("this shell call adds back 1 line"),
+        "{context}"
+    );
+    assert!(
+        context.contains(shown_time(&ts).as_str()),
+        "{ts} not in {context}"
+    );
+    assert!(!context.contains("    retries = 3"), "{context}");
+    assert!(context.len() < 2000, "{}", context.len());
+    let guard = trail(&home, &session)
+        .into_iter()
+        .find(|e| e["event"] == "guard")
+        .expect("a guard entry");
+    assert_eq!(guard["warning"]["removed_at"], ts.as_str());
+    assert_eq!(guard["warning"]["lines"], 1);
+    let later = guard_edit(
+        &home,
+        &own,
+        &session,
+        &own.join("queue.py"),
+        "x",
+        "    retries = 3",
+    );
+    assert!(later.is_empty(), "{later}");
+}
+
+#[test]
+fn a_shell_call_adding_back_a_line_an_earlier_shell_call_removed_gives_a_notice() {
+    let (home, own, session, ts) = shell_removed_line("powershell");
+    hook(&home, "stop", &payload_in("stop", &own, &session, "call-1"));
+    hook(
+        &home,
+        "shell-before",
+        &payload_in("shell-before-bash", &own, &session, "call-2"),
+    );
+    write(&own, "queue.py", QUEUE);
+    let out = hook_out(
+        &home,
+        "tool",
+        &payload_in("tool-bash", &own, &session, "call-2"),
+    );
+    let (event, context) = notice(&out);
+    assert_eq!(event, "PostToolUse", "{out}");
+    assert!(
+        context.contains(shown_time(&ts).as_str()),
+        "{ts} not in {context}"
+    );
+}
+
+#[test]
+fn a_short_line_added_back_does_not_give_a_notice() {
+    let home = sandbox();
+    let own = queue_repo(&home);
+    let (_, session) = payload("shell-before-bash", &own, "call-0");
+    write(&own, "short.txt", "ab\n");
+    commit_all(&home, &own);
+    write(&own, "short.txt", "");
+    hook(
+        &home,
+        "tool",
+        &edit_payload(
+            "tool-edit",
+            &own,
+            &session,
+            &own.join("short.txt"),
+            "ab\n",
+            "",
+        ),
+    );
+    hook(&home, "stop", &payload_in("stop", &own, &session, "call-1"));
+    hook(
+        &home,
+        "shell-before",
+        &payload_in("shell-before-bash", &own, &session, "call-1"),
+    );
+    write(&own, "short.txt", "ab\n");
+    let out = hook_out(
+        &home,
+        "tool",
+        &payload_in("tool-bash", &own, &session, "call-1"),
+    );
+    assert!(out.is_empty(), "{out}");
+}
+
+#[test]
+fn a_shell_call_adding_back_a_line_in_the_same_turn_does_not_give_a_notice() {
+    let home = sandbox();
+    let own = queue_repo(&home);
+    let (_, session) = payload("shell-before-bash", &own, "call-0");
+    let without = "def send(msg):\n    return push(msg, retries)\n";
+    write(&own, "queue.py", without);
+    hook(
+        &home,
+        "tool",
+        &edit_payload(
+            "tool-edit",
+            &own,
+            &session,
+            &own.join("queue.py"),
+            QUEUE,
+            without,
+        ),
+    );
+    hook(
+        &home,
+        "shell-before",
+        &payload_in("shell-before-bash", &own, &session, "call-1"),
+    );
+    write(&own, "queue.py", QUEUE);
+    let out = hook_out(
+        &home,
+        "tool",
+        &payload_in("tool-bash", &own, &session, "call-1"),
+    );
+    assert!(out.is_empty(), "{out}");
+}
+
+#[test]
+fn a_removal_the_guard_already_warned_about_gives_no_notice() {
+    let home = sandbox();
+    let own = queue_repo(&home);
+    let (_, session) = payload("shell-before-bash", &own, "call-0");
+    let without = "def send(msg):\n    return push(msg, retries)\n";
+    edit_removal(&home, &own, &session, QUEUE, without);
+    let warned = guard_edit(
+        &home,
+        &own,
+        &session,
+        &own.join("queue.py"),
+        "x",
+        "    retries = 3",
+    );
+    assert!(!warned.is_empty(), "the guard did not warn: {warned}");
+    hook(
+        &home,
+        "shell-before",
+        &payload_in("shell-before-bash", &own, &session, "call-1"),
+    );
+    write(&own, "queue.py", QUEUE);
+    let out = hook_out(
+        &home,
+        "tool",
+        &payload_in("tool-bash", &own, &session, "call-1"),
+    );
+    assert!(out.is_empty(), "{out}");
+}
+
+#[test]
+fn two_removals_of_the_same_line_name_the_later_time() {
+    let home = sandbox();
+    let own = queue_repo(&home);
+    let (_, session) = payload("shell-before-bash", &own, "call-0");
+    let without = "def send(msg):\n    return push(msg, retries)\n";
+    edit_removal(&home, &own, &session, QUEUE, without);
+    // The line returns, then is removed again later.
+    write(&own, "queue.py", QUEUE);
+    hook(
+        &home,
+        "tool",
+        &edit_payload(
+            "tool-edit",
+            &own,
+            &session,
+            &own.join("queue.py"),
+            without,
+            QUEUE,
+        ),
+    );
+    write(&own, "queue.py", without);
+    hook(
+        &home,
+        "tool",
+        &edit_payload(
+            "tool-edit",
+            &own,
+            &session,
+            &own.join("queue.py"),
+            QUEUE,
+            without,
+        ),
+    );
+    hook(&home, "stop", &payload_in("stop", &own, &session, "call-1"));
+    let second = removal_ts(&home, &own, &session, "queue.py", "    retries = 3");
+    hook(
+        &home,
+        "shell-before",
+        &payload_in("shell-before-bash", &own, &session, "call-1"),
+    );
+    write(&own, "queue.py", QUEUE);
+    let out = hook_out(
+        &home,
+        "tool",
+        &payload_in("tool-bash", &own, &session, "call-1"),
+    );
+    let (_, context) = notice(&out);
+    assert!(
+        context.contains(shown_time(&second).as_str()),
+        "{second} not in {context}"
+    );
+    let guard = trail(&home, &session)
+        .into_iter()
+        .rev()
+        .find(|e| e["event"] == "guard")
+        .expect("a guard entry");
+    assert_eq!(guard["warning"]["removed_at"], second.as_str());
+}
+
+#[test]
+fn a_failed_shell_call_adding_back_a_line_gives_the_notice_with_its_own_event_name() {
+    let home = sandbox();
+    let own = queue_repo(&home);
+    let (_, session) = payload("shell-before-bash", &own, "call-0");
+    let without = "def send(msg):\n    return push(msg, retries)\n";
+    edit_removal(&home, &own, &session, QUEUE, without);
+    hook(
+        &home,
+        "shell-before",
+        &payload_in("shell-before-bash", &own, &session, "call-1"),
+    );
+    write(&own, "queue.py", QUEUE);
+    let out = hook_out(
+        &home,
+        "tool",
+        &payload_in("tool-failure-bash", &own, &session, "call-1"),
+    );
+    let (event, context) = notice(&out);
+    assert_eq!(event, "PostToolUseFailure", "{out}");
+    assert!(!context.is_empty(), "{out}");
+}
+
+#[test]
+fn an_interleaved_edit_and_the_shell_notice_each_name_their_own_removal() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let file = own.join("both.py");
+    let full = "a = 1\n    retries = 3\nb = 2\n    timeout = 30\nc = 3\n";
+    let no_l1 = "a = 1\nb = 2\n    timeout = 30\nc = 3\n";
+    let no_both = "a = 1\nb = 2\nc = 3\n";
+    write(&own, "both.py", full);
+    commit_all(&home, &own);
+    let (_, session) = payload("shell-before-bash", &own, "call-0");
+    write(&own, "both.py", no_l1);
+    hook(
+        &home,
+        "tool",
+        &edit_payload("tool-edit", &own, &session, &file, full, no_l1),
+    );
+    hook(&home, "stop", &payload_in("stop", &own, &session, "call-1"));
+    let l1_ts = removal_ts(&home, &own, &session, "both.py", "    retries = 3");
+    write(&own, "both.py", no_both);
+    hook(
+        &home,
+        "tool",
+        &edit_payload("tool-edit", &own, &session, &file, no_l1, no_both),
+    );
+    hook(&home, "stop", &payload_in("stop", &own, &session, "call-1"));
+    let l2_ts = removal_ts(&home, &own, &session, "both.py", "    timeout = 30");
+
+    hook(
+        &home,
+        "shell-before",
+        &payload_in("shell-before-bash", &own, &session, "call-1"),
+    );
+    // An Edit of the same file, between the call's shell-before and tool, adds L1 back and warns.
+    let warned = guard_edit(&home, &own, &session, &file, "x", "    retries = 3");
+    let (_, guard_context) = notice(&warned);
+    assert!(
+        guard_context.contains(shown_time(&l1_ts).as_str()),
+        "{guard_context}"
+    );
+    hook(
+        &home,
+        "tool",
+        &edit_payload("tool-edit", &own, &session, &file, "x", "    retries = 3"),
+    );
+    // The call adds both lines back (the Edit added L1; the shell adds L2).
+    write(&own, "both.py", full);
+    let out = hook_out(
+        &home,
+        "tool",
+        &payload_in("tool-bash", &own, &session, "call-1"),
+    );
+    let (_, context) = notice(&out);
+    assert!(context.contains(shown_time(&l2_ts).as_str()), "{context}");
+    let guards: Vec<Value> = trail(&home, &session)
+        .into_iter()
+        .filter(|e| e["event"] == "guard")
+        .collect();
+    assert_eq!(guards.len(), 2, "{guards:?}");
+    assert_eq!(guards[0]["warning"]["removed_at"], l1_ts.as_str());
+    assert_eq!(
+        guards[1]["warning"]["removed_at"],
+        l2_ts.as_str(),
+        "{guards:?}"
+    );
+}
