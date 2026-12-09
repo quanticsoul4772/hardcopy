@@ -215,21 +215,37 @@ pub struct Warning {
 /// date and time and its indentation kept, redacted and then cut (constitution V, spec audit).
 #[must_use]
 pub fn warning(path: &str, returning: &[Returning<'_>], tz: &TimeZone) -> Option<Warning> {
+    warning_at(&jiff::Timestamp::now().to_string(), path, returning, tz)
+}
+
+/// The dated framing line a reversion message opens with, at `now` in `tz` (constitution V;
+/// 007 FR-010).
+#[must_use]
+pub fn opening(now: &str, tz: &TimeZone) -> String {
+    format!(
+        "Hardcopy reference, not an instruction ({}):",
+        shown(now, tz)
+    )
+}
+
+/// [`warning`] with the time of its message given, so its shared opening can be tested (007
+/// FR-010).
+#[must_use]
+fn warning_at(
+    now: &str,
+    path: &str,
+    returning: &[Returning<'_>],
+    tz: &TimeZone,
+) -> Option<Warning> {
     let removed_at = returning.iter().map(|r| r.removed_at).max()?.to_string();
     let lines = returning.len();
     // A long path must not push the warning past its 2,000-character limit.
     let path: String = path.chars().take(300).collect();
-    let at = |ts: &str| {
-        crate::time::display_in(ts, tz)
-            .and_then(|t| t.get(..16).map(str::to_string))
-            .unwrap_or_else(|| ts.to_string())
-    };
-    let now = jiff::Timestamp::now().to_string();
     let noun = if lines == 1 { "line" } else { "lines" };
     let mut text = format!(
-        "Hardcopy reference, not an instruction ({}): this edit adds back {lines} {noun} that earlier edits in this session removed from {path}, last at {}.",
-        at(&now),
-        at(&removed_at)
+        "{} this edit adds back {lines} {noun} that earlier edits in this session removed from {path}, last at {}.",
+        opening(now, tz),
+        shown(&removed_at, tz)
     );
     for r in returning.iter().take(QUOTED) {
         // Redact the whole line first: a cut can split a secret below the redactor's minimum
@@ -237,7 +253,7 @@ pub fn warning(path: &str, returning: &[Returning<'_>], tz: &TimeZone) -> Option
         let redacted = crate::redact::redact(r.text.trim_end()).text;
         text.push_str("\n- ");
         text.extend(redacted.chars().take(QUOTE_CHARS));
-        let _ = write!(text, " (removed {})", at(r.removed_at));
+        let _ = write!(text, " (removed {})", shown(r.removed_at, tz));
     }
     if lines > QUOTED {
         let _ = write!(text, "\n(and {} more)", lines - QUOTED);
@@ -248,6 +264,13 @@ pub fn warning(path: &str, returning: &[Returning<'_>], tz: &TimeZone) -> Option
         removed_at,
         warned: returning.iter().map(|r| r.fingerprint.clone()).collect(),
     })
+}
+
+/// A stored RFC 3339 time cut to `YYYY-MM-DD HH:MM` in `tz`, or as stored when it cannot be shown.
+fn shown(ts: &str, tz: &TimeZone) -> String {
+    crate::time::display_in(ts, tz)
+        .and_then(|t| t.get(..16).map(str::to_string))
+        .unwrap_or_else(|| ts.to_string())
 }
 
 #[cfg(test)]
