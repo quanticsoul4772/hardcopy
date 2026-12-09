@@ -21,29 +21,41 @@ const PLUGIN: &str = "packaging/marketplace/plugins/hardcopy";
 fn plugin_hooks_match_the_settings_install_exactly() {
     let hooks = json(&root().join(PLUGIN).join("hooks/hooks.json"));
     let events = hooks["hooks"].as_object().expect("hooks object");
-    assert_eq!(events.len(), hardcopy::settings::EVENTS.len(), "{hooks}");
-    for (event, matcher, sub, timeout) in hardcopy::settings::EVENTS {
+    let mut names: Vec<&str> = Vec::new();
+    for (event, ..) in hardcopy::settings::EVENTS {
+        if !names.contains(&event) {
+            names.push(event);
+        }
+    }
+    assert_eq!(events.len(), names.len(), "{hooks}");
+    for event in names {
+        let expected: Vec<(Option<&str>, &str, u32)> = hardcopy::settings::EVENTS
+            .iter()
+            .filter(|(e, ..)| *e == event)
+            .map(|&(_, matcher, sub, timeout)| (matcher, sub, timeout))
+            .collect();
         let groups = events[event]
             .as_array()
             .unwrap_or_else(|| panic!("{event} missing"));
-        assert_eq!(groups.len(), 1, "{event}");
-        let group = &groups[0];
-        assert_eq!(
-            group.get("matcher").and_then(Value::as_str),
-            matcher,
-            "{event}"
-        );
-        let list = group["hooks"].as_array().expect("hooks");
-        assert_eq!(list.len(), 1, "{event}");
-        let h = &list[0];
-        assert_eq!(h["type"], "command", "{event}");
-        assert_eq!(
-            h["command"], "${CLAUDE_PLUGIN_ROOT}/scripts/hardcopy.exe",
-            "{event}"
-        );
-        assert_eq!(h["args"], serde_json::json!([sub]), "{event}");
-        assert_eq!(h["timeout"], timeout, "{event}");
-        assert!(h.get("shell").is_none(), "{event}: exec form has no shell");
+        assert_eq!(groups.len(), expected.len(), "{event}");
+        for (group, (matcher, sub, timeout)) in groups.iter().zip(expected) {
+            assert_eq!(
+                group.get("matcher").and_then(Value::as_str),
+                matcher,
+                "{event}"
+            );
+            let list = group["hooks"].as_array().expect("hooks");
+            assert_eq!(list.len(), 1, "{event}");
+            let h = &list[0];
+            assert_eq!(h["type"], "command", "{event}");
+            assert_eq!(
+                h["command"], "${CLAUDE_PLUGIN_ROOT}/scripts/hardcopy.exe",
+                "{event}"
+            );
+            assert_eq!(h["args"], serde_json::json!([sub]), "{event}");
+            assert_eq!(h["timeout"], timeout, "{event}");
+            assert!(h.get("shell").is_none(), "{event}: exec form has no shell");
+        }
     }
 }
 

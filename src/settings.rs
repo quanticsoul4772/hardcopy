@@ -12,7 +12,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 /// (event, matcher, subcommand, timeout in seconds), as the contract specifies.
-pub const EVENTS: [(&str, Option<&str>, &str, u32); 7] = [
+pub const EVENTS: [(&str, Option<&str>, &str, u32); 9] = [
     (
         "SessionStart",
         Some("startup|resume|clear|compact|fork"),
@@ -21,12 +21,14 @@ pub const EVENTS: [(&str, Option<&str>, &str, u32); 7] = [
     ),
     ("UserPromptSubmit", None, "prompt", 5),
     ("PreToolUse", Some("Edit|Write"), "guard", 5),
+    ("PreToolUse", Some("Bash|PowerShell"), "shell-before", 5),
     (
         "PostToolUse",
-        Some("Edit|Write|AskUserQuestion"),
+        Some("Edit|Write|AskUserQuestion|Bash|PowerShell"),
         "tool",
         10,
     ),
+    ("PostToolUseFailure", Some("Bash|PowerShell"), "tool", 10),
     ("Stop", None, "stop", 10),
     ("PreCompact", None, "pre-compact", 10),
     ("PostCompact", None, "post-compact", 10),
@@ -594,17 +596,18 @@ mod tests {
     /// Another program's group on `PreToolUse`, laid out as the CST writes a settings file.
     const WITH_OTHER: &str = "{\n  \"hooks\": {\n    \"PreToolUse\": [\n      { \"hooks\": [{ \"type\": \"command\", \"command\": \"user-cmd\" }] }\n    ]\n  },\n  \"model\": \"x\"\n}";
 
-    /// Today's table with a second group on `PreToolUse`.
+    /// Today's table with an extra group on `PreToolUse`.
     fn two_on_one_event() -> Vec<(&'static str, Option<&'static str>, &'static str, u32)> {
         let mut table = EVENTS.to_vec();
-        table.insert(3, ("PreToolUse", Some("Bash|PowerShell"), "guard", 5));
+        table.insert(4, ("PreToolUse", Some("Read"), "guard", 5));
         table
     }
 
     fn expected_pre_tool_use() -> Vec<Value> {
         vec![
             expected_value(Some("Edit|Write"), "guard", 5, EXE),
-            expected_value(Some("Bash|PowerShell"), "guard", 5, EXE),
+            expected_value(Some("Bash|PowerShell"), "shell-before", 5, EXE),
+            expected_value(Some("Read"), "guard", 5, EXE),
         ]
     }
 
