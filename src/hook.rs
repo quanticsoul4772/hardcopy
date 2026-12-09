@@ -1301,9 +1301,11 @@ fn head_move(repo: &Path, before: &crate::shell::BeforeState) -> Result<HeadMove
     let log = crate::shell::head_log(repo).map_err(lost)?;
     let added = log.len().saturating_sub(before.head_log);
     let own = if added > 0 {
-        log[..added]
-            .iter()
-            .all(|text| OWN_MOVES.iter().any(|own| text.starts_with(own)))
+        log[..added].iter().all(|entry| {
+            // A checkout, a branch creation and the like leave HEAD's commit unchanged; they do
+            // not stop the call's own commit from being recorded (issue #112).
+            entry.old == entry.new || OWN_MOVES.iter().any(|own| entry.text.starts_with(own))
+        })
     } else {
         let since = before
             .ts
