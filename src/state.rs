@@ -230,49 +230,7 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
                 sentences.push(keyword_items(text, Source::Reply, ts));
                 latest_reply = Some((text.to_string(), ts.to_string()));
             }
-            "tool" => {
-                let path = e["edit"]["path"].as_str().unwrap_or_default().to_string();
-                let g = EditedFile::find(&mut edited, &path, e["edit"]["path_key"].as_str());
-                let (removed, added) = (fingerprints(e, "removed"), fingerprints(e, "added"));
-                // Copies counted: a line kept in the new text stays in the file (research R5).
-                let gone: HashSet<String> =
-                    crate::revert::net(&removed, &added).0.into_iter().collect();
-                let (removed, added): (HashSet<String>, HashSet<String>) =
-                    (removed.into_iter().collect(), added.into_iter().collect());
-                let earlier = &mut edited[g].changes;
-                earlier.retain(|c| {
-                    // Undone: this edit removes lines that change introduced; replaced lines need
-                    // not come back (spec FR-004, audit decision).
-                    if c.introduced.is_disjoint(&gone) {
-                        return true;
-                    }
-                    reverted.push(Item::new(
-                        Kind::Reverted,
-                        format!(
-                            "Edit to {path} at {} was undone at {}",
-                            hhmm(&c.ts),
-                            hhmm(ts)
-                        ),
-                        Source::Edit,
-                        ts,
-                    ));
-                    false
-                });
-                // Lines on both sides are unchanged context; blank and bracket-only lines say
-                // nothing about intent.
-                let meaningful = |a: &HashSet<String>, b: &HashSet<String>| -> HashSet<String> {
-                    a.difference(b)
-                        .filter(|f| !trivial.contains(*f))
-                        .cloned()
-                        .collect()
-                };
-                earlier.push(Change {
-                    ts: ts.to_string(),
-                    introduced: meaningful(&added, &removed),
-                });
-                files.retain(|(i, _)| *i != g);
-                files.push((g, Item::new(Kind::File, path, Source::Edit, ts)));
-            }
+            "tool" => tool_entry(e, ts, &trivial, &mut edited, &mut reverted, &mut files),
             _ => {}
         }
     }
@@ -306,6 +264,62 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
         out.push(next);
     }
     out
+}
+
+/// Applies one `tool` entry: its removals mark earlier Edit/Write changes undone, and it becomes
+/// the file's newest change and in-flight file. A shell edit is never itself reported as undone
+/// (007 FR-015).
+fn tool_entry(
+    e: &Value,
+    ts: &str,
+    trivial: &HashSet<String>,
+    edited: &mut Vec<EditedFile>,
+    reverted: &mut Vec<Item>,
+    files: &mut Vec<(usize, Item)>,
+) {
+    let path = e["edit"]["path"].as_str().unwrap_or_default().to_string();
+    let g = EditedFile::find(edited, &path, e["edit"]["path_key"].as_str());
+    let shell = matches!(e["edit"]["tool"].as_str(), Some("Bash" | "PowerShell"));
+    let (removed, added) = (fingerprints(e, "removed"), fingerprints(e, "added"));
+    // Copies counted: a line kept in the new text stays in the file (research R5).
+    let gone: HashSet<String> = crate::revert::net(&removed, &added).0.into_iter().collect();
+    let (removed, added): (HashSet<String>, HashSet<String>) =
+        (removed.into_iter().collect(), added.into_iter().collect());
+    let earlier = &mut edited[g].changes;
+    earlier.retain(|c| {
+        // Undone: this edit removes lines that change introduced; replaced lines need not come
+        // back (spec FR-004, audit decision).
+        if c.introduced.is_disjoint(&gone) {
+            return true;
+        }
+        reverted.push(Item::new(
+            Kind::Reverted,
+            format!(
+                "Edit to {path} at {} was undone at {}",
+                hhmm(&c.ts),
+                hhmm(ts)
+            ),
+            Source::Edit,
+            ts,
+        ));
+        false
+    });
+    if !shell {
+        // Lines on both sides are unchanged context; blank and bracket-only lines say nothing
+        // about intent.
+        let meaningful = |a: &HashSet<String>, b: &HashSet<String>| -> HashSet<String> {
+            a.difference(b)
+                .filter(|f| !trivial.contains(*f))
+                .cloned()
+                .collect()
+        };
+        earlier.push(Change {
+            ts: ts.to_string(),
+            introduced: meaningful(&added, &removed),
+        });
+    }
+    files.retain(|(i, _)| *i != g);
+    files.push((g, Item::new(Kind::File, path, Source::Edit, ts)));
 }
 
 /// The items of an `answer` entry. Only the user's answers are captured from, never the model's
@@ -881,6 +895,11 @@ mod tests {
         json!({"event": "tool", "ts": ts, "edit": {"tool": "Edit", "path": path, "removed": removed, "added": added}})
     }
 
+    fn shell_edit(ts: &str, tool: &str, path: &str, removed: &[&str], added: &[&str]) -> Value {
+        json!({"event": "tool", "ts": ts,
+               "edit": {"tool": tool, "path": path, "removed": removed, "added": added}})
+    }
+
     fn of(items: &[Item], kind: Kind) -> Vec<&Item> {
         items.iter().filter(|i| i.kind == kind).collect()
     }
@@ -1024,6 +1043,68 @@ mod tests {
             (r[0].source, r[0].ts.as_str()),
             (Source::Edit, "2026-11-11T10:09:00.000Z")
         );
+    }
+
+    #[test]
+    fn a_shell_removal_marks_an_earlier_edit_undone() {
+        let items = from_entries(&[
+            edit("2026-11-11T10:00:00.000Z", r"c:\w\a.rs", &[], &["new1"]),
+            shell_edit(
+                "2026-11-11T10:05:00.000Z",
+                "Bash",
+                r"c:\w\a.rs",
+                &["new1"],
+                &[],
+            ),
+        ]);
+        let r = of(&items, Kind::Reverted);
+        assert_eq!(r.len(), 1, "{items:?}");
+        assert!(
+            r[0].text.starts_with(r"Edit to c:\w\a.rs at "),
+            "{}",
+            r[0].text
+        );
+        assert!(r[0].text.contains(" was undone at "), "{}", r[0].text);
+    }
+
+    #[test]
+    fn a_shell_removal_marks_an_earlier_write_undone() {
+        let write = json!({"event": "tool", "ts": "2026-11-11T10:00:00.000Z",
+            "edit": {"tool": "Write", "path": r"c:\w\b.rs", "removed": [], "added": ["written"]}});
+        let items = from_entries(&[
+            write,
+            shell_edit(
+                "2026-11-11T10:05:00.000Z",
+                "PowerShell",
+                r"c:\w\b.rs",
+                &["written"],
+                &[],
+            ),
+        ]);
+        assert_eq!(of(&items, Kind::Reverted).len(), 1, "{items:?}");
+    }
+
+    #[test]
+    fn a_shell_edit_is_never_reported_as_undone() {
+        for tool in ["Bash", "PowerShell"] {
+            let items = from_entries(&[
+                shell_edit(
+                    "2026-11-11T10:00:00.000Z",
+                    tool,
+                    r"c:\w\a.rs",
+                    &[],
+                    &["from the shell"],
+                ),
+                edit(
+                    "2026-11-11T10:05:00.000Z",
+                    r"c:\w\a.rs",
+                    &["from the shell"],
+                    &[],
+                ),
+            ]);
+            assert!(of(&items, Kind::Reverted).is_empty(), "{tool}: {items:?}");
+            assert_eq!(of(&items, Kind::File).len(), 1, "{tool}: {items:?}");
+        }
     }
 
     #[test]

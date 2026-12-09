@@ -34,16 +34,18 @@ stand-in `git.exe` built by the test tooling (research R14).
 **Project Type**: CLI binary run as Claude Code hooks.
 
 **Performance Goals**: at most 500 git status entries fingerprinted before a call and 500 recorded
-after it.
-Open, each set by the owner from a measurement: the cap on candidate files examined after a call
-(FR-011), the line-fingerprint budget per file and the size budget per call (FR-013), and the
-targets for the slowest 5 in 100 runs (SC-004).
+after it. Set from the measurement (T045): 1,000 candidate files examined (FR-011); 10,000 line
+fingerprints or 512 KiB per file entry and 2 MiB per call (FR-013); before-state bounds of 2 MiB
+raw per file, 16 MiB of raw bytes fingerprinted and a 10 MiB serialized cap (FR-013); PostToolUse's
+deadline at 8 seconds (Edge Cases); and the slowest 5 in 100 under 500 ms for `shell-before` and
+500 ms for `tool` on 1,000 tracked files (SC-004).
 
-**Build order** (spec Clarifications Q10; second review K04, G05): the comparison before and
+**Build order** (spec Clarifications Q10; second review K04, G05; T045): the comparison before and
 after a call is built and tested first without the candidate cap, the two budgets, the
-before-state's size bounds and PostToolUse's own deadline; that core is measured with FR-009's
-method; the owner sets the five numbers (candidates examined, fingerprints per file, entry size
-per call, before-state size, the deadline's point); those limits are then built, tests first.
+before-state's size bounds and PostToolUse's own deadline; that core was measured with FR-009's
+method; the owner then set the five numbers (1,000 candidates examined, 10,000 fingerprints or
+512 KiB per file entry, 2 MiB per call, 2 MiB/16 MiB before-state bounds with a 10 MiB serialized
+cap, and the deadline at 8 seconds); those limits are built next, tests first.
 The feature is delivered in several pull requests, each from a new branch off main; the hook
 registration (the installer's table and the plugin's hook file) is the last code change, so that
 no build of main can switch the core on before its limits exist (spec Clarifications, 2026-11-17,

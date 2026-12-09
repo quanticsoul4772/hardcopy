@@ -14,12 +14,14 @@ const KEEP: Duration = Duration::from_hours(1);
 
 /// The kinds of sandbox the tests make. A test that uses a new kind adds it here, or its folders
 /// are never swept; `tests/sandboxes.rs` checks that.
-pub const KINDS: [&str; 25] = [
+pub const KINDS: [&str; 27] = [
     "append-edit",
     "bom",
+    "candidates",
     "cli",
     "compaction",
     "concurrency",
+    "deadline",
     "driver",
     "errlog",
     "fixtures",

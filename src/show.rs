@@ -220,12 +220,34 @@ fn summary(e: &Value) -> String {
         ),
         "tool" => {
             let count = |k: &str| e["edit"][k].as_array().map_or(0, Vec::len);
-            format!(
-                "{} -{} +{}",
-                s(&e["edit"]["path"]),
-                count("removed"),
-                count("added")
-            )
+            let path = s(&e["edit"]["path"]);
+            let tool = s(&e["edit"]["tool"]);
+            let counts = format!("-{} +{}", count("removed"), count("added"));
+            if matches!(tool.as_str(), "Bash" | "PowerShell") {
+                format!("{tool} {path} {counts}")
+            } else {
+                format!("{path} {counts}")
+            }
+        }
+        "shell" => {
+            let count = |k: &str| e[k].as_u64().filter(|&n| n > 0);
+            let mut parts = Vec::new();
+            if let Some(n) = count("before_left_out") {
+                parts.push(format!("before left out {n}"));
+            }
+            if let Some(n) = count("after_unexamined") {
+                parts.push(format!("{n} unexamined"));
+            }
+            if let Some(n) = count("path_only") {
+                parts.push(format!("{n} path only"));
+            }
+            if let Some(n) = count("before_unreadable") {
+                parts.push(format!("{n} unreadable"));
+            }
+            if matches!(e["head_moved"].as_bool(), Some(true)) {
+                parts.push("HEAD moved".to_string());
+            }
+            parts.join(", ")
         }
         "pre_compact" => s(&e["trigger"]),
         "guard" => format!(

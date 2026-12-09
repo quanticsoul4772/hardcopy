@@ -157,7 +157,10 @@ fn status_with(repo: &Path, env: &[(&str, &OsStr)]) -> Result<Status, Error> {
     let mut status = parse_status(&out.stdout)?;
     // A submodule is listed without a trailing slash; a deleted file now a folder is not one.
     for entry in &mut status.entries {
-        entry.folder |= !entry.status.contains('D') && repo.join(&entry.path).is_dir();
+        // A symlink to a folder is a link, not a folder (spec Clarifications Q18).
+        entry.folder |= !entry.status.contains('D')
+            && std::fs::symlink_metadata(repo.join(&entry.path))
+                .is_ok_and(|meta| meta.file_type().is_dir());
     }
     Ok(status)
 }
@@ -187,17 +190,35 @@ pub enum Fingerprint {
 /// line that is not UTF-8 is fingerprinted from its bytes.
 #[must_use]
 pub fn fingerprint_bytes(bytes: &[u8]) -> Option<Vec<String>> {
-    match bytes {
-        [0xFF, 0xFE, 0, 0, ..] => return None,
-        [0xFF, 0xFE, rest @ ..] | [0xFE, 0xFF, rest @ ..] if rest.len() % 2 == 1 => return None,
-        [0xEF, 0xBB, 0xBF, ..] | [0xFF, 0xFE, ..] | [0xFE, 0xFF, ..] => {}
-        _ if bytes.iter().take(8000).any(|&b| b == 0) => return None,
-        _ => {}
+    if !is_text(bytes) {
+        return None;
     }
     let prints: Vec<String> = crate::fingerprint::file_lines(bytes)
         .take(MAX_LINES + 1)
         .collect();
     (prints.len() <= MAX_LINES).then_some(prints)
+}
+
+/// [`fingerprint_bytes`] with each line's text, `None` for a line that is not UTF-8 (FR-010).
+#[must_use]
+pub fn fingerprint_bytes_with_text(bytes: &[u8]) -> Option<Vec<(String, Option<String>)>> {
+    if !is_text(bytes) {
+        return None;
+    }
+    let prints: Vec<(String, Option<String>)> = crate::fingerprint::file_lines_with_text(bytes)
+        .take(MAX_LINES + 1)
+        .collect();
+    (prints.len() <= MAX_LINES).then_some(prints)
+}
+
+/// Whether `bytes` can be read as lines: the not-text checks in [`fingerprint_bytes`].
+fn is_text(bytes: &[u8]) -> bool {
+    match bytes {
+        [0xFF, 0xFE, 0, 0, ..] => false,
+        [0xFF, 0xFE, rest @ ..] | [0xFE, 0xFF, rest @ ..] if rest.len() % 2 == 1 => false,
+        [0xEF, 0xBB, 0xBF, ..] | [0xFF, 0xFE, ..] | [0xFE, 0xFF, ..] => true,
+        _ => !bytes.iter().take(8000).any(|&b| b == 0),
+    }
 }
 
 /// A symbolic link's target as git stores it: on Windows without the `\\?\` prefix and with
@@ -269,6 +290,59 @@ pub fn fingerprint_file(path: &Path) -> std::io::Result<Fingerprint> {
     };
     Ok(read_capped(file)?.map_or(Fingerprint::NotText, |bytes| {
         fingerprint_bytes(&bytes).map_or(Fingerprint::NotText, Fingerprint::Lines)
+    }))
+}
+
+/// What a changed file gives for the after side of a call: line fingerprints with their text.
+#[derive(Debug)]
+pub enum ComparedFile {
+    /// The file's line fingerprints, each with its text when the line is UTF-8.
+    Lines(Vec<(String, Option<String>)>),
+    /// Binary or over [`MAX_FILE_BYTES`].
+    NotText,
+    /// Not on disk.
+    Missing,
+}
+
+/// [`fingerprint_file`] with each line's UTF-8 text, for the call's reversion notice (FR-010).
+///
+/// # Errors
+///
+/// When the file is there but cannot be examined or read.
+pub fn compared_file(path: &Path) -> std::io::Result<ComparedFile> {
+    use std::io::ErrorKind;
+    let missing = |e: std::io::Error| {
+        if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) {
+            Ok(ComparedFile::Missing)
+        } else {
+            Err(e)
+        }
+    };
+    let meta = match std::fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(e) => return missing(e),
+    };
+    if meta.file_type().is_symlink() {
+        let target = match std::fs::read_link(path) {
+            Ok(target) => target,
+            Err(e) => return missing(e),
+        };
+        let target = link_text(&target.to_string_lossy());
+        return Ok(ComparedFile::Lines(vec![(
+            crate::fingerprint::line(&target),
+            Some(target),
+        )]));
+    }
+    // A pipe or device can block on open; only regular files are read.
+    if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
+        return Ok(ComparedFile::NotText);
+    }
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(e) => return missing(e),
+    };
+    Ok(read_capped(file)?.map_or(ComparedFile::NotText, |bytes| {
+        fingerprint_bytes_with_text(&bytes).map_or(ComparedFile::NotText, ComparedFile::Lines)
     }))
 }
 
@@ -348,6 +422,13 @@ pub struct BeforeState {
     /// How many entries of git's status `left_out` makes up: a staged rename is one (SC-005).
     #[serde(default)]
     pub left_out_entries: usize,
+    /// HEAD's commit id, empty when there was no commit; `None` in a before-state written before
+    /// it existed, which skips the comparison of HEAD (research R3).
+    #[serde(default)]
+    pub head: Option<String>,
+    /// How many entries HEAD's log of moves held; 0 when the repository keeps no such log.
+    #[serde(default)]
+    pub head_log: usize,
 }
 
 /// One path that was not clean before the call.
@@ -364,6 +445,13 @@ pub struct BeforeFile {
     pub fingerprinted: bool,
 }
 
+/// Whether the repository-relative `path` is under the repository's `.hardcopy` folder, which
+/// the shell hooks never compare (research R3).
+#[must_use]
+pub fn in_hardcopy(path: &str) -> bool {
+    path.starts_with(".hardcopy/")
+}
+
 /// The paths of `status` the shell hooks compare: no folder entries and nothing under the
 /// repository's `.hardcopy` folder (research R3); a staged rename gives both of its paths.
 #[must_use]
@@ -373,7 +461,7 @@ pub fn compared_paths(status: &Status) -> Vec<&str> {
         .iter()
         .filter(|e| !e.folder)
         .flat_map(|e| std::iter::once(e.path.as_str()).chain(e.old_path.as_deref()))
-        .filter(|p| !p.starts_with(".hardcopy/"))
+        .filter(|p| !in_hardcopy(p))
         .collect()
 }
 
@@ -392,7 +480,7 @@ pub fn capped_paths(status: &Status, cap: usize) -> (Vec<&str>, Vec<&str>, usize
     for e in status.entries.iter().filter(|e| !e.folder) {
         let paths: Vec<&str> = std::iter::once(e.path.as_str())
             .chain(e.old_path.as_deref())
-            .filter(|p| !p.starts_with(".hardcopy/"))
+            .filter(|p| !in_hardcopy(p))
             .collect();
         if paths.is_empty() {
             continue;
@@ -420,12 +508,13 @@ pub enum Committed {
     NotQueried,
 }
 
-/// HEAD's content of each repository-relative path, read through one `git cat-file --batch`
-/// process (research R3), one answer per path in order.
+/// The content at revision `rev` (such as `HEAD` or a commit id) of each repository-relative
+/// path, read through one `git cat-file --batch` process (research R3), one answer per path in
+/// order.
 ///
 /// # Errors
 /// See [`Error`].
-pub fn committed(repo: &Path, paths: &[&str]) -> Result<Vec<Committed>, Error> {
+pub fn committed(repo: &Path, rev: &str, paths: &[&str]) -> Result<Vec<Committed>, Error> {
     use std::io::{BufRead, BufReader, Read, Write};
     let asked = |p: &&str| !p.contains(['\n', '\r']);
     if !paths.iter().any(asked) {
@@ -449,7 +538,8 @@ pub fn committed(repo: &Path, paths: &[&str]) -> Result<Vec<Committed>, Error> {
     let mut stdin = child.stdin.take().ok_or_else(broken)?;
     let mut queries = String::new();
     for p in paths.iter().filter(|p| asked(p)) {
-        queries.push_str("HEAD:");
+        queries.push_str(rev);
+        queries.push(':');
         queries.push_str(p);
         queries.push('\n');
     }
@@ -505,6 +595,180 @@ pub fn committed(repo: &Path, paths: &[&str]) -> Result<Vec<Committed>, Error> {
         });
     }
     Ok(found)
+}
+
+/// Runs git with `args` in `repo` as [`status`] does: the first git on `PATH`, no variables that
+/// point it at another repository, no optional locks; signatures are never printed, so the user's
+/// `log.showSignature` cannot add lines to the output.
+fn run_git(repo: &Path, args: &[&str]) -> Result<std::process::Output, Error> {
+    let name = format!("git{}", std::env::consts::EXE_SUFFIX);
+    let git = crate::doctor::on_path(&name, std::env::var_os("PATH"), &|p: &Path| p.is_file())
+        .ok_or(Error::Missing)?;
+    let mut command = Command::new(git);
+    command
+        .args(["--no-optional-locks", "-c", "log.showSignature=false"])
+        .args(args)
+        .current_dir(repo);
+    for name in REDIRECTS {
+        command.env_remove(name);
+    }
+    command.output().map_err(|e| {
+        if repo.is_dir() {
+            Error::Start(e)
+        } else {
+            Error::NoFolder
+        }
+    })
+}
+
+/// The error of a git run that exited with an error.
+fn failed(out: &std::process::Output) -> Error {
+    Error::Failed {
+        code: out.status.code(),
+        stderr: String::from_utf8_lossy(&out.stderr).trim().to_string(),
+    }
+}
+
+/// [`run_git`]'s output as text, failing unless git exits 0.
+fn git_text(repo: &Path, args: &[&str]) -> Result<String, Error> {
+    let out = run_git(repo, args)?;
+    if !out.status.success() {
+        return Err(failed(&out));
+    }
+    String::from_utf8(out.stdout).map_err(|e| Error::Malformed(e.to_string()))
+}
+
+/// The NUL-separated names in `text`; a list ends with NUL or is empty.
+fn nul_list(text: &str) -> Vec<String> {
+    text.split('\0')
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// HEAD's commit id; empty when the repository has no commit yet.
+///
+/// # Errors
+/// See [`Error`].
+pub fn head(repo: &Path) -> Result<String, Error> {
+    let out = run_git(repo, &["rev-parse", "--verify", "-q", "HEAD"])?;
+    match out.status.code() {
+        Some(0) => String::from_utf8(out.stdout)
+            .map(|id| id.trim().to_string())
+            .map_err(|e| Error::Malformed(e.to_string())),
+        // `--verify -q` exits 1 and prints nothing when HEAD names no commit.
+        Some(1) if out.stdout.is_empty() => Ok(String::new()),
+        _ => Err(failed(&out)),
+    }
+}
+
+/// The texts of the entries of HEAD's log of moves, newest first, such as `commit: <message>`; an
+/// entry written with no message has an empty text. None when the repository keeps no such log.
+///
+/// The log file is read itself (its lines are documented under `git update-ref`), so entries
+/// whose commit is gone and entries made before HEAD's first commit count. A repository whose refs
+/// are not stored as files is read through `git log -g`, which drops entries whose commit is gone
+/// and reads nothing while HEAD has no commit (research R3).
+///
+/// # Errors
+/// See [`Error`].
+pub fn head_log(repo: &Path) -> Result<Vec<String>, Error> {
+    let storage = run_git(
+        repo,
+        &["config", "--local", "--get", "extensions.refStorage"],
+    )?;
+    let storage = String::from_utf8_lossy(&storage.stdout).trim().to_string();
+    if !storage.is_empty() && storage != "files" {
+        if head(repo)?.is_empty() {
+            return Ok(Vec::new());
+        }
+        // The marker keeps an entry with no message from vanishing between the NULs.
+        let text = git_text(repo, &["log", "-g", "-z", "--format=x%gs", "HEAD"])?;
+        return Ok(text
+            .split('\0')
+            .filter(|t| !t.is_empty())
+            .map(|t| t.strip_prefix('x').unwrap_or(t).to_string())
+            .collect());
+    }
+    let path = git_text(repo, &["rev-parse", "--git-path", "logs/HEAD"])?;
+    let raw = match std::fs::read(repo.join(path.trim())) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(Error::Malformed(format!("HEAD's log: {e}"))),
+    };
+    Ok(String::from_utf8_lossy(&raw)
+        .lines()
+        .filter(|line| !line.is_empty())
+        .map(|line| {
+            line.split_once('\t')
+                .map_or("", |(_, text)| text)
+                .to_string()
+        })
+        .rev()
+        .collect())
+}
+
+/// Whether commit `earlier` is an ancestor of commit `later`.
+///
+/// # Errors
+/// See [`Error`].
+pub fn is_ancestor(repo: &Path, earlier: &str, later: &str) -> Result<bool, Error> {
+    let out = run_git(repo, &["merge-base", "--is-ancestor", earlier, later])?;
+    match out.status.code() {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        _ => Err(failed(&out)),
+    }
+}
+
+/// The committer times, in seconds since 1970, of the commits `range` names, such as
+/// `<commit>..HEAD`.
+///
+/// # Errors
+/// See [`Error`].
+pub fn committer_times(repo: &Path, range: &str) -> Result<Vec<i64>, Error> {
+    git_text(repo, &["log", "--format=%ct", range])?
+        .lines()
+        .map(|t| {
+            t.trim()
+                .parse()
+                .map_err(|_| Error::Malformed(format!("committer time {t:?}")))
+        })
+        .collect()
+}
+
+/// The parents of `commit`, as git prints them: one id per line, empty for a first commit.
+///
+/// # Errors
+/// See [`Error`].
+pub fn parents(repo: &Path, commit: &str) -> Result<String, Error> {
+    git_text(repo, &["rev-parse", &format!("{commit}^@")]).map(|p| p.trim().to_string())
+}
+
+/// Whether `id` names a commit whose object can be read.
+///
+/// # Errors
+/// See [`Error`].
+pub fn commit_readable(repo: &Path, id: &str) -> Result<bool, Error> {
+    let out = run_git(repo, &["cat-file", "-e", &format!("{id}^{{commit}}")])?;
+    Ok(out.status.success())
+}
+
+/// The tracked files whose working-tree content differs from `commit`, renames listed as both
+/// paths.
+///
+/// # Errors
+/// See [`Error`].
+pub fn changed_since(repo: &Path, commit: &str) -> Result<Vec<String>, Error> {
+    git_text(repo, &["diff", "--no-renames", "--name-only", "-z", commit]).map(|t| nul_list(&t))
+}
+
+/// Every file HEAD holds.
+///
+/// # Errors
+/// See [`Error`].
+pub fn head_files(repo: &Path) -> Result<Vec<String>, Error> {
+    git_text(repo, &["ls-tree", "-r", "--name-only", "-z", "HEAD"]).map(|t| nul_list(&t))
 }
 
 #[cfg(test)]
@@ -609,7 +873,7 @@ pub(crate) mod tests {
         std::fs::write(repo.join("big.txt"), vec![b'a'; 11 * 1024 * 1024]).expect("write");
         git(&repo, &["add", "big.txt"]);
         git(&repo, &["commit", "-q", "-m", "big"]);
-        let got = committed(&repo, &["big.txt", "a.txt"]).expect("cat-file");
+        let got = committed(&repo, "HEAD", &["big.txt", "a.txt"]).expect("cat-file");
         assert_eq!(
             got,
             [Committed::TooLarge, Committed::Content(b"one\n".to_vec())]
@@ -623,7 +887,7 @@ pub(crate) mod tests {
         std::fs::write(repo.join("d").join("x.txt"), "x\n").expect("write");
         git(&repo, &["add", "d"]);
         git(&repo, &["commit", "-q", "-m", "folder"]);
-        let got = committed(&repo, &["d", "a.txt"]).expect("cat-file");
+        let got = committed(&repo, "HEAD", &["d", "a.txt"]).expect("cat-file");
         assert_eq!(
             got,
             [
@@ -639,7 +903,7 @@ pub(crate) mod tests {
         std::fs::write(repo.join("b.txt"), "two\n").expect("write");
         git(&repo, &["add", "b.txt"]);
         git(&repo, &["commit", "-q", "-m", "two"]);
-        let got = committed(&repo, &["a.txt", "bad\nname", "b.txt"]).expect("cat-file");
+        let got = committed(&repo, "HEAD", &["a.txt", "bad\nname", "b.txt"]).expect("cat-file");
         assert_eq!(
             got,
             [

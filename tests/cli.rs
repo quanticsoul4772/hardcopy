@@ -539,6 +539,177 @@ mod show_and_purge {
         assert_eq!(hc(&home, &work, &["show", "../a"]).status.code(), Some(2));
     }
 
+    fn show_lines(home: &Path, work: &Path, id: &str) -> Vec<String> {
+        let out = hc(home, work, &["show", id]);
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        stdout(&out).lines().map(str::to_string).collect()
+    }
+
+    /// The summary (third field) of each `show` line.
+    fn summaries(lines: &[String]) -> Vec<String> {
+        lines
+            .iter()
+            .map(|line| line.splitn(3, "  ").nth(2).unwrap_or_default().to_string())
+            .collect()
+    }
+
+    fn write_session(home: &Path, id: &str, entries: &[String]) {
+        write(&trail(home).join(format!("{id}.jsonl")), entries);
+    }
+
+    #[test]
+    fn show_prefixes_a_bash_edit_with_its_tool_name() {
+        let home = sandbox();
+        let work = home.join("work");
+        std::fs::create_dir_all(&work).expect("work");
+        let w = norm(&work);
+        write_session(
+            &home,
+            "s",
+            &[entry(
+                "s",
+                &w,
+                "2026-11-11T10:00:00.000Z",
+                "tool",
+                &json!({"edit": {"tool": "Bash", "path": r"c:\work\a.txt",
+                                 "removed": ["x"], "added": ["y", "z"]}}),
+            )],
+        );
+        assert_eq!(
+            summaries(&show_lines(&home, &work, "s")),
+            [r"Bash c:\work\a.txt -1 +2"]
+        );
+    }
+
+    #[test]
+    fn show_prefixes_a_powershell_edit_with_its_tool_name() {
+        let home = sandbox();
+        let work = home.join("work");
+        std::fs::create_dir_all(&work).expect("work");
+        let w = norm(&work);
+        write_session(
+            &home,
+            "s",
+            &[entry(
+                "s",
+                &w,
+                "2026-11-11T10:00:00.000Z",
+                "tool",
+                &json!({"edit": {"tool": "PowerShell", "path": r"c:\work\b.txt",
+                                 "removed": [], "added": ["n"]}}),
+            )],
+        );
+        assert_eq!(
+            summaries(&show_lines(&home, &work, "s")),
+            [r"PowerShell c:\work\b.txt -0 +1"]
+        );
+    }
+
+    #[test]
+    fn show_keeps_edit_and_write_summaries_unchanged() {
+        let home = sandbox();
+        let work = home.join("work");
+        std::fs::create_dir_all(&work).expect("work");
+        let w = norm(&work);
+        write_session(
+            &home,
+            "s",
+            &[
+                entry(
+                    "s",
+                    &w,
+                    "2026-11-11T10:00:00.000Z",
+                    "tool",
+                    &json!({"edit": {"tool": "Edit", "path": r"c:\work\c.txt",
+                                     "removed": ["x"], "added": []}}),
+                ),
+                entry(
+                    "s",
+                    &w,
+                    "2026-11-11T10:00:01.000Z",
+                    "tool",
+                    &json!({"edit": {"tool": "Write", "path": r"c:\work\d.txt",
+                                     "removed": [], "added": ["a", "b"]}}),
+                ),
+            ],
+        );
+        assert_eq!(
+            summaries(&show_lines(&home, &work, "s")),
+            [r"c:\work\c.txt -1 +0", r"c:\work\d.txt -0 +2"]
+        );
+    }
+
+    #[test]
+    fn show_prints_a_shell_entrys_counts_and_head_moved_note() {
+        let home = sandbox();
+        let work = home.join("work");
+        std::fs::create_dir_all(&work).expect("work");
+        let w = norm(&work);
+        let extras = [
+            json!({"before_left_out": 2, "after_unexamined": 3, "path_only": 4,
+                   "before_unreadable": 1, "head_moved": true,
+                   "tool_use_id": "deadbeefdeadbeef"}),
+            json!({"path_only": 5}),
+            json!({"head_moved": true}),
+            json!({"before_left_out": 1, "head_moved": true}),
+            json!({"after_unexamined": 7, "before_unreadable": 2}),
+        ];
+        let entries: Vec<String> = extras
+            .iter()
+            .enumerate()
+            .map(|(i, extra)| {
+                entry(
+                    "h",
+                    &w,
+                    &format!("2026-11-11T10:00:0{i}.000Z"),
+                    "shell",
+                    extra,
+                )
+            })
+            .collect();
+        write_session(&home, "h", &entries);
+        let lines = show_lines(&home, &work, "h");
+        assert_eq!(
+            summaries(&lines),
+            [
+                "before left out 2, 3 unexamined, 4 path only, 1 unreadable, HEAD moved",
+                "5 path only",
+                "HEAD moved",
+                "before left out 1, HEAD moved",
+                "7 unexamined, 2 unreadable",
+            ]
+        );
+        assert!(
+            !lines.join("\n").contains("deadbeef"),
+            "the tool_use_id hash is shown: {lines:?}"
+        );
+    }
+
+    #[test]
+    fn show_leaves_an_unknown_events_summary_empty() {
+        let home = sandbox();
+        let work = home.join("work");
+        std::fs::create_dir_all(&work).expect("work");
+        let w = norm(&work);
+        write_session(
+            &home,
+            "u",
+            &[entry(
+                "u",
+                &w,
+                "2026-11-11T10:00:00.000Z",
+                "mystery",
+                &json!({}),
+            )],
+        );
+        assert_eq!(summaries(&show_lines(&home, &work, "u")), [""]);
+    }
+
     fn files(home: &Path) -> Vec<String> {
         let mut names: Vec<String> = std::fs::read_dir(trail(home))
             .expect("dir")
@@ -550,6 +721,26 @@ mod show_and_purge {
 
     fn marker(home: &Path, name: &str, age: Duration) {
         let f = std::fs::File::create(trail(home).join(name)).expect("marker");
+        f.set_modified(SystemTime::now() - age).expect("mtime");
+    }
+
+    fn shell(home: &Path) -> PathBuf {
+        let dir = home.join(".hardcopy").join("shell");
+        std::fs::create_dir_all(&dir).expect("shell dir");
+        dir
+    }
+
+    fn shell_files(home: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(shell(home))
+            .expect("dir")
+            .map(|e| e.expect("entry").file_name().to_string_lossy().to_string())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn shell_entry(home: &Path, name: &str, age: Duration) {
+        let f = std::fs::File::create(shell(home).join(name)).expect("shell file");
         f.set_modified(SystemTime::now() - age).expect("mtime");
     }
 
@@ -680,6 +871,76 @@ mod show_and_purge {
         let out = hc(&home, &work, &["purge", "--session", "nosuchsession"]);
         assert_eq!(out.status.code(), Some(1));
         assert_eq!(files(&home), before);
+    }
+
+    #[test]
+    fn purge_session_deletes_its_shell_files_and_leaves_other_sessions() {
+        let (home, work) = recorded();
+        for (name, age) in [
+            ("a.001.json", Duration::ZERO),
+            ("a.001.recording", Duration::ZERO),
+            ("a.001.fault", Duration::ZERO),
+            ("a.001.norepo", Duration::ZERO),
+            ("a.001.json.999.tmp", Duration::from_mins(1)),
+            ("a.002.json.998.tmp", Duration::ZERO),
+            ("b.001.json", Duration::ZERO),
+        ] {
+            shell_entry(&home, name, age);
+        }
+        let out = hc(&home, &work, &["purge", "--session", "a"]);
+        assert_eq!(out.status.code(), Some(0));
+        assert_eq!(
+            shell_files(&home),
+            ["a.002.json.998.tmp", "b.001.json"],
+            "an old .tmp is deleted, a fresh one is kept, and b is untouched"
+        );
+    }
+
+    #[test]
+    fn purge_session_works_for_a_session_with_shell_files_and_no_trail() {
+        let home = sandbox();
+        let work = home.join("work");
+        std::fs::create_dir_all(&work).expect("work");
+        shell_entry(&home, "solo.001.json", Duration::ZERO);
+        shell_entry(&home, "solo.001.fault", Duration::ZERO);
+        let out = hc(&home, &work, &["purge", "--session", "solo"]);
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(shell_files(&home).is_empty(), "{:?}", shell_files(&home));
+    }
+
+    #[test]
+    fn purge_dir_deletes_shell_files_of_sessions_in_scope() {
+        let (home, work) = recorded();
+        shell_entry(&home, "a.001.json", Duration::ZERO);
+        shell_entry(&home, "b.001.json", Duration::ZERO);
+        shell_entry(&home, "c.001.json", Duration::ZERO);
+        let out = hc(
+            &home,
+            &home,
+            &["purge", "--dir", &work.display().to_string()],
+        );
+        assert_eq!(out.status.code(), Some(0));
+        assert_eq!(
+            shell_files(&home),
+            ["b.001.json", "c.001.json"],
+            "only session a started in work"
+        );
+    }
+
+    #[test]
+    fn purge_all_deletes_shell_files_including_a_shell_only_session() {
+        let (home, work) = recorded();
+        shell_entry(&home, "a.001.json", Duration::ZERO);
+        shell_entry(&home, "b.001.recording", Duration::ZERO);
+        shell_entry(&home, "solo.001.fault", Duration::ZERO);
+        assert_eq!(hc(&home, &work, &["purge", "--all"]).status.code(), Some(0));
+        assert!(shell_files(&home).is_empty(), "{:?}", shell_files(&home));
+        assert!(shell(&home).is_dir(), "the shell folder was removed");
     }
 
     #[test]

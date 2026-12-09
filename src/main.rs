@@ -242,8 +242,9 @@ fn purge_command(scope: &Scope) -> ExitCode {
     };
     if let Scope::Session(id) = scope
         && show::session(&dir, id).is_none()
+        && !purge::has_shell_files(&dir, id)
     {
-        eprintln!("hardcopy: no trail for session {id}; nothing was deleted");
+        eprintln!("hardcopy: no trail or shell files for session {id}; nothing was deleted");
         return ExitCode::FAILURE;
     }
     let all = matches!(scope, Scope::All);

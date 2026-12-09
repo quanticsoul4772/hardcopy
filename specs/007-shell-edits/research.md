@@ -49,8 +49,14 @@ spec's Clarifications, "Independent review 2026-11-16".
   the call its path, as git lists them, so a later call does not record them again (review F15).
 - HEAD moves (spec Clarifications Q5-Q7, Q11; review F12; second review T01, C01). PreToolUse
   stores `git rev-parse --verify -q HEAD` (empty when there is no commit) and the number of
-  entries in HEAD's log of moves (`git log -g --format=%gs HEAD`, counted; zero when the
-  repository keeps no such log). At PostToolUse, when HEAD differs:
+  entries in HEAD's log of moves: the lines of its log file (`git rev-parse --git-path
+  logs/HEAD`, in the form `git update-ref` documents), so an entry whose commit is gone, one made
+  before HEAD's first commit and one with no message all count; zero when the repository keeps no
+  such log. An entry with no message is not the call's own. In a repository whose refs are not
+  stored as files (`extensions.refStorage`), `git log -g --format=%gs HEAD` is read instead; it
+  drops entries whose commit is gone and reads nothing while HEAD has no commit, so there a first
+  commit on an orphan branch whose log already holds other moves counts as a move and its files
+  are not recorded (known limit). At PostToolUse, when HEAD differs:
   - Whose move it was is read from that log first (T01). The entries added since the before-state
     are read; the move is the call's own when every one of them is a commit, an amend, a first
     commit, a revert or a cherry-pick (git's entry texts begin `commit:`, `commit (amend):`,
@@ -80,7 +86,10 @@ spec's Clarifications, "Independent review 2026-11-16".
     file that was clean before the call and the before-state for one that was not, so an edit
     made beside the move is recorded (Q11). Known limit: a file that was not clean before the
     move and was carried across it is compared against a before-state taken on the other commit,
-    so its entry can include lines the move changed.
+    so its entry can include lines the move changed. A file that was clean before the call and
+    whose content equals the earlier commit's was not touched by the call and is not recorded (a
+    soft reset, for example). Known limit: a file that a move brings in and the same call deletes
+    looks the same and is not recorded either.
   - With no earlier commit, a first commit counts as a move from an empty commit:
     `git ls-tree -r --name-only -z HEAD` lists the files. A file the before-state holds is
     compared against the before-state; only a file the call itself created has an empty baseline
@@ -131,18 +140,18 @@ of ordinary source size; the sizes were not recorded:
   commands for a moved HEAD, the worst case of the caps (500 not-clean files near 10 MiB each), and
   a status with very many untracked files. The measurement of the built core covers them and
   states the file sizes used; the measurement of the finished feature repeats them for the README.
-- The before-state's size (spec, second review G05). It is written on every shell call and
+- The before-state's size (spec, second review G05; T045). It is written on every shell call and
   held up to 500 files' fingerprints with no bound on the total. Two bounds: the per-file budget
   applies to it (counted on the file's lines), and a total size after which the remaining files
-  are stored without fingerprints; the total is set by the owner after the core is measured. A
+  are stored without fingerprints; T045 set the per-file bound at 10,000 lines or 2 MiB of raw
+  bytes, the total at 16 MiB of raw bytes, and the serialized before-state at 10 MiB. A
   file left without fingerprints that was already not clean is not recorded for that call (review
   F07), so both bounds cost records for very large files only. In the core already: a trail entry
   refused for being over 10 MiB is written again by path only. Alternatives considered: the total
   alone (one huge early file uses up the allowance); the per-file bound alone (500 files just
   under it still add up).
-- Running short of time (spec, second review K04). Claude Code stops a hook at its timeout and
-  the hook cannot react. Two measures: PostToolUse has its own deadline, a point before the 10
-  seconds that the owner sets with the other numbers after the built core is measured, at which
+- Running short of time (spec, second review K04; T045). Claude Code stops a hook at its timeout
+  and the hook cannot react. Two measures: PostToolUse has its own deadline, 8 seconds, at which
   it stops examining files, writes what it has and counts the rest as not examined; and it
   renames the before-state to `.recording` while it works, so a hook that is stopped anyway
   leaves a file the next shell hook reports once and deletes. The counts stay the main bound and
@@ -151,6 +160,12 @@ of ordinary source size; the sizes were not recorded:
   as left behind only when older than one minute, so a parallel call's hook still at work is not
   reported. Alternatives considered: the deadline alone (a stop inside one slow operation leaves
   no trace); leftover detection alone; 001's cut-off marker (marks a lost event, against F17).
+- Set from the 2026-12-08 measurement (T044; PowerShell 5.1, 200 runs, 3 for the heavy case): 1,000
+  candidate files examined; 10,000 line fingerprints or 512 KiB per file entry and 2 MiB per call;
+  the before-state bounds above; the deadline at 8 seconds; the SC-004 targets 500 ms for
+  `shell-before` and 500 ms for `tool` on 1,000 tracked files. On 1,000 tracked files the medians
+  were 147.1 ms for `shell-before` and 117.9 ms for `tool`; the 500 x 10 MiB worst case was
+  9,305.7 ms, over the 5 s PreToolUse timeout, which the before-state bounds must cut.
 - Alternatives considered: a time budget instead of counts (results would vary run to run and
   could not be tested deterministically; a deadline now exists beside the counts, K04); fixed speed targets before any measurement of the built
   feature (review F11); a stand-alone measuring script before any code (measures git and file

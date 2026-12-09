@@ -135,7 +135,7 @@ fn install_and_hooks_write_only_to_listed_locations() {
 }
 
 #[test]
-fn show_and_purge_write_nothing_and_delete_only_trail_files() {
+fn show_and_purge_write_nothing_and_delete_only_recorded_files() {
     common::sweep_old_sandboxes();
     let home = std::env::temp_dir().join(format!(
         "hardcopy-writes-sp-{}-{}",
@@ -170,8 +170,9 @@ fn show_and_purge_write_nothing_and_delete_only_trail_files() {
     }
     for p in before.keys().filter(|p| !after.contains_key(*p)) {
         assert!(
-            p.starts_with(home.join(".hardcopy").join("trail")),
-            "purge deleted outside the trail folder: {}",
+            p.starts_with(home.join(".hardcopy").join("trail"))
+                || p.starts_with(home.join(".hardcopy").join("shell")),
+            "purge deleted outside the trail and shell folders: {}",
             p.display()
         );
     }

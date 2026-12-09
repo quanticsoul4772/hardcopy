@@ -8,6 +8,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 
 fn works(program: impl AsRef<OsStr>, args: &[&str]) -> bool {
     Command::new(program)
@@ -93,11 +94,17 @@ fn hook(home: &Path, sub: &str, stdin: &[u8]) {
 
 /// Runs a hook subcommand, which must exit 0, and returns its stdout.
 fn hook_out(home: &Path, sub: &str, stdin: &[u8]) -> String {
+    hook_out_with(home, sub, stdin, &[])
+}
+
+/// [`hook_out`] with extra environment variables for the hook.
+fn hook_out_with(home: &Path, sub: &str, stdin: &[u8], env: &[(&str, &OsStr)]) -> String {
     let mut child = Command::new(env!("CARGO_BIN_EXE_hardcopy"))
         .arg(sub)
         .current_dir(home)
         .env("USERPROFILE", home)
         .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+        .envs(env.iter().copied())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -264,6 +271,130 @@ fn before_states(home: &Path) -> Vec<std::ffi::OsString> {
         .collect()
 }
 
+/// The before-state folder, `~/.hardcopy/shell`.
+fn shell_dir(home: &Path) -> PathBuf {
+    home.join(".hardcopy").join("shell")
+}
+
+/// The marker path of a call: `<session>.<id>.fault` or `.norepo` (data model "Markers").
+fn call_marker(home: &Path, session: &str, id: &str, kind: &str) -> PathBuf {
+    shell_dir(home).join(format!("{session}.{id}.{kind}"))
+}
+
+/// Every name in the before-state folder, sorted; empty when the folder does not exist.
+fn shell_file_names(home: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(shell_dir(home))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// The session's error-log lines, parsed.
+fn error_log(home: &Path) -> Vec<Value> {
+    std::fs::read_to_string(home.join(".hardcopy").join("errors.log"))
+        .unwrap_or_default()
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).expect("log line is JSON"))
+        .collect()
+}
+
+/// The hook printed only one `systemMessage` fault, never a permission decision (constitution II).
+fn assert_system_message_only(out: &str) {
+    let value: Value =
+        serde_json::from_str(out).unwrap_or_else(|e| panic!("not fault JSON: {e}: {out}"));
+    let object = value.as_object().expect("fault object");
+    assert_eq!(object.len(), 1, "{out}");
+    assert!(object.contains_key("systemMessage"), "{out}");
+    assert!(!object.contains_key("permissionDecision"), "{out}");
+}
+
+/// A payload whose `tool_use_id` is removed (`None`) or set to `id` (`Some`).
+fn payload_with_call_id(name: &str, repo: &Path, id: Option<&str>) -> Vec<u8> {
+    let (bytes, _) = payload(name, repo, "call-1");
+    let mut value: Value = serde_json::from_slice(&bytes).expect("json");
+    match id {
+        Some(id) => value["tool_use_id"] = id.into(),
+        None => {
+            value.as_object_mut().expect("object").remove("tool_use_id");
+        }
+    }
+    serde_json::to_vec(&value).expect("json")
+}
+
+/// Creates an empty file in the before-state folder and returns its path.
+fn shell_file(home: &Path, name: &str) -> PathBuf {
+    let dir = shell_dir(home);
+    std::fs::create_dir_all(&dir).expect("shell folder");
+    let path = dir.join(name);
+    std::fs::write(&path, "").expect("shell file");
+    path
+}
+
+/// Sets `path`'s modified time to `age` before now.
+fn age_file(path: &Path, age: Duration) {
+    let older = std::time::SystemTime::now()
+        .checked_sub(age)
+        .expect("age in range");
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .open(path)
+        .expect("open to age");
+    file.set_times(std::fs::FileTimes::new().set_modified(older))
+        .expect("set modified time");
+}
+
+/// A `tool` payload with `run_in_background` set in its input.
+fn background_tool_payload(name: &str, repo: &Path, id: &str) -> Vec<u8> {
+    let (bytes, _) = payload(name, repo, id);
+    let mut value: Value = serde_json::from_slice(&bytes).expect("json");
+    value["tool_input"]
+        .as_object_mut()
+        .expect("tool_input")
+        .insert("run_in_background".into(), true.into());
+    serde_json::to_vec(&value).expect("json")
+}
+
+/// A payload with `secret` planted in `tool_input.command` and in `tool_response`, neither of
+/// which the shell hooks read.
+fn payload_with_shell_secret(name: &str, repo: &Path, id: &str, secret: &str) -> (Vec<u8>, String) {
+    let (bytes, session) = payload(name, repo, id);
+    let mut value: Value = serde_json::from_slice(&bytes).expect("json");
+    value["tool_input"]
+        .as_object_mut()
+        .expect("tool_input")
+        .insert("command".into(), format!("cat {secret}").into());
+    value["tool_response"] = serde_json::json!({ "stdout": secret });
+    (serde_json::to_vec(&value).expect("json"), session)
+}
+
+/// Every file under `dir`, recursively.
+fn files_under(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return out;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            out.extend(files_under(&path));
+        } else {
+            out.push(path);
+        }
+    }
+    out
+}
+
+/// Whether a stored path ends in the `.txt` extension.
+fn ends_in_txt(path: &str) -> bool {
+    std::path::Path::new(path)
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("txt"))
+}
+
 /// Denies (or restores) read access to `file` for Everyone, by SID so no name lookup is needed.
 fn deny_read(file: &Path, deny: bool) {
     let args = if deny {
@@ -322,6 +453,33 @@ fn a_call_that_ends_outside_any_repository_still_records_its_own() {
         .map(|e| e["path_key"].clone())
         .collect();
     assert_eq!(keys, [Value::from(key(&own, "a.txt"))]);
+    // NOW.md is regenerated in the repository the before-state names, not the plain folder.
+    let now = std::fs::read_to_string(own.join(".hardcopy").join("NOW.md")).unwrap_or_default();
+    assert!(now.contains("a.txt"), "{now}");
+    assert!(
+        !outside.join(".hardcopy").exists(),
+        "the plain folder got a ledger"
+    );
+    assert!(
+        before_states(&home).is_empty(),
+        "{:?}",
+        before_states(&home)
+    );
+}
+
+#[test]
+fn a_tool_with_an_empty_cwd_falls_back_to_the_stored_repository() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    std::fs::write(own.join("a.txt"), "one\nmine\n").expect("write");
+    // An empty working folder finds no repository, so the stored root is used (FR-002).
+    let out = hook_out(&home, "tool", &payload_cwd("tool-bash", "", "call-1").0);
+    assert!(out.is_empty(), "{out}");
+    assert_one_edit(&edits(&home, &session), &own, "a.txt", "", "mine");
+    let now = std::fs::read_to_string(own.join(".hardcopy").join("NOW.md")).unwrap_or_default();
+    assert!(now.contains("a.txt"), "{now}");
     assert!(
         before_states(&home).is_empty(),
         "{:?}",
@@ -344,6 +502,116 @@ fn a_call_whose_repository_is_gone_records_nothing_and_drops_its_before_state() 
         "{:?}",
         before_states(&home)
     );
+}
+
+#[test]
+fn a_redacted_root_the_after_folder_does_not_lead_to_faults_once_and_records_nothing() {
+    let home = sandbox();
+    // Built from parts so the source holds no secret-shaped string (no_secrets.rs).
+    let secret = format!("{}{}", "Build7xQ2mZ9", "pL4rT8vW1nK3jH6");
+    let own = scratch(&home, &secret);
+    let outside = home.join("plain");
+    std::fs::create_dir_all(&outside).expect("plain folder");
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    // The stored root is redacted, so it cannot be reopened after the call (Clarifications Q8).
+    let state = before_state(&home);
+    let root = state["root"].as_str().expect("root");
+    assert!(root.contains("[REDACTED:"), "{root}");
+    std::fs::write(own.join("a.txt"), "one\nmine\n").expect("write");
+    let out = hook_out(&home, "tool", &payload("tool-bash", &outside, "call-1").0);
+    // One fault, in systemMessage, and exit 0 (constitution II).
+    assert_eq!(out.matches("could not record tool").count(), 1, "{out}");
+    assert!(out.contains("repository was not found again"), "{out}");
+    assert!(
+        edits(&home, &session).is_empty(),
+        "{:?}",
+        edits(&home, &session)
+    );
+    assert!(shell_entries(&home, &session).is_empty());
+    assert!(
+        before_states(&home).is_empty(),
+        "{:?}",
+        before_states(&home)
+    );
+    // Logged once, and not counted as a lost event (FR-006).
+    let log = std::fs::read_to_string(home.join(".hardcopy").join("errors.log")).expect("log");
+    let faults: Vec<Value> = log
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).expect("log line is JSON"))
+        .filter(|line| line["kind"] == "the call's repository was not found again")
+        .collect();
+    assert_eq!(faults.len(), 1, "{log}");
+    assert_eq!(faults[0]["event"], "tool");
+    assert_eq!(faults[0]["lost"], false);
+}
+
+#[test]
+fn a_secret_in_a_shell_edit_path_or_payload_is_redacted_everywhere() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    // Built from parts so the source holds no secret-shaped string (no_secrets.rs).
+    let secret = format!("{}{}", "Build7xQ2mZ9", "pL4rT8vW1nK3jH6");
+    let name = format!("{secret}.txt");
+    std::fs::write(own.join(&name), "one\n").expect("write");
+    let (before, session) = payload_with_shell_secret("shell-before-bash", &own, "call-1", &secret);
+    hook(&home, "shell-before", &before);
+
+    // The before-state holds the file's redacted path.
+    let names = before_states(&home);
+    assert_eq!(names.len(), 1, "{names:?}");
+    let before_text =
+        std::fs::read_to_string(shell_dir(&home).join(&names[0])).expect("before-state");
+    assert!(!before_text.contains(&secret), "{before_text}");
+    let state: Value = serde_json::from_str(&before_text).expect("json");
+    let held = state["files"]
+        .as_array()
+        .expect("files")
+        .iter()
+        .find(|f| f["path"].as_str().is_some_and(ends_in_txt))
+        .expect("the secret-named file is in the before-state");
+    assert!(
+        held["path"].as_str().expect("path").contains("[REDACTED:"),
+        "{held}"
+    );
+    assert!(
+        held["open"].as_str().expect("open").contains("[REDACTED:"),
+        "{held}"
+    );
+
+    // The call changes the file; the trail records its redacted path.
+    std::fs::write(own.join(&name), "one\nmine\n").expect("write");
+    let after = payload_with_shell_secret("tool-bash", &own, "call-1", &secret).0;
+    hook(&home, "tool", &after);
+    let found = edits(&home, &session);
+    let edit = found
+        .iter()
+        .find(|e| e["path"].as_str().is_some_and(ends_in_txt))
+        .expect("a shell edit entry");
+    assert!(
+        edit["path"].as_str().expect("path").contains("[REDACTED:"),
+        "{edit}"
+    );
+    assert_eq!(
+        edit["added"],
+        Value::from(hardcopy::fingerprint::lines("mine"))
+    );
+
+    // NOW.md shows the redacted path, and no stored file anywhere holds the secret.
+    let now = std::fs::read_to_string(own.join(".hardcopy").join("NOW.md")).unwrap_or_default();
+    assert!(now.contains("[REDACTED:"), "{now}");
+    assert!(!now.contains(&secret), "{now}");
+    for root in [home.join(".hardcopy"), own.join(".hardcopy")] {
+        for path in files_under(&root) {
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                assert!(
+                    !text.contains(&secret),
+                    "secret in {}:\n{text}",
+                    path.display()
+                );
+            }
+        }
+    }
 }
 
 #[test]
@@ -404,6 +672,487 @@ fn a_git_failure_after_the_call_shows_a_fault_and_drops_the_before_state() {
         before_states(&home).is_empty(),
         "{:?}",
         before_states(&home)
+    );
+}
+
+// T032: markers and faults. Each fault is one `systemMessage`, logged with `lost:false`, exit 0,
+// and never a permission decision (spec FR-006, FR-008; data model "Markers").
+
+#[test]
+fn a_shell_before_without_git_faults_once_leaves_a_fault_marker_and_tool_removes_it() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let no_git = home.join("no-git");
+    std::fs::create_dir_all(&no_git).expect("no-git folder");
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    let env = [("PATH", no_git.as_os_str())];
+    let out = hook_out_with(&home, "shell-before", &before, &env);
+    assert_system_message_only(&out);
+    assert!(
+        out.contains("git could not list the repository's files"),
+        "{out}"
+    );
+    let log = error_log(&home);
+    assert_eq!(log.len(), 1, "{log:?}");
+    assert_eq!(log[0]["event"], "shell_before");
+    assert_eq!(log[0]["lost"], false);
+    let fault = call_marker(&home, &session, "call-1", "fault");
+    assert!(
+        fault.is_file(),
+        "no .fault marker: {:?}",
+        shell_file_names(&home)
+    );
+    // The after hook deletes the marker and stays silent.
+    let out = hook_out(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    assert!(out.is_empty(), "{out}");
+    assert!(!fault.exists(), "the .fault marker was not deleted");
+    assert!(edits(&home, &session).is_empty());
+    assert!(
+        shell_file_names(&home).is_empty(),
+        "{:?}",
+        shell_file_names(&home)
+    );
+}
+
+#[test]
+fn a_before_state_blocked_by_a_folder_faults_once_leaves_a_fault_marker_and_tool_removes_it() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    // A folder where the before-state file would go makes the rename fail (T06's method).
+    let blocked = shell_dir(&home).join(format!("{session}.call-1.json"));
+    std::fs::create_dir_all(&blocked).expect("blocking folder");
+    let out = hook_out(&home, "shell-before", &before);
+    assert_system_message_only(&out);
+    assert!(out.contains("before-state not writable"), "{out}");
+    let log = error_log(&home);
+    assert_eq!(log.len(), 1, "{log:?}");
+    assert_eq!(log[0]["lost"], false);
+    let fault = call_marker(&home, &session, "call-1", "fault");
+    assert!(
+        fault.is_file(),
+        "no .fault marker: {:?}",
+        shell_file_names(&home)
+    );
+    let out = hook_out(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    assert!(out.is_empty(), "{out}");
+    assert!(!fault.exists(), "the .fault marker was not deleted");
+}
+
+#[test]
+fn a_tool_with_no_before_state_and_no_marker_inside_a_repository_faults_once() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (_, session) = payload("tool-bash", &own, "call-1");
+    let out = hook_out(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    assert_system_message_only(&out);
+    assert!(out.contains("no before-state for this call"), "{out}");
+    let log = error_log(&home);
+    assert_eq!(log.len(), 1, "{log:?}");
+    assert_eq!(log[0]["event"], "tool");
+    assert_eq!(log[0]["lost"], false);
+    assert!(edits(&home, &session).is_empty());
+    assert!(
+        shell_file_names(&home).is_empty(),
+        "{:?}",
+        shell_file_names(&home)
+    );
+}
+
+#[test]
+fn shell_before_outside_a_repository_writes_only_a_norepo_marker_and_runs_no_git() {
+    let home = sandbox();
+    let outside = home.join("plain");
+    std::fs::create_dir_all(&outside).expect("plain folder");
+    let standin_dir = standin(&home);
+    let ran = home.join("git-ran");
+    let (before, session) = payload("shell-before-bash", &outside, "call-1");
+    let env = [
+        ("PATH", standin_dir.as_os_str()),
+        ("STANDIN_MARKER", ran.as_os_str()),
+    ];
+    let out = hook_out_with(&home, "shell-before", &before, &env);
+    assert!(out.is_empty(), "{out}");
+    assert!(!ran.exists(), "git was started outside a repository");
+    let norepo = call_marker(&home, &session, "call-1", "norepo");
+    assert!(
+        norepo.is_file(),
+        "no .norepo marker: {:?}",
+        shell_file_names(&home)
+    );
+    // Nothing but the marker.
+    assert_eq!(
+        shell_file_names(&home),
+        [format!("{session}.call-1.norepo")]
+    );
+}
+
+#[test]
+fn a_tool_deletes_a_norepo_marker_even_when_its_cwd_is_outside_the_repository() {
+    let home = sandbox();
+    let outside = home.join("plain");
+    std::fs::create_dir_all(&outside).expect("plain folder");
+    let (before, session) = payload("shell-before-bash", &outside, "call-1");
+    hook(&home, "shell-before", &before);
+    let norepo = call_marker(&home, &session, "call-1", "norepo");
+    assert!(
+        norepo.is_file(),
+        "no .norepo marker: {:?}",
+        shell_file_names(&home)
+    );
+    let elsewhere = home.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).expect("elsewhere folder");
+    let out = hook_out(&home, "tool", &payload("tool-bash", &elsewhere, "call-1").0);
+    assert!(out.is_empty(), "{out}");
+    assert!(!norepo.exists(), "the .norepo marker was not deleted");
+}
+
+#[test]
+fn a_call_starting_outside_a_repository_and_running_git_init_shows_no_fault() {
+    let home = sandbox();
+    let dir = home.join("becomes-repo");
+    std::fs::create_dir_all(&dir).expect("folder");
+    let (before, session) = payload("shell-before-bash", &dir, "call-1");
+    hook(&home, "shell-before", &before);
+    // The call creates the repository before the after hook runs.
+    git(&dir, &["init", "-q"]);
+    let out = hook_out(&home, "tool", &payload("tool-bash", &dir, "call-1").0);
+    assert!(out.is_empty(), "a normal call showed a fault: {out}");
+    assert!(!call_marker(&home, &session, "call-1", "norepo").exists());
+    assert!(
+        trail(&home, &session)
+            .iter()
+            .all(|entry| entry["event"] != "tool"),
+        "{:?}",
+        trail(&home, &session)
+    );
+}
+
+#[test]
+fn a_missing_or_unsafe_call_id_faults_once_in_each_hook_and_creates_no_files() {
+    for (sub, fixture, id) in [
+        ("shell-before", "shell-before-bash", None),
+        ("shell-before", "shell-before-bash", Some("../escape")),
+        ("tool", "tool-bash", None),
+        ("tool", "tool-bash", Some("../escape")),
+    ] {
+        let home = sandbox();
+        let own = scratch(&home, "own");
+        let (_, session) = payload(fixture, &own, "call-1");
+        let out = hook_out(&home, sub, &payload_with_call_id(fixture, &own, id));
+        assert_system_message_only(&out);
+        assert!(out.contains("tool_use_id"), "{sub} {id:?}: {out}");
+        let log = error_log(&home);
+        assert_eq!(log.len(), 1, "{sub} {id:?}: {log:?}");
+        let expected = if id.is_some() {
+            "tool_use_id is not 1 to 128 letters, digits, _ or -"
+        } else {
+            "payload has no tool_use_id"
+        };
+        assert_eq!(log[0]["kind"], expected, "{sub} {id:?}");
+        assert_eq!(log[0]["lost"], false, "{sub} {id:?}");
+        assert!(
+            shell_file_names(&home).is_empty(),
+            "{sub} {id:?}: {:?}",
+            shell_file_names(&home)
+        );
+        assert!(edits(&home, &session).is_empty(), "{sub} {id:?}");
+    }
+}
+
+#[test]
+fn an_unparseable_before_state_faults_once_records_nothing_and_is_deleted() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (_, session) = payload("tool-bash", &own, "call-1");
+    let dir = shell_dir(&home);
+    std::fs::create_dir_all(&dir).expect("shell folder");
+    let state = dir.join(format!("{session}.call-1.json"));
+    std::fs::write(&state, b"{ not json").expect("write");
+    let out = hook_out(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    assert_system_message_only(&out);
+    assert!(out.contains("before-state unreadable"), "{out}");
+    let log = error_log(&home);
+    assert_eq!(log.len(), 1, "{log:?}");
+    assert_eq!(log[0]["lost"], false);
+    assert!(!state.exists(), "the bad before-state was not deleted");
+    assert!(edits(&home, &session).is_empty());
+    assert!(
+        shell_file_names(&home).is_empty(),
+        "{:?}",
+        shell_file_names(&home)
+    );
+}
+
+#[test]
+fn a_before_state_with_another_version_faults_once_records_nothing_and_is_deleted() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (_, session) = payload("tool-bash", &own, "call-1");
+    let dir = shell_dir(&home);
+    std::fs::create_dir_all(&dir).expect("shell folder");
+    let state = dir.join(format!("{session}.call-1.json"));
+    let shown = own.display().to_string();
+    let another = serde_json::json!({
+        "v": 2,
+        "ts": "2026-12-08T00:00:00Z",
+        "repo": shown,
+        "repo_key": "k",
+        "root": shown,
+        "files": [],
+        "unreadable": 0,
+    });
+    std::fs::write(&state, serde_json::to_vec(&another).expect("json")).expect("write");
+    let out = hook_out(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    assert_system_message_only(&out);
+    assert!(out.contains("version 2"), "{out}");
+    let log = error_log(&home);
+    assert_eq!(log.len(), 1, "{log:?}");
+    assert_eq!(log[0]["lost"], false);
+    assert!(!state.exists(), "the bad before-state was not deleted");
+    assert!(edits(&home, &session).is_empty());
+    assert!(
+        shell_file_names(&home).is_empty(),
+        "{:?}",
+        shell_file_names(&home)
+    );
+}
+
+#[test]
+fn two_faults_in_one_run_are_joined_into_one_message_with_two_log_lines() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "b.txt", "one\n");
+    commit_all(&home, &own);
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    write(&own, "a.txt", "one\nA\n");
+    write(&own, "b.txt", "one\nB\n");
+    deny_read(&own.join("a.txt"), true);
+    deny_read(&own.join("b.txt"), true);
+    let out = hook_out(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    deny_read(&own.join("a.txt"), false);
+    deny_read(&own.join("b.txt"), false);
+    assert_system_message_only(&out);
+    assert_eq!(
+        out.matches("could not read the edited file").count(),
+        2,
+        "{out}"
+    );
+    let log = error_log(&home);
+    assert_eq!(log.len(), 2, "{log:?}");
+    assert!(log.iter().all(|line| line["lost"] == false), "{log:?}");
+    assert_eq!(edits(&home, &session).len(), 2);
+}
+
+// T034: leftover files. `tool` renames its before-state to `.recording` while recording; a stale
+// one is reported once and deleted; old before-states and markers are cleaned up; a background
+// `tool` discards the before-state a normal `shell-before` left (FR-008; second review K04).
+
+#[test]
+fn tool_renames_the_before_state_to_recording_while_it_records_and_deletes_it_at_the_end() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    let state = shell_dir(&home).join(format!("{session}.call-1.json"));
+    assert!(state.is_file(), "no before-state");
+    let recording = shell_dir(&home).join(format!("{session}.call-1.recording"));
+    // The stand-in git waits, so the rename can be watched while the hook records.
+    let mut child = Command::new(env!("CARGO_BIN_EXE_hardcopy"))
+        .arg("tool")
+        .env("USERPROFILE", &home)
+        .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+        .env("PATH", standin(&home))
+        .env("STANDIN_SLEEP_MS", "500")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn hardcopy");
+    let _ = child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(&payload("tool-bash", &own, "call-1").0);
+    let mut seen = false;
+    for _ in 0..60 {
+        std::thread::sleep(Duration::from_millis(50));
+        if recording.is_file() {
+            seen = true;
+            break;
+        }
+    }
+    let out = child.wait_with_output().expect("wait");
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert!(seen, "the before-state was not renamed to .recording");
+    assert!(
+        !recording.exists(),
+        "the .recording file was not deleted at the end"
+    );
+    assert!(!state.exists(), "the before-state was left behind");
+    assert!(
+        shell_file_names(&home).is_empty(),
+        "{:?}",
+        shell_file_names(&home)
+    );
+}
+
+#[test]
+fn a_stale_recording_makes_the_next_shell_before_report_one_cut_off_fault() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let recording = shell_file(&home, "other-session.old-call.recording");
+    age_file(&recording, Duration::from_mins(2));
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    let out = hook_out(&home, "shell-before", &before);
+    assert!(
+        out.contains("an earlier call's recording was cut off"),
+        "{out}"
+    );
+    assert_system_message_only(&out);
+    let log = error_log(&home);
+    assert_eq!(log.len(), 1, "{log:?}");
+    assert_eq!(log[0]["kind"], "an earlier call's recording was cut off");
+    assert_eq!(log[0]["lost"], false);
+    assert!(!recording.exists(), "the stale .recording was not deleted");
+    // The cut-off does not stop this call's own before-state.
+    assert!(
+        shell_dir(&home)
+            .join(format!("{session}.call-1.json"))
+            .is_file(),
+        "the call's before-state was not written"
+    );
+}
+
+#[test]
+fn a_stale_recording_makes_the_next_tool_report_one_cut_off_fault() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (before, _) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    let recording = shell_file(&home, "other-session.old-call.recording");
+    age_file(&recording, Duration::from_mins(2));
+    let out = hook_out(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    assert!(
+        out.contains("an earlier call's recording was cut off"),
+        "{out}"
+    );
+    assert_system_message_only(&out);
+    let log = error_log(&home);
+    assert_eq!(log.len(), 1, "{log:?}");
+    assert_eq!(log[0]["kind"], "an earlier call's recording was cut off");
+    assert_eq!(log[0]["lost"], false);
+    assert!(!recording.exists(), "the stale .recording was not deleted");
+}
+
+#[test]
+fn a_young_recording_is_left_alone() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let recording = shell_file(&home, "other-session.old-call.recording");
+    let (before, _) = payload("shell-before-bash", &own, "call-1");
+    let out = hook_out(&home, "shell-before", &before);
+    assert!(out.is_empty(), "{out}");
+    assert!(recording.is_file(), "a young .recording was deleted");
+    assert!(error_log(&home).is_empty(), "{:?}", error_log(&home));
+}
+
+#[test]
+fn a_recording_of_the_current_call_is_not_reported() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    let recording = shell_file(&home, &format!("{session}.call-1.recording"));
+    age_file(&recording, Duration::from_mins(2));
+    let out = hook_out(&home, "shell-before", &before);
+    assert!(out.is_empty(), "{out}");
+    assert!(
+        recording.is_file(),
+        "the current call's .recording was deleted"
+    );
+    assert!(error_log(&home).is_empty(), "{:?}", error_log(&home));
+}
+
+/// Creates the old before-states and markers T034's cleanup tests expect to disappear.
+fn old_shell_files(home: &Path, temp: &str) -> Vec<PathBuf> {
+    let two_days = Duration::from_hours(48);
+    [
+        "old-session.old-call.json".to_string(),
+        "old-session.old-call.fault".to_string(),
+        "old-session.old-call.norepo".to_string(),
+        format!("old-session.old-call.json.{temp}.tmp"),
+    ]
+    .iter()
+    .map(|name| {
+        let path = shell_file(home, name);
+        age_file(&path, two_days);
+        path
+    })
+    .collect()
+}
+
+#[test]
+fn a_shell_before_deletes_old_before_states_markers_and_temp_files() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let old = old_shell_files(&home, "123");
+    let young = shell_file(&home, "young-session.young-call.fault");
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    let out = hook_out(&home, "shell-before", &before);
+    assert!(out.is_empty(), "{out}");
+    for path in &old {
+        assert!(!path.exists(), "not deleted: {}", path.display());
+    }
+    assert!(young.is_file(), "a young marker was deleted");
+    assert!(
+        shell_dir(&home)
+            .join(format!("{session}.call-1.json"))
+            .is_file(),
+        "the call's own before-state was deleted"
+    );
+}
+
+#[test]
+fn a_tool_deletes_old_before_states_markers_and_temp_files() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (before, _) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    let old = old_shell_files(&home, "456");
+    let young = shell_file(&home, "young-session.young-call.norepo");
+    let out = hook_out(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    assert!(out.is_empty(), "{out}");
+    for path in &old {
+        assert!(!path.exists(), "not deleted: {}", path.display());
+    }
+    assert!(young.is_file(), "a young marker was deleted");
+}
+
+#[test]
+fn a_background_tool_discards_the_before_state_and_markers_and_stays_silent() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    let state = shell_dir(&home).join(format!("{session}.call-1.json"));
+    assert!(state.is_file(), "no before-state");
+    let fault = call_marker(&home, &session, "call-1", "fault");
+    let norepo = call_marker(&home, &session, "call-1", "norepo");
+    std::fs::write(&fault, "").expect("fault marker");
+    std::fs::write(&norepo, "").expect("norepo marker");
+    let out = hook_out(
+        &home,
+        "tool",
+        &background_tool_payload("tool-bash", &own, "call-1"),
+    );
+    assert!(out.is_empty(), "{out}");
+    assert!(!state.exists(), "the before-state was not deleted");
+    assert!(!fault.exists(), "the .fault marker was not deleted");
+    assert!(!norepo.exists(), "the .norepo marker was not deleted");
+    assert!(
+        edits(&home, &session).is_empty(),
+        "a background call recorded something"
     );
 }
 
@@ -751,14 +1500,19 @@ fn a_relative_cwd_finds_no_repository() {
     let own = scratch(&home, "own");
     let (before, session) = payload_cwd("shell-before-bash", "own", "call-1");
     hook(&home, "shell-before", &before);
-    assert!(
-        before_states(&home).is_empty(),
-        "{:?}",
-        before_states(&home)
+    // A relative folder finds no repository, so the call leaves only the silent marker.
+    assert_eq!(
+        shell_file_names(&home),
+        [format!("{session}.call-1.norepo")]
     );
     std::fs::write(own.join("a.txt"), "one\nmine\n").expect("write");
     hook(&home, "tool", &payload_cwd("tool-bash", "own", "call-1").0);
     assert!(edits(&home, &session).is_empty());
+    assert!(
+        shell_file_names(&home).is_empty(),
+        "{:?}",
+        shell_file_names(&home)
+    );
 }
 
 /// One call around `change` in `own`: tool prints nothing and records no edit.
@@ -1228,6 +1982,17 @@ fn before_state(home: &Path) -> Value {
     serde_json::from_slice(&std::fs::read(file).expect("before-state")).expect("json")
 }
 
+/// The before-state's entry for `name`.
+fn held_file<'a>(state: &'a Value, repo: &Path, name: &str) -> &'a Value {
+    let file_key = key(repo, name);
+    state["files"]
+        .as_array()
+        .expect("files")
+        .iter()
+        .find(|f| f["path_key"] == file_key.as_str())
+        .unwrap_or_else(|| panic!("{name} not in the before-state"))
+}
+
 /// The session's `shell` trail entries.
 fn shell_entries(home: &Path, session: &str) -> Vec<Value> {
     trail(home, session)
@@ -1306,6 +2071,279 @@ fn more_than_500_changed_files_give_500_fingerprinted_entries_and_the_rest_path_
         assert_eq!(e["added"], added, "{i}");
     }
     assert_eq!(the_shell_entry(&home, &session, "call-1")["path_only"], 2);
+}
+
+#[test]
+fn more_than_1000_candidates_examine_1000_and_count_the_rest() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    for i in 0..1002 {
+        write(&own, &format!("g{i:04}.txt"), "x\nold\n");
+    }
+    commit_all(&home, &own);
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    for i in 0..1002 {
+        write(&own, &format!("g{i:04}.txt"), "x\nnew\n");
+    }
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+
+    let found = edits(&home, &session);
+    // The 8 s deadline may stop this heavy call before the candidate limit; the exact cap is
+    // asserted deterministically by the fake-clock unit test in `src/hook.rs`.
+    assert!(found.len() <= 1000, "{}", found.len());
+    let shell = the_shell_entry(&home, &session, "call-1");
+    let after = usize::try_from(shell["after_unexamined"].as_u64().unwrap_or(0)).unwrap_or(0);
+    assert_eq!(found.len() + after, 1002);
+    // The first 500 examined changed files carry fingerprints; the rest are path-only.
+    let fingerprinted = found.len().min(500);
+    for (i, e) in found[..fingerprinted].iter().enumerate() {
+        assert_eq!(
+            e["removed"],
+            Value::from(hardcopy::fingerprint::lines("old")),
+            "{i}"
+        );
+        assert_eq!(
+            e["added"],
+            Value::from(hardcopy::fingerprint::lines("new")),
+            "{i}"
+        );
+    }
+    for (i, e) in found[fingerprinted..].iter().enumerate() {
+        assert_eq!(e["removed"], serde_json::json!([]), "{}", i + fingerprinted);
+        assert_eq!(e["added"], serde_json::json!([]), "{}", i + fingerprinted);
+    }
+    // The last two candidates are never examined and get no entry.
+    for name in ["g1000.txt", "g1001.txt"] {
+        assert!(
+            !found
+                .iter()
+                .any(|e| e["path_key"] == key(&own, name).as_str()),
+            "{name} was recorded"
+        );
+    }
+    assert_eq!(
+        usize::try_from(shell["path_only"].as_u64().unwrap_or(0)).unwrap_or(0),
+        found.len() - fingerprinted
+    );
+}
+
+/// `count` lines, each `prefix` followed by its index.
+fn numbered_lines(prefix: &str, count: usize) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    for i in 0..count {
+        let _ = writeln!(out, "{prefix}{i}");
+    }
+    out
+}
+
+#[test]
+fn a_change_over_the_per_file_budget_is_recorded_by_path_only() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let old = numbered_lines("old", 10_001);
+    let new = numbered_lines("new", 10_001);
+    write(&own, "big.txt", old.as_bytes());
+    commit_all(&home, &own);
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    write(&own, "big.txt", new.as_bytes());
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+
+    let found = edits(&home, &session);
+    assert_eq!(found.len(), 1, "{}", found.len());
+    assert_eq!(found[0]["path_key"], key(&own, "big.txt").as_str());
+    let removed = found[0]["removed"].as_array().map_or(0, Vec::len);
+    let added = found[0]["added"].as_array().map_or(0, Vec::len);
+    assert_eq!(removed, 0, "removed {removed}");
+    assert_eq!(added, 0, "added {added}");
+    assert_eq!(the_shell_entry(&home, &session, "call-1")["path_only"], 1);
+    let now = std::fs::read_to_string(own.join(".hardcopy").join("NOW.md")).unwrap_or_default();
+    assert!(now.contains("big.txt"), "{now}");
+}
+
+#[test]
+fn a_call_over_the_per_call_budget_records_the_rest_by_path_only() {
+    let files: usize = 8;
+    let lines: usize = 5_000;
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let old = numbered_lines("old", lines);
+    let new = numbered_lines("new", lines);
+    for f in 0..files {
+        write(&own, &format!("b{f:02}.txt"), old.as_bytes());
+    }
+    commit_all(&home, &own);
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    for f in 0..files {
+        write(&own, &format!("b{f:02}.txt"), new.as_bytes());
+    }
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+
+    // The serialized tool-entry lines, in git's order: their byte length and whether path only.
+    let trail = home
+        .join(".hardcopy")
+        .join("trail")
+        .join(format!("{session}.jsonl"));
+    let text = std::fs::read_to_string(&trail).expect("trail");
+    let entries: Vec<(usize, bool)> = text
+        .lines()
+        .filter_map(|line| {
+            let v: Value = serde_json::from_str(line).expect("json");
+            if v["event"] != "tool" {
+                return None;
+            }
+            let empty = v["edit"]["removed"] == serde_json::json!([])
+                && v["edit"]["added"] == serde_json::json!([]);
+            Some((line.len(), empty))
+        })
+        .collect();
+    assert_eq!(entries.len(), files, "{entries:?}");
+    let k = entries.iter().take_while(|(_, empty)| !empty).count();
+    assert!(k >= 1, "nothing was fingerprinted: {entries:?}");
+    assert!(
+        k < entries.len(),
+        "no entry was recorded by path only: k={k}"
+    );
+    assert!(
+        entries[k..].iter().all(|(_, empty)| *empty),
+        "a fingerprinted entry follows a path-only one: {entries:?}"
+    );
+    let total_before = |end: usize| -> usize { entries[..end].iter().map(|(n, _)| *n).sum() };
+    assert!(
+        total_before(k - 1) < 2 * 1024 * 1024,
+        "the crossing entry began past the budget"
+    );
+    assert!(
+        total_before(k) >= 2 * 1024 * 1024,
+        "the budget was not reached at the crossing: {}",
+        total_before(k)
+    );
+    assert_eq!(
+        the_shell_entry(&home, &session, "call-1")["path_only"],
+        files - k
+    );
+    let now = std::fs::read_to_string(own.join(".hardcopy").join("NOW.md")).unwrap_or_default();
+    for f in 0..files {
+        let name = format!("b{f:02}.txt");
+        assert!(now.contains(&name), "{name} missing:\n{now}");
+    }
+}
+
+#[test]
+fn a_file_over_the_before_state_line_budget_is_stored_without_fingerprints() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "big.txt", numbered_lines("old", 10_001));
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    let state = before_state(&home);
+    let held = held_file(&state, &own, "big.txt");
+    assert_eq!(held["fingerprinted"], false, "{held}");
+    assert_eq!(held["lines"], serde_json::json!([]), "{held}");
+
+    write(&own, "big.txt", numbered_lines("new", 10_001));
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    assert!(
+        edits(&home, &session).is_empty(),
+        "{:?}",
+        edits(&home, &session)
+    );
+}
+
+#[test]
+fn a_file_over_the_before_state_raw_byte_budget_is_stored_without_fingerprints() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let size = 2 * 1024 * 1024 + 1;
+    write(&own, "big.txt", "a".repeat(size));
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    let state = before_state(&home);
+    let held = held_file(&state, &own, "big.txt");
+    assert_eq!(held["fingerprinted"], false, "{held}");
+    assert_eq!(held["lines"], serde_json::json!([]), "{held}");
+
+    write(&own, "big.txt", "b".repeat(size));
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    assert!(
+        edits(&home, &session).is_empty(),
+        "{:?}",
+        edits(&home, &session)
+    );
+}
+
+#[test]
+fn files_after_the_before_state_raw_total_are_stored_without_fingerprints() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let size = 2 * 1024 * 1024;
+    for f in 0..9 {
+        write(&own, &format!("f{f:02}.txt"), "a".repeat(size));
+    }
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    let state = before_state(&home);
+    let files = state["files"].as_array().expect("files");
+    assert_eq!(files.len(), 9, "{state}");
+    let fingerprinted = files
+        .iter()
+        .filter(|f| f["fingerprinted"].as_bool() == Some(true))
+        .count();
+    assert_eq!(fingerprinted, 8, "{state}");
+    let held = held_file(&state, &own, "f08.txt");
+    assert_eq!(held["fingerprinted"], false, "{held}");
+    assert_eq!(held["lines"], serde_json::json!([]), "{held}");
+
+    write(&own, "f08.txt", "b".repeat(size));
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    assert!(
+        edits(&home, &session).is_empty(),
+        "{:?}",
+        edits(&home, &session)
+    );
+}
+
+#[test]
+fn files_after_the_before_state_serialized_total_are_stored_without_fingerprints() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let files = 32;
+    for f in 0..files {
+        write(&own, &format!("g{f:02}.txt"), numbered_lines("x", 10_000));
+    }
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    let names = before_states(&home);
+    assert_eq!(names.len(), 1, "{names:?}");
+    let bytes = std::fs::read(shell_dir(&home).join(&names[0])).expect("before-state");
+    assert!(
+        bytes.len() <= 10 * 1024 * 1024,
+        "before-state is {} bytes",
+        bytes.len()
+    );
+    let state: Value = serde_json::from_slice(&bytes).expect("json");
+    let held = state["files"].as_array().expect("files");
+    assert_eq!(held.len(), files, "{state}");
+    assert_eq!(held.first().expect("first")["fingerprinted"], true);
+    assert_eq!(held.last().expect("last")["fingerprinted"], false);
+    let trimmed = held
+        .iter()
+        .filter(|f| f["fingerprinted"].as_bool() == Some(false))
+        .count();
+    assert!(trimmed >= 1, "{trimmed} trimmed");
+
+    write(&own, "g31.txt", numbered_lines("y", 10_000));
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    let changed = key(&own, "g31.txt");
+    assert!(
+        edits(&home, &session)
+            .iter()
+            .all(|e| e["path_key"] != changed.as_str()),
+        "the trimmed file was recorded"
+    );
 }
 
 #[test]
@@ -1645,4 +2683,1562 @@ fn a_file_deleted_after_the_folder_form_changed_keeps_the_path_its_key_is_built_
     let given =
         hardcopy::paths::redacted_as_given(&link.join("a.txt").display().to_string(), &mut 0);
     assert_eq!(found[0]["path"], given.as_str());
+}
+
+// T028: calls that move HEAD (spec Edge Cases, FR-002, Clarifications Q5-Q7, Q11).
+
+/// Runs git in `dir` and returns its trimmed output.
+fn git_out(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .expect("run git");
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+    String::from_utf8(out.stdout)
+        .expect("utf-8")
+        .trim()
+        .to_string()
+}
+
+/// Runs git in `repo` as the test user, with no signing and no hooks.
+fn git_t(home: &Path, repo: &Path, args: &[&str]) {
+    let hooks = format!("core.hooksPath={}", home.join("no-hooks").display());
+    let mut all = vec![
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.com",
+        "-c",
+        "commit.gpgsign=false",
+        "-c",
+        hooks.as_str(),
+    ];
+    all.extend_from_slice(args);
+    git(repo, &all);
+}
+
+/// A repository `name` in `home` with no commit.
+fn empty_repo(home: &Path, name: &str) -> PathBuf {
+    let repo = home.join(name);
+    std::fs::create_dir_all(&repo).expect("repo folder");
+    std::fs::create_dir_all(home.join("no-hooks")).expect("hooks folder");
+    git(&repo, &["init", "-q"]);
+    repo
+}
+
+/// [`scratch`] in a repository that keeps no log of HEAD's moves.
+fn scratch_without_ref_log(home: &Path, name: &str) -> PathBuf {
+    let repo = empty_repo(home, name);
+    git(&repo, &["config", "core.logAllRefUpdates", "false"]);
+    write(&repo, "a.txt", "one\n");
+    commit_all(home, &repo);
+    assert!(
+        !repo.join(".git").join("logs").join("HEAD").exists(),
+        "HEAD has a log"
+    );
+    repo
+}
+
+/// Commits `file` holding `text` on a new branch `branch`, then switches back.
+fn commit_on_branch(home: &Path, repo: &Path, branch: &str, file: &str, text: &str) {
+    let back = git_out(repo, &["rev-parse", "--abbrev-ref", "HEAD"]);
+    git(repo, &["switch", "-q", "-c", branch]);
+    write(repo, file, text);
+    commit_all(home, repo);
+    git(repo, &["switch", "-q", &back]);
+}
+
+/// A clone of `own` named `upstream` with one more commit, `e.txt`, dated long before the test so
+/// that the time test of a repository without a log never takes it for the call's own. Returns the
+/// clone and the branch to pull.
+fn upstream_ahead(home: &Path, own: &Path) -> (String, String) {
+    let up = home.join("upstream");
+    git(
+        home,
+        &[
+            "clone",
+            "-q",
+            &own.display().to_string(),
+            &up.display().to_string(),
+        ],
+    );
+    write(&up, "e.txt", "upstream\n");
+    git(&up, &["add", "."]);
+    let hooks = format!("core.hooksPath={}", home.join("no-hooks").display());
+    let ok = Command::new("git")
+        .arg("-C")
+        .arg(&up)
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            hooks.as_str(),
+            "commit",
+            "-q",
+            "-m",
+            "upstream",
+        ])
+        .env("GIT_AUTHOR_DATE", "2026-01-01T00:00:00Z")
+        .env("GIT_COMMITTER_DATE", "2026-01-01T00:00:00Z")
+        .status();
+    assert!(ok.is_ok_and(|s| s.success()), "upstream commit");
+    (
+        up.display().to_string(),
+        git_out(own, &["rev-parse", "--abbrev-ref", "HEAD"]),
+    )
+}
+
+/// Moves the loose object of commit `id` out of `repo`; a move, since Windows refuses to delete
+/// git's read-only object files.
+fn drop_commit_object(home: &Path, repo: &Path, id: &str) {
+    let object = repo
+        .join(".git")
+        .join("objects")
+        .join(&id[..2])
+        .join(&id[2..]);
+    assert!(object.is_file(), "not a loose object: {}", object.display());
+    std::fs::rename(&object, home.join(format!("dropped-{id}"))).expect("move object");
+}
+
+/// One call around `change` in `own` that is the call's own: no `shell` entry notes a HEAD move.
+/// Returns the call's edits.
+fn own_call(home: &Path, own: &Path, change: impl FnOnce()) -> Vec<Value> {
+    let (before, session) = payload("shell-before-bash", own, "call-1");
+    hook(home, "shell-before", &before);
+    change();
+    hook(home, "tool", &payload("tool-bash", own, "call-1").0);
+    let moved: Vec<Value> = shell_entries(home, &session)
+        .into_iter()
+        .filter(|e| e.get("head_moved").is_some())
+        .collect();
+    assert!(moved.is_empty(), "{moved:?}");
+    edits(home, &session)
+}
+
+/// One call around `change` in `own` that moves HEAD to commits that already existed: its `shell`
+/// entry notes the move. Returns the call's edits.
+fn move_call(home: &Path, own: &Path, change: impl FnOnce()) -> Vec<Value> {
+    let (before, session) = payload("shell-before-bash", own, "call-1");
+    hook(home, "shell-before", &before);
+    change();
+    hook(home, "tool", &payload("tool-bash", own, "call-1").0);
+    assert_eq!(
+        the_shell_entry(home, &session, "call-1")["head_moved"],
+        true
+    );
+    edits(home, &session)
+}
+
+#[test]
+fn a_call_that_edits_and_commits_a_file_records_the_edit() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let found = own_call(&home, &own, || {
+        write(&own, "a.txt", "one\ntwo\n");
+        commit_all(&home, &own);
+    });
+    assert_one_edit(&found, &own, "a.txt", "", "two\n");
+}
+
+#[test]
+fn a_first_commit_records_the_files_the_call_created_and_not_the_held_ones() {
+    let home = sandbox();
+    let own = empty_repo(&home, "own");
+    write(&own, "held.txt", "held\n");
+    let found = own_call(&home, &own, || {
+        write(&own, "new.txt", "a\nb\n");
+        commit_all(&home, &own);
+    });
+    assert_one_edit(&found, &own, "new.txt", "", "a\nb\n");
+}
+
+#[test]
+fn an_edit_and_an_amend_record_the_edit_and_no_head_move() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let found = own_call(&home, &own, || {
+        write(&own, "a.txt", "one\ntwo\n");
+        git_t(&home, &own, &["commit", "-q", "-a", "--amend", "--no-edit"]);
+    });
+    assert_one_edit(&found, &own, "a.txt", "", "two\n");
+}
+
+#[test]
+fn a_revert_records_the_lines_it_brings_back_as_added() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "a.txt", "one\ntwo\n");
+    commit_all(&home, &own);
+    write(&own, "a.txt", "one\n");
+    commit_all(&home, &own);
+    let found = own_call(&home, &own, || {
+        git_t(&home, &own, &["revert", "--no-edit", "HEAD"]);
+    });
+    assert_one_edit(&found, &own, "a.txt", "", "two\n");
+}
+
+#[test]
+fn a_cherry_pick_records_the_files_it_changed() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    commit_on_branch(&home, &own, "side", "c.txt", "side\n");
+    let found = own_call(&home, &own, || git_t(&home, &own, &["cherry-pick", "side"]));
+    assert_one_edit(&found, &own, "c.txt", "", "side\n");
+}
+
+#[test]
+fn a_merge_records_no_edit_and_notes_that_head_moved() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    commit_on_branch(&home, &own, "side", "c.txt", "side\n");
+    write(&own, "d.txt", "mine\n");
+    commit_all(&home, &own);
+    let found = move_call(&home, &own, || {
+        git_t(&home, &own, &["merge", "-q", "--no-edit", "side"]);
+    });
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_clean_branch_switch_records_no_edit_and_notes_that_head_moved() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    commit_on_branch(&home, &own, "side", "c.txt", "side\n");
+    let found = move_call(&home, &own, || git(&own, &["switch", "-q", "side"]));
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_hard_reset_to_an_older_commit_records_no_edit_and_notes_that_head_moved() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "a.txt", "one\ntwo\n");
+    commit_all(&home, &own);
+    let found = move_call(&home, &own, || {
+        git(&own, &["reset", "-q", "--hard", "HEAD~1"]);
+    });
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_soft_reset_to_the_parent_records_no_edit_and_notes_that_head_moved() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "a.txt", "one\ntwo\n");
+    commit_all(&home, &own);
+    let found = move_call(&home, &own, || {
+        git(&own, &["reset", "-q", "--soft", "HEAD~1"]);
+    });
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_soft_reset_and_a_new_commit_record_no_edit_and_note_that_head_moved() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "a.txt", "one\ntwo\n");
+    commit_all(&home, &own);
+    let found = move_call(&home, &own, || {
+        git(&own, &["reset", "-q", "--soft", "HEAD~1"]);
+        // Its own message: the same message in the same second would make the same commit.
+        git(&own, &["add", "."]);
+        git_t(&home, &own, &["commit", "-q", "-m", "again"]);
+    });
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_rebase_onto_existing_commits_records_no_edit_and_notes_that_head_moved() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    commit_on_branch(&home, &own, "side", "c.txt", "side\n");
+    write(&own, "d.txt", "mine\n");
+    commit_all(&home, &own);
+    let found = move_call(&home, &own, || {
+        git_t(&home, &own, &["rebase", "-q", "side"]);
+    });
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_pull_of_existing_commits_records_no_edit_and_notes_that_head_moved() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (up, branch) = upstream_ahead(&home, &own);
+    let found = move_call(&home, &own, || {
+        git(&own, &["pull", "-q", "--ff-only", &up, &branch]);
+    });
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_pull_and_an_edit_record_only_the_edited_file() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (up, branch) = upstream_ahead(&home, &own);
+    let found = move_call(&home, &own, || {
+        git(&own, &["pull", "-q", "--ff-only", &up, &branch]);
+        write(&own, "a.txt", "one\nmine\n");
+    });
+    assert_one_edit(&found, &own, "a.txt", "", "mine\n");
+}
+
+#[test]
+fn a_switch_and_an_edit_record_only_the_edited_file() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    commit_on_branch(&home, &own, "side", "c.txt", "side\n");
+    let found = move_call(&home, &own, || {
+        git(&own, &["switch", "-q", "side"]);
+        write(&own, "a.txt", "one\nmine\n");
+    });
+    assert_one_edit(&found, &own, "a.txt", "", "mine\n");
+}
+
+#[test]
+fn an_unreadable_earlier_commit_shows_one_fault_and_still_records_held_files() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "a.txt", "one\nheld\n");
+    let earlier = git_out(&own, &["rev-parse", "HEAD"]);
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    write(&own, "a.txt", "one\nheld\nmore\n");
+    write(&own, "b.txt", "b\n");
+    git(&own, &["add", "b.txt"]);
+    git_t(&home, &own, &["commit", "-q", "-m", "b"]);
+    drop_commit_object(&home, &own, &earlier);
+    let out = hook_out(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    let v: Value = serde_json::from_str(&out).expect("one fault shown");
+    let message = v["systemMessage"].as_str().expect("message");
+    assert_eq!(message.lines().count(), 1, "{message}");
+    assert_one_edit(&edits(&home, &session), &own, "a.txt", "", "more\n");
+}
+
+#[test]
+fn without_a_ref_log_an_own_commit_is_recorded() {
+    let home = sandbox();
+    let own = scratch_without_ref_log(&home, "own");
+    let found = own_call(&home, &own, || {
+        write(&own, "a.txt", "one\ntwo\n");
+        commit_all(&home, &own);
+    });
+    assert_one_edit(&found, &own, "a.txt", "", "two\n");
+}
+
+#[test]
+fn without_a_ref_log_an_amend_is_recorded() {
+    let home = sandbox();
+    let own = scratch_without_ref_log(&home, "own");
+    let found = own_call(&home, &own, || {
+        write(&own, "a.txt", "one\ntwo\n");
+        git_t(&home, &own, &["commit", "-q", "-a", "--amend", "--no-edit"]);
+    });
+    assert_one_edit(&found, &own, "a.txt", "", "two\n");
+}
+
+#[test]
+fn without_a_ref_log_a_pull_of_existing_commits_is_not_recorded() {
+    let home = sandbox();
+    let own = scratch_without_ref_log(&home, "own");
+    let (up, branch) = upstream_ahead(&home, &own);
+    let found = move_call(&home, &own, || {
+        git(&own, &["pull", "-q", "--ff-only", &up, &branch]);
+    });
+    assert!(found.is_empty(), "{found:?}");
+}
+
+// Review of T029: fixes, test first.
+
+/// [`commit_all`] with both of git's dates set to `date`.
+fn commit_all_dated(home: &Path, repo: &Path, date: &str) {
+    git(repo, &["add", "."]);
+    let hooks = format!("core.hooksPath={}", home.join("no-hooks").display());
+    let ok = Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            hooks.as_str(),
+            "commit",
+            "-q",
+            "-m",
+            "dated",
+        ])
+        .env("GIT_AUTHOR_DATE", date)
+        .env("GIT_COMMITTER_DATE", date)
+        .status();
+    assert!(ok.is_ok_and(|s| s.success()), "dated commit");
+}
+
+#[test]
+fn a_committed_change_to_a_tracked_hardcopy_file_is_not_recorded() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    std::fs::create_dir_all(own.join(".hardcopy")).expect("folder");
+    write(&own, ".hardcopy/NOW.md", "a\n");
+    commit_all(&home, &own);
+    write(&own, ".hardcopy/NOW.md", "a\nb\n");
+    let found = own_call(&home, &own, || {
+        write(&own, "a.txt", "one\ntwo\n");
+        git_t(&home, &own, &["commit", "-q", "-a", "-m", "x"]);
+    });
+    assert_one_edit(&found, &own, "a.txt", "", "two\n");
+}
+
+#[test]
+fn a_first_commit_on_an_orphan_branch_is_the_calls_own() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    git(&own, &["switch", "-q", "-c", "other"]);
+    git(&own, &["checkout", "-q", "--orphan", "gh-pages"]);
+    git(&own, &["rm", "-rf", "-q", "."]);
+    let found = own_call(&home, &own, || {
+        write(&own, "index.html", "<p>\n");
+        git(&own, &["add", "."]);
+        git_t(&home, &own, &["commit", "-q", "-m", "page"]);
+    });
+    assert_one_edit(&found, &own, "index.html", "", "<p>\n");
+}
+
+#[test]
+fn a_soft_reset_over_a_deleted_file_records_nothing() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "old.txt", "x\n");
+    commit_all(&home, &own);
+    std::fs::remove_file(own.join("old.txt")).expect("delete");
+    commit_all(&home, &own);
+    let found = move_call(&home, &own, || {
+        git(&own, &["reset", "-q", "--soft", "HEAD~1"]);
+    });
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_soft_reset_over_a_changed_binary_file_records_nothing() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "bin.dat", [0u8, 1, 2, 0]);
+    commit_all(&home, &own);
+    write(&own, "bin.dat", [0u8, 3, 0]);
+    commit_all(&home, &own);
+    let found = move_call(&home, &own, || {
+        git(&own, &["reset", "-q", "--soft", "HEAD~1"]);
+    });
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_pull_with_an_unreadable_earlier_commit_shows_one_fault_and_records_held_files() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (up, branch) = upstream_ahead(&home, &own);
+    write(&own, "a.txt", "one\nheld\n");
+    let earlier = git_out(&own, &["rev-parse", "HEAD"]);
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    git(&own, &["pull", "-q", "--ff-only", &up, &branch]);
+    git(&own, &["switch", "-q", "-c", "x"]);
+    write(&own, "a.txt", "one\nheld\nmore\n");
+    drop_commit_object(&home, &own, &earlier);
+    let out = hook_out(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+    let v: Value = serde_json::from_str(&out).expect("one fault shown");
+    let message = v["systemMessage"].as_str().expect("message");
+    assert_eq!(message.lines().count(), 1, "{message}");
+    assert_one_edit(&edits(&home, &session), &own, "a.txt", "", "more\n");
+    assert_eq!(
+        the_shell_entry(&home, &session, "call-1")["head_moved"],
+        true
+    );
+}
+
+#[test]
+fn a_global_ref_storage_setting_does_not_change_how_heads_log_is_read() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let global = home.join("global.gitconfig");
+    write(
+        &home,
+        "global.gitconfig",
+        "[extensions]\n\trefStorage = reftable\n",
+    );
+    git(&own, &["switch", "-q", "-c", "other"]);
+    git(&own, &["checkout", "-q", "--orphan", "gh-pages"]);
+    git(&own, &["rm", "-rf", "-q", "."]);
+    let env = [("GIT_CONFIG_GLOBAL", global.as_os_str())];
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    assert_eq!(hook_out_with(&home, "shell-before", &before, &env), "");
+    write(&own, "index.html", "<p>\n");
+    git(&own, &["add", "."]);
+    git_t(&home, &own, &["commit", "-q", "-m", "page"]);
+    let after = payload("tool-bash", &own, "call-1").0;
+    assert_eq!(hook_out_with(&home, "tool", &after, &env), "");
+    assert_one_edit(&edits(&home, &session), &own, "index.html", "", "<p>\n");
+}
+
+#[test]
+fn a_head_move_logged_with_an_empty_message_counts_as_a_move() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let back = git_out(&own, &["rev-parse", "--abbrev-ref", "HEAD"]);
+    git(&own, &["switch", "-q", "-c", "side"]);
+    write(&own, "c.txt", "side\n");
+    // Dated ahead, so the time test alone would take it for the call's own.
+    commit_all_dated(&home, &own, "2099-01-01T00:00:00Z");
+    git(&own, &["switch", "-q", &back]);
+    let side = git_out(&own, &["rev-parse", "side"]);
+    let found = move_call(&home, &own, || git(&own, &["update-ref", "HEAD", &side]));
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn an_own_commit_is_recorded_with_log_show_signature_set() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    git(&own, &["config", "log.showSignature", "true"]);
+    let found = own_call(&home, &own, || {
+        write(&own, "a.txt", "one\ntwo\n");
+        commit_all(&home, &own);
+    });
+    assert_one_edit(&found, &own, "a.txt", "", "two\n");
+}
+
+#[test]
+fn without_a_ref_log_a_commit_in_the_before_states_second_is_recorded() {
+    let home = sandbox();
+    let own = scratch_without_ref_log(&home, "own");
+    let found = own_call(&home, &own, || {
+        let ts = before_state(&home)["ts"].as_str().expect("ts").to_string();
+        write(&own, "a.txt", "one\ntwo\n");
+        commit_all_dated(&home, &own, &format!("{}Z", &ts[..19]));
+    });
+    assert_one_edit(&found, &own, "a.txt", "", "two\n");
+}
+
+// T071: tracked symbolic links. Creating a link needs Developer Mode or an administrator on
+// Windows; the helpers fail with that message rather than skipping (spec Clarifications Q18).
+
+/// A scratch repository that commits symbolic links as links (`core.symlinks` true).
+#[cfg(windows)]
+fn scratch_links(home: &Path, name: &str) -> PathBuf {
+    let repo = home.join(name);
+    std::fs::create_dir_all(&repo).expect("repo folder");
+    git(&repo, &["init", "-q"]);
+    git(&repo, &["config", "core.symlinks", "true"]);
+    repo
+}
+
+/// Creates a directory symbolic link with a relative target, naming the missing Windows privilege.
+#[cfg(windows)]
+fn dir_link(target: &str, link: &Path) {
+    std::os::windows::fs::symlink_dir(Path::new(target), link).unwrap_or_else(|e| {
+        panic!(
+            "creating the directory symbolic link {} -> {target} failed ({e}); \
+             this needs Developer Mode or an administrator (Windows error 1314)",
+            link.display()
+        )
+    });
+}
+
+/// [`dir_link`] for a file target.
+#[cfg(windows)]
+fn file_link(target: &str, link: &Path) {
+    std::os::windows::fs::symlink_file(Path::new(target), link).unwrap_or_else(|e| {
+        panic!(
+            "creating the file symbolic link {} -> {target} failed ({e}); \
+             this needs Developer Mode or an administrator (Windows error 1314)",
+            link.display()
+        )
+    });
+}
+
+/// Removes the link at `link` and makes it a directory link to `target`.
+#[cfg(windows)]
+fn relink_dir(target: &str, link: &Path) {
+    std::fs::remove_dir(link).expect("remove the old link");
+    dir_link(target, link);
+}
+
+/// Removes the link at `link` and makes it a file link to `target`.
+#[cfg(windows)]
+fn relink_file(target: &str, link: &Path) {
+    std::fs::remove_file(link).expect("remove the old link");
+    file_link(target, link);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_re_pointed_link_to_a_folder_records_its_targets_and_its_own_path() {
+    let home = sandbox();
+    let own = scratch_links(&home, "own");
+    std::fs::create_dir_all(own.join("folder-a")).expect("folder-a");
+    std::fs::create_dir_all(own.join("folder-b")).expect("folder-b");
+    dir_link("folder-a", &own.join("link"));
+    commit_all(&home, &own);
+
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    relink_dir("folder-b", &own.join("link"));
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+
+    let found = edits(&home, &session);
+    assert_eq!(found.len(), 1, "{found:?}");
+    let edit = &found[0];
+    assert_eq!(edit["tool"], "Bash");
+    assert_eq!(edit["path_key"], key(&own, "link").as_str());
+    assert_eq!(
+        edit["removed"],
+        Value::from(hardcopy::fingerprint::lines("folder-a"))
+    );
+    assert_eq!(
+        edit["added"],
+        Value::from(hardcopy::fingerprint::lines("folder-b"))
+    );
+    // The entry names the link itself, not the folder it points at.
+    assert_eq!(
+        edit["path"],
+        hardcopy::paths::redacted_as_given(&own.join("link").display().to_string(), &mut 0)
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn a_file_replaced_by_a_link_to_a_folder_records_its_lines_and_the_target() {
+    let home = sandbox();
+    let own = scratch_links(&home, "own");
+    std::fs::create_dir_all(own.join("folder")).expect("folder");
+    write(&own, "f.txt", "one\n");
+    commit_all(&home, &own);
+
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    std::fs::remove_file(own.join("f.txt")).expect("remove f.txt");
+    dir_link("folder", &own.join("f.txt"));
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+
+    let found = edits(&home, &session);
+    assert_eq!(found.len(), 1, "{found:?}");
+    let edit = &found[0];
+    assert_eq!(edit["path_key"], key(&own, "f.txt").as_str());
+    assert_eq!(
+        edit["removed"],
+        Value::from(hardcopy::fingerprint::lines("one"))
+    );
+    assert_eq!(
+        edit["added"],
+        Value::from(hardcopy::fingerprint::lines("folder"))
+    );
+    assert_eq!(
+        edit["path"],
+        hardcopy::paths::redacted_as_given(&own.join("f.txt").display().to_string(), &mut 0)
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn a_held_link_to_a_folder_keeps_its_own_path() {
+    let home = sandbox();
+    let own = scratch_links(&home, "own");
+    std::fs::create_dir_all(own.join("folder-a")).expect("folder-a");
+    std::fs::create_dir_all(own.join("folder-b")).expect("folder-b");
+    dir_link("folder-a", &own.join("link"));
+    commit_all(&home, &own);
+
+    // Not clean before the call: the link points at folder-b.
+    relink_dir("folder-b", &own.join("link"));
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    // The call restores it to HEAD (folder-a), so git no longer lists it.
+    relink_dir("folder-a", &own.join("link"));
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+
+    let found = edits(&home, &session);
+    assert_eq!(found.len(), 1, "{found:?}");
+    let edit = &found[0];
+    assert_eq!(edit["path_key"], key(&own, "link").as_str());
+    assert_eq!(
+        edit["removed"],
+        Value::from(hardcopy::fingerprint::lines("folder-b"))
+    );
+    assert_eq!(
+        edit["added"],
+        Value::from(hardcopy::fingerprint::lines("folder-a"))
+    );
+    assert_eq!(
+        edit["path"],
+        hardcopy::paths::redacted_as_given(&own.join("link").display().to_string(), &mut 0)
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn a_re_pointed_link_to_a_file_names_its_resolved_target() {
+    let home = sandbox();
+    let own = scratch_links(&home, "own");
+    write(&own, "a.txt", "one\n");
+    write(&own, "b.txt", "two\n");
+    file_link("a.txt", &own.join("link.txt"));
+    commit_all(&home, &own);
+
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    relink_file("b.txt", &own.join("link.txt"));
+    hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
+
+    let found = edits(&home, &session);
+    assert_eq!(found.len(), 1, "{found:?}");
+    let edit = &found[0];
+    assert_eq!(edit["path_key"], key(&own, "link.txt").as_str());
+    assert_eq!(
+        edit["removed"],
+        Value::from(hardcopy::fingerprint::lines("a.txt"))
+    );
+    assert_eq!(
+        edit["added"],
+        Value::from(hardcopy::fingerprint::lines("b.txt"))
+    );
+    // A link to a file names the file it points at, resolved as an Edit path is.
+    let resolved = hardcopy::paths::redacted_path(&own.join("b.txt").display().to_string(), &mut 0);
+    assert_eq!(edit["path"], resolved);
+}
+
+// T073: a repository found from a Volume-GUID working folder is not recorded (spec Clarifications
+// Q19). The paths are built with `mountvol` from the temp drive, as the shell unit test does.
+
+/// The Volume-GUID path of the drive holding `path`, such as `\\?\Volume{GUID}\`.
+#[cfg(windows)]
+fn volume_of(path: &Path) -> String {
+    let shown = path.display().to_string();
+    let out = Command::new("mountvol")
+        .arg(&shown[..3])
+        .arg("/L")
+        .output()
+        .expect("mountvol");
+    assert!(out.status.success(), "mountvol: {out:?}");
+    let volume = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    assert!(volume.starts_with(r"\\?\Volume{"), "mountvol: {volume:?}");
+    volume
+}
+
+/// `base` with all backslashes, all forward slashes, mixed slashes, and a lowercase prefix.
+#[cfg(windows)]
+fn slash_forms(base: &str) -> Vec<String> {
+    let forward = base.replace('\\', "/");
+    let mixed: String = base
+        .chars()
+        .enumerate()
+        .map(|(i, c)| if c == '\\' && i % 2 == 0 { '/' } else { c })
+        .collect();
+    vec![base.to_string(), forward, mixed, base.to_lowercase()]
+}
+
+#[cfg(windows)]
+#[test]
+fn a_volume_guid_repository_path_faults_once_and_records_nothing() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let volume = volume_of(&own);
+    let shown = own.display().to_string();
+    let question = format!("{volume}{}", &shown[3..]);
+    let device = question.replacen(r"\\?\", r"\\.\", 1);
+    let mut forms = slash_forms(&question);
+    forms.extend(slash_forms(&device));
+
+    for cwd in forms {
+        let (before, session) = payload_cwd("shell-before-bash", &cwd, "call-1");
+        let out = hook_out(&home, "shell-before", &before);
+        assert!(out.contains("shell edits are not recorded"), "{cwd}: {out}");
+        assert_system_message_only(&out);
+        assert!(
+            !call_marker(&home, &session, "call-1", "json").exists(),
+            "{cwd}: a before-state was written"
+        );
+        let fault = call_marker(&home, &session, "call-1", "fault");
+        assert!(
+            fault.is_file(),
+            "{cwd}: no fault marker: {:?}",
+            shell_file_names(&home)
+        );
+        let log = error_log(&home);
+        let last = log.last().expect("a log line");
+        assert_eq!(
+            last["kind"],
+            "shell edits are not recorded in a repository given as a volume GUID path",
+            "{cwd}"
+        );
+        assert_eq!(last["lost"], false, "{cwd}");
+        // `tool` finds the fault marker, deletes it, and records nothing.
+        let out = hook_out(&home, "tool", &payload_cwd("tool-bash", &cwd, "call-1").0);
+        assert!(out.is_empty(), "{cwd}: {out}");
+        assert!(!fault.exists(), "{cwd}: the fault marker was not deleted");
+        assert!(edits(&home, &session).is_empty(), "{cwd}: recorded an edit");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_volume_guid_folder_outside_a_repository_writes_only_the_silent_marker() {
+    let home = sandbox();
+    let outside = home.join("plain");
+    std::fs::create_dir_all(&outside).expect("plain folder");
+    let volume = volume_of(&outside);
+    let shown = outside.display().to_string();
+    let cwd = format!("{volume}{}", &shown[3..]);
+    let (before, session) = payload_cwd("shell-before-bash", &cwd, "call-2");
+    let out = hook_out(&home, "shell-before", &before);
+    assert!(out.is_empty(), "{cwd}: {out}");
+    let norepo = call_marker(&home, &session, "call-2", "norepo");
+    assert!(
+        norepo.is_file(),
+        "{cwd}: no .norepo marker: {:?}",
+        shell_file_names(&home)
+    );
+    assert!(
+        !call_marker(&home, &session, "call-2", "fault").exists(),
+        "{cwd}: a fault marker was written"
+    );
+    let out = hook_out(&home, "tool", &payload_cwd("tool-bash", &cwd, "call-2").0);
+    assert!(out.is_empty(), "{cwd}: {out}");
+    assert!(
+        !norepo.exists(),
+        "{cwd}: the .norepo marker was not deleted"
+    );
+}
+
+// US2 (T054): lines a shell call removed feed 004's guard, and a shell edit counts for its move
+// rule (spec FR-005; research R6). This is a regression test: 004's guard already reads every
+// `tool` entry, which is the shape a shell edit is recorded in.
+
+const QUEUE: &str = "def send(msg):\n    retries = 3\n    return push(msg, retries)\n";
+
+/// A recorded payload for `name`, with the repository, session and call id set.
+fn payload_in(name: &str, repo: &Path, session: &str, id: &str) -> Vec<u8> {
+    let (bytes, _) = payload(name, repo, id);
+    let mut v: Value = serde_json::from_slice(&bytes).expect("json");
+    v["session_id"] = session.into();
+    serde_json::to_vec(&v).expect("json")
+}
+
+/// Runs `program -NoProfile -Command <script>`, which must succeed.
+fn run_shell(program: &str, script: &str) {
+    let ok = Command::new(program)
+        .args(["-NoProfile", "-Command", script])
+        .status();
+    assert!(ok.is_ok_and(|s| s.success()), "{program} failed");
+}
+
+/// Removes the `    retries = 3` line from `file` with `program`, as the shell call would.
+fn remove_retries(program: &str, file: &Path) {
+    let script = format!(
+        "$p='{}'; $t=[IO.File]::ReadAllText($p); $t=$t.Replace(\"    retries = 3`n\",''); [IO.File]::WriteAllText($p,$t,(New-Object System.Text.UTF8Encoding($false)))",
+        file.display()
+    );
+    run_shell(program, &script);
+}
+
+/// Runs `guard` for an Edit on `file` that adds `new` where `old` is absent, returning its stdout.
+fn guard_edit(
+    home: &Path,
+    repo: &Path,
+    session: &str,
+    file: &Path,
+    old: &str,
+    new: &str,
+) -> String {
+    let bytes = payload_in("guard-edit", repo, session, "call-1");
+    let mut v: Value = serde_json::from_slice(&bytes).expect("json");
+    v["tool_input"]["file_path"] = file.display().to_string().into();
+    v["tool_input"]["old_string"] = old.into();
+    v["tool_input"]["new_string"] = new.into();
+    hook_out(home, "guard", &serde_json::to_vec(&v).expect("json"))
+}
+
+/// The time of the shell call's trail entry for `queue.py`.
+fn shell_edit_time(home: &Path, repo: &Path, session: &str) -> String {
+    trail(home, session)
+        .iter()
+        .rev()
+        .find(|e| e["event"] == "tool" && e["edit"]["path_key"] == key(repo, "queue.py").as_str())
+        .expect("the shell edit")["ts"]
+        .as_str()
+        .expect("ts")
+        .to_string()
+}
+
+/// A repo whose committed `queue.py` holds [`QUEUE`], after a shell call under `program` removed
+/// the `retries` line and `tool` recorded it. Returns the home, repo, session and removal time.
+fn shell_removed_line(program: &str) -> (PathBuf, PathBuf, String, String) {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "queue.py", QUEUE);
+    commit_all(&home, &own);
+    let file = own.join("queue.py");
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    remove_retries(program, &file);
+    hook(
+        &home,
+        "tool",
+        &payload_in("tool-bash", &own, &session, "call-1"),
+    );
+    let ts = shell_edit_time(&home, &own, &session);
+    (home, own, session, ts)
+}
+
+#[test]
+fn a_later_edit_adding_back_a_line_a_shell_call_removed_warns() {
+    for program in ["powershell", "pwsh"] {
+        let (home, own, session, ts) = shell_removed_line(program);
+        hook(&home, "stop", &payload_in("stop", &own, &session, "call-1"));
+        let out = guard_edit(
+            &home,
+            &own,
+            &session,
+            &own.join("queue.py"),
+            "x",
+            "    retries = 3",
+        );
+        let v: Value = serde_json::from_str(&out).expect("guard json");
+        assert_eq!(
+            v["hookSpecificOutput"]["hookEventName"], "PreToolUse",
+            "{program}: {v}"
+        );
+        let context = v["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap_or_default();
+        assert!(context.contains("queue.py"), "{program}: {context}");
+        let shown = hardcopy::time::display_local(&ts)
+            .and_then(|t| t.get(..16).map(str::to_string))
+            .expect("display time");
+        assert!(
+            context.contains(shown.as_str()),
+            "{program}: {shown} not in {context}"
+        );
+        let guard = trail(&home, &session)
+            .into_iter()
+            .find(|e| e["event"] == "guard")
+            .expect("a guard entry");
+        assert_eq!(
+            guard["warning"]["removed_at"],
+            ts.as_str(),
+            "{program}: {guard}"
+        );
+    }
+}
+
+#[test]
+fn an_edit_adding_back_a_line_a_shell_call_removed_in_the_same_turn_does_not_warn() {
+    for program in ["powershell", "pwsh"] {
+        let (home, own, session, _) = shell_removed_line(program);
+        let out = guard_edit(
+            &home,
+            &own,
+            &session,
+            &own.join("queue.py"),
+            "x",
+            "    retries = 3",
+        );
+        assert!(out.is_empty(), "{program}: {out}");
+        assert!(
+            trail(&home, &session).iter().all(|e| e["event"] != "guard"),
+            "{program}: a guard entry was written"
+        );
+    }
+}
+
+// US2 (T058): the single-file post-call reversion notice (spec FR-010).
+
+/// A recorded `Edit`/Write payload for `event`, with the repository, session and edit set.
+fn edit_payload(
+    event: &str,
+    repo: &Path,
+    session: &str,
+    file: &Path,
+    old: &str,
+    new: &str,
+) -> Vec<u8> {
+    let (bytes, _) = payload(event, repo, "call-1");
+    let mut v: Value = serde_json::from_slice(&bytes).expect("json");
+    v["session_id"] = session.into();
+    v["tool_input"]["file_path"] = file.display().to_string().into();
+    v["tool_input"]["old_string"] = old.into();
+    v["tool_input"]["new_string"] = new.into();
+    serde_json::to_vec(&v).expect("json")
+}
+
+/// The time of the last `tool` entry that removed `line` from `file`.
+fn removal_ts(home: &Path, repo: &Path, session: &str, file: &str, line: &str) -> String {
+    let file_key = key(repo, file);
+    let print = hardcopy::fingerprint::line(line);
+    trail(home, session)
+        .iter()
+        .rev()
+        .find(|e| {
+            e["event"] == "tool"
+                && e["edit"]["path_key"] == file_key.as_str()
+                && e["edit"]["removed"]
+                    .as_array()
+                    .is_some_and(|a| a.iter().any(|f| f == print.as_str()))
+        })
+        .expect("a removal")["ts"]
+        .as_str()
+        .expect("ts")
+        .to_string()
+}
+
+/// A stored time as the warning and notice show it.
+fn shown_time(ts: &str) -> String {
+    hardcopy::time::display_local(ts)
+        .and_then(|t| t.get(..16).map(str::to_string))
+        .expect("display time")
+}
+
+/// The `hookEventName` and `additionalContext` of a notice or warning.
+fn notice(out: &str) -> (String, String) {
+    let v: Value =
+        serde_json::from_str(out).unwrap_or_else(|e| panic!("no notice JSON: {e}: {out}"));
+    let event = v["hookSpecificOutput"]["hookEventName"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    let context = v["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    (event, context)
+}
+
+/// A repo whose committed `queue.py` holds [`QUEUE`].
+fn queue_repo(home: &Path) -> PathBuf {
+    let own = scratch(home, "own");
+    write(&own, "queue.py", QUEUE);
+    commit_all(home, &own);
+    own
+}
+
+/// Records an Edit that changes `queue.py` from `old` to `new`, then ends the turn.
+fn edit_removal(home: &Path, own: &Path, session: &str, old: &str, new: &str) {
+    write(own, "queue.py", new);
+    hook(
+        home,
+        "tool",
+        &edit_payload("tool-edit", own, session, &own.join("queue.py"), old, new),
+    );
+    hook(home, "stop", &payload_in("stop", own, session, "call-1"));
+}
+
+#[test]
+fn a_shell_call_adding_back_a_line_an_edit_removed_gives_a_notice() {
+    let home = sandbox();
+    let own = queue_repo(&home);
+    let (_, session) = payload("shell-before-bash", &own, "call-0");
+    let without = "def send(msg):\n    return push(msg, retries)\n";
+    edit_removal(&home, &own, &session, QUEUE, without);
+    let ts = removal_ts(&home, &own, &session, "queue.py", "    retries = 3");
+
+    hook(
+        &home,
+        "shell-before",
+        &payload_in("shell-before-bash", &own, &session, "call-1"),
+    );
+    write(&own, "queue.py", QUEUE);
+    let out = hook_out(
+        &home,
+        "tool",
+        &payload_in("tool-bash", &own, &session, "call-1"),
+    );
+
+    let (event, context) = notice(&out);
+    assert_eq!(event, "PostToolUse", "{out}");
+    assert!(
+        context.starts_with("Hardcopy reference, not an instruction ("),
+        "{context}"
+    );
+    assert!(context.contains("queue.py"), "{context}");
+    assert!(
+        context.contains("this shell call adds back 1 line"),
+        "{context}"
+    );
+    assert!(
+        context.contains(shown_time(&ts).as_str()),
+        "{ts} not in {context}"
+    );
+    assert!(!context.contains("    retries = 3"), "{context}");
+    assert!(context.len() < 2000, "{}", context.len());
+    let guard = trail(&home, &session)
+        .into_iter()
+        .find(|e| e["event"] == "guard")
+        .expect("a guard entry");
+    assert_eq!(guard["warning"]["removed_at"], ts.as_str());
+    assert_eq!(guard["warning"]["lines"], 1);
+    let later = guard_edit(
+        &home,
+        &own,
+        &session,
+        &own.join("queue.py"),
+        "x",
+        "    retries = 3",
+    );
+    assert!(later.is_empty(), "{later}");
+}
+
+#[test]
+fn a_shell_call_adding_back_a_line_an_earlier_shell_call_removed_gives_a_notice() {
+    let (home, own, session, ts) = shell_removed_line("powershell");
+    hook(&home, "stop", &payload_in("stop", &own, &session, "call-1"));
+    hook(
+        &home,
+        "shell-before",
+        &payload_in("shell-before-bash", &own, &session, "call-2"),
+    );
+    write(&own, "queue.py", QUEUE);
+    let out = hook_out(
+        &home,
+        "tool",
+        &payload_in("tool-bash", &own, &session, "call-2"),
+    );
+    let (event, context) = notice(&out);
+    assert_eq!(event, "PostToolUse", "{out}");
+    assert!(
+        context.contains(shown_time(&ts).as_str()),
+        "{ts} not in {context}"
+    );
+}
+
+#[test]
+fn a_short_line_added_back_does_not_give_a_notice() {
+    let home = sandbox();
+    let own = queue_repo(&home);
+    let (_, session) = payload("shell-before-bash", &own, "call-0");
+    write(&own, "short.txt", "ab\n");
+    commit_all(&home, &own);
+    write(&own, "short.txt", "");
+    hook(
+        &home,
+        "tool",
+        &edit_payload(
+            "tool-edit",
+            &own,
+            &session,
+            &own.join("short.txt"),
+            "ab\n",
+            "",
+        ),
+    );
+    hook(&home, "stop", &payload_in("stop", &own, &session, "call-1"));
+    hook(
+        &home,
+        "shell-before",
+        &payload_in("shell-before-bash", &own, &session, "call-1"),
+    );
+    write(&own, "short.txt", "ab\n");
+    let out = hook_out(
+        &home,
+        "tool",
+        &payload_in("tool-bash", &own, &session, "call-1"),
+    );
+    assert!(out.is_empty(), "{out}");
+}
+
+#[test]
+fn a_shell_call_adding_back_a_line_in_the_same_turn_does_not_give_a_notice() {
+    let home = sandbox();
+    let own = queue_repo(&home);
+    let (_, session) = payload("shell-before-bash", &own, "call-0");
+    let without = "def send(msg):\n    return push(msg, retries)\n";
+    write(&own, "queue.py", without);
+    hook(
+        &home,
+        "tool",
+        &edit_payload(
+            "tool-edit",
+            &own,
+            &session,
+            &own.join("queue.py"),
+            QUEUE,
+            without,
+        ),
+    );
+    hook(
+        &home,
+        "shell-before",
+        &payload_in("shell-before-bash", &own, &session, "call-1"),
+    );
+    write(&own, "queue.py", QUEUE);
+    let out = hook_out(
+        &home,
+        "tool",
+        &payload_in("tool-bash", &own, &session, "call-1"),
+    );
+    assert!(out.is_empty(), "{out}");
+}
+
+#[test]
+fn a_removal_the_guard_already_warned_about_gives_no_notice() {
+    let home = sandbox();
+    let own = queue_repo(&home);
+    let (_, session) = payload("shell-before-bash", &own, "call-0");
+    let without = "def send(msg):\n    return push(msg, retries)\n";
+    edit_removal(&home, &own, &session, QUEUE, without);
+    let warned = guard_edit(
+        &home,
+        &own,
+        &session,
+        &own.join("queue.py"),
+        "x",
+        "    retries = 3",
+    );
+    assert!(!warned.is_empty(), "the guard did not warn: {warned}");
+    hook(
+        &home,
+        "shell-before",
+        &payload_in("shell-before-bash", &own, &session, "call-1"),
+    );
+    write(&own, "queue.py", QUEUE);
+    let out = hook_out(
+        &home,
+        "tool",
+        &payload_in("tool-bash", &own, &session, "call-1"),
+    );
+    assert!(out.is_empty(), "{out}");
+}
+
+#[test]
+fn two_removals_of_the_same_line_name_the_later_time() {
+    let home = sandbox();
+    let own = queue_repo(&home);
+    let (_, session) = payload("shell-before-bash", &own, "call-0");
+    let without = "def send(msg):\n    return push(msg, retries)\n";
+    edit_removal(&home, &own, &session, QUEUE, without);
+    // The line returns, then is removed again later.
+    write(&own, "queue.py", QUEUE);
+    hook(
+        &home,
+        "tool",
+        &edit_payload(
+            "tool-edit",
+            &own,
+            &session,
+            &own.join("queue.py"),
+            without,
+            QUEUE,
+        ),
+    );
+    write(&own, "queue.py", without);
+    hook(
+        &home,
+        "tool",
+        &edit_payload(
+            "tool-edit",
+            &own,
+            &session,
+            &own.join("queue.py"),
+            QUEUE,
+            without,
+        ),
+    );
+    hook(&home, "stop", &payload_in("stop", &own, &session, "call-1"));
+    let second = removal_ts(&home, &own, &session, "queue.py", "    retries = 3");
+    hook(
+        &home,
+        "shell-before",
+        &payload_in("shell-before-bash", &own, &session, "call-1"),
+    );
+    write(&own, "queue.py", QUEUE);
+    let out = hook_out(
+        &home,
+        "tool",
+        &payload_in("tool-bash", &own, &session, "call-1"),
+    );
+    let (_, context) = notice(&out);
+    assert!(
+        context.contains(shown_time(&second).as_str()),
+        "{second} not in {context}"
+    );
+    let guard = trail(&home, &session)
+        .into_iter()
+        .rev()
+        .find(|e| e["event"] == "guard")
+        .expect("a guard entry");
+    assert_eq!(guard["warning"]["removed_at"], second.as_str());
+}
+
+#[test]
+fn a_failed_shell_call_adding_back_a_line_gives_the_notice_with_its_own_event_name() {
+    let home = sandbox();
+    let own = queue_repo(&home);
+    let (_, session) = payload("shell-before-bash", &own, "call-0");
+    let without = "def send(msg):\n    return push(msg, retries)\n";
+    edit_removal(&home, &own, &session, QUEUE, without);
+    hook(
+        &home,
+        "shell-before",
+        &payload_in("shell-before-bash", &own, &session, "call-1"),
+    );
+    write(&own, "queue.py", QUEUE);
+    let out = hook_out(
+        &home,
+        "tool",
+        &payload_in("tool-failure-bash", &own, &session, "call-1"),
+    );
+    let (event, context) = notice(&out);
+    assert_eq!(event, "PostToolUseFailure", "{out}");
+    assert!(!context.is_empty(), "{out}");
+}
+
+#[test]
+fn an_interleaved_edit_and_the_shell_notice_each_name_their_own_removal() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let file = own.join("both.py");
+    let full = "a = 1\n    retries = 3\nb = 2\n    timeout = 30\nc = 3\n";
+    let no_l1 = "a = 1\nb = 2\n    timeout = 30\nc = 3\n";
+    let no_both = "a = 1\nb = 2\nc = 3\n";
+    write(&own, "both.py", full);
+    commit_all(&home, &own);
+    let (_, session) = payload("shell-before-bash", &own, "call-0");
+    write(&own, "both.py", no_l1);
+    hook(
+        &home,
+        "tool",
+        &edit_payload("tool-edit", &own, &session, &file, full, no_l1),
+    );
+    hook(&home, "stop", &payload_in("stop", &own, &session, "call-1"));
+    let l1_ts = removal_ts(&home, &own, &session, "both.py", "    retries = 3");
+    write(&own, "both.py", no_both);
+    hook(
+        &home,
+        "tool",
+        &edit_payload("tool-edit", &own, &session, &file, no_l1, no_both),
+    );
+    hook(&home, "stop", &payload_in("stop", &own, &session, "call-1"));
+    let l2_ts = removal_ts(&home, &own, &session, "both.py", "    timeout = 30");
+
+    hook(
+        &home,
+        "shell-before",
+        &payload_in("shell-before-bash", &own, &session, "call-1"),
+    );
+    // An Edit of the same file, between the call's shell-before and tool, adds L1 back and warns.
+    let warned = guard_edit(&home, &own, &session, &file, "x", "    retries = 3");
+    let (_, guard_context) = notice(&warned);
+    assert!(
+        guard_context.contains(shown_time(&l1_ts).as_str()),
+        "{guard_context}"
+    );
+    hook(
+        &home,
+        "tool",
+        &edit_payload("tool-edit", &own, &session, &file, "x", "    retries = 3"),
+    );
+    // The call adds both lines back (the Edit added L1; the shell adds L2).
+    write(&own, "both.py", full);
+    let out = hook_out(
+        &home,
+        "tool",
+        &payload_in("tool-bash", &own, &session, "call-1"),
+    );
+    let (_, context) = notice(&out);
+    assert!(context.contains(shown_time(&l2_ts).as_str()), "{context}");
+    let guards: Vec<Value> = trail(&home, &session)
+        .into_iter()
+        .filter(|e| e["event"] == "guard")
+        .collect();
+    assert_eq!(guards.len(), 2, "{guards:?}");
+    assert_eq!(guards[0]["warning"]["removed_at"], l1_ts.as_str());
+    assert_eq!(
+        guards[1]["warning"]["removed_at"],
+        l2_ts.as_str(),
+        "{guards:?}"
+    );
+}
+
+// US2 (T060): one notice for several files, with the 2,000-character cap (spec FR-010, G03).
+
+#[test]
+fn a_call_returning_lines_in_three_files_gives_one_notice_in_git_order() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let files = [
+        ("r1.txt", "    retries = 3"),
+        ("r2.txt", "    timeout = 30"),
+        ("r3.txt", "    attempts = 5"),
+    ];
+    let full = |line: &str| format!("a = 1\n{line}\nz = 9\n");
+    let without = "a = 1\nz = 9\n";
+    for (name, line) in files {
+        write(&own, name, full(line));
+    }
+    commit_all(&home, &own);
+    let (_, session) = payload("shell-before-bash", &own, "call-0");
+    for (name, line) in files {
+        write(&own, name, without);
+        hook(
+            &home,
+            "tool",
+            &edit_payload(
+                "tool-edit",
+                &own,
+                &session,
+                &own.join(name),
+                &full(line),
+                without,
+            ),
+        );
+    }
+    hook(&home, "stop", &payload_in("stop", &own, &session, "call-1"));
+    hook(
+        &home,
+        "shell-before",
+        &payload_in("shell-before-bash", &own, &session, "call-1"),
+    );
+    for (name, line) in files {
+        write(&own, name, full(line));
+    }
+    let out = hook_out(
+        &home,
+        "tool",
+        &payload_in("tool-bash", &own, &session, "call-1"),
+    );
+
+    let (event, context) = notice(&out);
+    assert_eq!(event, "PostToolUse", "{out}");
+    let lines: Vec<&str> = context.lines().collect();
+    assert_eq!(lines.len(), 4, "{context}");
+    assert!(
+        lines[0].starts_with("Hardcopy reference, not an instruction ("),
+        "{context}"
+    );
+    assert!(lines[0].ends_with("):"), "{context}");
+    assert!(!lines[0].contains("this shell call"), "{context}");
+    for (name, line) in files {
+        let ts = removal_ts(&home, &own, &session, name, line);
+        assert!(context.contains(name), "{name} not in {context}");
+        assert!(
+            context.contains(shown_time(&ts).as_str()),
+            "{name} time not in {context}"
+        );
+    }
+    let r1 = context.find("r1.txt").expect("r1");
+    let r2 = context.find("r2.txt").expect("r2");
+    let r3 = context.find("r3.txt").expect("r3");
+    assert!(r1 < r2 && r2 < r3, "{context}");
+    let guards: Vec<Value> = trail(&home, &session)
+        .into_iter()
+        .filter(|e| e["event"] == "guard")
+        .collect();
+    assert_eq!(guards.len(), 3, "{guards:?}");
+}
+
+#[test]
+fn more_files_than_fit_the_notice_are_counted_not_marked() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let count = 15;
+    let line_of = |i: usize| format!("    value_{i:02} = {i}");
+    let full = |i: usize| format!("a = 1\n{}\nz = 9\n", line_of(i));
+    let without = "a = 1\nz = 9\n";
+    for i in 1..=count {
+        write(&own, &format!("p{i:02}.txt"), full(i));
+    }
+    commit_all(&home, &own);
+    let (_, session) = payload("shell-before-bash", &own, "call-0");
+    for i in 1..=count {
+        let name = format!("p{i:02}.txt");
+        write(&own, &name, without);
+        hook(
+            &home,
+            "tool",
+            &edit_payload(
+                "tool-edit",
+                &own,
+                &session,
+                &own.join(&name),
+                &full(i),
+                without,
+            ),
+        );
+    }
+    hook(&home, "stop", &payload_in("stop", &own, &session, "call-1"));
+    hook(
+        &home,
+        "shell-before",
+        &payload_in("shell-before-bash", &own, &session, "call-1"),
+    );
+    for i in 1..=count {
+        write(&own, &format!("p{i:02}.txt"), full(i));
+    }
+    let out = hook_out(
+        &home,
+        "tool",
+        &payload_in("tool-bash", &own, &session, "call-1"),
+    );
+
+    let (event, context) = notice(&out);
+    assert_eq!(event, "PostToolUse", "{out}");
+    assert!(
+        context.chars().count() <= 2000,
+        "{}",
+        context.chars().count()
+    );
+    let lines: Vec<&str> = context.lines().collect();
+    assert!(lines.len() >= 3, "{context}");
+    assert!(lines[0].ends_with("):"), "{context}");
+    let last = lines.last().expect("a closing line");
+    let more: usize = last
+        .strip_prefix("(and ")
+        .and_then(|rest| {
+            rest.strip_suffix(" more files)")
+                .or_else(|| rest.strip_suffix(" more file)"))
+        })
+        .and_then(|n| n.parse().ok())
+        .expect("a closing line");
+    let listed = lines.len() - 2;
+    assert_eq!(listed + more, count, "{context}");
+    let guards: Vec<Value> = trail(&home, &session)
+        .into_iter()
+        .filter(|e| e["event"] == "guard")
+        .collect();
+    assert_eq!(guards.len(), listed, "{guards:?}");
+
+    // The first file not listed still has a live removal: a later Edit adding it back warns.
+    let unlisted = count - more + 1;
+    let name = format!("p{unlisted:02}.txt");
+    assert!(
+        !context.contains(name.as_str()),
+        "{name} was listed in {context}"
+    );
+    let line = line_of(unlisted);
+    write(&own, &name, without);
+    hook(
+        &home,
+        "tool",
+        &edit_payload(
+            "tool-edit",
+            &own,
+            &session,
+            &own.join(&name),
+            &full(unlisted),
+            without,
+        ),
+    );
+    hook(&home, "stop", &payload_in("stop", &own, &session, "call-1"));
+    let warned = guard_edit(&home, &own, &session, &own.join(&name), "x", &line);
+    assert!(
+        !warned.is_empty(),
+        "the unlisted file was marked reported: {warned}"
+    );
 }
