@@ -2,13 +2,15 @@
 
 Working state for Claude Code that survives compaction and `/clear`. Hardcopy captures decisions, constraints and in-flight work from hook payloads, writes a capped snapshot to disk before compaction, and re-injects it when the session returns. It runs no resident process and spends zero model tokens on capture.
 
-**Hardcopy 0.1.0 is the first release.** Windows 11 is supported; the Linux and macOS builds are built but untested and unsupported. See the [v0.1.0 release](https://github.com/quanticsoul4772/hardcopy/releases/tag/v0.1.0).
+**Hardcopy 0.1.1 is the latest release.** Windows 11 is supported; the Linux and macOS builds are built but untested and unsupported. See the [v0.1.1 release](https://github.com/quanticsoul4772/hardcopy/releases/tag/v0.1.1).
 
-- [CHANGELOG.md](CHANGELOG.md) lists what each release contains.
-- [SECURITY.md](SECURITY.md) explains how to report a vulnerability.
-- [CONTRIBUTING.md](CONTRIBUTING.md) covers building from source, the quality gate and the packaging dry run.
+- [CHANGELOG.md](https://github.com/quanticsoul4772/hardcopy/blob/main/CHANGELOG.md) lists what each release contains.
+- [SECURITY.md](https://github.com/quanticsoul4772/hardcopy/blob/main/SECURITY.md) explains how to report a vulnerability.
+- [CONTRIBUTING.md](https://github.com/quanticsoul4772/hardcopy/blob/main/CONTRIBUTING.md) covers building from source, the quality gate and the packaging dry run.
 
 ## Install
+
+**Requirements:** Windows 11, Claude Code, PowerShell 5.1 or later, and git 2.15 or later on `PATH`. No API key, network connection, or additional packages are required. Git Bash is optional.
 
 Windows 11 is the supported platform. The Linux and macOS builds in each release are built but untested and unsupported. The binary is not code-signed; check its SHA-256 against the release notes. Because it is unsigned, SmartScreen may warn the first time it runs; after checking the hash, choose "Run anyway". Smart App Control, when it is on, may block unsigned programs and cannot be bypassed for one file. If you extracted the zip with Explorer, `Unblock-File <path to hardcopy.exe>` removes the downloaded-file mark; the commands below do not set it.
 
@@ -33,13 +35,13 @@ hardcopy install
 
 Run through Scoop, `hardcopy install` registers Scoop's `current` path, so the hooks keep working after `scoop update` and `scoop cleanup`.
 
-**Release archive:** download [`hardcopy-0.1.0-x86_64-pc-windows-msvc.zip`](https://github.com/quanticsoul4772/hardcopy/releases/tag/v0.1.0) from the GitHub release, then:
+**Release archive:** download [`hardcopy-0.1.1-x86_64-pc-windows-msvc.zip`](https://github.com/quanticsoul4772/hardcopy/releases/tag/v0.1.1) from the GitHub release. If you already downloaded the ZIP (for example from Kurodyne), start at the SHA-256 check below: verify it against the hash shown in the listing, extract it, run `hardcopy.exe install`, add the folder to PATH, and verify with `hardcopy doctor`.
 
 ```powershell
-certutil -hashfile .\hardcopy-0.1.0-x86_64-pc-windows-msvc.zip SHA256   # compare with the release notes
+certutil -hashfile .\hardcopy-0.1.1-x86_64-pc-windows-msvc.zip SHA256   # compare with the release notes
 $dir = "$env:LOCALAPPDATA\Programs\hardcopy"
 New-Item -ItemType Directory -Force $dir | Out-Null
-& "$env:SystemRoot\System32\tar.exe" -xf .\hardcopy-0.1.0-x86_64-pc-windows-msvc.zip -C $dir
+& "$env:SystemRoot\System32\tar.exe" -xf .\hardcopy-0.1.1-x86_64-pc-windows-msvc.zip -C $dir
 & "$dir\hardcopy.exe" install
 $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
 $path = $key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
@@ -48,7 +50,16 @@ if (($path -split ';') -notcontains $dir) { $key.SetValue('Path', ((@($path.Trim
 
 The last three lines add the folder to your user PATH once, keeping its other entries as they are. Open a new terminal before running `hardcopy` by name; if it is still not found, sign out and back in.
 
-`hardcopy --version` prints the installed version. To remove the hooks, run `hardcopy uninstall` or uninstall the plugin; recorded data stays in `~/.hardcopy/` until `hardcopy purge --all`.
+### Verify your install
+
+Open a new terminal and run:
+
+```powershell
+hardcopy --version   # hardcopy 0.1.1
+hardcopy doctor      # reports Hardcopy's hooks block as current
+```
+
+To remove the hooks, run `hardcopy uninstall` or uninstall the plugin; recorded data stays in `~/.hardcopy/` until `hardcopy purge --all`.
 
 The plugin only carries the hooks and the two slash commands. For `show`, `decide`, `promote`, `purge` and `doctor` from a terminal, install the binary with Scoop or the archive as well, but do not run `hardcopy install` then.
 
@@ -61,7 +72,7 @@ cargo build --release
 .\target\release\hardcopy.exe install
 ```
 
-The binary is `target\release\hardcopy.exe`; `install` adds the hooks to your Claude Code settings. See [CONTRIBUTING.md](CONTRIBUTING.md) for the tests, quality gate and packaging dry run.
+The binary is `target\release\hardcopy.exe`; `install` adds the hooks to your Claude Code settings. See [CONTRIBUTING.md](https://github.com/quanticsoul4772/hardcopy/blob/main/CONTRIBUTING.md) for the tests, quality gate and packaging dry run.
 
 ## What it writes
 
@@ -294,7 +305,7 @@ Hardcopy's own costs in arm B: zero model tokens spent on capture (no hook calls
 and 1,106 characters injected at the two session starts that followed a compaction.
 
 One scenario, one model (`claude-haiku-5-5`), one machine; no extrapolation to quota or other models.
-Results and raw transcripts: [`docs/measurement/2026-11-13/`](docs/measurement/2026-11-13/README.md);
+Results and raw transcripts: [`docs/measurement/2026-11-13/`](https://github.com/quanticsoul4772/hardcopy/blob/main/docs/measurement/2026-11-13/README.md);
 script: `scripts/measure-compaction.ps1`; scenario and scoring rules: `docs/measurement/scenario/`.
 
 ## Paid tier waitlist

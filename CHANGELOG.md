@@ -4,6 +4,19 @@ All notable changes to Hardcopy are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - 2026-12-09
+
+Patch release.
+
+### Fixed
+
+- The Stripe live-key redaction prefix is built at runtime, so the compiled binary no longer
+  contains the `sk_live_` string that secret scanners can mistake for a live key.
+- Release artifacts now include hidden files, so the `.claude-plugin/` marketplace and plugin
+  manifests are present in the `dist` artifact.
+- The bundled README's links to `CHANGELOG.md`, `SECURITY.md`, `CONTRIBUTING.md` and the
+  measurement data are absolute GitHub URLs, so they work when read from inside the ZIP.
+
 ## [0.1.0] - 2026-12-09
 
 First public release.
