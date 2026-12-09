@@ -14,7 +14,7 @@ When no phase was given, run the command with no phase:
 - Bash: `"${CLAUDE_PLUGIN_ROOT}/scripts/hardcopy.exe" handoff`
 - PowerShell: `& "${CLAUDE_PLUGIN_ROOT}/scripts/hardcopy.exe" handoff`
 
-When a phase was given, never pass it as a command-line argument: Windows PowerShell 5.1 drops double quotes inside arguments to programs. Put it in the `HARDCOPY_PHASE` environment variable instead, inside single quotes so nothing in it is expanded or run (`$(`, backticks, `$` and double quotes stay literal). Inside the single quotes, write each single quote in the phase as `'\''` in Bash; in PowerShell write each single quote as `''`, and also double each curly single quote (‘ ’ ‚ ‛), which PowerShell treats as a single quote too. Use the form for the shell your command tool runs:
+When a phase was given, never pass it as a command-line argument: Windows PowerShell 5.1 drops double quotes inside arguments to programs. Put it in the `HARDCOPY_PHASE` environment variable instead, inside single quotes so nothing in it is expanded or run (`$(`, backticks, `$` and double quotes stay literal). Inside the single quotes, write each single quote in the phase as `'\''` in Bash; in PowerShell write each single quote as `''`, and also double each curly single quote (`‘`, `’`, `‚`, `‛`), which PowerShell treats as a single quote too. Use the form for the shell your command tool runs:
 
 - Bash:
 

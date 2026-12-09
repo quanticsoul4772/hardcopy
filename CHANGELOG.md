@@ -1,0 +1,39 @@
+# Changelog
+
+All notable changes to Hardcopy are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0] - 2026-12-09
+
+First public release.
+
+### Added
+
+- Hook core: a per-session trail, redaction, `install` and `uninstall`, `doctor`, `show` and
+  `purge`.
+- Compaction snapshots and re-injection after compaction, `/clear`, resume and fork.
+- Per-repository `NOW.md` and `DECISIONS.md`, decision and constraint detection, `decide`,
+  `promote`, `share`/`unshare`, `/now` and `/handoff`.
+- In-session reversion warnings for Edit and Write, and a count-only notice for shell calls;
+  both share one at-most-once record per removal.
+- Shell-edit recording for Bash and PowerShell: a before-state at PreToolUse, comparison at
+  PostToolUse and PostToolUseFailure, in-flight files in NOW.md and the snapshot, and bounded
+  per-file and per-call budgets.
+- A Claude Code plugin with `/hardcopy:now` and `/hardcopy:handoff`, a Scoop manifest, and a
+  GitHub release workflow with five targets and SHA-256 notes.
+- Windows 11 as the supported platform; the Linux and macOS archives are built but unsupported.
+
+### Fixed
+
+- The before-state trim uses a bounded binary search instead of reserializing once per file, so a
+  large call stays inside the hook timeout.
+- A live recording is no longer mistaken for a stopped one by a parallel hook.
+- A shell call that creates a branch and commits its edit now records that edit.
+
+### Known limits
+
+- In a case-sensitive folder, files whose names differ only in case share one path key.
+- Changed submodules are skipped.
+- A file under a junction folder is recorded under its resolved path.
+- A redacted repository root named in another form can cause a path-only record or a duplicate.

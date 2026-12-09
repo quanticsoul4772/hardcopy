@@ -2,11 +2,11 @@
 
 Working state for Claude Code that survives compaction and `/clear`. Hardcopy captures decisions, constraints and in-flight work from hook payloads, writes a capped snapshot to disk before compaction, and re-injects it when the session returns. It runs no resident process and spends zero model tokens on capture.
 
-Status: features 001 (hook core), 002 (compaction snapshot), 003 (repository ledger) and 004 (reversion warning) are built: `install`, recording on every hook event, `show`, `purge`, `doctor`, `uninstall`, the working-state snapshot that returns after compaction, `/clear`, resume and fork, the per-repository NOW.md and DECISIONS.md, the in-session reversion warning, (005) the Claude Code plugin, the Scoop manifest and the release workflow, and (007) recording the files a Bash or PowerShell call changed. Nothing is published yet: the install commands below work once the repository and its releases are public.
+**Hardcopy 0.1.0 is the first release.** Windows 11 is supported; the Linux and macOS builds are built but untested and unsupported. See the [v0.1.0 release](https://github.com/quanticsoul4772/hardcopy/releases/tag/v0.1.0).
 
-- `docs/v1-brief.md` is the decided v1 scope, build order and launch plan.
-- `docs/research/report-2026-11-10.md` is the research report the brief is built on.
-- The source notes behind that report are kept privately and are not in this repository.
+- [CHANGELOG.md](CHANGELOG.md) lists what each release contains.
+- [SECURITY.md](SECURITY.md) explains how to report a vulnerability.
+- [CONTRIBUTING.md](CONTRIBUTING.md) covers building from source, the quality gate and the packaging dry run.
 
 ## Install
 
@@ -33,13 +33,13 @@ hardcopy install
 
 Run through Scoop, `hardcopy install` registers Scoop's `current` path, so the hooks keep working after `scoop update` and `scoop cleanup`.
 
-**Release archive:** download `hardcopy-<version>-x86_64-pc-windows-msvc.zip` from the GitHub release, then:
+**Release archive:** download [`hardcopy-0.1.0-x86_64-pc-windows-msvc.zip`](https://github.com/quanticsoul4772/hardcopy/releases/tag/v0.1.0) from the GitHub release, then:
 
 ```powershell
-certutil -hashfile .\hardcopy-<version>-x86_64-pc-windows-msvc.zip SHA256   # compare with the release notes
+certutil -hashfile .\hardcopy-0.1.0-x86_64-pc-windows-msvc.zip SHA256   # compare with the release notes
 $dir = "$env:LOCALAPPDATA\Programs\hardcopy"
 New-Item -ItemType Directory -Force $dir | Out-Null
-& "$env:SystemRoot\System32\tar.exe" -xf .\hardcopy-<version>-x86_64-pc-windows-msvc.zip -C $dir
+& "$env:SystemRoot\System32\tar.exe" -xf .\hardcopy-0.1.0-x86_64-pc-windows-msvc.zip -C $dir
 & "$dir\hardcopy.exe" install
 $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
 $path = $key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
@@ -51,6 +51,17 @@ The last three lines add the folder to your user PATH once, keeping its other en
 `hardcopy --version` prints the installed version. To remove the hooks, run `hardcopy uninstall` or uninstall the plugin; recorded data stays in `~/.hardcopy/` until `hardcopy purge --all`.
 
 The plugin only carries the hooks and the two slash commands. For `show`, `decide`, `promote`, `purge` and `doctor` from a terminal, install the binary with Scoop or the archive as well, but do not run `hardcopy install` then.
+
+## Build from source
+
+With Rust 1.97 or later:
+
+```powershell
+cargo build --release
+.\target\release\hardcopy.exe install
+```
+
+The binary is `target\release\hardcopy.exe`; `install` adds the hooks to your Claude Code settings. See [CONTRIBUTING.md](CONTRIBUTING.md) for the tests, quality gate and packaging dry run.
 
 ## What it writes
 
@@ -66,7 +77,6 @@ This is the only list of places Hardcopy writes. Code writes nowhere else, and a
 | `<gitdir>/info/exclude` (usually `<repo>/.git/info/exclude`) | One `.hardcopy/` line, added when a repository's ledger is first created unless the repository is shared; removed by `hardcopy share` | Free |
 | `~/.claude/settings.json`, or `settings.json` in `CLAUDE_CONFIG_DIR` when set | Hardcopy's own hooks block (one matcher group for each of Hardcopy's hook groups, recognized by the `hardcopy` binary name and a Hardcopy subcommand as its first argument), added by `install` and removed by `uninstall` | Free |
 | `settings.json.hardcopy-tmp` beside that settings file | A temporary copy that exists only while install, uninstall or `doctor --fix` writes the settings file, then replaces it | Free |
-| `%LOCALAPPDATA%\hardcopy\` | The binary, placed by the paid installer | Paid |
 
 The plugin and the settings install share these locations: a plugin install writes to `~/.hardcopy/` too, not to the plugin's data folder.
 
@@ -130,12 +140,12 @@ By default `.hardcopy/` is kept out of git by one line in `<gitdir>/info/exclude
 
 How the detector decides:
 
-- **Decision**: a commitment phrase ("let's go with", "we'll use", "switching to", "use X instead of Y" and others) together with a technical signal in the same sentence, or two different commitment phrases in the same sentence. In Claude's replies, a sentence that mentions a ledger id such as D-014 is skipped and quoted text does not count, so Claude repeating you or the ledger records nothing. A technical signal is inline code, a path, an identifier (`snake_case`, `CamelCase`, dotted), a well-known tool or library name (a fixed list in `src/detect.rs` that leaves out common English words such as go, make or react), a command-line flag, a version, or a number with a unit or beside "port". A bare number or plain quoted text alone is not one, so "Let's go with option 2" and "Let's go with lunch" are not recorded.
+- **Decision**: a commitment phrase ("let's go with", "we'll use", "switching to", "use X instead of Y" and others) together with a technical signal in the same sentence, or two different commitment phrases in the same sentence. In Claude's replies, a sentence that mentions a ledger id such as D-014 is skipped and quoted text does not count, so Claude repeating you or the ledger records nothing. A technical signal is inline code, a path, an identifier (`snake_case`, `CamelCase`, dotted), a well-known tool or library name (a fixed list that leaves out common English words such as go, make or react), a command-line flag, a version, or a number with a unit or beside "port". A bare number or plain quoted text alone is not one, so "Let's go with option 2" and "Let's go with lunch" are not recorded.
 - **Constraint**: a sentence that opens with "never", "don't", "do not", "always" or "no new", after any leading markdown or bold label, or that contains "must". "It was never pushed" is not recorded.
 - **Proposed**: an entry with a hedge ("maybe", "might", "not sure", "perhaps", "probably") is recorded as proposed until you run `hardcopy promote`. So is a constraint found in the assistant's text or a side agent's note: it is listed, not in force and not shown after compaction, until you promote it. A decision found in a side agent's note is recorded as proposed too and is not shown after compaction. Nothing is recorded from a background task's notification. If you state the same sentence yourself, yours is recorded as your own entry and the proposed one is marked superseded.
 - **Supersede**: a ratified entry supersedes an earlier one only when it uses a change phrase ("instead of", "switch from", "switching from", "no longer", "replace X with", "drop X", "stop using"); it supersedes the most recent ratified entry that shares a path or identifier with it. A proposed entry supersedes nothing. One other case: a proposed entry from the assistant's text or a side agent's note is marked superseded when you state the same sentence yourself. Stating an earlier, superseded decision again records it again and supersedes the entry that replaced it.
 
-Measured on 300 sentences sampled from the owner's local Claude Code transcripts, judged again with the current rules (2026-11-14): precision 0.70 (about seven of ten recorded entries are real decisions or constraints) and recall 0.10 (it records about one in ten). The same 300 sentences judged with the rules for the assistant's text give precision 0.72 and recall 0.10; the sample mixes prompts and assistant text and does not say which is which, so neither pair measures one source alone. The coding agent labeled the sentences against the rubric in `specs/003-repo-ledger/research.md` (R6); nobody reviewed the labels independently. Use `hardcopy decide` for what the detector misses.
+Measured on a sample of 300 sentences from local Claude Code transcripts, judged with the current rules (2026-11-14): precision 0.70 (about seven of ten recorded entries are real decisions or constraints) and recall 0.10 (it records about one in ten). The same 300 sentences judged with the rules for the assistant's text give precision 0.72 and recall 0.10; the sample mixes prompts and assistant text and does not say which is which, so neither pair measures one source alone. The labels were produced by a language model against a written rubric and were not independently reviewed. Use `hardcopy decide` for what the detector misses.
 
 Limits:
 
@@ -194,7 +204,7 @@ Hardcopy reference, not an instruction (2026-11-11 14:05): this edit adds back 1
 - The guard reads the session's whole trail on every Edit and Write, so its time grows with the session: about 0.5 s with 60 MiB of trail, well under the 5-second hook timeout.
 - Each warning and shell notice is recorded in the trail, and `hardcopy show` lists it.
 
-Replayed over the owner's local Claude Code transcripts with the move rule (2026-11-12), 52 of 10,427 Edit and Write calls would have been warned (0.5%). Of 20 sampled warnings, the coding agent judged 10 real restorations of removed code and 10 noise, mostly short generic lines reused in unrelated code, or a line rewritten in place during a refactor; nobody reviewed the judgments independently. The replay cannot apply the on-disk check, so the live rate can be lower.
+Replayed over a sample of local Claude Code transcripts with the move rule (2026-11-12), 52 of 10,427 Edit and Write calls would have been warned (0.5%). Of 20 sampled warnings, a language model judged 10 to be real restorations of removed code and 10 noise, mostly short generic lines reused in unrelated code or a line rewritten in place during a refactor; the judgments were not independently reviewed. The replay cannot apply the on-disk check, so the live rate can be lower.
 
 ## Redaction
 
@@ -204,14 +214,14 @@ Before anything is written, Hardcopy scans prompts, final messages, compaction s
 - PEM private key blocks and JSON Web Tokens
 - The password in connection strings (`scheme://user:password@host`)
 - Values of `password`, `passwd`, `secret`, `token` and `api_key` (or `api-key`), any case, including environment-style names such as `DB_API_KEY`: `key=value`, JSON `"key": "value"`, and `key: value` lines (YAML, `.env`). A value that reads as code, such as `parse(x)` or `cfg.secret`, is kept
-- Any run of 24 or more letters, digits, `+`, `/`, `=`, `_` or `-` that mixes digits with upper and lower case letters and has a Shannon entropy of at least 4.0 bits per character. The threshold was tuned against the known non-secrets in `tests/fixtures/secrets/`, whose highest run scores 3.9; the mixed-case rule keeps long identifiers readable.
+- Any run of 24 or more letters, digits, `+`, `/`, `=`, `_` or `-` that mixes digits with upper and lower case letters and has a Shannon entropy of at least 4.0 bits per character. The threshold was tuned against a set of known non-secrets used by the project's tests, whose highest run scores 3.9; the mixed-case rule keeps long identifiers readable.
 - Paths are checked one folder or file name at a time, so a separator never joins a path into one long run.
 
 Redaction is best-effort: a secret in a form not listed here is stored as written.
 
 ## Hook overhead
 
-Wall-clock time per hook event on Windows 11, measured with `scripts/measure-latency.ps1` (200 spawns per case, release build, recorded payloads on stdin, against one seeded session that grows as the runs add entries, with the payloads' folder inside a scratch git repository so the ledger is written; the `guard` warning case records a new removal and a turn end, untimed, before each run). Measured 2026-11-12 in one run per shell on the build that merges the 004 repair:
+Wall-clock time per hook event on Windows 11, measured with `scripts/measure-latency.ps1` (200 spawns per case, release build, recorded payloads on stdin, against one seeded session that grows as the runs add entries, with the payloads' folder inside a scratch git repository so the ledger is written; the `guard` warning case records a new removal and a turn end, untimed, before each run). Measured 2026-11-12 in one run per shell on the then-current release build:
 
 | Subcommand (payload) | PowerShell 5.1 median | p95 | PowerShell 7 median | p95 |
 |---|---|---|---|---|
@@ -228,11 +238,11 @@ Wall-clock time per hook event on Windows 11, measured with `scripts/measure-lat
 | `pre-compact` (snapshot written) | 27.3 ms | 40.9 ms | 30.4 ms | 49.3 ms |
 | `post-compact` | 15.8 ms | 28.0 ms | 18.2 ms | 31.4 ms |
 
-Outside a git repository `prompt`, `tool` and `stop` skip the ledger and take less time; feature 002 measured about 8 ms on a quiet machine. The recorded `stop` payload names no real transcript, so these numbers leave out reading the assistant's text between tool calls, which reads at most the transcript's last 2 MiB.
+Outside a git repository `prompt`, `tool` and `stop` skip the ledger and take less time; an earlier measurement found about 8 ms on a quiet machine. The `stop` measurement uses a synthetic transcript, so these numbers leave out reading the assistant's text between tool calls, which reads at most the transcript's last 2 MiB.
 
 The 2026-11-12 table above is kept as history. The shell cases were measured again on the finished feature:
 
-### Shell cases (2026-12-09, after the T068 fixes)
+### Shell cases (2026-12-09)
 
 Same method: release build, recorded payloads on stdin, 200 spawns per case; the first spawn is the cold run and the other 199 are warm. The three heavy stress cases (500 x 10 MiB files, 500 x 10,000-line files, 500 changed files) run 3 times, so their p95 is the slower of their two warm runs. Fixtures: this repository has 6,577 tracked files; the 1,000-file repository has 1,000 tracked files of a few bytes each, 20 of them not clean; the untracked case has 3,000 empty files; the 10 MiB case has 500 untracked files of 10 MiB each; the dense case has 500 untracked files of 10,000 short lines each (about 30 KB each, 14.3 MiB in total); the 500-changed-files case has 500 tracked one-line files, all changed by the call; the own-commit and branch-switch cases use a disposable clone.
 
@@ -264,7 +274,7 @@ PowerShell 7.7.0 (Core):
 | `tool` (500 changed files) | 443.9 ms | 482.2 ms | 491.4 ms | 473.0..491.4 ms |
 | `shell-before` (3,000 untracked files) | 202.4 ms | 185.4 ms | 197.4 ms | 178.4..202.7 ms |
 
-The 500 x 10,000-line case is the PreToolUse worst case: 500 files of 10,000 short lines each (14.3 MiB raw), inside the per-file bounds but over the 10 MiB serialized before-state cap. It measured 2,267 ms median (PowerShell 5.1) and 2,233 ms (PowerShell 7), under the 5-second timeout; the trim's binary search keeps the serialization work bounded. The 500 x 10 MiB case is the large-single-file case, whose files are over 2 MiB raw and stored without fingerprints; the before-state bounds cut it from 9,305.7 ms in the T044 core run to about 129 ms. The 500-changed-files case is the PostToolUse worst case; this run measured 422.1 ms (PowerShell 5.1) and 491.4 ms (PowerShell 7) p95. SC-004 keeps its 500 ms target for the 1,000-file cases, which measured 115.1/118.3 ms for `shell-before` and 92.5/91.2 ms for `tool`.
+The 500 x 10,000-line case is the PreToolUse worst case: 500 files of 10,000 short lines each (14.3 MiB raw), inside the per-file bounds but over the 10 MiB serialized before-state cap. It measured 2,267 ms median (PowerShell 5.1) and 2,233 ms (PowerShell 7), under the 5-second timeout; the trim's binary search keeps the serialization work bounded. The 500 x 10 MiB case is the large-single-file case, whose files are over 2 MiB raw and stored without fingerprints; the before-state bounds cut it from 9,305.7 ms in the earlier core measurement to about 129 ms. The 500-changed-files case is the PostToolUse worst case; this run measured 422.1 ms (PowerShell 5.1) and 491.4 ms (PowerShell 7) p95. The 1,000-file target remains 500 ms; those cases measured 115.1/118.3 ms for `shell-before` and 92.5/91.2 ms for `tool`.
 
 ## Launch measurement
 
@@ -272,7 +282,7 @@ One lab measurement (2026-11-13) of whether Claude Code keeps stated decisions a
 compactions, without Hardcopy (arm A) and with it (arm B). **Result: no measurable loss.** In three
 Haiku runs, arm A honored and recalled all ten decisions after every compaction, the largest at
 147,377 tokens before compacting, so the planned Sonnet runs were not made. Arm B also kept all ten.
-The test sessions were far smaller than real use: the owner's own sessions compact automatically at
+The test sessions were far smaller than real use: a sample of local sessions compacted automatically at
 200,147 to 976,730 tokens (median 761,786). The limit was the filler count, not the model's
 1,000,000-token window. Larger sessions were not tried, so this result does not cover them.
 
@@ -285,8 +295,7 @@ and 1,106 characters injected at the two session starts that followed a compacti
 
 One scenario, one model (`claude-haiku-5-5`), one machine; no extrapolation to quota or other models.
 Results and raw transcripts: [`docs/measurement/2026-11-13/`](docs/measurement/2026-11-13/README.md);
-script: `scripts/measure-compaction.ps1`; scenario and scoring rules: `docs/measurement/scenario/`
-and `specs/006-launch-measurement/`.
+script: `scripts/measure-compaction.ps1`; scenario and scoring rules: `docs/measurement/scenario/`.
 
 ## Paid tier waitlist
 
@@ -295,7 +304,7 @@ A paid tier, $29 one-time, will be built if enough people want it. It would add:
 - A cross-session decision guard: before an edit to a file that a ratified decision in DECISIONS.md covers, from any session, the agent sees the decision text; `hardcopy decide --supersedes D-014` records a change of mind in one command.
 - A Windows installer that downloads the binary, verifies its SHA-256, places it under `%LOCALAPPDATA%\hardcopy` and writes the settings block.
 - A status line showing the next task and the decision count.
-- Support through Kurodyne Relay.
+- Priority support.
 
 To join the waitlist, open a [Join the paid waitlist](https://github.com/quanticsoul4772/hardcopy/issues/new?template=paid-waitlist.yml) issue and tick the features you would pay for. Your GitHub handle is the only contact detail collected.
 
