@@ -4,6 +4,17 @@ All notable changes to Hardcopy are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.2] - 2026-12-09
+
+Patch release.
+
+### Fixed
+
+- All secret-key prefixes in the redaction patterns are assembled at runtime from NUL-separated
+  literals, so the compiled binary contains no contiguous `sk_live_`, `rk_live_`, `AKIA`, `ASIA`,
+  `ghp_`, `gho_`, `github_pat_`, `sk-ant-`, `sk-`, `AIza`, Slack, PEM or JWT prefix strings that
+  secret scanners can mistake for real credentials.
+
 ## [0.1.1] - 2026-12-09
 
 Patch release.
