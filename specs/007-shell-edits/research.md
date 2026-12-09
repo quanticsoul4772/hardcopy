@@ -388,3 +388,27 @@ of ordinary source size; the sizes were not recorded:
   made by that call; `tool_response` is an object for both tools, so the payload reader needs no
   change (second review G11). A call that Claude Code moves to the background after it started
   was not produced (second review G09 stays a known limit).
+
+## R16. Quickstart replay (T067)
+
+- Decision: with no active Claude Code subscription, the nine quickstart scenarios were verified
+  end-to-end against `target/release/hardcopy.exe` in an isolated `USERPROFILE`/
+  `CLAUDE_CONFIG_DIR` sandbox, using the recorded hook payload shapes in
+  `tests/fixtures/payloads` and real files and git operations between the hooks. `hardcopy show
+  <session>` and `.hardcopy/NOW.md` were checked for each. Live Claude Code UI verification is
+  deferred until a subscription is available.
+- Result 2026-12-09: all nine pass.
+  1. In flight (SC-001): a `tool` entry for each of `a.txt` and `c.txt`, with tool `Bash`; both in
+     NOW.md.
+  2. No change (SC-003): no trail for the call.
+  3. Removal then Edit (SC-002): the guard warned about the line the shell call removed, naming
+     the file and the removal time.
+  4. Removal then shell re-add (FR-010): the notice named the file and the count, with no quoted
+     line.
+  5. Outside a repository (FR-006): no output and no trail.
+  6. Edit committed in one call: a `tool` entry for `notes.txt`.
+  7. Branch switch: no `tool` entry; `show` printed `shell HEAD moved`.
+  8. PowerShell 5.1 `Out-File` (SC-006): a `PowerShell` entry for `ps.txt` with `-1 +1`.
+  9. Background command: no trail for the call.
+- The replay used a `stop` between the removal and the re-add (the quickstart's "later turn") and
+  lines of at least 8 non-space characters, matching 004's line rule.
