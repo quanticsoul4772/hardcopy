@@ -32,6 +32,11 @@ pub fn lines(text: &str) -> Vec<String> {
 /// A file with a UTF-8 or UTF-16 byte-order mark is decoded first; a line that is not UTF-8 is
 /// hashed from its bytes, without trailing ASCII whitespace, so lines one byte apart stay apart.
 pub fn file_lines(bytes: &[u8]) -> impl Iterator<Item = String> + '_ {
+    file_lines_with_text(bytes).map(|(fingerprint, _)| fingerprint)
+}
+
+/// [`file_lines`] with each line's text, `None` for a line that is not UTF-8.
+pub fn file_lines_with_text(bytes: &[u8]) -> impl Iterator<Item = (String, Option<String>)> + '_ {
     let marked = [&[0xEF, 0xBB, 0xBF][..], &[0xFF, 0xFE], &[0xFE, 0xFF]]
         .iter()
         .any(|mark| bytes.starts_with(mark));
@@ -49,7 +54,10 @@ pub fn file_lines(bytes: &[u8]) -> impl Iterator<Item = String> + '_ {
             .map_or(rest.len(), |i| i + 1);
         start += end;
         let one = &rest[..end];
-        Some(std::str::from_utf8(one).map_or_else(|_| hex16(one.trim_ascii_end()), line))
+        Some(std::str::from_utf8(one).map_or_else(
+            |_| (hex16(one.trim_ascii_end()), None),
+            |text| (line(text), Some(text.to_string())),
+        ))
     })
 }
 

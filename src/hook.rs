@@ -273,6 +273,8 @@ struct Ctx {
     instructions: Option<String>,
     /// On the shell path of `tool`, whose faults are never lost events (007 FR-006).
     shell: bool,
+    /// The `hookEventName` a shell call's notice is reported under (007 FR-010).
+    output_event: Option<String>,
 }
 
 impl Ctx {
@@ -403,6 +405,7 @@ fn invoke(
         context: None,
         instructions: None,
         shell: false,
+        output_event: None,
     };
     // Every lock wait in this run shares one 2-second budget, well inside the hook timeout.
     crate::errlog::start_deadline(Duration::from_secs(2));
@@ -429,11 +432,14 @@ fn invoke(
     let mut out = serde_json::Map::new();
     if let Some(block) = ctx.context {
         // Reference context only: never a permission decision (constitution II).
-        let name = if event == Event::Guard {
-            "PreToolUse"
-        } else {
-            "SessionStart"
-        };
+        let name = ctx
+            .output_event
+            .as_deref()
+            .unwrap_or(if event == Event::Guard {
+                "PreToolUse"
+            } else {
+                "SessionStart"
+            });
         out.insert(
             "hookSpecificOutput".into(),
             serde_json::json!({ "hookEventName": name, "additionalContext": block }),
@@ -451,6 +457,15 @@ fn record(event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     // Decided first, so no fault of a shell call counts as a lost event (007 FR-006).
     ctx.shell =
         event == Event::Tool && matches!(p.tool_name.as_deref(), Some("Bash" | "PowerShell"));
+    if ctx.shell {
+        ctx.output_event = Some(
+            p.hook_event_name
+                .as_deref()
+                .filter(|name| matches!(*name, "PostToolUse" | "PostToolUseFailure"))
+                .unwrap_or("PostToolUse")
+                .to_string(),
+        );
+    }
     // A background call records nothing; drop any before-state a normal shell-before left
     // (T022 review; 007 FR-003, F06).
     if ctx.shell && p.tool_input.as_ref().is_some_and(|i| i.run_in_background) {
@@ -1640,6 +1655,8 @@ fn record_shell(
         root_ok,
     );
     let item_count = items.len();
+    let pre_call = state::session_entries(trail_dir, session);
+    let mut noticed: Vec<NoticeFile> = Vec::new();
     let mut written_bytes: usize = 0;
     for (examined_so_far, (key, file, shown, redactions, baseline)) in items.into_iter().enumerate()
     {
@@ -1647,13 +1664,21 @@ fn record_shell(
             after_unexamined += item_count - examined_so_far;
             break;
         }
-        let Some((removed, added)) = compared_lines(ctx, &file, baseline) else {
+        let Some((removed, added, added_with_text)) = compared_lines(ctx, &file, baseline) else {
             continue;
         };
         let fingerprints = !removed.is_empty() || !added.is_empty();
         let count = removed.len() + added.len();
         let mut entry = prepared_entry(&base, &tool, key, shown, redactions, removed, added);
         let (path_only_entry, size) = budget_entry(&mut entry, count, recorded, written_bytes)?;
+        // The notice sees only fingerprinted files and the trail before this call's entries (G10).
+        if !path_only_entry
+            && fingerprints
+            && !added_with_text.is_empty()
+            && let Some(file) = noticed_file(&pre_call, &entry, &added_with_text)
+        {
+            noticed.push(file);
+        }
         match append_edit(&trail, &entry, &log) {
             Ok(by_path) => {
                 written_bytes += size;
@@ -1684,6 +1709,7 @@ fn record_shell(
             },
         );
     }
+    finish_notice(ctx, p, session, &trail, &log, &noticed, &mut written);
     // NOW.md follows what was written, even when a write failed partway (FR-004), in the
     // repository that was compared.
     if let Some(entry) = last
@@ -1694,31 +1720,175 @@ fn record_shell(
     written
 }
 
-/// The lines one shell call removed from and added to `file`, compared with `baseline`; `None`
-/// when it changed nothing. A file that cannot be compared is recorded by path only, and a
-/// fault's reason is shown (spec Edge Cases, FR-006).
+/// One file's returning lines for a call's reversion notice (007 FR-010).
+struct NoticeFile {
+    path: String,
+    path_key: String,
+    lines: usize,
+    removed_at: String,
+    warned: Vec<String>,
+}
+
+/// One file's returning lines for the notice, or `None` when none qualify (007 FR-010).
+fn noticed_file(
+    pre_call: &[serde_json::Value],
+    entry: &Entry,
+    added_with_text: &[(String, Option<String>)],
+) -> Option<NoticeFile> {
+    let edit = entry.edit.as_ref()?;
+    let mut standing = revert::standing_removals(pre_call, &edit.path, &edit.path_key);
+    for fingerprint in revert::moved(pre_call, &edit.path, &edit.path_key) {
+        standing.remove(&fingerprint);
+    }
+    let added: Vec<(String, &str)> = added_with_text
+        .iter()
+        .filter_map(|(fingerprint, text)| text.as_deref().map(|text| (fingerprint.clone(), text)))
+        .collect();
+    let returning = revert::returning(added, &standing);
+    if returning.is_empty() {
+        return None;
+    }
+    Some(NoticeFile {
+        path: edit.path.clone(),
+        path_key: edit.path_key.clone(),
+        lines: returning.len(),
+        removed_at: returning
+            .iter()
+            .map(|r| r.removed_at)
+            .max()
+            .expect("a returning line")
+            .to_string(),
+        warned: returning.iter().map(|r| r.fingerprint.clone()).collect(),
+    })
+}
+
+/// Sets the notice and records its `guard` entries, folding a write error into `written`.
+fn finish_notice(
+    ctx: &mut Ctx,
+    p: &Payload,
+    session: &str,
+    trail: &Trail,
+    log: &ErrLog,
+    noticed: &[NoticeFile],
+    written: &mut Result<(), Fault>,
+) {
+    if noticed.is_empty() {
+        return;
+    }
+    if let Err(e) = notice_shell(ctx, p, session, trail, log, noticed)
+        && written.is_ok()
+    {
+        *written = Err(e);
+    }
+}
+
+/// Sets the call's reversion notice and records one `guard` entry per file (007 FR-010; T058).
+fn notice_shell(
+    ctx: &mut Ctx,
+    p: &Payload,
+    session: &str,
+    trail: &Trail,
+    log: &ErrLog,
+    noticed: &[NoticeFile],
+) -> Result<(), Fault> {
+    use std::fmt::Write as _;
+    let now = time::now().map_err(Fault::Clock)?;
+    let opening = revert::opening(&now, &jiff::tz::TimeZone::system());
+    let mut text = String::new();
+    for (i, file) in noticed.iter().enumerate() {
+        let path: String = file.path.chars().take(300).collect();
+        let noun = if file.lines == 1 { "line" } else { "lines" };
+        if i == 0 {
+            text.push_str(&opening);
+            text.push(' ');
+        } else {
+            text.push('\n');
+        }
+        let _ = write!(
+            text,
+            "this shell call adds back {} {noun} that earlier edits in this session removed from {path}, last at {}.",
+            file.lines,
+            shown_time(&file.removed_at)
+        );
+    }
+    ctx.context = Some(text);
+    let raw_cwd = p.cwd.as_deref().unwrap_or_default();
+    for file in noticed {
+        let mut redactions = file.path.matches("[REDACTED:").count();
+        let cwd = redacted_path(raw_cwd, &mut redactions);
+        let entry = Entry {
+            ts: time::now().map_err(Fault::Clock)?,
+            event: Event::Guard.trail_name(),
+            session: session.to_string(),
+            cwd_key: paths::cwd_key(&paths::normalize(raw_cwd)),
+            cwd,
+            warning: Some(Warning {
+                path: file.path.clone(),
+                path_key: file.path_key.clone(),
+                lines: file.lines,
+                removed_at: file.removed_at.clone(),
+                warned: file.warned.clone(),
+            }),
+            redactions,
+            ..Entry::default()
+        };
+        trail.append_after_gap(&entry, log).map_err(Fault::Write)?;
+    }
+    Ok(())
+}
+
+/// A stored time as the warning and notice show it (004's format).
+fn shown_time(ts: &str) -> String {
+    crate::time::display_local(ts)
+        .and_then(|t| t.get(..16).map(str::to_string))
+        .unwrap_or_else(|| ts.to_string())
+}
+
+/// The lines a shell call removed and added, with the added lines' fingerprints and text.
+type Compared = (Vec<String>, Vec<String>, Vec<(String, Option<String>)>);
+
+/// The lines one shell call removed from and added to `file`, compared with `baseline`, and each
+/// added line's text when it is UTF-8; `None` when it changed nothing. A file that cannot be
+/// compared is recorded by path only, and a fault's reason is shown (spec Edge Cases, FR-006).
 fn compared_lines(
     ctx: &mut Ctx,
     file: &Path,
     baseline: Result<Vec<String>, Option<Fault>>,
-) -> Option<(Vec<String>, Vec<String>)> {
-    use crate::shell::Fingerprint;
-    let compared = baseline.and_then(|old| match crate::shell::fingerprint_file(file) {
-        Ok(Fingerprint::Lines(new)) => Ok(revert::net(&old, &new)),
-        Ok(Fingerprint::Missing) => Ok(revert::net(&old, &[])),
+) -> Option<Compared> {
+    use crate::shell::ComparedFile;
+    let compared = baseline.and_then(|old| match crate::shell::compared_file(file) {
+        Ok(ComparedFile::Lines(lines)) => {
+            let new: Vec<String> = lines
+                .iter()
+                .map(|(fingerprint, _)| fingerprint.clone())
+                .collect();
+            let (removed, added) = revert::net(&old, &new);
+            let added_with_text = lines
+                .into_iter()
+                .filter(|(fingerprint, _)| added.contains(fingerprint))
+                .collect();
+            Ok((removed, added, added_with_text))
+        }
+        Ok(ComparedFile::Missing) => {
+            let (removed, added) = revert::net(&old, &[]);
+            Ok((removed, added, Vec::new()))
+        }
         // A file replaced by a folder is gone: every line removed.
-        Ok(Fingerprint::NotText) if is_real_dir(file) => Ok(revert::net(&old, &[])),
-        Ok(Fingerprint::NotText) => Err(None),
+        Ok(ComparedFile::NotText) if is_real_dir(file) => {
+            let (removed, added) = revert::net(&old, &[]);
+            Ok((removed, added, Vec::new()))
+        }
+        Ok(ComparedFile::NotText) => Err(None),
         Err(e) => Err(Some(Fault::EditedFileRead(e))),
     });
     match compared {
-        Ok((removed, added)) if removed.is_empty() && added.is_empty() => None,
+        Ok((removed, added, _)) if removed.is_empty() && added.is_empty() => None,
         Ok(lines) => Some(lines),
         Err(fault) => {
             if let Some(f) = fault {
                 ctx.fault(Event::Tool.trail_name(), &f);
             }
-            Some((Vec::new(), Vec::new()))
+            Some((Vec::new(), Vec::new(), Vec::new()))
         }
     }
 }
@@ -2797,6 +2967,7 @@ mod tests {
             context: None,
             instructions: None,
             shell: true,
+            output_event: None,
         };
         let cwd = repo.display().to_string();
         let root = crate::shell::repo_root(&cwd).expect("repository root");
@@ -2924,6 +3095,7 @@ mod tests {
             context: None,
             instructions: None,
             shell: true,
+            output_event: None,
         };
         let cwd = repo.display().to_string();
         let root = crate::shell::repo_root(&cwd).expect("repository root");

@@ -190,17 +190,35 @@ pub enum Fingerprint {
 /// line that is not UTF-8 is fingerprinted from its bytes.
 #[must_use]
 pub fn fingerprint_bytes(bytes: &[u8]) -> Option<Vec<String>> {
-    match bytes {
-        [0xFF, 0xFE, 0, 0, ..] => return None,
-        [0xFF, 0xFE, rest @ ..] | [0xFE, 0xFF, rest @ ..] if rest.len() % 2 == 1 => return None,
-        [0xEF, 0xBB, 0xBF, ..] | [0xFF, 0xFE, ..] | [0xFE, 0xFF, ..] => {}
-        _ if bytes.iter().take(8000).any(|&b| b == 0) => return None,
-        _ => {}
+    if !is_text(bytes) {
+        return None;
     }
     let prints: Vec<String> = crate::fingerprint::file_lines(bytes)
         .take(MAX_LINES + 1)
         .collect();
     (prints.len() <= MAX_LINES).then_some(prints)
+}
+
+/// [`fingerprint_bytes`] with each line's text, `None` for a line that is not UTF-8 (FR-010).
+#[must_use]
+pub fn fingerprint_bytes_with_text(bytes: &[u8]) -> Option<Vec<(String, Option<String>)>> {
+    if !is_text(bytes) {
+        return None;
+    }
+    let prints: Vec<(String, Option<String>)> = crate::fingerprint::file_lines_with_text(bytes)
+        .take(MAX_LINES + 1)
+        .collect();
+    (prints.len() <= MAX_LINES).then_some(prints)
+}
+
+/// Whether `bytes` can be read as lines: the not-text checks in [`fingerprint_bytes`].
+fn is_text(bytes: &[u8]) -> bool {
+    match bytes {
+        [0xFF, 0xFE, 0, 0, ..] => false,
+        [0xFF, 0xFE, rest @ ..] | [0xFE, 0xFF, rest @ ..] if rest.len() % 2 == 1 => false,
+        [0xEF, 0xBB, 0xBF, ..] | [0xFF, 0xFE, ..] | [0xFE, 0xFF, ..] => true,
+        _ => !bytes.iter().take(8000).any(|&b| b == 0),
+    }
 }
 
 /// A symbolic link's target as git stores it: on Windows without the `\\?\` prefix and with
@@ -272,6 +290,59 @@ pub fn fingerprint_file(path: &Path) -> std::io::Result<Fingerprint> {
     };
     Ok(read_capped(file)?.map_or(Fingerprint::NotText, |bytes| {
         fingerprint_bytes(&bytes).map_or(Fingerprint::NotText, Fingerprint::Lines)
+    }))
+}
+
+/// What a changed file gives for the after side of a call: line fingerprints with their text.
+#[derive(Debug)]
+pub enum ComparedFile {
+    /// The file's line fingerprints, each with its text when the line is UTF-8.
+    Lines(Vec<(String, Option<String>)>),
+    /// Binary or over [`MAX_FILE_BYTES`].
+    NotText,
+    /// Not on disk.
+    Missing,
+}
+
+/// [`fingerprint_file`] with each line's UTF-8 text, for the call's reversion notice (FR-010).
+///
+/// # Errors
+///
+/// When the file is there but cannot be examined or read.
+pub fn compared_file(path: &Path) -> std::io::Result<ComparedFile> {
+    use std::io::ErrorKind;
+    let missing = |e: std::io::Error| {
+        if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) {
+            Ok(ComparedFile::Missing)
+        } else {
+            Err(e)
+        }
+    };
+    let meta = match std::fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(e) => return missing(e),
+    };
+    if meta.file_type().is_symlink() {
+        let target = match std::fs::read_link(path) {
+            Ok(target) => target,
+            Err(e) => return missing(e),
+        };
+        let target = link_text(&target.to_string_lossy());
+        return Ok(ComparedFile::Lines(vec![(
+            crate::fingerprint::line(&target),
+            Some(target),
+        )]));
+    }
+    // A pipe or device can block on open; only regular files are read.
+    if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
+        return Ok(ComparedFile::NotText);
+    }
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(e) => return missing(e),
+    };
+    Ok(read_capped(file)?.map_or(ComparedFile::NotText, |bytes| {
+        fingerprint_bytes_with_text(&bytes).map_or(ComparedFile::NotText, ComparedFile::Lines)
     }))
 }
 
