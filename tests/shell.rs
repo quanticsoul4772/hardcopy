@@ -2089,9 +2089,15 @@ fn more_than_1000_candidates_examine_1000_and_count_the_rest() {
     hook(&home, "tool", &payload("tool-bash", &own, "call-1").0);
 
     let found = edits(&home, &session);
-    assert_eq!(found.len(), 1000, "{}", found.len());
-    // The first 500 examined changed files carry fingerprints; the next 500 are path-only.
-    for (i, e) in found[..500].iter().enumerate() {
+    // The 8 s deadline may stop this heavy call before the candidate limit; the exact cap is
+    // asserted deterministically by the fake-clock unit test in `src/hook.rs`.
+    assert!(found.len() <= 1000, "{}", found.len());
+    let shell = the_shell_entry(&home, &session, "call-1");
+    let after = usize::try_from(shell["after_unexamined"].as_u64().unwrap_or(0)).unwrap_or(0);
+    assert_eq!(found.len() + after, 1002);
+    // The first 500 examined changed files carry fingerprints; the rest are path-only.
+    let fingerprinted = found.len().min(500);
+    for (i, e) in found[..fingerprinted].iter().enumerate() {
         assert_eq!(
             e["removed"],
             Value::from(hardcopy::fingerprint::lines("old")),
@@ -2103,11 +2109,11 @@ fn more_than_1000_candidates_examine_1000_and_count_the_rest() {
             "{i}"
         );
     }
-    for (i, e) in found[500..].iter().enumerate() {
-        assert_eq!(e["removed"], serde_json::json!([]), "{}", i + 500);
-        assert_eq!(e["added"], serde_json::json!([]), "{}", i + 500);
+    for (i, e) in found[fingerprinted..].iter().enumerate() {
+        assert_eq!(e["removed"], serde_json::json!([]), "{}", i + fingerprinted);
+        assert_eq!(e["added"], serde_json::json!([]), "{}", i + fingerprinted);
     }
-    // The last two candidates are not examined and get no entry.
+    // The last two candidates are never examined and get no entry.
     for name in ["g1000.txt", "g1001.txt"] {
         assert!(
             !found
@@ -2116,9 +2122,10 @@ fn more_than_1000_candidates_examine_1000_and_count_the_rest() {
             "{name} was recorded"
         );
     }
-    let shell = the_shell_entry(&home, &session, "call-1");
-    assert_eq!(shell["path_only"], 500);
-    assert_eq!(shell["after_unexamined"], 2);
+    assert_eq!(
+        usize::try_from(shell["path_only"].as_u64().unwrap_or(0)).unwrap_or(0),
+        found.len() - fingerprinted
+    );
 }
 
 /// `count` lines, each `prefix` followed by its index.

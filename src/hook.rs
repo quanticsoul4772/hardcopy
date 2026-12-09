@@ -2864,4 +2864,117 @@ mod tests {
         assert!(ctx.messages.is_empty(), "{:?}", ctx.messages);
         let _ = std::fs::remove_dir_all(&home);
     }
+
+    /// A repository of `count` committed `gNNNN.txt` files, each `x` then `old`.
+    fn candidate_repo(dir: &Path, hooks: &Path, count: usize) {
+        std::fs::create_dir_all(dir).expect("repo folder");
+        git(dir, &["init", "-q"]);
+        for i in 0..count {
+            std::fs::write(dir.join(format!("g{i:04}.txt")), "x\nold\n").expect("write");
+        }
+        git(dir, &["add", "."]);
+        let hooks = format!("core.hooksPath={}", hooks.display());
+        git(
+            dir,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                &hooks,
+                "commit",
+                "-q",
+                "-m",
+                "first",
+            ],
+        );
+    }
+
+    #[test]
+    fn the_candidate_limit_examines_1000_and_counts_the_rest() {
+        use crate::shell::BeforeState;
+        crate::test_sweep::sweep_old_sandboxes();
+        let home = std::env::temp_dir().join(format!(
+            "hardcopy-candidates-{}-{}",
+            std::process::id(),
+            crate::test_sweep::started()
+        ));
+        crate::test_sweep::mark(&home);
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).expect("sandbox");
+        let repo = home.join("repo");
+        let hooks = home.join("no-hooks");
+        std::fs::create_dir_all(&hooks).expect("hooks");
+        let files = 1_002;
+        candidate_repo(&repo, &hooks, files);
+
+        let session = "s1";
+        let id = "call-1";
+        let data = home.join("data");
+        let shell = data.join("shell");
+        std::fs::create_dir_all(&shell).expect("shell folder");
+        let mut ctx = Ctx {
+            data: Some(data.clone()),
+            session: session.to_string(),
+            marker: None,
+            messages: Vec::new(),
+            context: None,
+            instructions: None,
+            shell: true,
+        };
+        let cwd = repo.display().to_string();
+        let root = crate::shell::repo_root(&cwd).expect("repository root");
+        write_before_state(&ctx, root, session, id, &shell).expect("before-state");
+        let state_path = shell.join(format!("{session}.{id}.json"));
+        let before: BeforeState =
+            serde_json::from_slice(&std::fs::read(&state_path).expect("read")).expect("json");
+        for i in 0..files {
+            std::fs::write(repo.join(format!("g{i:04}.txt")), "x\nnew\n").expect("write");
+        }
+        let p = crate::payload::Payload {
+            session_id: Some(session.to_string()),
+            cwd: Some(cwd),
+            tool_name: Some("Bash".to_string()),
+            tool_use_id: Some(id.to_string()),
+            ..crate::payload::Payload::default()
+        };
+
+        // A clock that never reaches the deadline: the candidate limit alone decides.
+        let start = std::time::Instant::now();
+        let mut clock = move || start;
+        let trail_dir = home.join("trail");
+        record_shell(
+            &mut ctx, &p, session, &data, &trail_dir, &mut clock, &before,
+        )
+        .expect("records");
+
+        let text =
+            std::fs::read_to_string(trail_dir.join(format!("{session}.jsonl"))).unwrap_or_default();
+        let entries: Vec<serde_json::Value> = text
+            .lines()
+            .map(|line| serde_json::from_str(line).expect("json"))
+            .collect();
+        let edits: Vec<&serde_json::Value> =
+            entries.iter().filter(|e| e["event"] == "tool").collect();
+        assert_eq!(edits.len(), 1_000, "{}", edits.len());
+        // The first 500 examined changed files carry fingerprints; the next 500 are path-only.
+        for e in &edits[..500] {
+            assert!(!e["edit"]["removed"].as_array().expect("removed").is_empty());
+            assert!(!e["edit"]["added"].as_array().expect("added").is_empty());
+        }
+        for e in &edits[500..] {
+            assert!(e["edit"]["removed"].as_array().expect("removed").is_empty());
+            assert!(e["edit"]["added"].as_array().expect("added").is_empty());
+        }
+        let shell_entry = entries
+            .iter()
+            .find(|e| e["event"] == "shell")
+            .expect("a shell entry");
+        assert_eq!(shell_entry["after_unexamined"], 2);
+        assert_eq!(shell_entry["path_only"], 500);
+        let _ = std::fs::remove_dir_all(&home);
+    }
 }
