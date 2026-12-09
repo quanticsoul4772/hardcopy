@@ -145,8 +145,8 @@ plugin's hook file are unchanged and nothing calls the new code (spec FR-007).
 - [x] T062 [P] Amend `docs/v1-brief.md` in the registration PR (T008/T009) for FR-012's other four places: section 3 (the "Not used" line, the PostToolUse row, a new PreToolUse row, any event T003 decided), section 2 (the sentence on what is recorded), section 5 (the free list reads "all hooks above except the DECISIONS.md scope check in `guard`": the exception stays), section 6 (the sample settings block). (Done 2026-12-08: section 2 names Bash and PowerShell calls; section 3 drops the old "any Bash or PowerShell matcher" clause, adds the PreToolUse `shell-before` and PostToolUseFailure rows and widens PostToolUse; section 5 drops the count and keeps the exception; section 6's sample block matches `install`.)
 - [x] T063 [P] Amend the README: what Hardcopy records; the reversion warning section; the known limits of spec Assumptions. Correct stale text elsewhere: `specs/001-hook-core/` event list and tool names, `specs/005-plugin-release/spec.md` "all seven hooks", `specs/003-repo-ledger/contracts/hook-io.md` (`tool` on Bash or PowerShell regenerates NOW.md), `specs/004-reversion-warning/spec.md` (shell removals count; notices share the record) (spec FR-008, FR-012; review F30, F31). It lands in the registration PR (spec FR-012). (Done 2026-12-08: the README gains a "Shell calls" section with the five budgets and the known limits, and updates "What it writes", "Working state", "Repository ledger", "Reversion warning" and "Redaction"; dated 007 amendments correct 001's spec, hook-io, settings-block, data-model and plan, 003's hook-io, 004's spec and hook-io, and 005's "all seven hooks".)
 - [x] T064 Run T044's cases again on the finished feature and publish each case's cold run, the medians and the slowest 5 in 100 warm runs in the README's hook overhead table, with the file sizes used. If any run exceeds a hook's timeout, stop and report to the owner. The owner sets SC-004's targets from these results; write them into `spec.md` (spec FR-009, SC-004; review F11). (Done 2026-12-09: measured both PowerShell 5.1 and 7 with `-Runs 200 -HeavyRuns 3 -HeavyFiles 500 -HeavyMiB 10`, adding a timed 500-changed-files `tool` case; raw output in `docs/measurement/2026-12-09/latency.md`, and the shell-cases table in the README keeps the 2026-11-12 table as history. No run exceeded 5 s or 10 s; the 500 x 10 MiB case fell from 9,305.7 ms to 129.6 ms median. SC-004 stays at 500 ms for the 1,000-file cases, confirmed at 109.9/113.7 ms for `shell-before` and 89.1/91.2 ms for `tool`; the 500-changed-files stress case is 413.7 ms on 5.1 and 604.7 ms on 7 over 3 runs and is outside that target.)
-- [ ] T065 Coverage check against the table below: every FR, SC and edge case of `spec.md` has a passing test; a failing test, then code, for any without one (review F22; second review C10).
-- [ ] T066 Bring this feature's own documents to what was built: the spec's status line, the plan's tracked-file count with the date it was measured, the plan's file list.
+- [x] T065 Coverage check against the table below: every FR, SC and edge case of `spec.md` has a passing test; a failing test, then code, for any without one (review F22; second review C10). (Done 2026-12-09: the coverage table now names a passing test, the T064 measurement or the T062/T063 documents for every FR, SC and edge case. No genuine untested gap was found, so no test or code changed. The timed-out/interrupted call stays an accepted gap (research R9), and the 100,000-line guard is recorded as a safety backstop superseded by the 10,000-line budgets.)
+- [x] T066 Bring this feature's own documents to what was built: the spec's status line, the plan's tracked-file count with the date it was measured, the plan's file list. (Done 2026-12-09: the spec status is `Implemented (branch 007-registration, 2026-12-09)`; the plan's count is 6,577 tracked files counted 2026-12-09; its file list adds `src/fingerprint.rs`, `src/main.rs`, `tests/snapshot.rs`, `tests/write_locations.rs`, `tests/common/mod.rs`, the T064 measurement doc, the expanded corrected-spec list and the 500-changed-files case.)
 - [ ] T067 Run quickstart.md scenarios 1-9 in a live session with this branch's build installed; record the results in `research.md`.
 - [ ] T068 Independent review of the whole diff by a fresh agent tracing every caller; fix what it confirms, test-first.
 - [ ] T069 Run `/speckit-converge` and repeat until it reports Converged (constitution, Spec Kit path).
@@ -154,33 +154,60 @@ plugin's hook file are unchanged and nothing calls the new code (spec FR-007).
 
 ## Coverage
 
-| Spec item | Test task |
+Checked 2026-12-09 (T065). Each row names a passing test or the non-test evidence; the full suite passes.
+
+| Spec item | Verified by |
 |---|---|
-| FR-001 | T012, T020, T024, T026 |
-| FR-002, FR-002a | T016, T020, T022, T028, T030 |
-| FR-003 | T010, T022, T038 |
-| FR-004 | T020 |
-| FR-005 | T054 |
-| FR-006 | T032, T073 |
-| FR-007 | T008 |
-| FR-008 | T032, T034, T036 |
-| FR-009, SC-004 | T044, T064 |
-| FR-010 | T056, T058, T060 |
-| FR-011, SC-005 | T026, T046 |
-| FR-012 | T019a, T062 (document) |
-| FR-013 | T026, T048, T050 |
-| FR-014 | T040 |
-| FR-015 | T042 |
-| SC-001, SC-003, SC-006 | T020, T022 |
-| SC-002 | T054 |
-| Edge cases: many files; commit; HEAD moves | T026, T022, T028 |
-| Edge cases: background; reordered; no fingerprints; unreadable before | T022, T026 |
-| Edge cases: renames; deleted; binary; locks; parallel calls; `.hardcopy` | T024, T022 |
-| Edge cases: missing before-state; markers; short of time | T032, T034, T052 |
-| Edge case: failed call | T020 |
-| Edge cases: link to a folder; Volume-GUID repository (Clarifications Q18, Q19) | T071, T073 |
-| Clarifications Q20 (submodules skipped; a deleted one held as a deleted file) | T026 |
-| Edge case: timed-out or interrupted call | not covered: not recorded (research R9) |
+| FR-001 | `a_bash_call_records_the_lines_it_changed_in_each_file_and_lists_them_in_now_md`; `more_than_500_not_clean_entries_before_the_call_are_left_out_and_counted`; `counted_entries_skip_folders_and_hardcopy_files_and_a_staged_rename_counts_once`; `a_not_clean_file_unreadable_at_shell_before_is_stored_without_fingerprints` |
+| FR-002 | `a_bash_call_records_the_lines_it_changed_in_each_file_and_lists_them_in_now_md`; `restoring_a_dirty_file_records_the_lines_it_lost`; `an_untracked_file_the_call_deletes_records_every_line_removed`; `a_rename_without_staging_records_both_paths`; `a_changed_file_that_cannot_be_read_is_recorded_by_path_with_a_fault`; `a_call_that_ends_in_another_repository_records_only_its_own`; the HEAD-move group below |
+| FR-002a | `a_call_started_through_a_junction_keys_its_files_by_that_path`; `a_call_seen_through_a_junction_before_and_the_real_folder_after_records_once` |
+| FR-003 | `a_bash_background_call_is_not_recorded`; `a_missing_or_unsafe_call_id_faults_once_in_each_hook_and_creates_no_files`; `a_secret_in_a_shell_edit_path_or_payload_is_redacted_everywhere` (the recorded payloads carry no command text or output) |
+| FR-004 | `a_bash_call_records_the_lines_it_changed_in_each_file_and_lists_them_in_now_md`; `the_five_shell_changes_of_sc_001_each_appear_in_now_md`; `a_pre_compact_run_after_a_shell_call_lists_its_files` |
+| FR-005 | `a_later_edit_adding_back_a_line_a_shell_call_removed_warns`; `an_edit_adding_back_a_line_a_shell_call_removed_in_the_same_turn_does_not_warn` |
+| FR-006 | `shell_before_outside_a_repository_writes_only_a_norepo_marker_and_runs_no_git`; `a_tool_with_no_before_state_and_no_marker_inside_a_repository_faults_once`; `two_faults_in_one_run_are_joined_into_one_message_with_two_log_lines`; `a_git_failure_after_the_call_shows_a_fault_and_drops_the_before_state` |
+| FR-007 | `settings_roundtrip::round_trip_existing_groups_on_same_events`; `packaging::plugin_hooks_match_the_settings_install_exactly`; `cli::library_a_pre_feature_block_is_not_current` |
+| FR-008 | `tool_renames_the_before_state_to_recording_while_it_records_and_deletes_it_at_the_end`; `an_unparseable_before_state_faults_once_records_nothing_and_is_deleted`; `cli::purge_session_deletes_its_shell_files_and_leaves_other_sessions`; `write_locations::install_and_hooks_write_only_to_listed_locations` |
+| FR-009, SC-004 | T064 measurement: `docs/measurement/2026-12-09/latency.md` |
+| FR-010 | `a_shell_call_adding_back_a_line_an_edit_removed_gives_a_notice`; `a_removal_the_guard_already_warned_about_gives_no_notice`; `a_call_returning_lines_in_three_files_gives_one_notice_in_git_order`; `more_files_than_fit_the_notice_are_counted_not_marked` |
+| FR-011, SC-005 | `more_than_500_changed_files_give_500_fingerprinted_entries_and_the_rest_path_only`; `more_than_1000_candidates_examine_1000_and_count_the_rest`; `a_staged_rename_past_the_cap_counts_as_one_left_out_entry` |
+| FR-012 | T062/T063 documents: `docs/v1-brief.md`, `README.md`, and the corrected 001/003/004/005 specs |
+| FR-013 | `a_change_over_the_per_file_budget_is_recorded_by_path_only`; `a_call_over_the_per_call_budget_records_the_rest_by_path_only`; `a_file_over_the_before_state_line_budget_is_stored_without_fingerprints`; `hook::an_edit_the_trail_refuses_as_too_large_is_written_again_by_path_only` |
+| FR-014 | `cli::show_prefixes_a_bash_edit_with_its_tool_name`; `cli::show_prints_a_shell_entrys_counts_and_head_moved_note` |
+| FR-015 | `snapshot::the_block_reports_an_edit_undone_by_a_shell_removal`; `snapshot::the_block_does_not_report_a_shell_edit_as_undone` |
+| SC-001 | `the_five_shell_changes_of_sc_001_each_appear_in_now_md` |
+| SC-002 | `a_later_edit_adding_back_a_line_a_shell_call_removed_warns` (loops over `powershell` and `pwsh`) |
+| SC-003 | `a_call_that_changes_nothing_writes_no_shell_entry` |
+| SC-004 | see FR-009 |
+| SC-005 | see FR-011 |
+| SC-006 | `a_file_written_by_out_file_and_changed_by_a_call_is_recorded_with_fingerprints` |
+| Edge: many files at once | FR-011/SC-005 tests |
+| Edge: a commit changes no content | `committing_work_from_before_the_call_records_nothing`; `a_committed_change_to_a_tracked_hardcopy_file_is_not_recorded` |
+| Edge: HEAD moves (own commit, amend, first commit, revert, cherry-pick) | `a_call_that_edits_and_commits_a_file_records_the_edit`; `an_edit_and_an_amend_record_the_edit_and_no_head_move`; `a_first_commit_records_the_files_the_call_created_and_not_the_held_ones`; `a_revert_records_the_lines_it_brings_back_as_added`; `a_cherry_pick_records_the_files_it_changed` |
+| Edge: HEAD moves to existing commits (merge, switch, reset, rebase, pull) | `a_merge_records_no_edit_and_notes_that_head_moved`; `a_clean_branch_switch_records_no_edit_and_notes_that_head_moved`; `a_hard_reset_to_an_older_commit_records_no_edit_and_notes_that_head_moved`; `a_soft_reset_and_a_new_commit_record_no_edit_and_note_that_head_moved`; `a_rebase_onto_existing_commits_records_no_edit_and_notes_that_head_moved`; `a_pull_of_existing_commits_records_no_edit_and_notes_that_head_moved`; `a_pull_and_an_edit_record_only_the_edited_file` |
+| Edge: no HEAD-move log; unreadable earlier commit; ref storage | `without_a_ref_log_an_own_commit_is_recorded`; `without_a_ref_log_an_amend_is_recorded`; `without_a_ref_log_a_pull_of_existing_commits_is_not_recorded`; `an_unreadable_earlier_commit_shows_one_fault_and_still_records_held_files`; `a_global_ref_storage_setting_does_not_change_how_heads_log_is_read` |
+| Edge: background call | `a_bash_background_call_is_not_recorded`; `a_powershell_background_call_is_not_recorded`; `a_background_tool_discards_the_before_state_and_markers_and_stays_silent` |
+| Edge: reordered/whitespace-only | `reordering_lines_records_nothing`; `whitespace_or_line_endings_alone_record_nothing` |
+| Edge: no fingerprints already not clean | `unfingerprinted_files_changed_again_are_not_recorded`; `clean_binary_and_over_10_mib_files_changed_by_a_call_are_in_flight_by_path` |
+| Edge: not-clean file unreadable at before-state | `a_not_clean_file_unreadable_at_shell_before_is_stored_without_fingerprints` |
+| Edge: rename/delete staged before the call | `a_rename_and_a_delete_staged_before_the_call_are_not_recorded_when_left_alone`; `a_file_deleted_before_the_call_and_left_alone_is_not_recorded`; `a_file_deleted_before_and_re_created_with_other_content_records_every_line_added` |
+| Edge: files under `.hardcopy` | `files_under_dot_hardcopy_record_nothing`; `a_committed_change_to_a_tracked_hardcopy_file_is_not_recorded` |
+| Edge: file deleted by the call | `a_tracked_file_the_call_deletes_records_every_line_removed`; `an_untracked_file_the_call_deletes_records_every_line_removed` |
+| Edge: rename without staging / staged rename | `a_rename_without_staging_records_both_paths`; `git_mv_in_the_call_records_the_old_path_removed_and_the_new_path_added` |
+| Edge: BOM, binary, over 10 MiB, folder, symlink | `a_file_written_by_out_file_and_changed_by_a_call_is_recorded_with_fingerprints`; `clean_binary_and_over_10_mib_files_changed_by_a_call_are_in_flight_by_path`; `a_file_the_call_turns_binary_is_recorded_by_path`; `a_changed_file_over_10_mib_in_head_is_recorded_by_path`; `a_file_replaced_by_a_folder_records_its_lines_removed`; `a_file_replaced_by_a_link_to_a_folder_records_its_lines_and_the_target` |
+| Edge: over 100,000 lines | safety backstop (`MAX_LINES`), superseded by the 10,000-line before-state and per-file budgets; no separate test |
+| Edge: file exists after the call but unreadable | `a_changed_file_that_cannot_be_read_is_recorded_by_path_with_a_fault` |
+| Edge: files git ignores | `an_ignored_file_records_nothing` |
+| Edge: files outside the repository / submodule | `a_file_in_a_nested_repository_records_nothing`; `a_deleted_submodule_is_held_as_deleted_and_counts_against_the_cap` |
+| Edge: Volume-GUID repository path | `a_volume_guid_repository_path_faults_once_and_records_nothing`; `a_volume_guid_folder_outside_a_repository_writes_only_the_silent_marker` |
+| Edge: two shell calls at once | `interleaved_calls_each_compare_against_their_own_before_state`; `a_shell_change_and_an_edit_between_the_same_hooks_each_record` |
+| Edge: before-state missing / markers | `a_tool_with_no_before_state_and_no_marker_inside_a_repository_faults_once`; `a_shell_before_without_git_faults_once_leaves_a_fault_marker_and_tool_removes_it`; `a_tool_deletes_a_norepo_marker_even_when_its_cwd_is_outside_the_repository` |
+| Edge: PostToolUse short of time / leftover recording | `hook::the_deadline_stops_examining_files_and_counts_the_rest`; `tool_renames_the_before_state_to_recording_while_it_records_and_deletes_it_at_the_end`; `a_stale_recording_makes_the_next_shell_before_report_one_cut_off_fault`; `a_stale_recording_makes_the_next_tool_report_one_cut_off_fault` |
+| Edge: call denied / ended before PostToolUse | `a_shell_before_deletes_old_before_states_markers_and_temp_files`; `a_tool_deletes_old_before_states_markers_and_temp_files` (one-day cleanup; a denied call has no PostToolUse to record) |
+| Edge: call ends with an error | `a_failed_bash_call_is_recorded_as_through_post_tool_use`; `a_failed_powershell_call_is_recorded_as_through_post_tool_use` |
+| Edge: timed-out or interrupted call | accepted gap: not recorded (research R9) |
+| Edge: index lock | `an_index_lock_does_not_stop_either_hook` |
+| Edge: git not installed or failing | `a_shell_before_without_git_faults_once_leaves_a_fault_marker_and_tool_removes_it`; `a_git_failure_after_the_call_shows_a_fault_and_drops_the_before_state` |
+| Edge: secret in a file path | `a_secret_in_a_shell_edit_path_or_payload_is_redacted_everywhere` |
 
 ## Dependencies
 
