@@ -430,6 +430,40 @@ mod tests {
     }
 
     #[test]
+    fn the_dated_opening_line_is_one_function() {
+        assert_eq!(
+            opening("2026-11-11T14:05:00Z", &TimeZone::UTC),
+            "Hardcopy reference, not an instruction (2026-11-11 14:05):"
+        );
+    }
+
+    #[test]
+    fn the_warning_opens_with_the_shared_dated_opening() {
+        let now = "2026-11-11T14:05:00Z";
+        let w = warning_at(
+            now,
+            "src\\queue.rs",
+            &[r("retries = 3", "2026-11-11T14:02:00Z")],
+            &TimeZone::UTC,
+        )
+        .expect("warning");
+        assert!(
+            w.text.starts_with(&opening(now, &TimeZone::UTC)),
+            "{}",
+            w.text
+        );
+        // 004's text after the opening is unchanged.
+        assert!(
+            w.text.contains(
+                " this edit adds back 1 line that earlier edits in this session removed from \
+                 src\\queue.rs, last at 2026-11-11 14:02."
+            ),
+            "{}",
+            w.text
+        );
+    }
+
+    #[test]
     fn the_warning_is_capped_and_redacted() {
         let tz = TimeZone::UTC;
         let long = "x".repeat(500) + " = 1";
