@@ -3510,3 +3510,144 @@ fn a_volume_guid_folder_outside_a_repository_writes_only_the_silent_marker() {
         "{cwd}: the .norepo marker was not deleted"
     );
 }
+
+// US2 (T054): lines a shell call removed feed 004's guard, and a shell edit counts for its move
+// rule (spec FR-005; research R6). This is a regression test: 004's guard already reads every
+// `tool` entry, which is the shape a shell edit is recorded in.
+
+const QUEUE: &str = "def send(msg):\n    retries = 3\n    return push(msg, retries)\n";
+
+/// A recorded payload for `name`, with the repository, session and call id set.
+fn payload_in(name: &str, repo: &Path, session: &str, id: &str) -> Vec<u8> {
+    let (bytes, _) = payload(name, repo, id);
+    let mut v: Value = serde_json::from_slice(&bytes).expect("json");
+    v["session_id"] = session.into();
+    serde_json::to_vec(&v).expect("json")
+}
+
+/// Runs `program -NoProfile -Command <script>`, which must succeed.
+fn run_shell(program: &str, script: &str) {
+    let ok = Command::new(program)
+        .args(["-NoProfile", "-Command", script])
+        .status();
+    assert!(ok.is_ok_and(|s| s.success()), "{program} failed");
+}
+
+/// Removes the `    retries = 3` line from `file` with `program`, as the shell call would.
+fn remove_retries(program: &str, file: &Path) {
+    let script = format!(
+        "$p='{}'; $t=[IO.File]::ReadAllText($p); $t=$t.Replace(\"    retries = 3`n\",''); [IO.File]::WriteAllText($p,$t,(New-Object System.Text.UTF8Encoding($false)))",
+        file.display()
+    );
+    run_shell(program, &script);
+}
+
+/// Runs `guard` for an Edit on `file` that adds `new` where `old` is absent, returning its stdout.
+fn guard_edit(
+    home: &Path,
+    repo: &Path,
+    session: &str,
+    file: &Path,
+    old: &str,
+    new: &str,
+) -> String {
+    let bytes = payload_in("guard-edit", repo, session, "call-1");
+    let mut v: Value = serde_json::from_slice(&bytes).expect("json");
+    v["tool_input"]["file_path"] = file.display().to_string().into();
+    v["tool_input"]["old_string"] = old.into();
+    v["tool_input"]["new_string"] = new.into();
+    hook_out(home, "guard", &serde_json::to_vec(&v).expect("json"))
+}
+
+/// The time of the shell call's trail entry for `queue.py`.
+fn shell_edit_time(home: &Path, repo: &Path, session: &str) -> String {
+    trail(home, session)
+        .iter()
+        .rev()
+        .find(|e| e["event"] == "tool" && e["edit"]["path_key"] == key(repo, "queue.py").as_str())
+        .expect("the shell edit")["ts"]
+        .as_str()
+        .expect("ts")
+        .to_string()
+}
+
+/// A repo whose committed `queue.py` holds [`QUEUE`], after a shell call under `program` removed
+/// the `retries` line and `tool` recorded it. Returns the home, repo, session and removal time.
+fn shell_removed_line(program: &str) -> (PathBuf, PathBuf, String, String) {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    write(&own, "queue.py", QUEUE);
+    commit_all(&home, &own);
+    let file = own.join("queue.py");
+    let (before, session) = payload("shell-before-bash", &own, "call-1");
+    hook(&home, "shell-before", &before);
+    remove_retries(program, &file);
+    hook(
+        &home,
+        "tool",
+        &payload_in("tool-bash", &own, &session, "call-1"),
+    );
+    let ts = shell_edit_time(&home, &own, &session);
+    (home, own, session, ts)
+}
+
+#[test]
+fn a_later_edit_adding_back_a_line_a_shell_call_removed_warns() {
+    for program in ["powershell", "pwsh"] {
+        let (home, own, session, ts) = shell_removed_line(program);
+        hook(&home, "stop", &payload_in("stop", &own, &session, "call-1"));
+        let out = guard_edit(
+            &home,
+            &own,
+            &session,
+            &own.join("queue.py"),
+            "x",
+            "    retries = 3",
+        );
+        let v: Value = serde_json::from_str(&out).expect("guard json");
+        assert_eq!(
+            v["hookSpecificOutput"]["hookEventName"], "PreToolUse",
+            "{program}: {v}"
+        );
+        let context = v["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap_or_default();
+        assert!(context.contains("queue.py"), "{program}: {context}");
+        let shown = hardcopy::time::display_local(&ts)
+            .and_then(|t| t.get(..16).map(str::to_string))
+            .expect("display time");
+        assert!(
+            context.contains(shown.as_str()),
+            "{program}: {shown} not in {context}"
+        );
+        let guard = trail(&home, &session)
+            .into_iter()
+            .find(|e| e["event"] == "guard")
+            .expect("a guard entry");
+        assert_eq!(
+            guard["warning"]["removed_at"],
+            ts.as_str(),
+            "{program}: {guard}"
+        );
+    }
+}
+
+#[test]
+fn an_edit_adding_back_a_line_a_shell_call_removed_in_the_same_turn_does_not_warn() {
+    for program in ["powershell", "pwsh"] {
+        let (home, own, session, _) = shell_removed_line(program);
+        let out = guard_edit(
+            &home,
+            &own,
+            &session,
+            &own.join("queue.py"),
+            "x",
+            "    retries = 3",
+        );
+        assert!(out.is_empty(), "{program}: {out}");
+        assert!(
+            trail(&home, &session).iter().all(|e| e["event"] != "guard"),
+            "{program}: a guard entry was written"
+        );
+    }
+}
