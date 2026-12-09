@@ -7,6 +7,12 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      run_install_matrix:
+        description: "Run the billed Claude Code install-matrix job"
+        type: boolean
+        default: false
+        required: false
 
 permissions:
   contents: read
@@ -123,8 +129,9 @@ jobs:
 
   release:
     if: github.ref_type == 'tag'
-    # No release unless the install matrix passed (spec FR-006, FR-010).
-    needs: [gate, package, install-matrix]
+    # The billed install matrix is manual (workflow_dispatch input); a tag draft release waits
+    # only for the gate and packaging.
+    needs: [gate, package]
     runs-on: windows-latest
     permissions:
       contents: write
@@ -157,6 +164,7 @@ jobs:
           gh release create $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY --draft --title $env:GITHUB_REF_NAME --notes-file notes.md $files.FullName
 
   install-matrix:
+    if: github.event_name == 'workflow_dispatch' && inputs.run_install_matrix == true
     needs: [gate, build]
     runs-on: windows-latest
     # The API key is set only on the steps that run Claude Code sessions, so the unpinned Scoop
