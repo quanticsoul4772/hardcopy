@@ -52,6 +52,10 @@ in the table's order:
   `Edit|Write|AskUserQuestion` for PostToolUse.
 - Timeouts follow the brief: `"timeout": 5` for SessionStart, UserPromptSubmit and PreToolUse;
   `"timeout": 10` for Stop, PreCompact, PostToolUse and PostCompact.
+- Amended 2026-12-08, feature 007: an event can hold more than one Hardcopy group. PreToolUse has
+  `Edit|Write` → `guard` and `Bash|PowerShell` → `shell-before` (5 s); PostToolUse's matcher is
+  `Edit|Write|AskUserQuestion|Bash|PowerShell`; PostToolUseFailure holds `Bash|PowerShell` →
+  `tool` (10 s). See `specs/007-shell-edits/contracts/hook-io.md`.
 - Every hook is synchronous; no hook carries `"async"`. The T008 spike showed that an async hook's
   `systemMessage` does not reach the session (research.md, spike 6), so PostToolUse and
   PostCompact run synchronously to keep faults visible (constitution II).

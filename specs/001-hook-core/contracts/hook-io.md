@@ -15,6 +15,12 @@ argument and the event payload as JSON on stdin.
 | `pre-compact` | PreCompact | none | sync | `pre_compact` |
 | `post-compact` | PostCompact | none | sync | `post_compact` |
 
+Amended 2026-12-08, feature 007: the installer and plugin also register `shell-before` on
+PreToolUse `Bash|PowerShell`, widen `tool`'s PostToolUse matcher to
+`Edit|Write|AskUserQuestion|Bash|PowerShell`, and register `tool` on PostToolUseFailure
+`Bash|PowerShell` (10 seconds). PreToolUse holds two Hardcopy groups. See
+`specs/007-shell-edits/contracts/hook-io.md`.
+
 ## Input
 
 - Read all of stdin as bytes; decode as UTF-8, replacing invalid sequences (spec FR-008).

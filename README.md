@@ -2,7 +2,7 @@
 
 Working state for Claude Code that survives compaction and `/clear`. Hardcopy captures decisions, constraints and in-flight work from hook payloads, writes a capped snapshot to disk before compaction, and re-injects it when the session returns. It runs no resident process and spends zero model tokens on capture.
 
-Status: features 001 (hook core), 002 (compaction snapshot), 003 (repository ledger) and 004 (reversion warning) are built: `install`, recording on every hook event, `show`, `purge`, `doctor`, `uninstall`, the working-state snapshot that returns after compaction, `/clear`, resume and fork, the per-repository NOW.md and DECISIONS.md, the in-session reversion warning, and (005) the Claude Code plugin, the Scoop manifest and the release workflow. Nothing is published yet: the install commands below work once the repository and its releases are public.
+Status: features 001 (hook core), 002 (compaction snapshot), 003 (repository ledger) and 004 (reversion warning) are built: `install`, recording on every hook event, `show`, `purge`, `doctor`, `uninstall`, the working-state snapshot that returns after compaction, `/clear`, resume and fork, the per-repository NOW.md and DECISIONS.md, the in-session reversion warning, (005) the Claude Code plugin, the Scoop manifest and the release workflow, and (007) recording the files a Bash or PowerShell call changed. Nothing is published yet: the install commands below work once the repository and its releases are public.
 
 - `docs/v1-brief.md` is the decided v1 scope, build order and launch plan.
 - `docs/research/report-2026-11-10.md` is the research report the brief is built on.
@@ -58,13 +58,13 @@ This is the only list of places Hardcopy writes. Code writes nowhere else, and a
 
 | Location | What | Tier |
 |---|---|---|
-| `~/.hardcopy/trail/` | One trail file per session (including a `guard` entry each time a reversion warning is given), up to five rotated older files, a lock file per session, and a short-lived in-progress marker per running hook | Free |
+| `~/.hardcopy/trail/` | One trail file per session (including a `tool` entry for each shell edit and a `guard` entry each time a reversion warning or shell notice is given, plus a `shell` entry when a call hits a limit), up to five rotated older files, a lock file per session, and a short-lived in-progress marker per running hook | Free |
 | `~/.hardcopy/snapshot/` | One snapshot per working directory, a short-lived temporary copy (`<key>.json.<pid>.tmp`) while a snapshot is written, and a corrupt snapshot, set aside once as `<key>.json.corrupt` for inspection; `purge` removes both with the snapshot | Free |
 | `~/.hardcopy/shell/` | One before-state file per Bash or PowerShell call (`<session>.<call id>.json`: the repository and the line fingerprints of the files not clean before the call, never line text), with a short-lived temporary copy while it is written; deleted once the call is recorded | Free |
 | `~/.hardcopy/errors.log` | Hardcopy's own faults | Free |
 | `<repo>/.hardcopy/` | NOW.md, DECISIONS.md, DECISIONS.archive.md, handoff.json, a `shared` marker when the repository opts in to sharing, and a `.lock` file used while writing | Free |
 | `<gitdir>/info/exclude` (usually `<repo>/.git/info/exclude`) | One `.hardcopy/` line, added when a repository's ledger is first created unless the repository is shared; removed by `hardcopy share` | Free |
-| `~/.claude/settings.json`, or `settings.json` in `CLAUDE_CONFIG_DIR` when set | Hardcopy's own hooks block (one matcher group for each of the seven events, recognized by the `hardcopy` binary name and a Hardcopy subcommand as its first argument), added by `install` and removed by `uninstall` | Free |
+| `~/.claude/settings.json`, or `settings.json` in `CLAUDE_CONFIG_DIR` when set | Hardcopy's own hooks block (one matcher group for each of Hardcopy's hook groups, recognized by the `hardcopy` binary name and a Hardcopy subcommand as its first argument), added by `install` and removed by `uninstall` | Free |
 | `settings.json.hardcopy-tmp` beside that settings file | A temporary copy that exists only while install, uninstall or `doctor --fix` writes the settings file, then replaces it | Free |
 | `%LOCALAPPDATA%\hardcopy\` | The binary, placed by the paid installer | Paid |
 
@@ -114,9 +114,9 @@ Limits:
 Inside a git repository, Hardcopy keeps a ledger in `<repo>/.hardcopy/`:
 
 - **DECISIONS.md**: decisions and constraints stated in the session, each with an id (`D-001` upward), time, who said it (user, side agent, assistant or developer), the sentence with its exact values, the reason after "because", "since" or "so that", the paths and identifiers it names, what it supersedes, and its status. An entry's text is never rewritten, only its status (by `hardcopy promote` or a supersede); past 200 entries the oldest superseded ones move to DECISIONS.archive.md.
-- **NOW.md**: at most 60 lines with the constraints in force, the files being edited, the current phase and one next task, rewritten on every prompt, answer to Claude's question tool, edit and turn end.
+- **NOW.md**: at most 60 lines with the constraints in force, the files being edited, the current phase and one next task, rewritten on every prompt, answer to Claude's question tool, edit, shell call and turn end.
 
-Hardcopy reads your prompts, the assistant's final message, and the assistant's text between tool calls in the turn just ended, and your answers when Claude asks you a question with its question tool, after redaction. It reads no other tool output. Claude Code also delivers a side agent's note and a background task's notification as prompts: the trail stores each like any prompt, redacted, and a notification can carry a subagent's or a command's output. A note is read under stricter rules, and what is found in it is recorded as proposed; nothing is captured from a notification.
+Hardcopy reads your prompts, the assistant's final message, and the assistant's text between tool calls in the turn just ended, and your answers when Claude asks you a question with its question tool, after redaction. For a Bash or PowerShell call it reads the repository through git, never the command text or its output, and records the files the call changed by fingerprint. It reads no other tool output. Claude Code also delivers a side agent's note and a background task's notification as prompts: the trail stores each like any prompt, redacted, and a notification can carry a subagent's or a command's output. A note is read under stricter rules, and what is found in it is recorded as proposed; nothing is captured from a notification.
 
 | Command | Does |
 |---|---|
@@ -146,9 +146,33 @@ Limits:
 - `now`, `handoff`, `decide` and `promote` refuse with exit 1 and change nothing when a trail file of the session they would use exists but cannot be read.
 - A session started in a subfolder of a repository whose path contains a secret-like name (stored redacted) is not found by those commands; one started at the repository root is.
 
+## Shell calls
+
+Inside a git repository, a Bash or PowerShell call is recorded too. Before the call, Hardcopy writes a before-state: the repository and the line fingerprints of the files that are not clean, never line text. After the call (or after a failed one), it compares the files the call changed against the committed content and appends a `tool` entry per changed file, with its path and line fingerprints. Shell-changed files appear in NOW.md's in-flight files and in the snapshot like Edit and Write files. Command text and command output are never read, and nothing is recorded outside a git repository.
+
+Limits, so one large call cannot stall the session:
+
+- At most 500 changed files per call keep line fingerprints; further changed files are recorded by path only and counted in the call's `shell` entry.
+- At most 1,000 candidate files are examined per call; the rest are counted as unexamined.
+- Per file, at most 10,000 line fingerprints or 512 KiB of entry, whichever comes first; a larger file is recorded by path only.
+- Per call, once the written entries reach 2 MiB, the rest are recorded by path only.
+- The before-state keeps at most 10,000 lines or 2 MiB of raw bytes per file, 16 MiB of raw bytes in total, and 10 MiB serialized; files beyond a bound are stored without fingerprints.
+- PostToolUse stops examining after 8 seconds; the files it did not reach are recorded by path only.
+
+Known limits:
+
+- A call that Claude Code moves to the background after it starts is treated as an ordinary call.
+- Files changed by you or another program while a call runs are recorded as that call's edits.
+- For files under git filters (LFS, `working-tree-encoding`) the committed content is not the working-tree text, so a clean such file changed by a call records the stored lines as removed and the real lines as added.
+- A git that exists only as `git.cmd` or `git.bat` is not found, by `doctor` or by the hooks.
+- `doctor` reads the PATH of the terminal it runs in, which may differ from the PATH the hooks get.
+- Where Hardcopy finds `.git` and git rejects the folder, the ordinary git fault is shown once per call.
+- Interrupted or timed-out calls were not recorded and their handling stays untested.
+- NotebookEdit and MCP tools are out of scope.
+
 ## Reversion warning
 
-Before Claude Code runs an Edit or Write, Hardcopy checks whether it adds back lines that an earlier Edit in the same session removed from the same file. If it does, the agent sees a short note before the edit lands:
+Before Claude Code runs an Edit or Write, Hardcopy checks whether it adds back lines that an earlier Edit in the same session removed from the same file; a Bash or PowerShell call is checked after it runs. If it does, the agent sees a short note before the edit lands, or just after the shell call:
 
 ```text
 Hardcopy reference, not an instruction (2026-11-11 14:05): this edit adds back 1 line that earlier edits in this session removed from C:\work\src\queue.py, last at 2026-11-11 14:02.
@@ -159,18 +183,19 @@ Hardcopy reference, not an instruction (2026-11-11 14:05): this edit adds back 1
 - Lines are compared by fingerprint; Hardcopy reads no tool output other than your answers to Claude's questions, and stores no line text.
 - Before warning, it reads the file being edited (hashed, never stored) and stays quiet about lines the file already holds, so a git checkout or a manual edit does not cause a warning. UTF-8 and BOM-marked UTF-16 files are read correctly; other encodings can still warn about a line the file holds. A file that exists but cannot be read is shown as a fault, with no warning.
 - Only lines with at least 8 non-space characters, including a letter or digit, count, and lines an Edit keeps unchanged as context never count.
-- Each removal warns once: after the line is back, it warns again only if a later edit removes it again. A failed edit that is retried is not warned twice.
-- Lines removed and added back by the next edit to the same file in the same turn are a move and do not warn.
+- Each removal warns once: after the line is back, it warns again only if a later edit or shell call removes it again. A failed edit that is retried is not warned twice.
+- A shell call's notice gives the file, the time and the number of returning lines, but no quoted lines, because a shell call has no text of its own. A notice and an Edit's warning share the same at-most-once record: a removal that was warned or noticed does not warn again until a later edit or call removes it again.
+- Lines removed and added back by the next edit, write or shell edit to the same file in the same turn are a move and do not warn.
 - Same file and same session only: code moved to another file, or a removal before `/clear`, does not warn. The session kept through compaction does.
 - Removals older than the five rotated trail files a session keeps no longer warn.
 - The guard reads the session's whole trail on every Edit and Write, so its time grows with the session: about 0.5 s with 60 MiB of trail, well under the 5-second hook timeout.
-- Each warning is recorded in the trail, and `hardcopy show` lists it.
+- Each warning and shell notice is recorded in the trail, and `hardcopy show` lists it.
 
 Replayed over the owner's local Claude Code transcripts with the move rule (2026-11-12), 52 of 10,427 Edit and Write calls would have been warned (0.5%). Of 20 sampled warnings, the coding agent judged 10 real restorations of removed code and 10 noise, mostly short generic lines reused in unrelated code, or a line rewritten in place during a refactor; nobody reviewed the judgments independently. The replay cannot apply the on-disk check, so the live rate can be lower.
 
 ## Redaction
 
-Before anything is written, Hardcopy scans prompts, final messages, compaction summaries, the questions and answers of Claude's question tool, the working folder and edited file paths, and replaces each match with `[REDACTED:<kind>]`:
+Before anything is written, Hardcopy scans prompts, final messages, compaction summaries, the questions and answers of Claude's question tool, the working folder, edited file paths and shell-edited file paths, and replaces each match with `[REDACTED:<kind>]`:
 
 - AWS access keys (`AKIA`, and `ASIA` temporary keys), GitHub tokens (`ghp_`, `gho_`, `github_pat_`), Anthropic keys (`sk-ant-`), OpenAI keys (`sk-`), Stripe keys (`sk_live_`, `rk_live_`), Google API keys (`AIza`) and Slack tokens (`xoxa-`, `xoxb-`, `xoxp-`, `xoxr-`, `xoxs-`)
 - PEM private key blocks and JSON Web Tokens
