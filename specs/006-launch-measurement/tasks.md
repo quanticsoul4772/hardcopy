@@ -52,8 +52,8 @@ folders into per-round counts.
 - [x] T015 [US2] `.github/workflows/measure.yml`: manual dispatch, key check, package, matrix arm × run, score, latency, one artifact (fbbfa04)
 - [x] T016 [US2] Workflow options, failing test committed on its own in `tools/fixtures/tests/`: `.github/workflows/measure.yml` passes `-Filler` and `-Budget` to the driver
 - [x] T017 [US2] Make T016 pass in `.github/workflows/measure.yml`
-- [ ] T018 [US2] PR of the work so far to the owner, since `measure.yml` is not on main; the owner merges. Skipped: the gate did not pass (FR-012), so no CI run is needed. Reopened by R009 if R008 shows a loss
-- [ ] T019 [US2] Six Sonnet runs in CI, three per arm, at the gate's filler count, asked first with the cost from T014. Skipped: the gate did not pass (FR-012). Reopened by R009 at real size if R008 shows a loss, with R008's filler count and the budget from R008
+- [x] T018 [US2] PR of the work so far to the owner, since `measure.yml` is not on main; the owner merges. Skipped: the gate did not pass (FR-012), so no CI run is needed. Reopened by R009 if R008 shows a loss (Done 2026-12-09: skipped by FR-012; the measurement work was merged separately in #24/#26/#25.)
+- [x] T019 [US2] Six Sonnet runs in CI, three per arm, at the gate's filler count, asked first with the cost from T014. Skipped: the gate did not pass (FR-012). Reopened by R009 at real size if R008 shows a loss, with R008's filler count and the budget from R008 (Done 2026-12-09: skipped by FR-012; only reopened if R008 showed a loss, which it did not.)
 - [x] T020 [US2] Commit the runs under `docs/measurement/<date>/` (runs, `result.json`, `result.md`, CI run id); docs leak check. Done as the null result with the gate data, `docs/measurement/2026-11-13/` (05b3ce7, 585b464)
 
 ---
@@ -93,8 +93,8 @@ Project work outside 006 (owner decision):
 - [x] R017 The driver limits the agent's tools with `--tools Read,Edit,Write,Glob,Grep` (research R1 corrected; this PR)
 - [x] R019 The driver no longer pre-approves Edit and Write (`--allowedTools Read,Glob,Grep`), so writes outside the project are refused (this PR)
 - [x] R018 Rerun R008 with the tools limited (arm A and arm B, five rounds, 100 fillers, Haiku), asked first with the cost; made with three rounds per arm, within the owner's credit ($40.90; research R9)
-- [ ] R008 Real-size gate runs: arm A and arm B, five rounds, filler count from R011 for about 760,000 tokens before each compaction, Haiku, asked first with the budget from R011; scored and published as gate data
-- [ ] R009 If R008's arm A loses a decision: T018 and T019 at real size (Sonnet, three runs per arm), asked first with the budget from R008
+- [x] R008 Real-size gate runs: arm A and arm B, five rounds, filler count from R011 for about 760,000 tokens before each compaction, Haiku, asked first with the budget from R011; scored and published as gate data (Done 2026-12-09: done via R018 at real size, three rounds per arm with the tools limited; the null result is in `docs/measurement/2026-11-13/`.)
+- [x] R009 If R008's arm A loses a decision: T018 and T019 at real size (Sonnet, three runs per arm), asked first with the budget from R008 (Done 2026-12-09: not triggered — R008 showed no measurable loss.)
 
 ## Dependencies
 

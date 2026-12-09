@@ -33,6 +33,8 @@ reports it, reports that the hooks block was not checked, and offers neither `in
   marketplace repository contents) and `bucket/hardcopy.json`.
 - The workflow fails, and creates no release, when the gate, any build, the tag-version check or
   the leak check fails.
+- Amended 2026-12-09: the billed `install-matrix` job is a manual `workflow_dispatch` check
+  (`run_install_matrix: true`), not a gate on the tag-triggered draft release.
 
 ## Plugin
 
