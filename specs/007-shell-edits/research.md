@@ -166,6 +166,16 @@ of ordinary source size; the sizes were not recorded:
   `shell-before` and 500 ms for `tool` on 1,000 tracked files. On 1,000 tracked files the medians
   were 147.1 ms for `shell-before` and 117.9 ms for `tool`; the 500 x 10 MiB worst case was
   9,305.7 ms, over the 5 s PreToolUse timeout, which the before-state bounds must cut.
+- Re-measured on the finished feature on 2026-12-09 (T064; both shells, 200 runs per case, 3 for
+  the two heavy stress cases) and published in the README. The 1,000-file slowest 5 in 100 were
+  109.9 ms (PowerShell 5.1) and 113.7 ms (PowerShell 7) for `shell-before`, and 89.1 ms and 91.2 ms
+  for `tool`; the own-commit case 224.6/262.4 ms, the branch-switch case 149.4/171.8 ms, and the
+  3,000-untracked case 195.6/202.6 ms. The 500 x 10 MiB case fell from the T044 core's 9,305.7 ms
+  to 131.2/131.9 ms p95 (129.6 ms median in both), so the before-state bounds cut it. The new
+  500-changed-files PostToolUse stress case measured 413.7 ms (5.1) and 604.7 ms (7) p95 over 3
+  runs; it is outside SC-004's 1,000-file target, which stays at 500 ms and now has a dated
+  confirmation in the spec. The T044 core numbers above (147.1/117.9 ms medians; 9,305.7 ms heavy)
+  are kept as history.
 - Alternatives considered: a time budget instead of counts (results would vary run to run and
   could not be tested deterministically; a deadline now exists beside the counts, K04); fixed speed targets before any measurement of the built
   feature (review F11); a stand-alone measuring script before any code (measures git and file

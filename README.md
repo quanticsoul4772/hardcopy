@@ -227,6 +227,40 @@ Wall-clock time per hook event on Windows 11, measured with `scripts/measure-lat
 
 Outside a git repository `prompt`, `tool` and `stop` skip the ledger and take less time; feature 002 measured about 8 ms on a quiet machine. The recorded `stop` payload names no real transcript, so these numbers leave out reading the assistant's text between tool calls, which reads at most the transcript's last 2 MiB.
 
+The 2026-11-12 table above is kept as history. The shell cases were measured again on the finished feature:
+
+### Shell cases (2026-12-09)
+
+Same method: release build, recorded payloads on stdin, 200 spawns per case; the first spawn is the cold run and the other 199 are warm. The two heavy stress cases run 3 times, so their p95 is the slower of their two warm runs. Fixtures: this repository has 6,576 tracked files; the 1,000-file repository has 1,000 tracked files of a few bytes each, 20 of them not clean; the untracked case has 3,000 empty files; the heavy case has 500 untracked files of 10 MiB each; the 500-changed-files case has 500 tracked one-line files, all changed by the call; the own-commit and branch-switch cases use a disposable clone.
+
+PowerShell 5.1.26100.10248 (Desktop):
+
+| Case | Cold | Median | p95 (slowest 5 in 100) | Min..Max |
+|---|---|---|---|---|
+| `shell-before` (this repository) | 118.7 ms | 113.9 ms | 121.3 ms | 109.8..181.2 ms |
+| `shell-before` (1,000 tracked files) | 103.2 ms | 105.1 ms | 109.9 ms | 99.6..110.8 ms |
+| `tool` end to end (1,000 tracked files) | 85.2 ms | 84.0 ms | 89.1 ms | 79.6..158.8 ms |
+| `tool`, own commit (clone) | 218.9 ms | 215.2 ms | 224.6 ms | 208.2..238.4 ms |
+| `tool`, branch switch (clone) | 140.5 ms | 142.9 ms | 149.4 ms | 132.7..158.8 ms |
+| `shell-before` (500 x 10 MiB files) | 134.3 ms | 129.6 ms | 131.2 ms | 127.9..131.2 ms |
+| `tool` (500 changed files) | 366.1 ms | 401.7 ms | 413.7 ms | 389.8..413.7 ms |
+| `shell-before` (3,000 untracked files) | 199.1 ms | 181.8 ms | 195.6 ms | 174.3..206.4 ms |
+
+PowerShell 7.7.0 (Core):
+
+| Case | Cold | Median | p95 (slowest 5 in 100) | Min..Max |
+|---|---|---|---|---|
+| `shell-before` (this repository) | 125.7 ms | 117.0 ms | 128.0 ms | 110.1..218.6 ms |
+| `shell-before` (1,000 tracked files) | 111.4 ms | 106.1 ms | 113.7 ms | 101.6..141.7 ms |
+| `tool` end to end (1,000 tracked files) | 84.0 ms | 85.6 ms | 91.2 ms | 81.3..95.1 ms |
+| `tool`, own commit (clone) | 218.0 ms | 226.4 ms | 262.4 ms | 213.1..316.4 ms |
+| `tool`, branch switch (clone) | 154.6 ms | 151.6 ms | 171.8 ms | 140.3..201.4 ms |
+| `shell-before` (500 x 10 MiB files) | 129.2 ms | 129.6 ms | 131.9 ms | 127.4..131.9 ms |
+| `tool` (500 changed files) | 491.8 ms | 577.7 ms | 604.7 ms | 550.7..604.7 ms |
+| `shell-before` (3,000 untracked files) | 208.1 ms | 180.6 ms | 202.6 ms | 172.3..223.4 ms |
+
+The 500 x 10 MiB case is the PreToolUse worst case: the before-state bounds cut it from 9,305.7 ms in the T044 core run to a 129.6 ms median in both shells. The 500-changed-files case is the PostToolUse worst case; over its 3 runs it stayed under 500 ms on PowerShell 5.1 and went over on PowerShell 7 (604.7 ms p95). SC-004 keeps its 500 ms target for the 1,000-file cases, which measured 109.9/113.7 ms for `shell-before` and 89.1/91.2 ms for `tool`.
+
 ## Launch measurement
 
 One lab measurement (2026-11-13) of whether Claude Code keeps stated decisions across forced

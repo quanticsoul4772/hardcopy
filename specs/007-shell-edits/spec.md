@@ -729,7 +729,12 @@ file and the time of the shell call.
   stay under 500 ms for PreToolUse (`shell-before`) and 500 ms for PostToolUse (`tool`); the median
   and these values are published (review F11). The first spawn of each
   case is the cold run: it is reported on its own line and must also stay under 5 and 10 seconds;
-  the median and the slowest 5 in 100 are taken over the warm runs.
+  the median and the slowest 5 in 100 are taken over the warm runs. **Confirmed 2026-12-09 on the
+  finished feature (T064)**: on 1,000 tracked files the slowest 5 in 100 were 109.9 ms (PowerShell
+  5.1) and 113.7 ms (PowerShell 7) for `shell-before`, and 89.1 ms and 91.2 ms for `tool`, all
+  under 500 ms. No cold or warm run exceeded the timeouts, and the 500 x 10 MiB case fell to
+  129.6 ms median. The separate 500-changed-files PostToolUse stress case is published in the
+  README and is outside SC-004's 1,000-file target.
 - **SC-005**: When a call changes more than 500 files, exactly 500 `tool` entries have line
   fingerprints, every further changed file among the candidates examined has a `tool` entry with
   its path only, and the `shell` entry holds the number of path-only files and the number of
