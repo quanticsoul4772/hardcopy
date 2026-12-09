@@ -662,17 +662,29 @@ pub fn head(repo: &Path) -> Result<String, Error> {
     }
 }
 
-/// The texts of the entries of HEAD's log of moves, newest first, such as `commit: <message>`; an
-/// entry written with no message has an empty text. None when the repository keeps no such log.
+/// One entry of HEAD's log of moves: the commit it moved from and to, and its text, such as
+/// `commit: <message>`. An entry written with no message has an empty text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeadLogEntry {
+    /// The commit HEAD was at before this entry.
+    pub old: String,
+    /// The commit HEAD was at after this entry.
+    pub new: String,
+    /// The entry's text, such as `commit: <message>`.
+    pub text: String,
+}
+
+/// The entries of HEAD's log of moves, newest first. Empty when the repository keeps no such log.
 ///
 /// The log file is read itself (its lines are documented under `git update-ref`), so entries
 /// whose commit is gone and entries made before HEAD's first commit count. A repository whose refs
 /// are not stored as files is read through `git log -g`, which drops entries whose commit is gone
-/// and reads nothing while HEAD has no commit (research R3).
+/// and reads nothing while HEAD has no commit (research R3). There the old commit is the new commit
+/// of the next, older entry; the oldest entry keeps an empty old commit.
 ///
 /// # Errors
 /// See [`Error`].
-pub fn head_log(repo: &Path) -> Result<Vec<String>, Error> {
+pub fn head_log(repo: &Path) -> Result<Vec<HeadLogEntry>, Error> {
     let storage = run_git(
         repo,
         &["config", "--local", "--get", "extensions.refStorage"],
@@ -683,12 +695,26 @@ pub fn head_log(repo: &Path) -> Result<Vec<String>, Error> {
             return Ok(Vec::new());
         }
         // The marker keeps an entry with no message from vanishing between the NULs.
-        let text = git_text(repo, &["log", "-g", "-z", "--format=x%gs", "HEAD"])?;
-        return Ok(text
+        let text = git_text(repo, &["log", "-g", "-z", "--format=x%H %gs", "HEAD"])?;
+        let mut entries: Vec<HeadLogEntry> = text
             .split('\0')
             .filter(|t| !t.is_empty())
-            .map(|t| t.strip_prefix('x').unwrap_or(t).to_string())
-            .collect());
+            .map(|t| {
+                let t = t.strip_prefix('x').unwrap_or(t);
+                let (new, text) = t.split_once(' ').unwrap_or((t, ""));
+                HeadLogEntry {
+                    old: String::new(),
+                    new: new.to_string(),
+                    text: text.to_string(),
+                }
+            })
+            .collect();
+        for i in 0..entries.len() {
+            if let Some(new) = entries.get(i + 1).map(|entry| entry.new.clone()) {
+                entries[i].old = new;
+            }
+        }
+        return Ok(entries);
     }
     let path = git_text(repo, &["rev-parse", "--git-path", "logs/HEAD"])?;
     let raw = match std::fs::read(repo.join(path.trim())) {
@@ -700,9 +726,13 @@ pub fn head_log(repo: &Path) -> Result<Vec<String>, Error> {
         .lines()
         .filter(|line| !line.is_empty())
         .map(|line| {
-            line.split_once('\t')
-                .map_or("", |(_, text)| text)
-                .to_string()
+            let (head, text) = line.split_once('\t').unwrap_or((line, ""));
+            let mut parts = head.splitn(3, ' ');
+            HeadLogEntry {
+                old: parts.next().unwrap_or("").to_string(),
+                new: parts.next().unwrap_or("").to_string(),
+                text: text.to_string(),
+            }
         })
         .rev()
         .collect())
