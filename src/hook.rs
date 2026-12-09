@@ -241,6 +241,8 @@ const SHELL_STALE: Duration = Duration::from_hours(24);
 /// When `PostToolUse` stops examining files and counts the rest (spec Edge Cases; second review
 /// K04; T045).
 const POSTTOOL_DEADLINE: Duration = Duration::from_secs(8);
+/// The most characters a shell reversion notice may hold (007 FR-010; T060).
+const NOTICE_CHARS: usize = 2_000;
 /// The most candidate files `PostToolUse` examines for one call, held-only files included
 /// (FR-011; T045).
 const CANDIDATE_LIMIT: usize = 1_000;
@@ -1791,29 +1793,27 @@ fn notice_shell(
     log: &ErrLog,
     noticed: &[NoticeFile],
 ) -> Result<(), Fault> {
-    use std::fmt::Write as _;
     let now = time::now().map_err(Fault::Clock)?;
     let opening = revert::opening(&now, &jiff::tz::TimeZone::system());
-    let mut text = String::new();
-    for (i, file) in noticed.iter().enumerate() {
-        let path: String = file.path.chars().take(300).collect();
-        let noun = if file.lines == 1 { "line" } else { "lines" };
-        if i == 0 {
-            text.push_str(&opening);
-            text.push(' ');
-        } else {
-            text.push('\n');
+    let lines: Vec<String> = noticed.iter().map(notice_line).collect();
+    let (text, listed) = if lines.len() == 1 {
+        (format!("{opening} {}", lines[0]), 1)
+    } else {
+        let mut listed = 0;
+        for k in 1..=lines.len() {
+            if notice_text(&opening, &lines, k).chars().count() <= NOTICE_CHARS {
+                listed = k;
+            } else {
+                break;
+            }
         }
-        let _ = write!(
-            text,
-            "this shell call adds back {} {noun} that earlier edits in this session removed from {path}, last at {}.",
-            file.lines,
-            shown_time(&file.removed_at)
-        );
-    }
+        // The first line always fits; keep one listed if the cap somehow admits none.
+        listed = listed.max(1);
+        (notice_text(&opening, &lines, listed), listed)
+    };
     ctx.context = Some(text);
     let raw_cwd = p.cwd.as_deref().unwrap_or_default();
-    for file in noticed {
+    for file in &noticed[..listed] {
         let mut redactions = file.path.matches("[REDACTED:").count();
         let cwd = redacted_path(raw_cwd, &mut redactions);
         let entry = Entry {
@@ -1835,6 +1835,38 @@ fn notice_shell(
         trail.append_after_gap(&entry, log).map_err(Fault::Write)?;
     }
     Ok(())
+}
+
+/// One file's line in a shell reversion notice (007 FR-010).
+fn notice_line(file: &NoticeFile) -> String {
+    let path: String = file.path.chars().take(300).collect();
+    let noun = if file.lines == 1 { "line" } else { "lines" };
+    format!(
+        "this shell call adds back {} {noun} that earlier edits in this session removed from {path}, last at {}.",
+        file.lines,
+        shown_time(&file.removed_at)
+    )
+}
+
+/// Several files' notice: the opening on its own line, one line per listed file, and the closing
+/// line counting the rest (007 FR-010; second review G03).
+fn notice_text(opening: &str, lines: &[String], listed: usize) -> String {
+    use std::fmt::Write as _;
+    let mut text = String::new();
+    text.push_str(opening);
+    for line in &lines[..listed] {
+        text.push('\n');
+        text.push_str(line);
+    }
+    let unlisted = lines.len() - listed;
+    if unlisted > 0 {
+        let _ = write!(
+            text,
+            "\n(and {unlisted} more {})",
+            if unlisted == 1 { "file" } else { "files" }
+        );
+    }
+    text
 }
 
 /// A stored time as the warning and notice show it (004's format).
