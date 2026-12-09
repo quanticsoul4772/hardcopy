@@ -168,6 +168,9 @@ Known limits:
 - `doctor` reads the PATH of the terminal it runs in, which may differ from the PATH the hooks get.
 - Where Hardcopy finds `.git` and git rejects the folder, the ordinary git fault is shown once per call.
 - Interrupted or timed-out calls were not recorded and their handling stays untested.
+- When the repository's root folder contains a secret-like name, the stored root is redacted. If the after-call names the repository in another form (a junction, an 8.3 short name, or the real folder after a junction), a held file can be recorded by path only with a fault, or recorded twice, and the reversion warning can count lines removed before the call.
+- A file under a junction folder inside the repository is recorded under the real (resolved) path, so its path and key can differ from the in-repository form; a deleted held file may use the unresolved path instead.
+- In a case-sensitive folder, two files whose names differ only in case share one path key, so only one of them is recorded, as for Edit and Write.
 - NotebookEdit and MCP tools are out of scope.
 
 ## Reversion warning

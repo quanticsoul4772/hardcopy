@@ -46,7 +46,7 @@ The constitution is `.specify/memory/constitution.md`, version 1.0.0, ratified 2
 
 ## 4. Feature map
 
-Five free-tier features in build order, one gated paid feature. Each is one branch, one `specs/NNN-name/` folder, one PR.
+Seven free-tier features in build order, one gated paid feature that has no number yet. Each is one branch, one `specs/NNN-name/` folder, one PR.
 
 | # | Feature | Delivers | Depends on | Brief sections |
 |---|---|---|---|---|
@@ -55,9 +55,11 @@ Five free-tier features in build order, one gated paid feature. Each is one bran
 | 003 | repo-ledger | Corroborated decision detector on prompts and Stop text, NOW.md and DECISIONS.md maintainers with caps and archive, `decide`, `promote`, `/now` and `/handoff` skill, gitignore on install. | 001, 002 | 4, 5 |
 | 004 | reversion-warning | PreToolUse Edit and Write handler that warns when an added line matches a line removed earlier in the same session. Free tier only. | 001 | 3, 5 |
 | 005 | release-and-launch | Release pipeline for the Windows target plus four unsupported targets, SHA-256 in notes, Scoop manifest, marketplace plugin with binary under `scripts/` and setup skill, README with disclaimer, `THIRD_PARTY_NOTICES.md`, `docs/provenance.md`, the launch measurement script, the waitlist section. | 001-004 | 7 weeks 2-3, 8, 9 |
-| 006 | cross-session-guard | Paid: scope match against ratified decisions from any session, `decide --supersedes`, `install.ps1`, status line. Not specified until the waitlist gate trips. | 003, 004 | 5, 7 week 4 |
+| 006 | launch-measurement | The measurement script and the published lab result: decisions honored across forced compactions, with and without Hardcopy (a null result: no measurable loss); raw runs and the README wording. The launch makes no measurement claim. | 005 | 7, 8 |
+| 007 | shell-edits | Record the files Bash and PowerShell calls change: the before-state at PreToolUse, the comparison at PostToolUse and PostToolUseFailure, NOW.md and snapshot in-flight files, the reversion notice, the installer and plugin registration, and the per-file/per-call/before-state limits. | 001, 003, 004 | 2, 3, 5 |
+| — | cross-session-guard (paid, unassigned) | Paid: scope match against ratified decisions from any session, `decide --supersedes`, `install.ps1`, status line. Not specified until the waitlist gate trips. | 003, 004 | 5, 7 week 4 |
 
-004 can run in parallel with 003 once 001 is merged; both touch the trail but not each other's files. 005 needs every free feature merged because the measurement must run against the complete free tier.
+The free features were built in the order above; 004 ran beside 003 once 001 was merged. The paid guard waits for the waitlist gate and has no feature number.
 
 ## 5. Seed prompts
 
@@ -111,4 +113,4 @@ Five free-tier features in build order, one gated paid feature. Each is one bran
 2. Initialize Spec Kit on a branch and review the diff in a PR. Done in PR #2, corrected in PR #4.
 3. Write the constitution. Done, version 1.0.0.
 4. For each feature in order: `/speckit-specify` with its seed, `/speckit-clarify`, `/speckit-plan`, `/speckit-checklist`, `/speckit-tasks`, `/speckit-analyze`, `/speckit-implement` scoped one phase at a time, `/speckit-converge` until Converged, PR.
-5. 006 only after the brief's waitlist threshold is met.
+5. The paid cross-session guard (unassigned) only after the brief's waitlist threshold is met.
