@@ -41,13 +41,13 @@ One JSON object per line, UTF-8, written in a single write call under the lock.
 |---|---|---|---|
 | `v` | integer | always | Entry schema version, starting at 1 |
 | `ts` | string | always | UTC time, RFC 3339 with milliseconds |
-| `event` | string | always | `session_start`, `prompt`, `tool`, `answer`, `stop`, `pre_compact`, `post_compact`, `gap` (PreToolUse records nothing in 001; on main, feature 004 adds `guard` entries with a `warning` field, and feature 002 adds `dropped` to `post_compact` entries; see those features' data models) |
+| `event` | string | always | `session_start`, `prompt`, `tool`, `answer`, `stop`, `pre_compact`, `post_compact`, `gap` (PreToolUse records nothing in 001; on main, feature 004 adds `guard` entries with a `warning` field, and feature 002 adds `dropped` to `post_compact` entries; feature 007 records a Bash or PowerShell call as a `tool` entry and adds a `shell` summary entry; see those features' data models) |
 | `session` | string | always | Claude Code `session_id` |
 | `cwd` | string | always | Normalized working directory |
 | `cwd_key` | string | always | First 16 bytes of SHA-256 of the unredacted normalized working directory, hex; `show` and `purge --dir` match on it, so a `cwd` stored redacted still matches |
 | `source` | string | `session_start` | `startup`, `resume`, `clear`, `compact` or `fork` in any case, stored lowercase; any other value is stored as `other` and adds no redaction count |
 | `prompt` | object | `prompt` | `text` (redacted), `truncated` (bool), `bytes` (original size) |
-| `edit` | object | `tool` | `tool` (`Edit` or `Write`), `path` (backslashed, each component redacted, the canonical path redacted when nothing was found, then lowercased; FR-005), `path_key` (hex16 of the unredacted path as given, backslashed and lowercased but never resolved on disk, so two files whose paths redact alike stay apart and a file keeps its key whether or not it exists), `removed` and `added` (arrays of line fingerprints) |
+| `edit` | object | `tool` | `tool` (`Edit` or `Write`; `Bash` or `PowerShell` in feature 007), `path` (backslashed, each component redacted, the canonical path redacted when nothing was found, then lowercased; FR-005), `path_key` (hex16 of the unredacted path as given, backslashed and lowercased but never resolved on disk, so two files whose paths redact alike stay apart and a file keeps its key whether or not it exists), `removed` and `added` (arrays of line fingerprints) |
 | `answers` | array | `answer` | One object per AskUserQuestion question, in question order: `question` (the model's question text) and `answer` (the user's reply), each `text` (redacted), `truncated` (bool) and `bytes`, and `picked` (bool: the reply is one of the question's offered option labels, or several joined by commas; spec Clarifications, constitution 1.3.0) |
 | `message` | object | `stop` | `text` (redacted final assistant message), `truncated` (bool), `bytes` |
 | `trigger` | string | `pre_compact`, `post_compact` | `manual` or `auto` in any case, stored lowercase; any other value is stored as `other` and adds no redaction count |

@@ -1375,10 +1375,49 @@ mod doctor_and_uninstall {
         assert!(!doctor::check(&inputs(&dir)).has_problems());
     }
 
-    /// Feature 007: the git line is in the report; information while the shell hooks are not
-    /// registered, a problem once the settings block holds them.
+    /// A pre-feature Hardcopy group: matcher, subcommand and timeout, with `exe`.
+    fn old_group(matcher: Option<&str>, sub: &str, timeout: u32, exe: &str) -> serde_json::Value {
+        let hook = serde_json::json!({
+            "type": "command", "command": exe, "args": [sub], "timeout": timeout
+        });
+        let mut group = serde_json::json!({ "hooks": [hook] });
+        if let Some(m) = matcher {
+            group["matcher"] = m.into();
+        }
+        group
+    }
+
     #[test]
-    fn library_the_git_line_is_information_until_the_shell_hooks_are_registered() {
+    fn library_a_pre_feature_block_is_not_current() {
+        let dir = sandbox();
+        let i = inputs(&dir);
+        let exe = i.exe.clone();
+        let old = serde_json::json!({
+            "hooks": {
+                "SessionStart": [old_group(Some("startup|resume|clear|compact|fork"), "session-start", 5, &exe)],
+                "UserPromptSubmit": [old_group(None, "prompt", 5, &exe)],
+                "PreToolUse": [old_group(Some("Edit|Write"), "guard", 5, &exe)],
+                "PostToolUse": [old_group(Some("Edit|Write|AskUserQuestion"), "tool", 10, &exe)],
+                "Stop": [old_group(None, "stop", 10, &exe)],
+                "PreCompact": [old_group(None, "pre-compact", 10, &exe)],
+                "PostCompact": [old_group(None, "post-compact", 10, &exe)],
+            }
+        });
+        std::fs::write(&i.user, old.to_string()).expect("write");
+        let r = doctor::check(&i);
+        assert!(
+            r.lines
+                .iter()
+                .any(|(l, t)| *l == Level::Problem && t.contains("not current")),
+            "{}",
+            r.text()
+        );
+    }
+
+    /// Feature 007: the git line is a problem once the shell hooks are registered, and information
+    /// without them.
+    #[test]
+    fn library_the_git_line_is_a_problem_once_the_shell_hooks_are_registered() {
         let dir = sandbox();
         let mut i = inputs(&dir);
         i.git = None;
@@ -1386,23 +1425,21 @@ mod doctor_and_uninstall {
         assert!(
             r.lines
                 .iter()
-                .any(|(l, t)| *l == Level::Info && t.contains("git not found on PATH")),
+                .any(|(l, t)| *l == Level::Problem && t.contains("git not found on PATH")),
             "{}",
             r.text()
         );
-        assert!(!r.has_problems(), "{}", r.text());
         let mut v: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&i.user).expect("read")).expect("json");
-        v["hooks"]["PreToolUse"]
-            .as_array_mut()
-            .expect("PreToolUse")
-            .push(serde_json::json!({"matcher": "Bash|PowerShell", "hooks": [{"type": "command", "command": i.exe, "args": ["shell-before"], "timeout": 5}]}));
+        if let Some(groups) = v["hooks"]["PreToolUse"].as_array_mut() {
+            groups.retain(|g| g["hooks"][0]["args"][0] != "shell-before");
+        }
         std::fs::write(&i.user, v.to_string()).expect("write");
         let r = doctor::check(&i);
         assert!(
             r.lines
                 .iter()
-                .any(|(l, t)| *l == Level::Problem && t.contains("git not found on PATH")),
+                .any(|(l, t)| *l == Level::Info && t.contains("git not found on PATH")),
             "{}",
             r.text()
         );

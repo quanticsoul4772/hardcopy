@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-13
 
-**Status**: Draft
+**Status**: Implemented (branch 007-registration, 2026-12-09)
 
 **Input**: User description: "Record files changed by Claude Code's Bash and PowerShell tool calls, so NOW.md's in-flight files and the reversion warning (feature 004) cover shell edits as they cover Edit and Write. Found in the first real use of Hardcopy (2026-11-13): edits made through shell commands (Python, sed, PowerShell) left NOW.md showing "In flight: none" and gave the reversion warning nothing to compare. Compare the repository's git working tree before the call (PreToolUse on Bash|PowerShell) and after it (PostToolUse on Bash|PowerShell), and record each changed file's path and the fingerprints of its removed and added lines, like an Edit. Constitution 1.4.0 (PR #54) allows these facts; the command's output is never read. Only inside a git repository. Must fit the hook timeouts (PreToolUse 5 s, PostToolUse 10 s) with the per-call cost measured. Trace to docs/v1-brief.md and name the deviation if the brief does not cover shell edits."
 
@@ -729,7 +729,12 @@ file and the time of the shell call.
   stay under 500 ms for PreToolUse (`shell-before`) and 500 ms for PostToolUse (`tool`); the median
   and these values are published (review F11). The first spawn of each
   case is the cold run: it is reported on its own line and must also stay under 5 and 10 seconds;
-  the median and the slowest 5 in 100 are taken over the warm runs.
+  the median and the slowest 5 in 100 are taken over the warm runs. **Confirmed 2026-12-09 on the
+  finished feature (T064)**: on 1,000 tracked files the slowest 5 in 100 were 109.9 ms (PowerShell
+  5.1) and 113.7 ms (PowerShell 7) for `shell-before`, and 89.1 ms and 91.2 ms for `tool`, all
+  under 500 ms. No cold or warm run exceeded the timeouts, and the 500 x 10 MiB case fell to
+  129.6 ms median. The separate 500-changed-files PostToolUse stress case is published in the
+  README and is outside SC-004's 1,000-file target.
 - **SC-005**: When a call changes more than 500 files, exactly 500 `tool` entries have line
   fingerprints, every further changed file among the candidates examined has a `tool` entry with
   its path only, and the `shell` entry holds the number of path-only files and the number of

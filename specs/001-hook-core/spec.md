@@ -6,6 +6,12 @@
 
 **Status**: Implemented (merged); amended by the spec audit 2026-11-12
 
+**Amended by feature 007 (2026-12-08)**: Hardcopy now also runs on `Bash|PowerShell`. The installer
+and plugin add a PreToolUse group for `shell-before`, widen PostToolUse to
+`Edit|Write|AskUserQuestion|Bash|PowerShell`, and register PostToolUseFailure on `Bash|PowerShell`
+with `tool`. "Seven events" below is 001's original set; the current registration is in
+`specs/007-shell-edits/contracts/hook-io.md`.
+
 **Input**: Feature description written by Claude for /speckit-specify: "Hook core for Hardcopy, per docs/v1-brief.md sections 3, 4 and 6. A developer runs one install command and Claude Code starts calling Hardcopy on seven hook events. Every event is appended to a per-session trail with secrets redacted, Hardcopy never blocks anything, its own failures are shown to the developer in the session and logged, and the developer can inspect, purge, check and remove the installation. Out of scope: snapshots, repo files, warnings."
 
 ## Clarifications
@@ -235,7 +241,7 @@ and decided by the owner.
   room, and N counts bytes of the original text not shown: the cut in the redacted text maps back
   through redaction, a marker cut through counting its whole secret as not shown.
 - Fingerprints trim all Unicode trailing whitespace and split lines on `\n` and `\r\n`.
-- `tool` records nothing for tools other than Edit, Write and AskUserQuestion.
+- `tool` records nothing for tools other than Edit, Write and AskUserQuestion. (Amended 2026-12-08, feature 007: a Bash or PowerShell call is recorded as a `tool` entry too.)
 - Release builds unwind on panic (C3).
 - From the feature 004 review: a `tool` payload missing `old_string` or `new_string` (Edit) or
   `content` (Write) is a malformed payload, a visible logged fault, and records no edit
@@ -495,7 +501,10 @@ run uninstall and compare the settings file to its pre-install state.
   kept when the file is written back. When install replaces one of Hardcopy's own groups that holds
   keys the user added, it says which keys it dropped. The settings file is
   `settings.json` in `CLAUDE_CONFIG_DIR` when that variable is set, otherwise in `~/.claude`;
-  install and the `hardcopy doctor` command print which file they used.
+  install and the `hardcopy doctor` command print which file they used. (Amended 2026-12-08,
+  feature 007: the block also holds PreToolUse `Bash|PowerShell` → `shell-before`, the widened
+  PostToolUse matcher, and PostToolUseFailure `Bash|PowerShell` → `tool`; PreToolUse has two
+  Hardcopy groups.)
 - **FR-002**: The uninstall command MUST remove exactly Hardcopy's block and nothing else, apart
   from empty event arrays and a `hooks` object left empty (the first SC-005 exception). It
   MUST NOT delete recorded data, and MUST print the settings file it edited or checked, where the

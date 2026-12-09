@@ -189,6 +189,25 @@ try {
     }
     $heavyLabel = ('shell-before ({0} x {1} MiB files)' -f $HeavyFiles, $HeavyMiB)
 
+    # The serialized before-state trim's worst case: many files of 10,000 short lines each,
+    # inside the per-file line and raw bounds but over the serialized 10 MiB cap.
+    $dense = Join-Path $sandbox 'dense'
+    New-Repo $dense
+    $denseBody = ("a`r`n" * 10000)
+    for ($f = 0; $f -lt $HeavyFiles; $f++) {
+        [IO.File]::WriteAllText((Join-Path $dense ('d{0:D4}.txt' -f $f)), $denseBody)
+    }
+    $denseLabel = ('shell-before ({0} x 10,000-line files)' -f $HeavyFiles)
+
+    # The PostToolUse worst case: 500 changed files, one line each (the 500-entry cap).
+    $worst = Join-Path $sandbox 'worst'
+    New-Repo $worst
+    for ($i = 0; $i -lt 500; $i++) {
+        Set-Content -LiteralPath (Join-Path $worst ('w{0:D3}.txt' -f $i)) -Value "line $i" -NoNewline
+    }
+    Invoke-Git $worst @('add', '.')
+    New-Commit $worst 'worst'
+
     # --- Timing cases ---------------------------------------------------------------------
     $cases = @(
         @{ Label = 'session-start (startup)'; Sub = 'session-start'; Runs = $Runs; WorkingDir = $scratch
@@ -262,6 +281,23 @@ try {
 
         @{ Label = $heavyLabel; Sub = 'shell-before'; Runs = $HeavyRuns; WorkingDir = $heavy
            Payload = { param($i) New-Payload 'shell-before-bash' $heavy "h$i" } }
+
+        # The serialized before-state trim's worst case: many 10,000-line files.
+        @{ Label = $denseLabel; Sub = 'shell-before'; Runs = $HeavyRuns; WorkingDir = $dense
+           Payload = { param($i) New-Payload 'shell-before-bash' $dense "d$i" } }
+
+        # The PostToolUse worst case: 500 changed files, one line each (the 500-entry cap).
+        @{ Label = 'tool (500 changed files)'; Sub = 'tool'; Runs = $HeavyRuns; WorkingDir = $worst
+           Setup = {
+               param($i)
+               Invoke-Git $worst @('reset', '--hard', '--quiet')
+               Invoke-Git $worst @('clean', '-fdxq')
+               Invoke-Hook 'shell-before' (New-Payload 'shell-before-bash' $worst "w$i") $worst
+               for ($f = 0; $f -lt 500; $f++) {
+                   Set-Content -LiteralPath (Join-Path $worst ('w{0:D3}.txt' -f $f)) -Value "changed $i $f" -NoNewline
+               }
+           }
+           Payload = { param($i) New-Payload 'tool-bash' $worst "w$i" } }
 
         @{ Label = 'shell-before (3,000 untracked files)'; Sub = 'shell-before'; Runs = $Runs; WorkingDir = $untracked
            Payload = { param($i) New-Payload 'shell-before-bash' $untracked "u$i" } }

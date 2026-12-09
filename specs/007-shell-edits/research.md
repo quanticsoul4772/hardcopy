@@ -166,6 +166,25 @@ of ordinary source size; the sizes were not recorded:
   `shell-before` and 500 ms for `tool` on 1,000 tracked files. On 1,000 tracked files the medians
   were 147.1 ms for `shell-before` and 117.9 ms for `tool`; the 500 x 10 MiB worst case was
   9,305.7 ms, over the 5 s PreToolUse timeout, which the before-state bounds must cut.
+- Re-measured on the finished feature on 2026-12-09 (T064; both shells, 200 runs per case, 3 for
+  the two heavy stress cases) and published in the README. The 1,000-file slowest 5 in 100 were
+  109.9 ms (PowerShell 5.1) and 113.7 ms (PowerShell 7) for `shell-before`, and 89.1 ms and 91.2 ms
+  for `tool`; the own-commit case 224.6/262.4 ms, the branch-switch case 149.4/171.8 ms, and the
+  3,000-untracked case 195.6/202.6 ms. The 500 x 10 MiB case fell from the T044 core's 9,305.7 ms
+  to 131.2/131.9 ms p95 (129.6 ms median in both), so the before-state bounds cut it. The new
+  500-changed-files PostToolUse stress case measured 413.7 ms (5.1) and 604.7 ms (7) p95 over 3
+  runs; it is outside SC-004's 1,000-file target, which stays at 500 ms and now has a dated
+  confirmation in the spec. The T044 core numbers above (147.1/117.9 ms medians; 9,305.7 ms heavy)
+  are kept as history.
+- Re-measured after the T068 review fixes on 2026-12-09 (both shells, 200 runs, 3 for the three
+  heavy cases), with the new dense 500 x 10,000-line case. The trim is now a binary search; the
+  dense case measured 2,267 ms (PowerShell 5.1) and 2,233 ms (PowerShell 7) median, 2,280/2,259 ms
+  p95, under the 5 s PreToolUse timeout; the pre-fix reviewer measured 13,283 ms for 250 files and
+  51,802 ms for 500. The 500 x 10 MiB case is not the PreToolUse worst case: those files are over
+  2 MiB raw and stored without fingerprints, and it measured 130.9/128.1 ms median. The 1,000-file
+  SC-004 cases measured 115.1/118.3 ms for `shell-before` and 92.5/91.2 ms for `tool`; the
+  500-changed-files PostToolUse case measured 422.1/491.4 ms p95. The T064 numbers above remain the
+  T064 run's history.
 - Alternatives considered: a time budget instead of counts (results would vary run to run and
   could not be tested deterministically; a deadline now exists beside the counts, K04); fixed speed targets before any measurement of the built
   feature (review F11); a stand-alone measuring script before any code (measures git and file
@@ -369,3 +388,27 @@ of ordinary source size; the sizes were not recorded:
   made by that call; `tool_response` is an object for both tools, so the payload reader needs no
   change (second review G11). A call that Claude Code moves to the background after it started
   was not produced (second review G09 stays a known limit).
+
+## R16. Quickstart replay (T067)
+
+- Decision: with no active Claude Code subscription, the nine quickstart scenarios were verified
+  end-to-end against `target/release/hardcopy.exe` in an isolated `USERPROFILE`/
+  `CLAUDE_CONFIG_DIR` sandbox, using the recorded hook payload shapes in
+  `tests/fixtures/payloads` and real files and git operations between the hooks. `hardcopy show
+  <session>` and `.hardcopy/NOW.md` were checked for each. Live Claude Code UI verification is
+  deferred until a subscription is available.
+- Result 2026-12-09: all nine pass.
+  1. In flight (SC-001): a `tool` entry for each of `a.txt` and `c.txt`, with tool `Bash`; both in
+     NOW.md.
+  2. No change (SC-003): no trail for the call.
+  3. Removal then Edit (SC-002): the guard warned about the line the shell call removed, naming
+     the file and the removal time.
+  4. Removal then shell re-add (FR-010): the notice named the file and the count, with no quoted
+     line.
+  5. Outside a repository (FR-006): no output and no trail.
+  6. Edit committed in one call: a `tool` entry for `notes.txt`.
+  7. Branch switch: no `tool` entry; `show` printed `shell HEAD moved`.
+  8. PowerShell 5.1 `Out-File` (SC-006): a `PowerShell` entry for `ps.txt` with `-1 +1`.
+  9. Background command: no trail for the call.
+- The replay used a `stop` between the removal and the re-add (the quickstart's "later turn") and
+  lines of at least 8 non-space characters, matching 004's line rule.

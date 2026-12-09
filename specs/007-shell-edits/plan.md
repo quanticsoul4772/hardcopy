@@ -56,8 +56,8 @@ released before the limits are in.
 **Constraints**: PreToolUse 5 s, PostToolUse 10 s; exit 0 on every path; never a permission
 decision; no command text or output read; at most one fault message per shell call.
 
-**Scale/Scope**: repositories up to several thousand tracked files (this one: 6,557 tracked files,
-counted 2026-11-13).
+**Scale/Scope**: repositories up to several thousand tracked files (this one: 6,577 tracked files,
+counted 2026-12-09).
 
 **Prerequisite work**: the installer and `doctor` handle several Hardcopy groups on one event,
 delivered first in its own pull request (#77; spec FR-007, research R13). A second pull request
@@ -114,26 +114,34 @@ src/
 ├── hook.rs         # shell-before subcommand; tool on Bash/PowerShell; notice output
 ├── settings.rs     # new PreToolUse group, widened PostToolUse matcher (after the installer rework)
 ├── payload.rs      # tool_use_id, run_in_background
-├── revert.rs       # warning split: shared dated opening line and size limit (004 text unchanged)
+├── revert.rs       # warning split: shared dated opening line (004 text unchanged)
+├── fingerprint.rs  # line fingerprints used by the notice
 ├── trail.rs        # the shell entry
 ├── state.rs        # 002's "was undone" items: shell entries never reported as undone
 ├── show.rs         # tool name for a shell edit; a line for the shell entry
-└── purge.rs        # also deletes before-states of purged sessions
+├── purge.rs        # also deletes before-states of purged sessions
+└── main.rs         # purge's shell-file scopes
 
 tests/
 ├── shell.rs        # new binary tests
 ├── settings_roundtrip.rs
 ├── packaging.rs
 ├── cli.rs          # show and purge cases
+├── snapshot.rs     # shell removals in 002's "was undone" items
+├── write_locations.rs  # the before-state folder is a listed location
+├── common/mod.rs   # the deadline clock helper for the shell tests
 └── fixtures/payloads/  # recorded shell payloads
 
 tools/fixtures/     # test tooling: the stand-in git.exe
-scripts/measure-latency.ps1
+scripts/measure-latency.ps1  # shell cases, cold/warm stats, heavy and 500-changed-files stress cases
 packaging/marketplace/plugins/hardcopy/hooks/hooks.json
 docs/v1-brief.md    # sections 2, 3, 5, 6 and 10 amended
+docs/measurement/2026-12-09/latency.md  # T064 raw timing and size tables
 README.md           # what is recorded; "What it writes"; hook overhead table
-specs/001-hook-core/data-model.md, specs/003-repo-ledger/contracts/hook-io.md,
-specs/004-reversion-warning/spec.md, specs/005-plugin-release/spec.md   # stale text corrected
+specs/001-hook-core/spec.md, plan.md, data-model.md, contracts/hook-io.md,
+contracts/settings-block.md, specs/003-repo-ledger/contracts/hook-io.md,
+specs/004-reversion-warning/spec.md, contracts/hook-io.md,
+specs/005-plugin-release/spec.md   # stale text corrected
 ```
 
 **Structure Decision**: single Rust crate as today; one new module, `src/shell.rs`. This list is

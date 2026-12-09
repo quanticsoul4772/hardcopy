@@ -6,7 +6,7 @@
 
 ## Summary
 
-A Rust single binary that Claude Code runs as hooks on seven events. Each run reads the payload
+A Rust single binary that Claude Code runs as hooks on seven events. (Feature 007 adds the `Bash|PowerShell` hooks; see `specs/007-shell-edits/`.) Each run reads the payload
 as bytes, redacts it, and appends one entry to a per-session trail under an exclusive lock; it
 never blocks and shows its own faults in the session. User commands install, check, show, purge
 and uninstall. Install edits `settings.json` with a format-preserving editor so uninstall restores
@@ -95,7 +95,7 @@ src/
 ├── main.rs              # argument dispatch to hook and user commands
 ├── lib.rs               # module declarations, so integration tests can use the modules
 ├── payload.rs           # byte-level stdin read, lossy UTF-8, field extraction
-├── hook.rs              # the seven hook subcommands, exit-0 wrapper, systemMessage on fault
+├── hook.rs              # the seven hook subcommands (feature 007 adds `shell-before`), exit-0 wrapper, systemMessage on fault
 ├── trail.rs             # entry building, lock, append, rotation
 ├── redact.rs            # secret pattern scanners and high-entropy check
 ├── paths.rs             # data directory, cwd normalization, cwd_key, file_key (edit.path_key)

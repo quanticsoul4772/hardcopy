@@ -1,6 +1,8 @@
 # Contract: Hook Input and Output, changes in 004
 
-Only `guard` changes; every other subcommand keeps feature 001 to 003's contract.
+Only `guard` changes; every other subcommand keeps feature 001 to 003's contract. (Amended
+2026-12-08, feature 007: `tool` changes too — a Bash or PowerShell call is recorded and its notice
+is written — and `shell-before` is added; see `specs/007-shell-edits/contracts/hook-io.md`.)
 
 | Subcommand | Event | Matcher | Mode | Trail event |
 |---|---|---|---|---|

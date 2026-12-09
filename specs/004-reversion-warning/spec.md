@@ -6,6 +6,11 @@
 
 **Status**: Implemented (merged); amended by the spec audit 2026-11-12
 
+**Amended by feature 007 (2026-12-08)**: lines a Bash or PowerShell call removed also count as
+removals, and a shell call that adds removed lines back gets a notice after it runs. The notice
+gives the file, the time and the count, with no quoted lines (a shell call has no text of its own),
+and shares this feature's at-most-once record. See `specs/007-shell-edits/spec.md` FR-005/FR-010.
+
 **Input**: Feature description written by Claude for /speckit-specify: "In-session reversion warning for Hardcopy, per docs/v1-brief.md sections 2, 3 and 5 (free tier). When Claude Code is about to run an Edit or Write whose added lines match lines that an earlier Edit or Write in the same session removed, Hardcopy's PreToolUse guard tells the agent before the edit lands, naming the file and when the line was removed, through additionalContext. It never blocks or asks for permission. Tool output is never read; only hashes of removed and added lines from the hook payloads are compared."
 
 ## Clarifications
@@ -164,21 +169,21 @@ If Hardcopy cannot read the session's record or the payload is malformed, the ed
 
 ### Functional Requirements
 
-- **FR-001**: Before an Edit or Write runs, the guard MUST compare the lines it adds against the lines that completed Edit calls removed from the same file earlier in the same session, and when any match MUST give the agent a warning as reference text. It MUST NOT block the call, ask for permission, or return any permission decision (brief section 3; constitution II).
+- **FR-001**: Before an Edit or Write runs, the guard MUST compare the lines it adds against the lines that completed Edit calls removed from the same file earlier in the same session, and when any match MUST give the agent a warning as reference text. It MUST NOT block the call, ask for permission, or return any permission decision (brief section 3; constitution II). (Amended 2026-12-08, feature 007: lines a completed Bash or PowerShell call removed also count, and the shell PostToolUse gives the notice after the call.)
 - **FR-002**: A line counts as removed by an Edit only when it occurs more times in the Edit's old text than in its new text; a line counts as added only when it occurs more times in the new text than in the old text. A Write's lines all count as added and it removes none. Across calls, a removal is tracked per distinct line: a line added back twice counts once.
 - **FR-003**: Only an added line with at least 8 non-space characters, including at least one letter or digit, MAY trigger a warning (Clarifications).
 - **FR-004**: The warning MUST name the file, the time of the most recent matching removal, the number of returning lines, and quote up to five of them, redacted, from the current call's own text; it MUST open with a dated factual framing line marking it as Hardcopy's reference, not an instruction (constitution V), give each quoted line its own removal date and time, keep the quoted lines' indentation, and stay under 2,000 characters (Clarifications, spec audit). The path is shown redacted part by part, as the trail stores it, and cut to its first 300 characters; each quoted line is redacted whole, then cut to its first 200 characters. Lines removed and added back by the next Edit or Write on the same file within the same turn are a move and do not warn; a removal warns at most once, and only a later removal of the same line can warn again.
 - **FR-005**: Lines are compared by fingerprint only; Hardcopy MUST NOT read tool output (constitution VI) and MUST NOT store the text of removed lines. Before warning it reads the file the call edits, hashed and never stored, and warns only for returning lines the file does not already hold (Clarifications, spec audit; amends the original "file on disk" exclusion).
 - **FR-006**: The guard MUST read the session's whole record, the current trail file and every rotated file. Only the current session's record counts: removals from other sessions, including the session before a `/clear`, do not trigger a warning; the session kept through a compaction does.
 - **FR-007**: Every fault in the guard (malformed payload, unreadable record, an edited file that exists but cannot be read) MUST leave the call allowed, exit 0, and be shown and logged as in feature 001 (constitution II). A missing `tool_name`, or a missing `old_string`, `new_string` or `content` for its tool, is a malformed payload; no warning is computed from it (Clarifications, spec audit). A missing or empty `cwd` is reported as such once the warning entry is written, and the warning and entry stand. In the guard only a fault while writing the warning entry (clock or trail write) is logged as a lost event (Clarifications, after /speckit-analyze).
-- **FR-008**: Each warning MUST be recorded as one entry in the session's trail naming the file, the number of returning lines and the removal time, with no line text; the guard adds no write location (constitution IV). A call with no warning writes nothing.
+- **FR-008**: Each warning MUST be recorded as one entry in the session's trail naming the file, the number of returning lines and the removal time, with no line text; the guard adds no write location (constitution IV). A call with no warning writes nothing. (Amended 2026-12-08, feature 007: a shell call's notice uses the same record, so one removal is warned or noticed at most once.)
 - **FR-009**: The guard's overhead per call MUST be measured on Windows 11 and published in the README's hook overhead table.
-- **FR-010**: A removal stops counting once a later completed Edit or Write in the session adds that line back to the same file, and counts again when a later Edit removes it again (Clarifications).
+- **FR-010**: A removal stops counting once a later completed Edit or Write in the session adds that line back to the same file, and counts again when a later Edit removes it again (Clarifications). (Amended 2026-12-08, feature 007: a later Bash or PowerShell call that adds the line back stops it counting too, and a later shell removal counts again.)
 
 ### Key Entities
 
-- **Removal**: a line fingerprint that a completed Edit took out of a file in this session, with the file and the time.
-- **Reversion warning**: the reference text given to the agent before an Edit or Write that adds removed lines back: file, removal time, count and quoted lines; recorded in the trail without the quoted lines.
+- **Removal**: a line fingerprint that a completed Edit (or, in feature 007, a Bash or PowerShell call) took out of a file in this session, with the file and the time.
+- **Reversion warning**: the reference text given to the agent before an Edit or Write that adds removed lines back: file, removal time, count and quoted lines; recorded in the trail without the quoted lines. In feature 007 a shell call gets a **notice** after it runs with the file, removal time and count only.
 
 ## Success Criteria *(mandatory)*
 
@@ -191,8 +196,8 @@ If Hardcopy cannot read the session's record or the payload is malformed, the ed
 
 ## Assumptions
 
-- The session's record of completed Edit calls from feature 001 (per-line fingerprints of old and new text, the normalized path and time) is the only source of removals; no new data is captured.
+- The session's record of completed Edit calls from feature 001 (per-line fingerprints of old and new text, the normalized path and time) is the only source of removals; no new data is captured. (Amended 2026-12-08, feature 007: a completed Bash or PowerShell call's `tool` entry is a second source of removals.)
 - Feature 001's fingerprint ignores trailing whitespace and line endings; indentation changes make a different line.
-- Claude Code fires PostToolUse only for an Edit or Write that succeeded, so a failed edit records no removal. Checked for an Edit that fails input validation on 2026-11-13 (spec audit 2026-11-12, M7; Claude Code 2.1.323, `claude-haiku-5-5`; `run2.jsonl` and `hooks.log` in `<test folder>\m7`, outside the repository): an Edit whose `old_string` was not in the file returned the tool error "String to replace not found in file." before it ran, and no PreToolUse, PostToolUse or PostToolUseFailure hook fired for it, while PreToolUse and PostToolUse both fired for the Read before it. Hardcopy builds a removal from `tool_input.old_string` alone, so this rests on the hook not firing. A failure after the tool starts, such as a write error, and any failed Write were not tested and stay an assumption.
+- Claude Code fires PostToolUse only for an Edit or Write that succeeded, so a failed edit records no removal. (Amended 2026-12-08, feature 007: a failed Bash or PowerShell call fires PostToolUseFailure, which the `tool` subcommand handles like PostToolUse.) Checked for an Edit that fails input validation on 2026-11-13 (spec audit 2026-11-12, M7; Claude Code 2.1.323, `claude-haiku-5-5`; `run2.jsonl` and `hooks.log` in `<test folder>\m7`, outside the repository): an Edit whose `old_string` was not in the file returned the tool error "String to replace not found in file." before it ran, and no PreToolUse, PostToolUse or PostToolUseFailure hook fired for it, while PreToolUse and PostToolUse both fired for the Read before it. Hardcopy builds a removal from `tool_input.old_string` alone, so this rests on the hook not firing. A failure after the tool starts, such as a write error, and any failed Write were not tested and stay an assumption.
 - The cross-session guard that matches ratified DECISIONS.md scopes is the paid tier and out of scope (brief section 5).
 - The warning reaches the agent through the PreToolUse hook's reference context output. No earlier feature has confirmed that the model sees PreToolUse context on Windows; planning confirms it with a live spike before building.

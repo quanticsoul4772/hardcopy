@@ -8,7 +8,7 @@ use std::path::Path;
 const HARDCOPY: &str = r"C:\Users\example\AppData\Local\hardcopy\hardcopy.exe";
 
 /// (event, matcher, subcommand, timeout)
-const EVENTS: [(&str, Option<&str>, &str, u32); 7] = [
+const EVENTS: [(&str, Option<&str>, &str, u32); 9] = [
     (
         "SessionStart",
         Some("startup|resume|clear|compact|fork"),
@@ -17,12 +17,14 @@ const EVENTS: [(&str, Option<&str>, &str, u32); 7] = [
     ),
     ("UserPromptSubmit", None, "prompt", 5),
     ("PreToolUse", Some("Edit|Write"), "guard", 5),
+    ("PreToolUse", Some("Bash|PowerShell"), "shell-before", 5),
     (
         "PostToolUse",
-        Some("Edit|Write|AskUserQuestion"),
+        Some("Edit|Write|AskUserQuestion|Bash|PowerShell"),
         "tool",
         10,
     ),
+    ("PostToolUseFailure", Some("Bash|PowerShell"), "tool", 10),
     ("Stop", None, "stop", 10),
     ("PreCompact", None, "pre-compact", 10),
     ("PostCompact", None, "post-compact", 10),
@@ -130,18 +132,31 @@ mod install {
         })
     }
 
-    /// Every event holds exactly one Hardcopy group, equal to what the contract specifies.
+    /// Every event holds exactly the Hardcopy groups the contract specifies, in order.
     fn assert_installed(text: &str) {
         let v: Value = serde_json::from_str(text).expect("installed text is JSON");
-        for (event, matcher, sub, timeout) in EVENTS {
+        let mut events: Vec<&str> = Vec::new();
+        for (event, ..) in EVENTS {
+            if !events.contains(&event) {
+                events.push(event);
+            }
+        }
+        for event in events {
+            let expected: Vec<Value> = EVENTS
+                .iter()
+                .filter(|(e, ..)| *e == event)
+                .map(|&(_, matcher, sub, timeout)| expected_group(matcher, sub, timeout))
+                .collect();
             let groups: Vec<&Value> = v["hooks"][event]
                 .as_array()
                 .unwrap_or_else(|| panic!("{event} missing"))
                 .iter()
                 .filter(|g| is_hardcopy(g))
                 .collect();
-            assert_eq!(groups.len(), 1, "{event}: {groups:?}");
-            assert_eq!(*groups[0], expected_group(matcher, sub, timeout), "{event}");
+            assert_eq!(groups.len(), expected.len(), "{event}: {groups:?}");
+            for (got, want) in groups.iter().zip(expected.iter()) {
+                assert_eq!(*got, want, "{event}");
+            }
         }
     }
 
