@@ -157,7 +157,7 @@ Limits, so one large call cannot stall the session:
 - Per file, at most 10,000 line fingerprints or 512 KiB of entry, whichever comes first; a larger file is recorded by path only.
 - Per call, once the written entries reach 2 MiB, the rest are recorded by path only.
 - The before-state keeps at most 10,000 lines or 2 MiB of raw bytes per file, 16 MiB of raw bytes in total, and 10 MiB serialized; files beyond a bound are stored without fingerprints.
-- PostToolUse stops examining after 8 seconds; the files it did not reach are recorded by path only.
+- PostToolUse stops examining after 8 seconds; the files it did not reach are left unexamined and counted in the call's `shell` entry (`after_unexamined`), not recorded.
 
 Known limits:
 
@@ -229,37 +229,39 @@ Outside a git repository `prompt`, `tool` and `stop` skip the ledger and take le
 
 The 2026-11-12 table above is kept as history. The shell cases were measured again on the finished feature:
 
-### Shell cases (2026-12-09)
+### Shell cases (2026-12-09, after the T068 fixes)
 
-Same method: release build, recorded payloads on stdin, 200 spawns per case; the first spawn is the cold run and the other 199 are warm. The two heavy stress cases run 3 times, so their p95 is the slower of their two warm runs. Fixtures: this repository has 6,576 tracked files; the 1,000-file repository has 1,000 tracked files of a few bytes each, 20 of them not clean; the untracked case has 3,000 empty files; the heavy case has 500 untracked files of 10 MiB each; the 500-changed-files case has 500 tracked one-line files, all changed by the call; the own-commit and branch-switch cases use a disposable clone.
+Same method: release build, recorded payloads on stdin, 200 spawns per case; the first spawn is the cold run and the other 199 are warm. The three heavy stress cases (500 x 10 MiB files, 500 x 10,000-line files, 500 changed files) run 3 times, so their p95 is the slower of their two warm runs. Fixtures: this repository has 6,577 tracked files; the 1,000-file repository has 1,000 tracked files of a few bytes each, 20 of them not clean; the untracked case has 3,000 empty files; the 10 MiB case has 500 untracked files of 10 MiB each; the dense case has 500 untracked files of 10,000 short lines each (about 30 KB each, 14.3 MiB in total); the 500-changed-files case has 500 tracked one-line files, all changed by the call; the own-commit and branch-switch cases use a disposable clone.
 
 PowerShell 5.1.26100.10248 (Desktop):
 
 | Case | Cold | Median | p95 (slowest 5 in 100) | Min..Max |
 |---|---|---|---|---|
-| `shell-before` (this repository) | 118.7 ms | 113.9 ms | 121.3 ms | 109.8..181.2 ms |
-| `shell-before` (1,000 tracked files) | 103.2 ms | 105.1 ms | 109.9 ms | 99.6..110.8 ms |
-| `tool` end to end (1,000 tracked files) | 85.2 ms | 84.0 ms | 89.1 ms | 79.6..158.8 ms |
-| `tool`, own commit (clone) | 218.9 ms | 215.2 ms | 224.6 ms | 208.2..238.4 ms |
-| `tool`, branch switch (clone) | 140.5 ms | 142.9 ms | 149.4 ms | 132.7..158.8 ms |
-| `shell-before` (500 x 10 MiB files) | 134.3 ms | 129.6 ms | 131.2 ms | 127.9..131.2 ms |
-| `tool` (500 changed files) | 366.1 ms | 401.7 ms | 413.7 ms | 389.8..413.7 ms |
-| `shell-before` (3,000 untracked files) | 199.1 ms | 181.8 ms | 195.6 ms | 174.3..206.4 ms |
+| `shell-before` (this repository) | 137.4 ms | 121.5 ms | 132.0 ms | 116.8..318.4 ms |
+| `shell-before` (1,000 tracked files) | 111.9 ms | 108.4 ms | 115.1 ms | 103.1..157.0 ms |
+| `tool` end to end (1,000 tracked files) | 87.9 ms | 84.8 ms | 92.5 ms | 80.3..93.6 ms |
+| `tool`, own commit (clone) | 220.2 ms | 217.2 ms | 228.7 ms | 210.3..251.0 ms |
+| `tool`, branch switch (clone) | 149.5 ms | 142.8 ms | 149.8 ms | 133.0..152.7 ms |
+| `shell-before` (500 x 10 MiB files) | 128.2 ms | 130.9 ms | 133.2 ms | 128.5..133.2 ms |
+| `shell-before` (500 x 10,000-line files) | 2,384.4 ms | 2,267.0 ms | 2,280.0 ms | 2,253.9..2,280.0 ms |
+| `tool` (500 changed files) | 381.3 ms | 406.2 ms | 422.1 ms | 390.3..422.1 ms |
+| `shell-before` (3,000 untracked files) | 192.3 ms | 182.1 ms | 197.3 ms | 176.1..212.0 ms |
 
 PowerShell 7.7.0 (Core):
 
 | Case | Cold | Median | p95 (slowest 5 in 100) | Min..Max |
 |---|---|---|---|---|
-| `shell-before` (this repository) | 125.7 ms | 117.0 ms | 128.0 ms | 110.1..218.6 ms |
-| `shell-before` (1,000 tracked files) | 111.4 ms | 106.1 ms | 113.7 ms | 101.6..141.7 ms |
-| `tool` end to end (1,000 tracked files) | 84.0 ms | 85.6 ms | 91.2 ms | 81.3..95.1 ms |
-| `tool`, own commit (clone) | 218.0 ms | 226.4 ms | 262.4 ms | 213.1..316.4 ms |
-| `tool`, branch switch (clone) | 154.6 ms | 151.6 ms | 171.8 ms | 140.3..201.4 ms |
-| `shell-before` (500 x 10 MiB files) | 129.2 ms | 129.6 ms | 131.9 ms | 127.4..131.9 ms |
-| `tool` (500 changed files) | 491.8 ms | 577.7 ms | 604.7 ms | 550.7..604.7 ms |
-| `shell-before` (3,000 untracked files) | 208.1 ms | 180.6 ms | 202.6 ms | 172.3..223.4 ms |
+| `shell-before` (this repository) | 127.3 ms | 118.0 ms | 128.4 ms | 113.2..302.2 ms |
+| `shell-before` (1,000 tracked files) | 118.0 ms | 107.2 ms | 118.3 ms | 103.0..166.8 ms |
+| `tool` end to end (1,000 tracked files) | 91.7 ms | 86.0 ms | 91.2 ms | 81.9..96.7 ms |
+| `tool`, own commit (clone) | 227.4 ms | 217.9 ms | 229.5 ms | 210.4..260.1 ms |
+| `tool`, branch switch (clone) | 141.4 ms | 142.5 ms | 148.9 ms | 135.3..152.5 ms |
+| `shell-before` (500 x 10 MiB files) | 129.6 ms | 128.1 ms | 128.5 ms | 127.6..128.5 ms |
+| `shell-before` (500 x 10,000-line files) | 2,339.4 ms | 2,233.2 ms | 2,258.7 ms | 2,207.7..2,258.7 ms |
+| `tool` (500 changed files) | 443.9 ms | 482.2 ms | 491.4 ms | 473.0..491.4 ms |
+| `shell-before` (3,000 untracked files) | 202.4 ms | 185.4 ms | 197.4 ms | 178.4..202.7 ms |
 
-The 500 x 10 MiB case is the PreToolUse worst case: the before-state bounds cut it from 9,305.7 ms in the T044 core run to a 129.6 ms median in both shells. The 500-changed-files case is the PostToolUse worst case; over its 3 runs it stayed under 500 ms on PowerShell 5.1 and went over on PowerShell 7 (604.7 ms p95). SC-004 keeps its 500 ms target for the 1,000-file cases, which measured 109.9/113.7 ms for `shell-before` and 89.1/91.2 ms for `tool`.
+The 500 x 10,000-line case is the PreToolUse worst case: 500 files of 10,000 short lines each (14.3 MiB raw), inside the per-file bounds but over the 10 MiB serialized before-state cap. It measured 2,267 ms median (PowerShell 5.1) and 2,233 ms (PowerShell 7), under the 5-second timeout; the trim's binary search keeps the serialization work bounded. The 500 x 10 MiB case is the large-single-file case, whose files are over 2 MiB raw and stored without fingerprints; the before-state bounds cut it from 9,305.7 ms in the T044 core run to about 129 ms. The 500-changed-files case is the PostToolUse worst case; this run measured 422.1 ms (PowerShell 5.1) and 491.4 ms (PowerShell 7) p95. SC-004 keeps its 500 ms target for the 1,000-file cases, which measured 115.1/118.3 ms for `shell-before` and 92.5/91.2 ms for `tool`.
 
 ## Launch measurement
 

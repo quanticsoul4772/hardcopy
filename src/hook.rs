@@ -859,23 +859,62 @@ fn trim_before_state_with(
     state: &mut crate::shell::BeforeState,
     serialize: impl Fn(&crate::shell::BeforeState) -> Result<Vec<u8>, Fault>,
 ) -> Result<Vec<u8>, Fault> {
-    let mut json = serialize(state)?;
-    if json.len() <= BEFORE_STATE_BYTES {
-        return Ok(json);
+    let initial = serialize(state)?;
+    if initial.len() <= BEFORE_STATE_BYTES {
+        return Ok(initial);
     }
-    let mut i = state.files.len();
-    while i > 0 {
-        i -= 1;
-        if state.files[i].fingerprinted {
-            state.files[i].lines.clear();
-            state.files[i].fingerprinted = false;
-            json = serialize(state)?;
-            if json.len() <= BEFORE_STATE_BYTES {
-                break;
-            }
+    let fingerprinted: Vec<usize> = state
+        .files
+        .iter()
+        .enumerate()
+        .filter(|(_, file)| file.fingerprinted)
+        .map(|(i, _)| i)
+        .collect();
+    if fingerprinted.is_empty() {
+        return Ok(initial);
+    }
+    // The serialized size falls as more trailing fingerprinted files are cleared, so find the
+    // smallest number that fits by binary search rather than reserializing once per file.
+    let mut lo = 0;
+    let mut hi = fingerprinted.len();
+    while lo < hi {
+        let mid = lo.midpoint(hi);
+        let saved = clear_last(state, &fingerprinted, mid);
+        let size = serialize(state).map(|json| json.len());
+        restore(state, saved);
+        if size? <= BEFORE_STATE_BYTES {
+            hi = mid;
+        } else {
+            lo = mid + 1;
         }
     }
-    Ok(json)
+    drop(clear_last(state, &fingerprinted, lo));
+    serialize(state)
+}
+
+/// Clears the last `count` fingerprinted files and returns their lines so [`restore`] can put them
+/// back; the caller drops them to keep the clearing.
+fn clear_last(
+    state: &mut crate::shell::BeforeState,
+    fingerprinted: &[usize],
+    count: usize,
+) -> Vec<(usize, Vec<String>)> {
+    let start = fingerprinted.len() - count;
+    let mut saved = Vec::with_capacity(count);
+    for &i in &fingerprinted[start..] {
+        let lines = std::mem::take(&mut state.files[i].lines);
+        state.files[i].fingerprinted = false;
+        saved.push((i, lines));
+    }
+    saved
+}
+
+/// Puts back the lines [`clear_last`] took, marking the files fingerprinted again.
+fn restore(state: &mut crate::shell::BeforeState, saved: Vec<(usize, Vec<String>)>) {
+    for (i, lines) in saved {
+        state.files[i].lines = lines;
+        state.files[i].fingerprinted = true;
+    }
 }
 
 /// Feature 007: `tool` on a Bash or PowerShell call records each file the call changed, compared
@@ -920,6 +959,11 @@ fn shell_tool(
     let recording = dir.join(format!("{session}.{id}.recording"));
     if let Err(e) = std::fs::rename(&state_path, &recording) {
         return Err(Fault::BeforeStateRead(e.to_string()));
+    }
+    // The rename keeps the before-state's mtime, which belongs to the call's start; refresh it so
+    // a parallel hook does not take this live recording for a stopped one (second review K04).
+    if let Ok(file) = std::fs::OpenOptions::new().write(true).open(&recording) {
+        let _ = file.set_modified(std::time::SystemTime::now());
     }
     let _remove = RemoveOnDrop(recording);
     serde_json::from_slice::<BeforeState>(&raw)

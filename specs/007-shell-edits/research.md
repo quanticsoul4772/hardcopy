@@ -176,6 +176,15 @@ of ordinary source size; the sizes were not recorded:
   runs; it is outside SC-004's 1,000-file target, which stays at 500 ms and now has a dated
   confirmation in the spec. The T044 core numbers above (147.1/117.9 ms medians; 9,305.7 ms heavy)
   are kept as history.
+- Re-measured after the T068 review fixes on 2026-12-09 (both shells, 200 runs, 3 for the three
+  heavy cases), with the new dense 500 x 10,000-line case. The trim is now a binary search; the
+  dense case measured 2,267 ms (PowerShell 5.1) and 2,233 ms (PowerShell 7) median, 2,280/2,259 ms
+  p95, under the 5 s PreToolUse timeout; the pre-fix reviewer measured 13,283 ms for 250 files and
+  51,802 ms for 500. The 500 x 10 MiB case is not the PreToolUse worst case: those files are over
+  2 MiB raw and stored without fingerprints, and it measured 130.9/128.1 ms median. The 1,000-file
+  SC-004 cases measured 115.1/118.3 ms for `shell-before` and 92.5/91.2 ms for `tool`; the
+  500-changed-files PostToolUse case measured 422.1/491.4 ms p95. The T064 numbers above remain the
+  T064 run's history.
 - Alternatives considered: a time budget instead of counts (results would vary run to run and
   could not be tested deterministically; a deadline now exists beside the counts, K04); fixed speed targets before any measurement of the built
   feature (review F11); a stand-alone measuring script before any code (measures git and file

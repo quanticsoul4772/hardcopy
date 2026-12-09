@@ -83,11 +83,64 @@ Spawned from PowerShell 7.7.0 (Core), 200 runs per case (3 for the heavy case).
 | 1,000,000 lines | 2,000,000 | 711 | 0 |
 | 500 ordinary files | 5,390 | 168,410 | 268,000 |
 
-## Timeout check
+## Timeout check (T064 run)
 
 - PreToolUse (`shell-before`) maximum: 206.4 ms (PowerShell 5.1, 3,000 untracked files). Under 5 s.
 - PostToolUse (`tool`) maximum: 604.7 ms (PowerShell 7, 500 changed files). Under 10 s.
 - Cold runs: all under the same limits (largest 100.9 ms, PowerShell 5.1 startup).
 - The 500 x 10 MiB case fell from 9,305.7 ms in the T044 core run to 129.6/129.6 ms median.
-- The only SC-004 500 ms breach is `tool (500 changed files)` on PowerShell 7: median 577.7 ms,
-  p95 604.7 ms. The 1,000-file `tool` case (the one SC-004 names) is 85.6/91.2 ms (median/p95).
+- In the T064 run the only SC-004 500 ms breach was `tool (500 changed files)` on PowerShell 7:
+  median 577.7 ms, p95 604.7 ms. The 1,000-file `tool` case (the one SC-004 names) was
+  85.6/91.2 ms (median/p95).
+
+## T068 re-measurement after the review fixes
+
+The T068 review found that `trim_before_state` reserialized the whole before-state once per file it
+dropped. On the pre-fix release it measured 13,283 ms for 250 files x 10,000 lines and 51,802 ms for
+500 files x 10,000 lines. After the binary-search fix, the same 500-file dense case measured:
+
+| Shell (`shell-before`, 500 x 10,000-line files) | Cold | Median | p95 (slowest 5 in 100) | Min..Max | Warm runs |
+|---|---|---|---|---|---|
+| PowerShell 5.1 | 2,384.4 ms | 2,267.0 ms | 2,280.0 ms | 2,253.9..2,280.0 ms | 2 |
+| PowerShell 7 | 2,339.4 ms | 2,233.2 ms | 2,258.7 ms | 2,207.7..2,258.7 ms | 2 |
+
+The case is 500 untracked files of 10,000 short lines each (about 30 KB each, 14.3 MiB raw), inside
+the per-file 10,000-line and 2 MiB bounds and the 16 MiB raw total, but over the 10 MiB serialized
+before-state cap. It is the PreToolUse worst case; the 500 x 10 MiB case is not, because those files
+are over 2 MiB raw and are stored without fingerprints.
+
+The other shell cases in the same run (200 runs; the three heavy cases 3):
+
+PowerShell 5.1.26100.10248 (Desktop):
+
+| Case | Cold | Median | p95 (slowest 5 in 100) | Min..Max | Warm runs |
+|---|---|---|---|---|---|
+| `shell-before (this repository)` | 137.4 ms | 121.5 ms | 132.0 ms | 116.8..318.4 ms | 199 |
+| `shell-before (1,000 tracked files)` | 111.9 ms | 108.4 ms | 115.1 ms | 103.1..157.0 ms | 199 |
+| `tool end to end (1,000 tracked files)` | 87.9 ms | 84.8 ms | 92.5 ms | 80.3..93.6 ms | 199 |
+| `tool, own commit (clone)` | 220.2 ms | 217.2 ms | 228.7 ms | 210.3..251.0 ms | 199 |
+| `tool, branch switch (clone)` | 149.5 ms | 142.8 ms | 149.8 ms | 133.0..152.7 ms | 199 |
+| `shell-before (500 x 10 MiB files)` | 128.2 ms | 130.9 ms | 133.2 ms | 128.5..133.2 ms | 2 |
+| `tool (500 changed files)` | 381.3 ms | 406.2 ms | 422.1 ms | 390.3..422.1 ms | 2 |
+| `shell-before (3,000 untracked files)` | 192.3 ms | 182.1 ms | 197.3 ms | 176.1..212.0 ms | 199 |
+
+PowerShell 7.7.0 (Core):
+
+| Case | Cold | Median | p95 (slowest 5 in 100) | Min..Max | Warm runs |
+|---|---|---|---|---|---|
+| `shell-before (this repository)` | 127.3 ms | 118.0 ms | 128.4 ms | 113.2..302.2 ms | 199 |
+| `shell-before (1,000 tracked files)` | 118.0 ms | 107.2 ms | 118.3 ms | 103.0..166.8 ms | 199 |
+| `tool end to end (1,000 tracked files)` | 91.7 ms | 86.0 ms | 91.2 ms | 81.9..96.7 ms | 199 |
+| `tool, own commit (clone)` | 227.4 ms | 217.9 ms | 229.5 ms | 210.4..260.1 ms | 199 |
+| `tool, branch switch (clone)` | 141.4 ms | 142.5 ms | 148.9 ms | 135.3..152.5 ms | 199 |
+| `shell-before (500 x 10 MiB files)` | 129.6 ms | 128.1 ms | 128.5 ms | 127.6..128.5 ms | 2 |
+| `tool (500 changed files)` | 443.9 ms | 482.2 ms | 491.4 ms | 473.0..491.4 ms | 2 |
+| `shell-before (3,000 untracked files)` | 202.4 ms | 185.4 ms | 197.4 ms | 178.4..202.7 ms | 199 |
+
+Timeout check (T068 run):
+
+- PreToolUse (`shell-before`) maximum: 2,280.0 ms (PowerShell 5.1, dense case). Under 5 s.
+- PostToolUse (`tool`) maximum: 491.4 ms (PowerShell 7, 500 changed files). Under 10 s.
+- The 1,000-file SC-004 cases: `shell-before` p95 115.1/118.3 ms, `tool` p95 92.5/91.2 ms.
+- The 500-changed-files PostToolUse case: p95 422.1/491.4 ms, under 500 ms in this run; it stays
+  outside SC-004's 1,000-file target.
