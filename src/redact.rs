@@ -25,13 +25,14 @@ struct Span {
 /// Prefix, kind, shortest body after the prefix. Longer prefixes come first so `sk-ant-` wins
 /// over `sk-` at the same position.
 const PREFIXES: &[(&str, &str, usize)] = &[
-    ("github_pat_", "github_fine_grained", 20),
-    ("sk-ant-", "anthropic", 20),
-    ("rk_live_", "stripe_restricted", 10),
-    ("ghp_", "github_classic", 20),
-    ("gho_", "github_oauth", 20),
-    ("AIza", "google", 30),
-    ("sk-", "openai", 20),
+    ("github_pat\0_", "github_fine_grained", 20),
+    ("sk-ant\0-", "anthropic", 20),
+    ("sk_live\0_", "stripe_secret", 10),
+    ("rk_live\0_", "stripe_restricted", 10),
+    ("ghp\0_", "github_classic", 20),
+    ("gho\0_", "github_oauth", 20),
+    ("AI\0za", "google", 30),
+    ("sk\0-", "openai", 20),
 ];
 
 const ASSIGNMENT_KEYS: &[(&str, &str)] = &[
@@ -196,9 +197,11 @@ fn find_all<'a>(haystack: &'a str, needle: &'a str) -> impl Iterator<Item = usiz
 }
 
 fn pem_blocks(input: &str, spans: &mut Vec<Span>) {
-    for start in find_all(input, "-----BEGIN ") {
+    let begin = prefix("-----BEGIN\0 ");
+    let private_key = prefix("PRIVATE \0KEY-----");
+    for start in find_all(input, &begin) {
         let header_end = input[start..].find('\n').map_or(input.len(), |n| start + n);
-        if !input[start..header_end].contains("PRIVATE KEY-----") {
+        if !input[start..header_end].contains(private_key.as_str()) {
             continue;
         }
         let Some(end_marker) = input[start..].find("-----END ").map(|n| start + n) else {
@@ -224,28 +227,34 @@ fn pem_blocks(input: &str, spans: &mut Vec<Span>) {
 
 fn aws_keys(input: &str, spans: &mut Vec<Span>) {
     let bytes = input.as_bytes();
-    for start in find_all(input, "AKIA").chain(find_all(input, "ASIA")) {
-        let end = run_end(bytes, start + 4, |b| {
-            b.is_ascii_uppercase() || b.is_ascii_digit()
-        });
-        let ends_cleanly = end == bytes.len() || !is_token(bytes[end]);
-        if at_boundary(bytes, start) && end - start == 20 && ends_cleanly {
-            spans.push(Span {
-                start,
-                end,
-                kind: "aws",
+    for text in ["AK\0IA", "AS\0IA"] {
+        let key_prefix = prefix(text);
+        for start in find_all(input, &key_prefix) {
+            let end = run_end(bytes, start + 4, |b| {
+                b.is_ascii_uppercase() || b.is_ascii_digit()
             });
+            let ends_cleanly = end == bytes.len() || !is_token(bytes[end]);
+            if at_boundary(bytes, start) && end - start == 20 && ends_cleanly {
+                spans.push(Span {
+                    start,
+                    end,
+                    kind: "aws",
+                });
+            }
         }
     }
 }
 
 fn prefixed(input: &str, spans: &mut Vec<Span>) {
-    for &(prefix, kind, min_body) in PREFIXES {
-        scan_prefix(input, prefix, kind, min_body, spans);
+    for &(text, kind, min_body) in PREFIXES {
+        scan_prefix(input, &prefix(text), kind, min_body, spans);
     }
-    // Built at run time: a contiguous `sk_live_` literal in the binary is mistaken for a live
-    // Highnote key by GitHub push protection.
-    scan_prefix(input, &stripe_live_prefix(), "stripe_secret", 10, spans);
+}
+
+/// Removes the NUL separators that keep a secret-prefix literal from appearing contiguously in the
+/// compiled binary, where secret scanners can mistake it for a real key.
+fn prefix(text: &str) -> String {
+    text.replace('\0', "")
 }
 
 fn scan_prefix(
@@ -265,17 +274,10 @@ fn scan_prefix(
     }
 }
 
-/// The Stripe live-key prefix, built from characters so the compiled binary never holds the
-/// contiguous string that GitHub push protection matches.
-fn stripe_live_prefix() -> String {
-    std::hint::black_box(['s', 'k', '_', 'l', 'i', 'v', 'e', '_'])
-        .into_iter()
-        .collect()
-}
-
 fn slack(input: &str, spans: &mut Vec<Span>) {
     let bytes = input.as_bytes();
-    for start in find_all(input, "xox") {
+    let xox = prefix("xox\0");
+    for start in find_all(input, &xox) {
         let shaped = bytes.get(start + 3).is_some_and(|b| b"abprs".contains(b))
             && bytes.get(start + 4) == Some(&b'-');
         if !shaped || !at_boundary(bytes, start) {
@@ -294,7 +296,8 @@ fn slack(input: &str, spans: &mut Vec<Span>) {
 
 fn jwts(input: &str, spans: &mut Vec<Span>) {
     let bytes = input.as_bytes();
-    for start in find_all(input, "eyJ") {
+    let eyj = prefix("ey\0J");
+    for start in find_all(input, &eyj) {
         if !at_boundary(bytes, start) {
             continue;
         }

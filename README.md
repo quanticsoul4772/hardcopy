@@ -2,7 +2,7 @@
 
 Working state for Claude Code that survives compaction and `/clear`. Hardcopy captures decisions, constraints and in-flight work from hook payloads, writes a capped snapshot to disk before compaction, and re-injects it when the session returns. It runs no resident process and spends zero model tokens on capture.
 
-**Hardcopy 0.1.1 is the latest release.** Windows 11 is supported; the Linux and macOS builds are built but untested and unsupported. See the [v0.1.1 release](https://github.com/quanticsoul4772/hardcopy/releases/tag/v0.1.1).
+**Hardcopy 0.1.2 is the latest release.** Windows 11 is supported; the Linux and macOS builds are built but untested and unsupported. See the [v0.1.2 release](https://github.com/quanticsoul4772/hardcopy/releases/tag/v0.1.2).
 
 - [CHANGELOG.md](https://github.com/quanticsoul4772/hardcopy/blob/main/CHANGELOG.md) lists what each release contains.
 - [SECURITY.md](https://github.com/quanticsoul4772/hardcopy/blob/main/SECURITY.md) explains how to report a vulnerability.
@@ -35,13 +35,13 @@ hardcopy install
 
 Run through Scoop, `hardcopy install` registers Scoop's `current` path, so the hooks keep working after `scoop update` and `scoop cleanup`.
 
-**Release archive:** download [`hardcopy-0.1.1-x86_64-pc-windows-msvc.zip`](https://github.com/quanticsoul4772/hardcopy/releases/tag/v0.1.1) from the GitHub release. If you already downloaded the ZIP (for example from Kurodyne), start at the SHA-256 check below: verify it against the hash shown in the listing, extract it, run `hardcopy.exe install`, add the folder to PATH, and verify with `hardcopy doctor`.
+**Release archive:** download [`hardcopy-0.1.2-x86_64-pc-windows-msvc.zip`](https://github.com/quanticsoul4772/hardcopy/releases/tag/v0.1.2) from the GitHub release. If you already downloaded the ZIP (for example from Kurodyne), start at the SHA-256 check below: verify it against the hash shown in the listing, extract it, run `hardcopy.exe install`, add the folder to PATH, and verify with `hardcopy doctor`.
 
 ```powershell
-certutil -hashfile .\hardcopy-0.1.1-x86_64-pc-windows-msvc.zip SHA256   # compare with the release notes
+certutil -hashfile .\hardcopy-0.1.2-x86_64-pc-windows-msvc.zip SHA256   # compare with the release notes
 $dir = "$env:LOCALAPPDATA\Programs\hardcopy"
 New-Item -ItemType Directory -Force $dir | Out-Null
-& "$env:SystemRoot\System32\tar.exe" -xf .\hardcopy-0.1.1-x86_64-pc-windows-msvc.zip -C $dir
+& "$env:SystemRoot\System32\tar.exe" -xf .\hardcopy-0.1.2-x86_64-pc-windows-msvc.zip -C $dir
 & "$dir\hardcopy.exe" install
 $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
 $path = $key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
@@ -55,7 +55,7 @@ The last three lines add the folder to your user PATH once, keeping its other en
 Open a new terminal and run:
 
 ```powershell
-hardcopy --version   # hardcopy 0.1.1
+hardcopy --version   # hardcopy 0.1.2
 hardcopy doctor      # reports Hardcopy's hooks block as current
 ```
 
