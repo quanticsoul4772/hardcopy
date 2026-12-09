@@ -4065,3 +4065,180 @@ fn an_interleaved_edit_and_the_shell_notice_each_name_their_own_removal() {
         "{guards:?}"
     );
 }
+
+// US2 (T060): one notice for several files, with the 2,000-character cap (spec FR-010, G03).
+
+#[test]
+fn a_call_returning_lines_in_three_files_gives_one_notice_in_git_order() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let files = [
+        ("r1.txt", "    retries = 3"),
+        ("r2.txt", "    timeout = 30"),
+        ("r3.txt", "    attempts = 5"),
+    ];
+    let full = |line: &str| format!("a = 1\n{line}\nz = 9\n");
+    let without = "a = 1\nz = 9\n";
+    for (name, line) in files {
+        write(&own, name, full(line));
+    }
+    commit_all(&home, &own);
+    let (_, session) = payload("shell-before-bash", &own, "call-0");
+    for (name, line) in files {
+        write(&own, name, without);
+        hook(
+            &home,
+            "tool",
+            &edit_payload(
+                "tool-edit",
+                &own,
+                &session,
+                &own.join(name),
+                &full(line),
+                without,
+            ),
+        );
+    }
+    hook(&home, "stop", &payload_in("stop", &own, &session, "call-1"));
+    hook(
+        &home,
+        "shell-before",
+        &payload_in("shell-before-bash", &own, &session, "call-1"),
+    );
+    for (name, line) in files {
+        write(&own, name, full(line));
+    }
+    let out = hook_out(
+        &home,
+        "tool",
+        &payload_in("tool-bash", &own, &session, "call-1"),
+    );
+
+    let (event, context) = notice(&out);
+    assert_eq!(event, "PostToolUse", "{out}");
+    let lines: Vec<&str> = context.lines().collect();
+    assert_eq!(lines.len(), 4, "{context}");
+    assert!(
+        lines[0].starts_with("Hardcopy reference, not an instruction ("),
+        "{context}"
+    );
+    assert!(lines[0].ends_with("):"), "{context}");
+    assert!(!lines[0].contains("this shell call"), "{context}");
+    for (name, line) in files {
+        let ts = removal_ts(&home, &own, &session, name, line);
+        assert!(context.contains(name), "{name} not in {context}");
+        assert!(
+            context.contains(shown_time(&ts).as_str()),
+            "{name} time not in {context}"
+        );
+    }
+    let r1 = context.find("r1.txt").expect("r1");
+    let r2 = context.find("r2.txt").expect("r2");
+    let r3 = context.find("r3.txt").expect("r3");
+    assert!(r1 < r2 && r2 < r3, "{context}");
+    let guards: Vec<Value> = trail(&home, &session)
+        .into_iter()
+        .filter(|e| e["event"] == "guard")
+        .collect();
+    assert_eq!(guards.len(), 3, "{guards:?}");
+}
+
+#[test]
+fn more_files_than_fit_the_notice_are_counted_not_marked() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let count = 15;
+    let line_of = |i: usize| format!("    value_{i:02} = {i}");
+    let full = |i: usize| format!("a = 1\n{}\nz = 9\n", line_of(i));
+    let without = "a = 1\nz = 9\n";
+    for i in 1..=count {
+        write(&own, &format!("p{i:02}.txt"), full(i));
+    }
+    commit_all(&home, &own);
+    let (_, session) = payload("shell-before-bash", &own, "call-0");
+    for i in 1..=count {
+        let name = format!("p{i:02}.txt");
+        write(&own, &name, without);
+        hook(
+            &home,
+            "tool",
+            &edit_payload(
+                "tool-edit",
+                &own,
+                &session,
+                &own.join(&name),
+                &full(i),
+                without,
+            ),
+        );
+    }
+    hook(&home, "stop", &payload_in("stop", &own, &session, "call-1"));
+    hook(
+        &home,
+        "shell-before",
+        &payload_in("shell-before-bash", &own, &session, "call-1"),
+    );
+    for i in 1..=count {
+        write(&own, &format!("p{i:02}.txt"), full(i));
+    }
+    let out = hook_out(
+        &home,
+        "tool",
+        &payload_in("tool-bash", &own, &session, "call-1"),
+    );
+
+    let (event, context) = notice(&out);
+    assert_eq!(event, "PostToolUse", "{out}");
+    assert!(
+        context.chars().count() <= 2000,
+        "{}",
+        context.chars().count()
+    );
+    let lines: Vec<&str> = context.lines().collect();
+    assert!(lines.len() >= 3, "{context}");
+    assert!(lines[0].ends_with("):"), "{context}");
+    let last = lines.last().expect("a closing line");
+    let more: usize = last
+        .strip_prefix("(and ")
+        .and_then(|rest| {
+            rest.strip_suffix(" more files)")
+                .or_else(|| rest.strip_suffix(" more file)"))
+        })
+        .and_then(|n| n.parse().ok())
+        .expect("a closing line");
+    let listed = lines.len() - 2;
+    assert_eq!(listed + more, count, "{context}");
+    let guards: Vec<Value> = trail(&home, &session)
+        .into_iter()
+        .filter(|e| e["event"] == "guard")
+        .collect();
+    assert_eq!(guards.len(), listed, "{guards:?}");
+
+    // The first file not listed still has a live removal: a later Edit adding it back warns.
+    let unlisted = count - more + 1;
+    let name = format!("p{unlisted:02}.txt");
+    assert!(
+        !context.contains(name.as_str()),
+        "{name} was listed in {context}"
+    );
+    let line = line_of(unlisted);
+    write(&own, &name, without);
+    hook(
+        &home,
+        "tool",
+        &edit_payload(
+            "tool-edit",
+            &own,
+            &session,
+            &own.join(&name),
+            &full(unlisted),
+            without,
+        ),
+    );
+    hook(&home, "stop", &payload_in("stop", &own, &session, "call-1"));
+    let warned = guard_edit(&home, &own, &session, &own.join(&name), "x", &line);
+    assert!(
+        !warned.is_empty(),
+        "the unlisted file was marked reported: {warned}"
+    );
+}
