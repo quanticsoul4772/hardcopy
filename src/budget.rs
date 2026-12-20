@@ -427,15 +427,9 @@ mod tests {
             })
             .collect();
         items.push(item(Kind::Chosen, "We chose serde.", Source::Prompt, "t"));
-        items.push(item(
-            Kind::Rejected,
-            "We rejected redis.",
-            Source::Prompt,
-            "t",
-        ));
         items.push(item(Kind::File, r"c:\w\a.rs", Source::Edit, "t"));
         let kept = select(&items, Variant::Full);
-        for kind in [Kind::Constraint, Kind::Chosen, Kind::Rejected, Kind::File] {
+        for kind in [Kind::Constraint, Kind::Chosen, Kind::File] {
             assert!(
                 kept.iter().any(|i| i.kind == kind),
                 "{kind:?} section emptied"
@@ -451,13 +445,7 @@ mod tests {
     fn long_newest_items_keep_every_section_past_the_target_within_the_cap() {
         let long = |c: char| format!("{} must hold.", c.to_string().repeat(280));
         let mut items = Vec::new();
-        for kind in [
-            Kind::Constraint,
-            Kind::Chosen,
-            Kind::Rejected,
-            Kind::Reverted,
-            Kind::File,
-        ] {
+        for kind in [Kind::Constraint, Kind::Chosen, Kind::Reverted, Kind::File] {
             for c in ['a', 'b'] {
                 items.push(item(
                     kind,
@@ -474,13 +462,7 @@ mod tests {
             "2026-11-11T10:00:00.000Z",
         ));
         let kept = select(&items, Variant::Full);
-        for kind in [
-            Kind::Constraint,
-            Kind::Chosen,
-            Kind::Rejected,
-            Kind::Reverted,
-            Kind::File,
-        ] {
+        for kind in [Kind::Constraint, Kind::Chosen, Kind::Reverted, Kind::File] {
             assert!(
                 kept.iter().any(|i| i.kind == kind),
                 "{kind:?} section emptied"
@@ -493,7 +475,24 @@ mod tests {
             "test needs items past the target"
         );
         assert!(out.chars().count() <= CAP_CHARS, "{}", out.chars().count());
-        assert!(!out.contains(&long('b')), "only the newest of each section");
+        // Decisions keep their two newest items; every other section keeps its newest.
+        assert_eq!(out.matches(&long('b')).count(), 1, "{out}");
+        assert!(out.contains(&format!("- Decided: {}", long('b'))), "{out}");
+    }
+
+    #[test]
+    fn the_two_newest_decisions_keep_their_place_past_the_target() {
+        let at = "2026-11-11T10:00:00.000Z";
+        let long = |c: char| format!("We chose {}.", c.to_string().repeat(TARGET_CHARS / 2));
+        let items: Vec<Item> = ['a', 'b', 'c']
+            .into_iter()
+            .map(|c| item(Kind::Chosen, &long(c), Source::Prompt, at))
+            .collect();
+        let kept: Vec<String> = select(&items, Variant::Full)
+            .into_iter()
+            .map(|i| i.text)
+            .collect();
+        assert_eq!(kept, [long('a'), long('b')]);
     }
 
     #[test]
@@ -569,18 +568,21 @@ mod tests {
     }
 
     #[test]
-    fn options_are_labeled_chosen_or_rejected() {
+    fn every_decision_is_labeled_decided_and_a_hedged_one_proposed() {
         let tz = jiff::tz::TimeZone::UTC;
         let items = vec![
             item(Kind::Chosen, "We chose serde.", Source::Prompt, "t"),
-            item(Kind::Rejected, "We rejected redis.", Source::Prompt, "t"),
+            item(Kind::Chosen, "We rejected redis.", Source::Prompt, "t"),
+            item(Kind::Chosen, "Proposed: Maybe `nats`.", Source::Prompt, "t"),
         ];
         let out = render_in(&items, "s1", "2026-11-11T14:02:00.000Z", Variant::Full, &tz);
-        assert!(out.contains("- Chosen: We chose serde."), "{out}");
-        assert!(out.contains("- Rejected: We rejected redis."), "{out}");
+        assert!(out.contains("- Decided: We chose serde."), "{out}");
+        assert!(out.contains("- Decided: We rejected redis."), "{out}");
+        assert!(out.contains("- Decided: Proposed: Maybe `nats`."), "{out}");
         let ins = instructions(&items);
+        assert_eq!(ins.matches("Decisions:").count(), 1, "{ins}");
         assert!(
-            ins.contains("Chosen options:") && ins.contains("Rejected options:"),
+            ins.contains("We rejected redis.") && !ins.contains("options:"),
             "{ins}"
         );
     }

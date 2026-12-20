@@ -345,6 +345,118 @@ fn a_picked_option_shows_as_a_choice_after_compaction() {
 }
 
 #[test]
+fn a_typed_answer_is_not_shown_as_chosen() {
+    // Every answer is tried, so a failure shows all of them.
+    let mut wrong = Vec::new();
+    for (typed, shown) in [
+        ("We rejected sqlite.", "We rejected sqlite."),
+        ("We chose Postgres.", "We chose Postgres."),
+        // It holds an offered label but is not one.
+        (
+            "Use sqlite. We chose it for speed.",
+            "We chose it for speed.",
+        ),
+    ] {
+        let home = sandbox();
+        run(
+            &home,
+            "tool",
+            &json!({"session_id": "s1", "cwd": CWD, "hook_event_name": "PostToolUse",
+                "tool_name": "AskUserQuestion",
+                "tool_input": {"questions": [{"question": "Which store? Context.", "header": "h",
+                    "options": [{"label": "Use sqlite", "description": "d"}, {"label": "Use redis", "description": "d"}],
+                    "multiSelect": false}]},
+                "tool_response": {"answers": {"Which store? Context.": typed}}}),
+        );
+        pre_compact(&home, "s1");
+        let block = context(&session_start(&home, "s1", "compact")).expect("block");
+        if !block.contains(&format!("- Decided: {shown} (from your answer at"))
+            || block.contains("- Chosen:")
+        {
+            wrong.push(block);
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n---\n"));
+}
+
+#[test]
+fn several_picked_options_show_as_chosen() {
+    let home = sandbox();
+    run(
+        &home,
+        "tool",
+        &json!({"session_id": "s1", "cwd": CWD, "hook_event_name": "PostToolUse",
+            "tool_name": "AskUserQuestion",
+            "tool_input": {"questions": [{"question": "Which store? Context.", "header": "h",
+                "options": [{"label": "Use sqlite", "description": "d"}, {"label": "Use redis", "description": "d"}],
+                "multiSelect": true}]},
+            "tool_response": {"answers": {"Which store? Context.": "Use sqlite, Use redis"}}}),
+    );
+    pre_compact(&home, "s1");
+    let block = context(&session_start(&home, "s1", "compact")).expect("block");
+    assert!(
+        block.contains("- Chosen: Use sqlite, Use redis, for: Which store? (from your answer at"),
+        "{block}"
+    );
+}
+
+#[test]
+fn an_older_snapshots_choice_refusal_and_pick_show_as_decided() {
+    // No trail to rebuild from, and no mark on the pick: older files have none.
+    let home = sandbox();
+    let at = "2099-01-01T00:00:00.000Z";
+    let old = json!({"v": 1, "written": at, "session": "s1", "cwd": CWD, "items": [
+        {"kind": "chosen", "text": "We chose serde.", "source": "prompt", "ts": at},
+        {"kind": "rejected", "text": "We rejected redis.", "source": "prompt", "ts": at},
+        {"kind": "chosen", "text": "Use sqlite, for: Which store?", "source": "answer", "ts": at}]});
+    let path = snapshot_path(&home);
+    std::fs::create_dir_all(path.parent().expect("dir")).expect("dir");
+    std::fs::write(&path, old.to_string()).expect("write");
+    let block = context(&session_start(&home, "s1", "resume")).expect("block");
+    for text in [
+        "We chose serde.",
+        "We rejected redis.",
+        "Use sqlite, for: Which store?",
+    ] {
+        assert!(block.contains(&format!("- Decided: {text}")), "{block}");
+    }
+}
+
+#[test]
+fn the_pick_mark_is_saved_and_read_back() {
+    let home = sandbox();
+    run(
+        &home,
+        "tool",
+        &json!({"session_id": "s1", "cwd": CWD, "hook_event_name": "PostToolUse",
+            "tool_name": "AskUserQuestion",
+            "tool_input": {"questions": [{"question": "Which store? Context.", "header": "h",
+                "options": [{"label": "Use sqlite", "description": "d"}, {"label": "Use redis", "description": "d"}],
+                "multiSelect": false}]},
+            "tool_response": {"answers": {"Which store? Context.": "Use sqlite"}}}),
+    );
+    pre_compact(&home, "s1");
+    let saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(snapshot_path(&home)).expect("saved"))
+            .expect("json");
+    let items = saved["items"].as_array().expect("items");
+    assert!(items.iter().any(|i| i["picked"] == true), "{saved}");
+    // A file alone, with no trail to rebuild from, keeps the label.
+    let other = sandbox();
+    let at = "2099-01-01T00:00:00.000Z";
+    let file = json!({"v": 1, "written": at, "session": "s1", "cwd": CWD, "items": [
+        {"kind": "chosen", "text": "Use sqlite, for: Which store?", "source": "answer", "ts": at, "picked": true}]});
+    let path = snapshot_path(&other);
+    std::fs::create_dir_all(path.parent().expect("dir")).expect("dir");
+    std::fs::write(&path, file.to_string()).expect("write");
+    let block = context(&session_start(&other, "s1", "resume")).expect("block");
+    assert!(
+        block.contains("- Chosen: Use sqlite, for: Which store?"),
+        "{block}"
+    );
+}
+
+#[test]
 fn a_picked_option_leaves_no_next_task_from_the_earlier_prompt() {
     let home = sandbox();
     prompt(&home, "s1", "Fix the parser.");
