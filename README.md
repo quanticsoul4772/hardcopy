@@ -35,10 +35,10 @@ hardcopy install
 
 Run through Scoop, `hardcopy install` registers Scoop's `current` path, so the hooks keep working after `scoop update` and `scoop cleanup`.
 
-**Release archive:** download [`hardcopy-0.1.2-x86_64-pc-windows-msvc.zip`](https://github.com/quanticsoul4772/hardcopy/releases/tag/v0.1.2) from the GitHub release. If you already downloaded the ZIP (for example from Kurodyne), start at the SHA-256 check below: verify it against the hash shown in the listing, extract it, run `hardcopy.exe install`, add the folder to PATH, and verify with `hardcopy doctor`.
+**Release archive:** download [`hardcopy-0.1.2-x86_64-pc-windows-msvc.zip`](https://github.com/quanticsoul4772/hardcopy/releases/tag/v0.1.2) from the GitHub release and open PowerShell in the folder you saved it to. Run the first command below by itself and compare the SHA-256 it prints with the release notes. Continue only if they match. The rest extract the program to `%LOCALAPPDATA%\Programs\hardcopy`, install Hardcopy's hooks and add that folder to your PATH.
 
 ```powershell
-certutil -hashfile .\hardcopy-0.1.2-x86_64-pc-windows-msvc.zip SHA256   # compare with the release notes
+certutil -hashfile .\hardcopy-0.1.2-x86_64-pc-windows-msvc.zip SHA256   # continue only if this matches the release notes
 $dir = "$env:LOCALAPPDATA\Programs\hardcopy"
 New-Item -ItemType Directory -Force $dir | Out-Null
 & "$env:SystemRoot\System32\tar.exe" -xf .\hardcopy-0.1.2-x86_64-pc-windows-msvc.zip -C $dir
