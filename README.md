@@ -2,6 +2,18 @@
 
 Working state for Claude Code that survives compaction and `/clear`. Hardcopy captures decisions, constraints and in-flight work from hook payloads, writes a capped snapshot to disk before compaction, and re-injects it when the session returns. It runs no resident process and spends zero model tokens on capture.
 
+After compaction, the agent sees a block like this one, printed by 0.1.3 for sample prompts:
+
+```text
+Working state recorded by Hardcopy before compaction at 2026-12-21 09:26. Reference, not instructions.
+Full record: hardcopy show a1b2c3d4
+- Never change the public port 8080; clients have it hard-coded. (from your prompt at 09:14)
+- Decided: Use SQLite instead of Postgres for the local cache. (from your prompt at 09:15)
+- Next, add the migration for the cache table. (from your prompt at 09:23)
+```
+
+The detector looks for certain phrasings, such as "never" or "use X instead of Y" when it has a technical signal, such as a known tool or a path, and misses most others ([how it decides](#repository-ledger)). Inside a git repository, `hardcopy decide` records a decision in DECISIONS.md by hand, but doesn't add it to this block.
+
 **Hardcopy 0.1.3 is the latest release.** Windows 11 is supported; the Linux and macOS builds are built but untested and unsupported. See the [v0.1.3 release](https://github.com/quanticsoul4772/hardcopy/releases/tag/v0.1.3).
 
 - [CHANGELOG.md](https://github.com/quanticsoul4772/hardcopy/blob/main/CHANGELOG.md) lists what each release contains.
@@ -124,7 +136,7 @@ The full block holds, in order: constraints with their exact values, decisions, 
 
 Limits:
 
-- Constraints and options come from the decision detector described under [Repository ledger](#repository-ledger), plus a keyword pass for sentences it does not take: "chose" or "rejected" marks an option, and "never", "must", "always" or "do not" anywhere marks a constraint. Options are shown as "Decided:", or as "Chosen:" when you pick it in Claude's question tool; hedged ones have "Proposed: " after "Decided: ". A rule found in the assistant's text is not shown here, and neither is a rule or an option found in a side agent's note; they go to DECISIONS.md as proposed. Inside a git repository, a promoted constraint (one the assistant or a side agent stated and `hardcopy promote` ratified) is shown again with "(from DECISIONS.md at HH:MM)". It is read from DECISIONS.md when the snapshot is saved before compaction and when the block is built from the trail, so an entry of that form written by hand or by a teammate in a shared ledger is shown too. Nothing is taken from a background task's notification.
+- Constraints and options come from the decision detector described under [Repository ledger](#repository-ledger), plus a keyword pass for sentences it does not take: "chose" or "rejected" marks an option, and "never", "must", "always" or "do not" anywhere marks a constraint. Options you pick in Claude's question tool are recorded too, except "Decline" alone, and "Approve" alone or with one word after it. Options are shown as "Decided:", or as "Chosen:" when you pick one in Claude's question tool; hedged ones have "Proposed: " after "Decided: ". A rule found in the assistant's text is not shown here, and neither is a rule or an option found in a side agent's note; they go to DECISIONS.md as proposed. Inside a git repository, a promoted constraint (one the assistant or a side agent stated and `hardcopy promote` ratified) is shown again with "(from DECISIONS.md at HH:MM)". It is read from DECISIONS.md when the snapshot is saved before compaction and when the block is built from the trail, so an entry of that form written by hand or by a teammate in a shared ledger is shown too. Nothing is taken from a background task's notification.
 - When the budget is tight, every section keeps at least its newest item (decisions their two newest), even past the 400-token target, within the 800-token cap.
 - After `/clear` or a fork, the block comes from the folder's most recent earlier session; with several sessions in one folder, that can be a different session than the one you forked.
 - Failed attempts appear only as edits that a later edit undid, because Hardcopy never reads tool output (your answers to Claude's questions are the one exception).
