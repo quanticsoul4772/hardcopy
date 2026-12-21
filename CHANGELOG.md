@@ -4,6 +4,24 @@ All notable changes to Hardcopy are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.3] - 2026-12-21
+
+Patch release.
+
+### Fixed
+
+- A recorded decision such as "Let's go with SQLite instead of Postgres" was shown as "Rejected:",
+  because the guess at refusals read "instead of" as one. Every recorded option now shows as
+  "Decided:", a hedged one as "Decided: Proposed: ", and an option you pick in Claude's question
+  tool as "Chosen:". Items in snapshots saved by earlier versions show as "Decided:".
+- The README's zip install steps no longer point to a Kurodyne listing.
+
+### Changed
+
+- When the budget is tight, the two newest decisions are kept, even past the 400-token target,
+  within the 800-token cap.
+- The compactor instruction lists decisions under one "Decisions:" heading.
+
 ## [0.1.2] - 2026-12-09
 
 Patch release.
