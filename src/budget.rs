@@ -59,20 +59,17 @@ pub fn render_in(
 
 /// The items that fit within the 400-token target; the next task is always kept.
 ///
-/// Every non-empty section keeps at least its newest item, past the target if need be but within
-/// the 800-token cap; then the rest of the room up to the target goes to newer items across
-/// sections, the oldest in each section dropped first (spec FR-011, analyze decision). Items come
-/// out in brief order. Selecting a selection again returns it unchanged, so the snapshot stores
-/// each variant's selection and a block built from it matches one built from the trail.
+/// Every non-empty section keeps at least its newest item (decisions their two newest), past the
+/// target if need be but within the 800-token cap; then the rest of the room up to the target
+/// goes to newer items across sections, the oldest in each section dropped first (spec FR-011,
+/// analyze decision). Items come out in brief order. Selecting a selection again returns it
+/// unchanged, so the snapshot stores each variant's selection and a block built from it matches
+/// one built from the trail.
 #[must_use]
 pub fn select(items: &[Item], variant: Variant) -> Vec<Item> {
     let tz = TimeZone::UTC;
     let allowed = |k: Kind| {
-        variant == Variant::Full
-            || matches!(
-                k,
-                Kind::Constraint | Kind::Chosen | Kind::Rejected | Kind::Next
-            )
+        variant == Variant::Full || matches!(k, Kind::Constraint | Kind::Chosen | Kind::Next)
     };
     // Room for the framing and pointer lines, which use the session id and date.
     let mut used = header(
@@ -125,8 +122,14 @@ pub fn select(items: &[Item], variant: Variant) -> Vec<Item> {
         .collect();
     order.sort_by_key(|&(r, i, _)| (r, i));
     for (rank, index, item) in order {
-        // A section's newest item may pass the target, up to the hard cap (spec FR-011).
-        let limit = if rank == 0 { CAP_CHARS } else { TARGET_CHARS };
+        // A section's newest item, and a decision's two newest, may pass the target, up to the
+        // hard cap (spec FR-011).
+        let reserved = if item.kind == Kind::Chosen { 2 } else { 1 };
+        let limit = if rank < reserved {
+            CAP_CHARS
+        } else {
+            TARGET_CHARS
+        };
         take(index, item, limit, &mut used);
     }
     let mut kept: Vec<Item> = items
@@ -145,8 +148,7 @@ pub fn select(items: &[Item], variant: Variant) -> Vec<Item> {
 pub fn instructions(items: &[Item]) -> String {
     let sections = [
         (Kind::Constraint, "Constraints:"),
-        (Kind::Chosen, "Chosen options:"),
-        (Kind::Rejected, "Rejected options:"),
+        (Kind::Chosen, "Decisions:"),
         (Kind::File, "Files in progress:"),
     ];
     if !items
@@ -217,8 +219,8 @@ fn line(item: &Item, tz: &TimeZone) -> String {
         Source::Ledger => "DECISIONS.md",
     };
     let label = match item.kind {
-        Kind::Chosen => "Chosen: ",
-        Kind::Rejected => "Rejected: ",
+        Kind::Chosen if item.picked => "Chosen: ",
+        Kind::Chosen => "Decided: ",
         _ => "",
     };
     format!("- {label}{} (from {from} at {at})", shown(item))
@@ -245,6 +247,7 @@ mod tests {
             source,
             ts: ts.to_string(),
             reason: None,
+            picked: false,
         }
     }
 
@@ -496,6 +499,40 @@ mod tests {
     }
 
     #[test]
+    fn a_second_decision_past_the_cap_is_left_out() {
+        let at = "2026-11-11T10:00:00.000Z";
+        let long = |c: char| format!("We chose {}.", c.to_string().repeat(CAP_CHARS / 2));
+        let items: Vec<Item> = ['a', 'b']
+            .into_iter()
+            .map(|c| item(Kind::Chosen, &long(c), Source::Prompt, at))
+            .collect();
+        let kept: Vec<String> = select(&items, Variant::Full)
+            .into_iter()
+            .map(|i| i.text)
+            .collect();
+        assert_eq!(kept, [long('a')]);
+        let tz = jiff::tz::TimeZone::UTC;
+        let out = render_in(&items, "s1", at, Variant::Full, &tz);
+        assert!(out.chars().count() <= CAP_CHARS, "{}", out.chars().count());
+    }
+
+    #[test]
+    fn two_decisions_past_the_target_select_to_themselves() {
+        let at = "2026-11-11T10:00:00.000Z";
+        let long = |c: char| format!("We chose {}.", c.to_string().repeat(TARGET_CHARS / 2));
+        let mut items = vec![item(Kind::Constraint, &long('k'), Source::Prompt, at)];
+        for c in ['a', 'b', 'c'] {
+            items.push(item(Kind::Chosen, &long(c), Source::Prompt, at));
+        }
+        for variant in [Variant::Full, Variant::Compact] {
+            let kept = select(&items, variant);
+            let decisions = kept.iter().filter(|i| i.kind == Kind::Chosen).count();
+            assert_eq!(decisions, 2, "{variant:?}");
+            assert_eq!(select(&kept, variant), kept, "{variant:?}");
+        }
+    }
+
+    #[test]
     fn an_older_item_is_not_kept_when_a_newer_one_of_its_section_did_not_fit() {
         let at = "2026-11-11T13:41:00.000Z";
         let rule = |n: usize, len: usize| {
@@ -568,7 +605,7 @@ mod tests {
     }
 
     #[test]
-    fn every_decision_is_labeled_decided_and_a_hedged_one_proposed() {
+    fn every_decision_is_labeled_decided_and_a_hedged_one_keeps_its_proposed_prefix() {
         let tz = jiff::tz::TimeZone::UTC;
         let items = vec![
             item(Kind::Chosen, "We chose serde.", Source::Prompt, "t"),

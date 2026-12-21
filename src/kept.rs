@@ -265,6 +265,7 @@ mod tests {
             source: Source::Prompt,
             ts: "t".to_string(),
             reason: None,
+            picked: false,
         };
         let items = vec![
             mk(Kind::Constraint, "The timeout must be 5 seconds."),
@@ -286,6 +287,7 @@ mod tests {
             source: Source::Edit,
             ts: "t".to_string(),
             reason: None,
+            picked: false,
         };
         assert!(
             dropped(
@@ -315,6 +317,7 @@ mod tests {
             source: Source::Edit,
             ts: "t".to_string(),
             reason: None,
+            picked: false,
         };
         for summary in [
             r"Backed up c:\w\a.rs.bak first.",

@@ -369,6 +369,11 @@ fn a_typed_answer_is_not_shown_as_chosen() {
                 "tool_response": {"answers": {"Which store? Context.": typed}}}),
         );
         pre_compact(&home, "s1");
+        // The mark is saved only for a pick.
+        let saved = std::fs::read_to_string(snapshot_path(&home)).expect("saved");
+        if saved.contains("\"picked\"") {
+            wrong.push(saved);
+        }
         let block = context(&session_start(&home, "s1", "compact")).expect("block");
         if !block.contains(&format!("- Decided: {shown} (from your answer at"))
             || block.contains("- Chosen:")

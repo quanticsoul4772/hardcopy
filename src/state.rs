@@ -15,10 +15,9 @@ const MAX_SENTENCE: usize = 300;
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     Constraint,
-    /// A chosen option; snapshots written before the spec audit stored it as `option`.
-    #[serde(alias = "option")]
+    /// A decision; older snapshots also stored it as `option` or `rejected`.
+    #[serde(alias = "option", alias = "rejected")]
     Chosen,
-    Rejected,
     Reverted,
     File,
     Next,
@@ -31,7 +30,6 @@ impl Kind {
         match self {
             Self::Constraint => "constraint",
             Self::Chosen => "chosen",
-            Self::Rejected => "rejected",
             Self::Reverted => "reverted",
             Self::File => "file",
             Self::Next => "next",
@@ -102,6 +100,9 @@ pub struct Item {
     /// For an option, the reason its sentence states ("because" or "since"), when it states one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// An option the user picked in a question; older snapshots have no mark.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub picked: bool,
 }
 
 impl Item {
@@ -112,6 +113,7 @@ impl Item {
             source,
             ts: ts.to_string(),
             reason: None,
+            picked: false,
         }
     }
 
@@ -129,7 +131,7 @@ impl Item {
     /// An option or a constraint, the items the compactor is asked to keep.
     #[must_use]
     pub const fn is_decision(&self) -> bool {
-        matches!(self.kind, Kind::Constraint | Kind::Chosen | Kind::Rejected)
+        matches!(self.kind, Kind::Constraint | Kind::Chosen)
     }
 }
 
@@ -249,7 +251,7 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
         .filter(|i| seen.insert((i.kind == Kind::Constraint, i.text.clone())))
         .collect();
     let mut out: Vec<Item> = Vec::new();
-    for kind in [Kind::Constraint, Kind::Chosen, Kind::Rejected] {
+    for kind in [Kind::Constraint, Kind::Chosen] {
         out.extend(sentences.iter().filter(|i| i.kind == kind).cloned());
     }
     out.extend(reverted.into_iter().rev());
@@ -342,7 +344,10 @@ fn answers(
             // A picked option is a choice; typed text is read like a prompt (002 FR-003).
             let question = a["question"]["text"].as_str().unwrap_or_default();
             let choice = picked_choice(text, question);
-            sentences.push(vec![Item::new(Kind::Chosen, choice, Source::Answer, ts)]);
+            sentences.push(vec![Item {
+                picked: true,
+                ..Item::new(Kind::Chosen, choice, Source::Answer, ts)
+            }]);
             any_picked = true;
         } else {
             sentences.push(keyword_items(text, Source::Answer, ts));
@@ -702,19 +707,6 @@ fn has_word(lower: &str, words: &[&str]) -> bool {
         .any(|w| words.contains(&w))
 }
 
-/// A rejected option says "rejected", "ruled out", "not", "instead of" or "rather than" outside
-/// its reason; in the reason they do not count (analyze decisions).
-fn is_rejected(lower: &str) -> bool {
-    let choice = reason_span(lower).map_or_else(
-        || lower.to_string(),
-        |(at, _, end)| format!("{}{}", &lower[..at], &lower[end..]),
-    );
-    has_word(&choice, &["rejected", "not"])
-        || choice.contains("ruled out")
-        || choice.contains("instead of")
-        || choice.contains("rather than")
-}
-
 /// Where a sentence states its reason, as byte offsets into `lower`: `(clause start, reason
 /// start, reason end)`. A leading "Because …," or "Since …," clause runs to its comma; otherwise
 /// the reason is everything after " because " or " since ".
@@ -835,11 +827,7 @@ fn keyword_items(text: &str, source: Source, ts: &str) -> Vec<Item> {
         let mut item = Item::new(kind, without_list_marker(&shown), source, ts);
         if kind == Kind::Chosen {
             // Without its list marker, so a leading "Because …," clause is seen (analyze decision).
-            let plain = without_list_marker(&sentence);
-            if is_rejected(&plain.to_lowercase()) {
-                item.kind = Kind::Rejected;
-            }
-            item.reason = reason(&plain);
+            item.reason = reason(&without_list_marker(&sentence));
         }
         out.push(item);
     }
@@ -1600,6 +1588,8 @@ mod tests {
             "We chose axum because it composes rather than inherits.",
             "Since redis is used instead of memcached elsewhere, we chose redis.",
             "We chose axum because warp was rejected.",
+            "We chose serde because miniserde does not support enums.",
+            "Because warp does not scale, we chose axum.",
         ];
         let items = from_entries(&[prompt("t1", &sentences.join(" "))]);
         assert_eq!(texts(&items, Kind::Chosen), sentences, "{items:?}");

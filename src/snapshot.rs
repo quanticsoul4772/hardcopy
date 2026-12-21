@@ -196,6 +196,7 @@ mod tests {
                 source: Source::Prompt,
                 ts: "2026-11-11T10:00:00.000Z".to_string(),
                 reason: None,
+                picked: false,
             })
             .collect()
     }
@@ -295,6 +296,7 @@ mod tests {
                 source: Source::Edit,
                 ts: "2026-11-11T10:00:00.000Z".to_string(),
                 reason: None,
+                picked: false,
             });
         }
         let tz = jiff::tz::TimeZone::UTC;
