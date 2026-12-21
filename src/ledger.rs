@@ -316,6 +316,7 @@ impl Ledger {
                 source: crate::state::Source::Ledger,
                 ts: e.at,
                 reason: None,
+                picked: false,
             })
             .collect())
     }

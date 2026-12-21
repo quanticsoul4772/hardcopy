@@ -75,6 +75,9 @@ after any list marker is removed (analyze 2026-11-12).
 Sentences from one message keep their order; messages come newest first. The ledger (003) uses the
 detector only. The current capture rules are in spec FR-003 and Clarifications.
 
+**Amended 2026-12-20**: options are one kind. The rejection cues above are no longer read; the
+reason rule stays (spec Clarifications, Session 2026-12-20).
+
 ## R5: How is a reverted edit found?
 
 **Decision**: for each Edit or Write, the lines it introduced are its `added` fingerprints minus

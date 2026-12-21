@@ -8,7 +8,7 @@
 
 Extend the existing hook binary so the working state of a session survives compaction, `/clear`,
 resume and fork. A builder reads one session's trail and produces working-state items: constraints
-and chosen or rejected options from 003's decision detector plus a keyword pass for the sentences it
+and options from 003's decision detector plus a keyword pass for the sentences it
 does not take (spec audit), the user's AskUserQuestion answers (a picked option is a chosen
 option, a typed answer is read like a prompt), reverted edits
 from line fingerprints, in-flight files from edits, and a next task; the promoted constraints of

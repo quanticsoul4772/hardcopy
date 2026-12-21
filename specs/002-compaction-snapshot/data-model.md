@@ -8,8 +8,9 @@ Locations are the ones in the README's "What it writes" section; `<data>` is
 
 | Field | Type | Meaning |
 |---|---|---|
-| `kind` | string | `constraint`, `chosen`, `rejected`, `reverted`, `file` or `next` (snapshots written before the spec audit say `option`, read as `chosen`) |
-| `reason` | string, optional | For `chosen` and `rejected`: the text after " because " or " since " in the sentence, or a leading "Because …," / "Since …," clause up to its comma, when it has one; shown only inside the kept sentence |
+| `kind` | string | `constraint`, `chosen` (an option), `reverted`, `file` or `next` (older snapshots say `option` or `rejected`, both read as `chosen`) |
+| `reason` | string, optional | For `chosen`: the text after " because " or " since " in the sentence, or a leading "Because …," / "Since …," clause up to its comma, when it has one; shown only inside the kept sentence |
+| `picked` | boolean, optional | `true` for an option the user picked in an AskUserQuestion answer, labeled "Chosen:"; absent otherwise and in older snapshots, whose options are labeled "Decided:" |
 | `text` | string | The item as shown: a whole sentence (up to 300 characters), an edit description, a path, or the next task |
 | `source` | string | `prompt`, `reply` (final assistant message), `edit`, `notice` (a side agent's note, delivered as a prompt; read from files an earlier build saved and never written, because a note's constraints and options are not items and a background task's notification gives no item), `answer` (the user's AskUserQuestion answer), or `ledger` (a promoted constraint of the folder's `DECISIONS.md`, spec FR-003) |
 | `ts` | string | RFC 3339 UTC time of the trail entry it came from, or the ledger entry's `at` |
@@ -41,10 +42,10 @@ checkbox.
 ## Injected block
 
 Rendered text, in this order (brief section 4): framing line; pointer line; constraints;
-chosen options, then rejected options, each line labeled "Chosen:" or "Rejected:"; reverted
+options, each line labeled "Chosen:" when picked in an AskUserQuestion answer and "Decided:" otherwise; reverted
 edits; in-flight files; next task. Messages come newest first, and a message's sentences keep
 their order. On source `compact`, only the framing line, pointer line, constraints, options and
-next task. Every non-empty section keeps at least its newest item, past the 400-token target if
+next task. Every non-empty section keeps at least its newest item (options their two newest), past the 400-token target if
 need be but within the 800-token cap, before the remaining room up to the target goes to newer
 items across sections (spec audit, analyze 2026-11-12).
 
@@ -54,16 +55,16 @@ items across sections (spec audit, analyze 2026-11-12).
 - **Pointer line**: "Full record: hardcopy show <session-id>".
 - **Item line**: "- <text> (from your prompt at HH:MM)", "(from Claude's reply at HH:MM)",
   "(from an edit at HH:MM)", "(from your answer at HH:MM)" or "(from DECISIONS.md at HH:MM)".
-- **Budget**: every non-empty section keeps its newest item first, within the 800-token cap, then
+- **Budget**: every non-empty section keeps its newest item first (options their two newest), within the 800-token cap, then
   the remaining room up to the 400-token target goes to newer items across sections, the oldest in each section dropped
   first; the whole block never exceeds 800 tokens or 10,000 characters. The framing line, pointer
   line and next task are always kept (spec audit).
-- **Option line**: "- Chosen: <text> …" or "- Rejected: <text> …".
+- **Option line**: "- Chosen: <text> …" for a picked option, "- Decided: <text> …" for any other, and "- Decided: Proposed: <text> …" for a hedged one.
 
 ## Instruction block
 
 Plain text for the compactor, at most 10,000 characters: a lead line asking the compactor to keep
-the listed items verbatim, then the snapshot's constraints, chosen and rejected options, and
+the listed items verbatim, then the snapshot's constraints, options (under one "Decisions:" heading), and
 in-flight files, each item on its own line. It lists exactly the snapshot's saved items (both stored selections, de-duplicated), so what the
 compactor is asked to keep is what the dropped check later measures (owner decision, scored 82
 vs 45). Not printed when there are no items.
