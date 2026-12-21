@@ -13,7 +13,8 @@ Patch release.
 - A recorded decision such as "Let's go with SQLite instead of Postgres" was shown as "Rejected:",
   because the guess at refusals read "instead of" as one. Every recorded option now shows as
   "Decided:", a hedged one as "Decided: Proposed: ", and an option you pick in Claude's question
-  tool as "Chosen:". Items in snapshots saved by earlier versions show as "Decided:".
+  tool as "Chosen:". Decisions in snapshots saved by earlier versions show as "Decided:";
+  in a block rebuilt from the trail, an option you picked shows as "Chosen:".
 - The README's zip install steps no longer point to a Kurodyne listing.
 
 ### Changed
