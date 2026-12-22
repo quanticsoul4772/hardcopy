@@ -1198,17 +1198,9 @@ mod doctor_and_uninstall {
         )
     }
 
-    #[test]
-    fn a_correct_install_is_healthy_and_points_to_claude_codes_own_tools() {
-        let env = Env::new();
-        let out = env.installed().hc(&["doctor"]);
-        let t = text(&out);
-        assert_eq!(out.status.code(), Some(0), "{t}");
-        assert!(t.contains("/hooks") && t.contains("claude --debug"), "{t}");
-        assert!(
-            t.contains("server-managed settings cannot be read locally"),
-            "{t}"
-        );
+    /// 3 when doctor's `report` names a problem, else 0. Problems can come from this computer.
+    fn expected_exit(report: &str) -> i32 {
+        if report.contains("problem:") { 3 } else { 0 }
     }
 
     #[test]
@@ -1293,17 +1285,26 @@ mod doctor_and_uninstall {
         let env = Env::new();
         Env::set(&env.settings(), "model", &serde_json::json!("keep"));
         let out = env.hc(&["doctor", "--fix"]);
-        assert_eq!(out.status.code(), Some(0), "{}", text(&out));
+        let t = text(&out);
+        let (_, after) = t.split_once("fixed:").expect(&t);
+        assert_eq!(out.status.code(), Some(expected_exit(after)), "{t}");
         let v: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(env.settings()).expect("read"))
                 .expect("json");
         assert_eq!(v["model"], "keep");
         assert!(v["hooks"]["Stop"].is_array());
+        let fixed = std::fs::read(env.settings()).expect("read");
         let again = env.hc(&["doctor", "--fix"]);
+        assert!(
+            text(&again).contains("hooks block is current"),
+            "nothing to fix: {}",
+            text(&again)
+        );
+        assert_eq!(std::fs::read(env.settings()).expect("read"), fixed);
         assert_eq!(
             again.status.code(),
-            Some(0),
-            "nothing to fix: {}",
+            Some(expected_exit(&text(&again))),
+            "{}",
             text(&again)
         );
     }
@@ -1372,7 +1373,15 @@ mod doctor_and_uninstall {
     #[test]
     fn library_healthy_inputs_have_no_problems() {
         let dir = sandbox();
-        assert!(!doctor::check(&inputs(&dir)).has_problems());
+        let r = doctor::check(&inputs(&dir));
+        let t = r.text();
+        assert!(!r.has_problems(), "{t}");
+        assert_eq!(r.exit_code(), 0, "{t}");
+        assert!(t.contains("/hooks") && t.contains("claude --debug"), "{t}");
+        assert!(
+            t.contains("server-managed settings cannot be read locally"),
+            "{t}"
+        );
     }
 
     /// A pre-feature Hardcopy group: matcher, subcommand and timeout, with `exe`.
@@ -1405,6 +1414,7 @@ mod doctor_and_uninstall {
         });
         std::fs::write(&i.user, old.to_string()).expect("write");
         let r = doctor::check(&i);
+        assert_eq!(r.exit_code(), 3, "{}", r.text());
         assert!(
             r.lines
                 .iter()

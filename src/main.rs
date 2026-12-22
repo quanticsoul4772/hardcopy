@@ -395,11 +395,7 @@ fn doctor_command(fix: bool) -> ExitCode {
     let report = doctor::check(&inputs);
     print!("{}", report.text());
     if !fix || !report.block_fixable {
-        return if report.has_problems() {
-            ExitCode::from(3)
-        } else {
-            ExitCode::SUCCESS
-        };
+        return ExitCode::from(report.exit_code());
     }
     if let Err(e) = settings::install_file(&inputs.user, &inputs.exe) {
         return settings_error(&inputs.user, e);
@@ -413,9 +409,8 @@ fn doctor_command(fix: bool) -> ExitCode {
                 println!("problem: {line}");
             }
         }
-        return ExitCode::from(3);
     }
-    ExitCode::SUCCESS
+    ExitCode::from(after.exit_code())
 }
 
 /// A ledger id such as `D-014`.
