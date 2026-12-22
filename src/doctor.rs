@@ -81,6 +81,12 @@ impl Report {
         self.lines.iter().any(|(l, _)| *l == Level::Problem)
     }
 
+    /// The exit code: 3 with a problem, 0 without one (contracts/cli.md).
+    #[must_use]
+    pub fn exit_code(&self) -> u8 {
+        if self.has_problems() { 3 } else { 0 }
+    }
+
     /// One line per finding, prefixed `problem:`, `ok:` or `info:`.
     #[must_use]
     pub fn text(&self) -> String {
