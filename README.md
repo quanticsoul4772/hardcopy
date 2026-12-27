@@ -108,6 +108,9 @@ The plugin and the settings install share these locations: a plugin install writ
 Hardcopy never writes `CLAUDE.md`, `MEMORY.md`, any other settings key, or your source files.
 
 - A session keeps at most five rotated trail files; older ones are deleted automatically.
+- Sessions themselves are kept until you delete them. `hardcopy purge --older-than 30` deletes the
+  trail, shell files and snapshot of every session with nothing recorded in the last 30 days.
+  Deleted data can't be recovered.
 - Trail and error log files rely on your user profile folder's default permissions, which on a
   standard Windows install allow only you, SYSTEM and Administrators.
 - Secret redaction is best-effort: known key formats and high-entropy strings are removed before

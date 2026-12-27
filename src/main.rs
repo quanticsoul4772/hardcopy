@@ -12,7 +12,7 @@ commands:
   uninstall                    remove the hooks block
   doctor [--fix]               check the setup; --fix repairs only the hooks block
   show [<session-id> [--json]] list sessions here, or print one session's trail
-  purge --session <id> | --dir <path> | --all
+  purge --session <id> | --dir <path> | --older-than <days> | --all
                                delete recorded data for the given scope
   decide <text> [--why <text>] [--scope <a,b>]
                                record a decision in this repository's ledger
@@ -53,6 +53,8 @@ enum Command {
 enum Scope {
     Session(String),
     Dir(String),
+    /// Sessions with nothing recorded in this many days.
+    OlderThan(u32),
     All,
 }
 
@@ -129,11 +131,19 @@ fn parse(name: &str, rest: &[String]) -> Result<Command, String> {
             json: true,
         }),
         ("purge", []) => Err(
-            "purge needs a scope: --session <id>, --dir <path> or --all; nothing was deleted"
+            "purge needs a scope: --session <id>, --dir <path>, --older-than <days> or --all; \
+             nothing was deleted"
                 .to_string(),
         ),
         ("purge", ["--session", id]) => Ok(Command::Purge(Scope::Session(valid_session(id)?))),
         ("purge", ["--dir", path]) => Ok(Command::Purge(Scope::Dir((*path).to_string()))),
+        ("purge", ["--older-than", days]) => match days.parse() {
+            Ok(days) if days > 0 => Ok(Command::Purge(Scope::OlderThan(days))),
+            _ => Err(
+                "purge --older-than needs a whole number of days, 1 or more; nothing was deleted"
+                    .to_string(),
+            ),
+        },
         ("purge", ["--all"]) => Ok(Command::Purge(Scope::All)),
         ("decide", rest) => parse_decide(rest),
         ("promote", [id]) if is_id(id) => Ok(Command::Promote((*id).to_string())),
@@ -251,6 +261,12 @@ fn purge_command(scope: &Scope) -> ExitCode {
     let scope = match scope {
         Scope::Session(id) => purge::Scope::Session(id),
         Scope::Dir(path) => purge::Scope::Dir(path),
+        Scope::OlderThan(days) => {
+            let age = std::time::Duration::from_hours(24).saturating_mul(*days);
+            // A time before the clock's range is before every file.
+            let time = std::time::SystemTime::now().checked_sub(age);
+            purge::Scope::Before(time.unwrap_or(std::time::UNIX_EPOCH))
+        }
         Scope::All => purge::Scope::All,
     };
     let report = purge::purge(&dir, &scope);

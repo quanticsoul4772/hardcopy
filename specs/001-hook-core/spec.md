@@ -348,6 +348,10 @@ Each answer was decided by the owner; where scores are given it was scored first
   managed hooks run and none is Hardcopy's, doctor says they must be added to managed settings and
   does not offer install, whose block would not run. Timeouts are not judged, and a matcher written
   as a pattern is taken to cover the tools.
+- Q: How are old sessions cleaned up? → A: By `purge --older-than <days>`, which the developer
+  runs; nothing is deleted by age automatically. A session is in scope when none of its files in
+  the trail and before-state folders was modified in that many days. Its snapshot goes with it, as
+  with `--session`; the error log stays.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -627,7 +631,7 @@ run uninstall and compare the settings file to its pre-install state.
   `since`, `until`, `faults` and `cut_off` for gap entries. Entry counts include rotated files.
   With `--json` it MUST print the raw entries.
 - **FR-012**: The purge command MUST require an explicit scope (one session, one working
-  directory, or all), MUST delete exactly the data in that scope, and MUST delete nothing when no
+  directory, sessions older than a number of days, or all), MUST delete exactly the data in that scope, and MUST delete nothing when no
   scope is given. A directory scope matches sessions whose first entry's normalized directory is
   exactly that directory, not its subdirectories, compared by `cwd_key`. For each session in scope, purge deletes the active and rotated trail files,
   the lock file only when no process holds it, and in-progress markers older than 30 seconds.

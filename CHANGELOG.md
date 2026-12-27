@@ -6,6 +6,11 @@ All notable changes to Hardcopy are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `hardcopy purge --older-than <days>` deletes the recorded data of sessions with nothing recorded
+  in that many days. Nothing is deleted by age unless you run it.
+
 ### Changed
 
 - An option picked in Claude's question tool is added to DECISIONS.md only when the option itself
@@ -21,6 +26,8 @@ All notable changes to Hardcopy are documented here. The format follows
 - `hardcopy doctor` recognizes hooks that run from managed settings. Before, it reported them as
   missing and suggested `hardcopy install`, whose hooks do not run when `allowManagedHooksOnly` is
   set. It now names any hook the managed settings leave out.
+- `hardcopy purge` lists its folders once instead of once per session, so `--all` and `--dir` no
+  longer slow down sharply with thousands of sessions.
 
 ## [0.1.3] - 2026-12-21
 
