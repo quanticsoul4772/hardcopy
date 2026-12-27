@@ -12,8 +12,8 @@ note, final assistant messages and the assistant's text written between tool cal
 just ended (from the transcript tail at Stop), and applies the corroborated rule: a commitment
 phrase with a technical signal, or two commitment phrases in one sentence; constraints count on
 their own; hedges make an entry proposed, as does a constraint in the assistant's text and
-anything in a side agent's note. An AskUserQuestion answer that picks offered options, other than an approval answer, is
-recorded as one ratified decision by the user; nothing is captured from a background task's
+anything in a side agent's note. An AskUserQuestion answer that picks offered options and holds a
+technical signal, other than an approval answer, is recorded as one ratified decision by the user; nothing is captured from a background task's
 notification. Detected entries go to `<repo>/.hardcopy/DECISIONS.md` under a lock, with automatic
 supersede only on an explicit change phrase plus a shared scope; a firm statement also retires a
 proposed entry of the same sentence (spec FR-003). `NOW.md` is regenerated after each prompt,
@@ -59,7 +59,7 @@ hook overhead is re-measured and published.
 | III. Architecture Limits | Files only; no daemon, database or network. |
 | IV. Declared Write Locations | README: the `<repo>/.hardcopy/` row names every file; the `.gitignore` row becomes `<gitdir>/info/exclude`. |
 | V. Injected Text Is Reference Data | NOW.md and handoff blocks state they are maintained by Hardcopy, with times and ids; recorded decisions are data. |
-| VI. Capture Trusts Only the User and the Assistant | Detector input: redacted prompts, final messages, and assistant `text` blocks from the transcript, plus the constitution's two named exceptions: the user's AskUserQuestion answers (a picked option is recorded as it stands, typed text goes through the detector, and the detector never runs on the question) and a side agent's note delivered as a prompt. Nothing is captured from a background task's notification; `tool_result` and `tool_use` blocks are never read. |
+| VI. Capture Trusts Only the User and the Assistant | Detector input: redacted prompts, final messages, and assistant `text` blocks from the transcript, plus the constitution's two named exceptions: the user's AskUserQuestion answers (a picked option that holds a technical signal is recorded as it stands, typed text goes through the detector, and the detector never runs on the question) and a side agent's note delivered as a prompt. Nothing is captured from a background task's notification; `tool_result` and `tool_use` blocks are never read. |
 | VII. Windows First | Repository discovery handles `.git` files (worktrees) and backslash paths; tests on Windows. |
 | VIII. Tests on Real Payloads | Detector measured on a fixture sampled from real local transcripts; binary tests use 001's recorded payloads. |
 | IX. Free and Paid Boundary | All free tier; the paid `decide --supersedes` is not built. |

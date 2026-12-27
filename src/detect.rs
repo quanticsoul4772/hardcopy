@@ -442,6 +442,15 @@ pub fn scope(sentence: &str) -> Vec<String> {
     signals(sentence).1
 }
 
+/// Whether an option the user picked in a question is recorded in the ledger (spec FR-001).
+///
+/// It is when the answer itself holds a technical signal and is not an approval answer. A
+/// multi-select answer arrives joined by commas, so each part is judged on its own.
+#[must_use]
+pub fn is_picked_decision(answer: &str) -> bool {
+    !crate::state::is_approval(answer) && answer.split(',').any(|part| signals(part).0)
+}
+
 /// Whether the sentence holds a technical signal (spec FR-001, audit decision), and its scope:
 /// the paths and identifiers it names, for supersede (spec Clarifications).
 ///
@@ -854,6 +863,30 @@ mod tests {
     fn the_reason_survives_non_ascii_text_before_it() {
         let d = one("Let's use `x` ȺȺ because SQLite locks.");
         assert_eq!(d.why.as_deref(), Some("SQLite locks"));
+    }
+
+    #[test]
+    fn a_pick_is_a_decision_only_when_the_answer_names_something_technical() {
+        for yes in [
+            "Postgres (80)",
+            "Yes, src/hook.rs (72)",
+            "Files,Redis",
+            "10 MiB limit (78)",
+            "Port 8080 (70)",
+        ] {
+            assert!(is_picked_decision(yes), "{yes}");
+        }
+        for no in [
+            "Continue (78)",
+            "Yes, both (76)",
+            "Make that change",
+            "Read all,Fix first",
+            "Approve f96177b1f3ae",
+            "Decline",
+            "",
+        ] {
+            assert!(!is_picked_decision(no), "{no}");
+        }
     }
 
     #[test]

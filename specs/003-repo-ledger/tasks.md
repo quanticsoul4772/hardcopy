@@ -153,3 +153,4 @@ behaviors". Each fix has its failing test committed before it.
 - [x] C006 A decision in a side agent's note is recorded as proposed, and the assistant's firm decision retires the note's proposed twin (`src/hook.rs`, `src/ledger.rs`, `tests/ledger.rs`; PR #66)
 - [x] C007 The detector's reply pass, with double-quoted text set aside, is applied to a side agent's note as it is to assistant text (`src/hook.rs`, `tests/ledger.rs`; PR #55)
 - [x] C008 `detect-eval --rerun --reply` in the fixtures tool measures the reply rules on the labeled sample (`tools/fixtures/src/main.rs`; PR #62)
+- [x] C009 A picked option is recorded only when the answer holds a technical signal (`src/detect.rs`, `src/hook.rs`, `tests/ledger.rs`)

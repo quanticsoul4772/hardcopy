@@ -4,6 +4,15 @@ All notable changes to Hardcopy are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- An option picked in Claude's question tool is added to DECISIONS.md only when the option itself
+  names something technical, such as a tool, a path or a version. Before, every pick was recorded
+  as a ratified decision, so routine ones such as "Continue" buried the real decisions. Existing
+  entries are not changed, and the block after compaction still shows each pick.
+
 ## [0.1.3] - 2026-12-21
 
 Patch release.

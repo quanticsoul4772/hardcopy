@@ -2111,12 +2111,13 @@ fn update_ledger(
     trail_dir: &Path,
     led: &Ledger,
 ) {
-    // A picked option is the user's decision as it stands (002 FR-003, 003 FR-005).
+    // A picked option that names something technical is the user's decision as it stands; any
+    // other pick, such as "Continue", stays in the trail only (003 FR-001).
     let picked: Vec<NewEntry> = entry
         .answers
         .iter()
         .flatten()
-        .filter(|a| a.picked && !crate::state::is_approval(&a.answer.text))
+        .filter(|a| a.picked && detect::is_picked_decision(&a.answer.text))
         .map(|a| {
             let text = crate::state::picked_choice(&a.answer.text, &a.question.text);
             NewEntry {
