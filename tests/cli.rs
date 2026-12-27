@@ -1760,6 +1760,107 @@ mod doctor_and_uninstall {
         );
     }
 
+    /// `inputs` with an empty user file and `block` as the managed settings file.
+    fn managed_inputs(dir: &Path, block: &serde_json::Value) -> Inputs {
+        let i = inputs(dir);
+        std::fs::write(&i.user, "{}").expect("user");
+        std::fs::create_dir_all(&i.managed_dir).expect("managed");
+        std::fs::write(
+            i.managed_dir.join("managed-settings.json"),
+            block.to_string(),
+        )
+        .expect("managed file");
+        i
+    }
+
+    /// Install's own block with `allowManagedHooksOnly`, as managed settings hold it.
+    fn managed_block() -> serde_json::Value {
+        let text = hardcopy::settings::install_text("{}", r"C:\managed\hardcopy.exe")
+            .expect("install")
+            .expect("changed");
+        let mut v: serde_json::Value = serde_json::from_str(&text).expect("json");
+        v["allowManagedHooksOnly"] = true.into();
+        v
+    }
+
+    #[test]
+    fn library_hooks_that_run_from_managed_settings_are_no_problem() {
+        let dir = sandbox();
+        let r = doctor::check(&managed_inputs(&dir, &managed_block()));
+        let t = r.text();
+        assert_eq!(r.exit_code(), 0, "{t}");
+        assert!(!r.block_fixable, "--fix must not add a second block: {t}");
+        assert!(
+            t.contains("ok: Hardcopy's hooks come from managed settings"),
+            "{t}"
+        );
+        assert!(!t.contains("hardcopy install"), "{t}");
+    }
+
+    #[test]
+    fn library_managed_hooks_that_miss_the_shell_hooks_are_named() {
+        let dir = sandbox();
+        let mut block = managed_block();
+        // As a block written before feature 007: no shell hooks.
+        block["hooks"]
+            .as_object_mut()
+            .expect("hooks")
+            .remove("PostToolUseFailure");
+        block["hooks"]["PreToolUse"]
+            .as_array_mut()
+            .expect("groups")
+            .pop();
+        block["hooks"]["PostToolUse"][0]["matcher"] = "Edit|Write|AskUserQuestion".into();
+        let r = doctor::check(&managed_inputs(&dir, &block));
+        let t = r.text();
+        assert_eq!(r.exit_code(), 3, "{t}");
+        assert!(!r.block_fixable, "{t}");
+        let line = t
+            .lines()
+            .find(|l| l.starts_with("problem:") && l.contains("incomplete"))
+            .expect(&t);
+        for missing in [
+            "PreToolUse shell-before (Bash|PowerShell)",
+            "PostToolUse tool (Bash|PowerShell)",
+            "PostToolUseFailure tool (Bash|PowerShell)",
+        ] {
+            assert!(line.contains(missing), "{missing}: {line}");
+        }
+        assert!(!line.contains("guard") && !line.contains("Edit"), "{line}");
+    }
+
+    #[test]
+    fn library_a_user_block_beside_managed_hooks_is_registered_twice_unless_only_managed_run() {
+        let dir = sandbox();
+        let mut block = managed_block();
+        let user = inputs(&dir).user;
+        let own = std::fs::read(&user).expect("user block");
+        let i = managed_inputs(&dir, &block);
+        std::fs::write(&i.user, &own).expect("user");
+        let r = doctor::check(&i);
+        assert_eq!(r.exit_code(), 0, "{}", r.text());
+        assert!(r.text().contains("do not run"), "{}", r.text());
+
+        block["allowManagedHooksOnly"] = false.into();
+        let i = managed_inputs(&dir, &block);
+        std::fs::write(&i.user, &own).expect("user");
+        let r = doctor::check(&i);
+        assert_eq!(r.exit_code(), 3, "{}", r.text());
+        assert!(r.text().contains("registered twice"), "{}", r.text());
+    }
+
+    #[test]
+    fn library_install_is_not_offered_when_only_managed_hooks_run() {
+        let dir = sandbox();
+        let i = managed_inputs(&dir, &serde_json::json!({"allowManagedHooksOnly": true}));
+        let r = doctor::check(&i);
+        let t = r.text();
+        assert_eq!(r.exit_code(), 3, "{t}");
+        assert!(!r.block_fixable, "the block would not run: {t}");
+        assert!(!t.contains("run hardcopy install"), "{t}");
+        assert!(t.contains("must be added to managed settings"), "{t}");
+    }
+
     fn mixed(event: &str) -> String {
         format!(
             r#"{{"hooks":{{"{event}":[{{"hooks":[{{"type":"command","command":"x.exe"}},{{"type":"command","command":"C:\\hc\\hardcopy.exe","args":["stop"]}}]}}]}}}}"#

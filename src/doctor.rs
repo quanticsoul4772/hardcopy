@@ -108,24 +108,35 @@ impl Report {
 pub fn check(inputs: &Inputs) -> Report {
     let mut r = Report::default();
     let user_shown = inputs.user.display().to_string();
+    let managed = Managed::read(inputs);
     // Whether the shell hooks, which need git, are registered (feature 007).
-    let mut shell_registered = false;
+    let mut shell_registered = managed
+        .hooks
+        .iter()
+        .any(|(_, v)| shell_hooks_in_settings(v));
     match read(&inputs.user) {
         Err(e) => r.add(Level::Problem, format!("cannot read {user_shown} ({e})")),
         Ok(text) => {
             let text = text.unwrap_or_default();
             if let Some(v) = parse(&mut r, &user_shown, &text) {
                 shape(&mut r, &user_shown, &text);
-                layer_value(&mut r, &user_shown, &v, false);
+                layer_value(&mut r, &user_shown, &v, false, &managed);
                 let plugin = plugin_present(&mut r, &v, &inputs.installed_plugins);
-                hooks_block(&mut r, &user_shown, &text, &v, plugin, &inputs.exe);
-                shell_registered = shell_hooks_in_settings(&v)
+                if managed.hooks.is_empty() {
+                    let exe = &inputs.exe;
+                    hooks_block(&mut r, &user_shown, &text, &v, plugin, exe, managed.only);
+                } else {
+                    beside_managed(&mut r, &user_shown, &v, plugin, managed.only);
+                }
+                shell_registered |= shell_hooks_in_settings(&v)
                     || plugin_folders(&v, &inputs.installed_plugins)
                         .iter()
                         .any(|d| shell_hooks_in_plugin(d));
             }
         }
     }
+
+    managed_hooks(&mut r, &managed);
 
     let claude = inputs.project.join(".claude");
     let user_key = crate::paths::normalize(&user_shown);
@@ -135,7 +146,7 @@ pub fn check(inputs: &Inputs) -> Report {
     ] {
         // Run from the profile folder, the project file is the user file already checked.
         if crate::paths::normalize(&path.display().to_string()) != user_key {
-            layer(&mut r, &path, false);
+            layer(&mut r, &path, false, &managed);
         }
     }
 
@@ -143,28 +154,21 @@ pub fn check(inputs: &Inputs) -> Report {
         &mut r,
         &inputs.managed_dir.join("managed-settings.json"),
         true,
+        &managed,
     );
-    let drop_in_dir = inputs.managed_dir.join("managed-settings.d");
-    let mut drop_ins: Vec<PathBuf> = match std::fs::read_dir(&drop_in_dir) {
-        Ok(entries) => entries
-            .filter_map(|e| e.ok().map(|e| e.path()))
-            .filter(|p| {
-                p.extension()
-                    .is_some_and(|x| x.eq_ignore_ascii_case("json"))
-            })
-            .collect(),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        Err(e) => {
-            r.add(
-                Level::Problem,
-                format!("cannot read {} ({e})", drop_in_dir.display()),
-            );
-            Vec::new()
+    match drop_ins(&inputs.managed_dir) {
+        Ok(paths) => {
+            for path in paths {
+                layer(&mut r, &path, true, &managed);
+            }
         }
-    };
-    drop_ins.sort();
-    for path in drop_ins {
-        layer(&mut r, &path, true);
+        Err(e) => r.add(
+            Level::Problem,
+            format!(
+                "cannot read {} ({e})",
+                inputs.managed_dir.join("managed-settings.d").display()
+            ),
+        ),
     }
 
     for (name, value) in &inputs.policies {
@@ -177,7 +181,7 @@ pub fn check(inputs: &Inputs) -> Report {
                 let shown = format!("the {name} Settings value");
                 if let Some(v) = parse(&mut r, &shown, text) {
                     shape(&mut r, &shown, text);
-                    layer_value(&mut r, name, &v, true);
+                    layer_value(&mut r, name, &v, true, &managed);
                 }
             }
             Ok(None) => {}
@@ -199,8 +203,120 @@ pub fn check(inputs: &Inputs) -> Report {
     r
 }
 
+/// The drop-in files of the managed settings folder, in the order Claude Code reads them; none
+/// when the folder does not exist.
+fn drop_ins(managed_dir: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let mut paths: Vec<PathBuf> = match std::fs::read_dir(managed_dir.join("managed-settings.d")) {
+        Ok(entries) => entries
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| {
+                p.extension()
+                    .is_some_and(|x| x.eq_ignore_ascii_case("json"))
+            })
+            .collect(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(e),
+    };
+    paths.sort();
+    Ok(paths)
+}
+
+/// What the managed layers (file, drop-ins and policy values) say about Hardcopy.
+#[derive(Default)]
+struct Managed {
+    /// Each managed layer that runs a Hardcopy command: its name and value.
+    hooks: Vec<(String, Value)>,
+    /// A managed layer sets `allowManagedHooksOnly`.
+    only: bool,
+}
+
+impl Managed {
+    /// Reads the managed layers. One that cannot be read or parsed is skipped here; [`check`]
+    /// reports it.
+    fn read(inputs: &Inputs) -> Self {
+        let mut paths = vec![inputs.managed_dir.join("managed-settings.json")];
+        paths.extend(drop_ins(&inputs.managed_dir).unwrap_or_default());
+        let files = paths.into_iter().filter_map(|p| {
+            let text = read(&p).ok().flatten()?;
+            Some((p.display().to_string(), text))
+        });
+        let policies = inputs.policies.iter().filter_map(|(name, value)| {
+            let text = value.as_ref().ok()?.clone()?;
+            Some((format!("the {name} Settings value"), text))
+        });
+        let mut managed = Self::default();
+        for (name, text) in files.chain(policies) {
+            let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+            let Ok(v) = serde_json::from_str::<Value>(text) else {
+                continue;
+            };
+            managed.only |= v["allowManagedHooksOnly"] == true;
+            if settings::has_hardcopy_hook(&v) {
+                managed.hooks.push((name, v));
+            }
+        }
+        managed
+    }
+}
+
+/// Reports on Hardcopy's hooks in managed settings: whether they are all there. Install writes
+/// only the user file, so what is missing has to be added where the others are.
+fn managed_hooks(r: &mut Report, managed: &Managed) {
+    if managed.hooks.is_empty() {
+        return;
+    }
+    let names: Vec<&str> = managed.hooks.iter().map(|(n, _)| n.as_str()).collect();
+    let names = names.join(" and ");
+    let values: Vec<&Value> = managed.hooks.iter().map(|(_, v)| v).collect();
+    let missing = settings::missing_hooks(&values);
+    if missing.is_empty() {
+        r.add(
+            Level::Ok,
+            format!("Hardcopy's hooks come from managed settings, {names}"),
+        );
+    } else {
+        r.add(
+            Level::Problem,
+            format!(
+                "Hardcopy's hooks in managed settings, {names}, are incomplete. Missing: {}. They \
+                 must be added there; hardcopy install changes only the user settings",
+                missing.join(", ")
+            ),
+        );
+    }
+}
+
+/// Reports on a hooks block or plugin in the user settings when managed settings already run
+/// Hardcopy: with `only` they do not run, otherwise every hook runs twice.
+fn beside_managed(r: &mut Report, shown: &str, v: &Value, plugin: Plugin, only: bool) {
+    let source = if settings::has_hardcopy_hook(v) {
+        format!("the settings block in {shown}")
+    } else if plugin == Plugin::Present {
+        format!("the hardcopy plugin, enabled in {shown}")
+    } else {
+        return;
+    };
+    if only {
+        r.add(
+            Level::Info,
+            format!(
+                "the hooks from {source} do not run, because only managed hooks run; the ones in \
+                 managed settings do"
+            ),
+        );
+    } else {
+        r.add(
+            Level::Problem,
+            format!(
+                "Hardcopy's hooks are registered twice: by {source} and by managed settings. \
+                 Remove the first"
+            ),
+        );
+    }
+}
+
 /// A settings layer other than the user file: problems only, no hooks block check.
-fn layer(r: &mut Report, path: &Path, managed: bool) {
+fn layer(r: &mut Report, path: &Path, is_managed: bool, managed: &Managed) {
     let shown = path.display().to_string();
     match read(path) {
         Err(e) => r.add(Level::Problem, format!("cannot read {shown} ({e})")),
@@ -208,7 +324,7 @@ fn layer(r: &mut Report, path: &Path, managed: bool) {
         Ok(Some(text)) => {
             if let Some(v) = parse(r, &shown, &text) {
                 shape(r, &shown, &text);
-                layer_value(r, &shown, &v, managed);
+                layer_value(r, &shown, &v, is_managed, managed);
             }
         }
     }
@@ -225,8 +341,17 @@ fn shape(r: &mut Report, shown: &str, text: &str) {
 /// Reports on Hardcopy's hooks in the user settings. With the hardcopy plugin present (enabled
 /// and installed), the hooks come from the plugin, so a missing settings block is expected and a
 /// present one would run every hook twice (feature 005 research R4). With the plugin's state
-/// unknown, the block is not judged.
-fn hooks_block(r: &mut Report, shown: &str, text: &str, v: &Value, plugin: Plugin, exe: &str) {
+/// unknown, the block is not judged. With `only`, managed settings let only their own hooks run
+/// and hold none of Hardcopy's, so install is not offered: its block would not run.
+fn hooks_block(
+    r: &mut Report,
+    shown: &str,
+    text: &str,
+    v: &Value,
+    plugin: Plugin,
+    exe: &str,
+    only: bool,
+) {
     // Any group running a Hardcopy command, mixed groups included: those still run (analyze
     // 2026-11-12).
     let block = settings::has_hardcopy_hook(v);
@@ -270,6 +395,11 @@ fn hooks_block(r: &mut Report, shown: &str, text: &str, v: &Value, plugin: Plugi
         Ok(None) => r.add(
             Level::Ok,
             format!("Hardcopy's hooks block is current in {shown}"),
+        ),
+        Ok(Some(_)) if only => r.add(
+            Level::Problem,
+            "Hardcopy's hooks must be added to managed settings to run; a block that hardcopy \
+             install writes would not",
         ),
         Ok(Some(_)) => {
             r.block_fixable = true;
@@ -432,8 +562,8 @@ fn parse(r: &mut Report, shown: &str, text: &str) -> Option<Value> {
 }
 
 /// The hook switches and any mixed groups in one settings layer.
-fn layer_value(r: &mut Report, source: &str, v: &Value, managed: bool) {
-    switches(r, source, v, managed);
+fn layer_value(r: &mut Report, source: &str, v: &Value, is_managed: bool, managed: &Managed) {
+    switches(r, source, v, is_managed, managed);
     for (event, index) in settings::mixed_groups(v) {
         r.add(
             Level::Problem,
@@ -445,8 +575,8 @@ fn layer_value(r: &mut Report, source: &str, v: &Value, managed: bool) {
     }
 }
 
-fn switches(r: &mut Report, source: &str, v: &Value, managed: bool) {
-    let note = if managed {
+fn switches(r: &mut Report, source: &str, v: &Value, is_managed: bool, managed: &Managed) {
+    let note = if is_managed {
         "; this is managed and cannot be changed locally"
     } else {
         ""
@@ -458,8 +588,14 @@ fn switches(r: &mut Report, source: &str, v: &Value, managed: bool) {
         );
     }
     if v["allowManagedHooksOnly"] == true {
+        // Hooks in managed settings run whatever this says, Hardcopy's among them.
+        let level = if managed.hooks.is_empty() {
+            Level::Problem
+        } else {
+            Level::Info
+        };
         r.add(
-            Level::Problem,
+            level,
             format!(
                 "{source} sets allowManagedHooksOnly, so hooks outside managed settings do not \
                  run{note}"

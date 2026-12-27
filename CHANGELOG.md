@@ -18,6 +18,9 @@ All notable changes to Hardcopy are documented here. The format follows
 - A turn that ends without a final message, as `claude -p --json-schema` runs do, is recorded as a
   turn end. Before, each one was reported and logged as a lost event ("payload has no
   last_assistant_message"), which could fill the error log and push other faults out.
+- `hardcopy doctor` recognizes hooks that run from managed settings. Before, it reported them as
+  missing and suggested `hardcopy install`, whose hooks do not run when `allowManagedHooksOnly` is
+  set. It now names any hook the managed settings leave out.
 
 ## [0.1.3] - 2026-12-21
 
