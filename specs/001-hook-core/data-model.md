@@ -49,7 +49,7 @@ One JSON object per line, UTF-8, written in a single write call under the lock.
 | `prompt` | object | `prompt` | `text` (redacted), `truncated` (bool), `bytes` (original size) |
 | `edit` | object | `tool` | `tool` (`Edit` or `Write`; `Bash` or `PowerShell` in feature 007), `path` (backslashed, each component redacted, the canonical path redacted when nothing was found, then lowercased; FR-005), `path_key` (hex16 of the unredacted path as given, backslashed and lowercased but never resolved on disk, so two files whose paths redact alike stay apart and a file keeps its key whether or not it exists), `removed` and `added` (arrays of line fingerprints) |
 | `answers` | array | `answer` | One object per AskUserQuestion question, in question order: `question` (the model's question text) and `answer` (the user's reply), each `text` (redacted), `truncated` (bool) and `bytes`, and `picked` (bool: the reply is one of the question's offered option labels, or several joined by commas; spec Clarifications, constitution 1.3.0) |
-| `message` | object | `stop` | `text` (redacted final assistant message), `truncated` (bool), `bytes` |
+| `message` | object | `stop` | `text` (redacted final assistant message), `truncated` (bool), `bytes`; absent when the turn ended without one |
 | `trigger` | string | `pre_compact`, `post_compact` | `manual` or `auto` in any case, stored lowercase; any other value is stored as `other` and adds no redaction count |
 | `summary` | object | `post_compact` | `text` (redacted compaction summary), `truncated`, `bytes` |
 | `gap` | object | `gap` | `since` and `until` (RFC 3339 times bounding the missed span), `faults` (count from the error log), `cut_off` (count of stale in-progress markers) |

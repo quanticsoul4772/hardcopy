@@ -332,6 +332,15 @@ Each answer was decided by the owner; where scores are given it was scored first
   by commas; the labels and question text are read from the call's `tool_input` only for this.
   (2026-11-14, scored 80 vs 74 vs 42.)
 
+### Session 2026-12-27
+
+- Q: Is a Stop payload without `last_assistant_message` a fault? → A: No. A turn can end on a tool
+  call with no closing text; every `claude -p --json-schema` run examined did. It is recorded as a
+  `stop` entry without `message`, and nothing is shown or logged. Before, each such run logged a
+  lost event: on one machine that was every line of the error log, which is capped, so it could
+  push other faults out. Known limit: if Claude Code renamed the field, final messages would be
+  missed without a fault.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Install and record every session (Priority: P1)
@@ -520,7 +529,8 @@ run uninstall and compare the settings file to its pre-install state.
 - **FR-003**: On each event except PreToolUse, Hardcopy
   MUST append one entry to the trail for that session with the
   time, event, session, normalized working directory and the event's content: prompt text;
-  edited file path, its `path_key`, and fingerprints of removed and added lines; final assistant message;
+  edited file path, its `path_key`, and fingerprints of removed and added lines; final assistant message, when
+  the turn ended with one (Clarifications, Session 2026-12-27);
   compaction trigger; compaction summary; session start source; for an AskUserQuestion call, an
   `answer` entry holding each question's text, the user's answer text and whether the answer is a
   picked option. Write calls record the file path

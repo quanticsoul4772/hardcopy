@@ -29,7 +29,8 @@ PreToolUse `Bash|PowerShell`, widen `tool`'s PostToolUse matcher to
   `stop_hook_active` (string or boolean) and `last_assistant_message`; `trigger`;
   `compact_summary`.
 - Unknown fields are ignored. A missing required field is a fault, not a crash; a missing
-  `session_id` is always a fault.
+  `session_id` is always a fault. `last_assistant_message` is optional: a turn that ended without
+  closing text is recorded without it (amended 2026-12-27).
 - The subcommand decides the handler; `hook_event_name` is not used to choose it. An unknown
   subcommand records nothing, prints nothing and exits 0 whenever stdin is not a console
   (`std::io::IsTerminal`); it is a usage error (exit 2) only when stdin is a console.

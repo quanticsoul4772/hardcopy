@@ -58,7 +58,7 @@ from the research report. Shared extraction with 002 keeps one definition of an 
 **Decision**: at Stop, read the last 2 MiB of `transcript_path`, find the last `user` entry whose
 `message.content` is a string and whose `origin.kind` is `human`, and take the `text` blocks of
 the `assistant` entries after it, excluding the last one (the final message, already in
-`last_assistant_message`). Sidechain and meta entries are skipped. Only `text` blocks are read;
+`last_assistant_message`; when the payload has none, no text is excluded, amended 2026-12-27). Sidechain and meta entries are skipped. Only `text` blocks are read;
 `tool_use`, `tool_result` and `thinking` blocks never are.
 
 **Rationale**: a structure-only scan of a local transcript showed human prompts as `user` entries

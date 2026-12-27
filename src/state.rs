@@ -227,10 +227,12 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
                 }
             }
             "answer" => answers(e, ts, &mut sentences, &mut latest_prompt),
+            // A turn that ended without a final message leaves the latest one as it was.
             "stop" => {
-                let text = e["message"]["text"].as_str().unwrap_or_default();
-                sentences.push(keyword_items(text, Source::Reply, ts));
-                latest_reply = Some((text.to_string(), ts.to_string()));
+                if let Some(text) = e["message"]["text"].as_str() {
+                    sentences.push(keyword_items(text, Source::Reply, ts));
+                    latest_reply = Some((text.to_string(), ts.to_string()));
+                }
             }
             "tool" => tool_entry(e, ts, &trivial, &mut edited, &mut reverted, &mut files),
             _ => {}
@@ -1166,6 +1168,17 @@ mod tests {
             .map(|i| i.text.as_str())
             .collect();
         assert_eq!(f, vec![r"c:\w\a.rs", r"c:\w\b.rs"]);
+    }
+
+    #[test]
+    fn a_turn_without_a_final_message_keeps_the_earlier_messages_next_task() {
+        let items = from_entries(&[
+            prompt("t1", "Fix the parser"),
+            reply("t2", "Done:\n- [ ] write the tests"),
+            json!({"event": "stop", "ts": "t3"}),
+        ]);
+        let n = of(&items, Kind::Next);
+        assert_eq!(n[0].text, "write the tests");
     }
 
     #[test]
