@@ -25,6 +25,7 @@ A session id given to `show` or `purge --session` must be 1 to 128 characters of
 | `hardcopy show <session-id> --json` | Prints the raw entries, one JSON object per line. | 0; 1 unknown session |
 | `hardcopy purge --session <id>` | Deletes that session's active and rotated trail files, its lock file if no process holds it, and its in-progress markers older than 30 seconds. | 0; 1 no trail for that id (nothing deleted) or a file could not be deleted |
 | `hardcopy purge --dir <path>` | The same for every session whose first entry's `cwd_key` equals the key of the normalized `<path>`, so a directory stored redacted is matched; subdirectories are not included. | 0; 1 a file could not be deleted |
+| `hardcopy purge --older-than <days>` | The same for every session with no file in the trail or before-state folder modified in the last `<days>` days, a whole number from 1; its snapshot goes too (added 2026-12-27). | 0; 1 a file could not be deleted; 2 not a whole number of days (nothing deleted) |
 | `hardcopy purge --all` | The same for every session, plus every snapshot and `~/.hardcopy/errors.log`; prints that repository ledgers are not touched. | 0; 1 a file could not be deleted |
 | `hardcopy purge` | Deletes nothing; prints that a scope is required. | 2 |
 
