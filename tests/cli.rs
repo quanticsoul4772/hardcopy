@@ -845,6 +845,61 @@ mod show_and_purge {
         );
     }
 
+    /// Sets the modified time of `path` to `days` days ago.
+    fn age(path: &Path, days: u32) {
+        let when = SystemTime::now() - Duration::from_hours(24) * days;
+        std::fs::File::options()
+            .write(true)
+            .open(path)
+            .and_then(|f| f.set_modified(when))
+            .expect("set time");
+    }
+
+    #[test]
+    fn purge_older_than_deletes_only_sessions_with_no_newer_file() {
+        let (home, work) = recorded();
+        let (sa, sb) = snapshots(&home, &work);
+        let dir = trail(&home);
+        std::fs::write(dir.join("a.lock"), "").expect("lock");
+        std::fs::write(dir.join("b.lock"), "").expect("lock");
+        for name in ["a.1.jsonl", "a.jsonl", "a.lock", "b.lock", "c.jsonl"] {
+            age(&dir.join(name), 31);
+        }
+        age(&dir.join("b.jsonl"), 29);
+        // c's trail is old, but a shell call of the session is recent.
+        let shell = home.join(".hardcopy").join("shell");
+        std::fs::create_dir_all(&shell).expect("shell dir");
+        std::fs::write(shell.join("c.call1.json"), "{}").expect("before-state");
+        let log = home.join(".hardcopy").join("errors.log");
+        std::fs::write(&log, "{}\n").expect("log");
+        let out = hc(&home, &work, &["purge", "--older-than", "30"]);
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(files(&home), ["b.jsonl", "b.lock", "c.jsonl"]);
+        assert!(
+            !sa.exists() && sb.exists(),
+            "only the old session's snapshot"
+        );
+        assert!(shell.join("c.call1.json").exists() && log.exists());
+    }
+
+    #[test]
+    fn purge_older_than_needs_a_whole_number_of_days() {
+        let (home, work) = recorded();
+        let before = files(&home);
+        for days in ["0", "-1", "1.5", "30d", "", "x"] {
+            let out = hc(&home, &work, &["purge", "--older-than", days]);
+            assert_eq!(out.status.code(), Some(2), "{days}");
+        }
+        let out = hc(&home, &work, &["purge", "--older-than", "4294967295"]);
+        assert_eq!(out.status.code(), Some(0), "no session is that old");
+        assert_eq!(files(&home), before);
+    }
+
     #[test]
     fn purge_all_deletes_every_session() {
         let (home, work) = recorded();
