@@ -340,6 +340,14 @@ Each answer was decided by the owner; where scores are given it was scored first
   lost event: on one machine that was every line of the error log, which is capped, so it could
   push other faults out. Known limit: if Claude Code renamed the field, final messages would be
   missed without a fault.
+- Q: What does doctor report when Hardcopy's hooks are in managed settings? → A: That they come
+  from there, naming the managed layers, and any hook install would write that they do not
+  register, as a problem. Groups may be split or spread over managed layers. A missing user block
+  is then expected, `--fix` adds none, and `allowManagedHooksOnly` is information. A user block or
+  plugin beside them is "registered twice", or information when only managed hooks run. When only
+  managed hooks run and none is Hardcopy's, doctor says they must be added to managed settings and
+  does not offer install, whose block would not run. Timeouts are not judged, and a matcher written
+  as a pattern is taken to cover the tools.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -628,7 +636,8 @@ run uninstall and compare the settings file to its pre-install state.
   temporary files modified in the last 30 seconds, and
   says that repository ledgers are not touched. A session scope with an unknown id exits 1.
 - **FR-013**: The `hardcopy doctor` command MUST report whether Hardcopy's block is present and current
-  (every group matches exactly what this binary's install would write),
+  (every group matches exactly what this binary's install would write), or, when managed settings
+  run Hardcopy, whether they register every hook (Clarifications, Session 2026-12-27),
   whether any Claude Code settings layer (managed, user, project or local) disables hooks or
   allows only managed hooks, saying when the setting comes from organization-managed settings
   the developer cannot change locally, whether Git Bash is present, which
@@ -641,7 +650,7 @@ run uninstall and compare the settings file to its pre-install state.
   outside a repository (Clarifications, spec audit); it says that server-managed settings cannot be read locally and points to
   `/status`. It exits with the problems-found code only for conditions that stop or degrade
   Hardcopy's hooks or that it could not check: block missing or not current, hooks disabled,
-  managed-only hooks, mixed groups, an unreadable settings file, a settings file that is not valid
+  managed-only hooks when managed settings hold none of Hardcopy's, incomplete managed hooks, mixed groups, an unreadable settings file, a settings file that is not valid
   JSON (named with the parse position), a duplicate key, a non-object root or `hooks` value, a
   non-array event value, a file that is not UTF-8, an unreadable drop-in folder, or an unreadable
   policy value (analyze 2026-11-12). For Claude Code's own view it points to the `/hooks` menu, which lists every

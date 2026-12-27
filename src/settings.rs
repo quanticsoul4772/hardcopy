@@ -473,6 +473,47 @@ pub fn has_hardcopy_hook(settings: &Value) -> bool {
         })
 }
 
+/// The hooks install would write that no layer in `layers` registers, as `Event subcommand` with
+/// the matcher's names that are not covered.
+///
+/// Groups may be split, merged or spread over layers, as managed settings are written by hand. A
+/// matcher with other characters than names and `|` is a pattern; it is taken to cover them.
+#[must_use]
+pub fn missing_hooks(layers: &[&Value]) -> Vec<String> {
+    let covers = |group: &Value, name: &str| {
+        let m = group.get("matcher").and_then(Value::as_str).unwrap_or("");
+        let names = m
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '|');
+        m.is_empty() || !names || m.split('|').any(|x| x == name)
+    };
+    EVENTS
+        .iter()
+        .filter_map(|(event, matcher, sub, _)| {
+            let groups: Vec<&Value> = layers
+                .iter()
+                .filter_map(|v| v["hooks"][*event].as_array())
+                .flatten()
+                .filter(|g| {
+                    g["hooks"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .any(|h| is_hardcopy_hook(h) && h["args"][0] == *sub)
+                })
+                .collect();
+            let Some(matcher) = matcher else {
+                return groups.is_empty().then(|| format!("{event} {sub}"));
+            };
+            let left: Vec<&str> = matcher
+                .split('|')
+                .filter(|name| !groups.iter().any(|g| covers(g, name)))
+                .collect();
+            (!left.is_empty()).then(|| format!("{event} {sub} ({})", left.join("|")))
+        })
+        .collect()
+}
+
 /// Every group, on any event, that mixes Hardcopy with other commands: (event, 0-based index).
 #[must_use]
 pub fn mixed_groups(settings: &Value) -> Vec<(String, usize)> {

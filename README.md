@@ -73,6 +73,8 @@ hardcopy doctor      # reports Hardcopy's hooks block as current
 
 To remove the hooks, run `hardcopy uninstall` or uninstall the plugin; recorded data stays in `~/.hardcopy/` until `hardcopy purge --all`.
 
+If your organization's managed settings run Hardcopy, `doctor` says so instead and names any hook they leave out. Those have to be added in the managed settings; `hardcopy install` changes only your user settings.
+
 The plugin only carries the hooks and the two slash commands. For `show`, `decide`, `promote`, `purge` and `doctor` from a terminal, install the binary with Scoop or the archive as well, but do not run `hardcopy install` then.
 
 ## Build from source
