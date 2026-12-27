@@ -512,9 +512,9 @@ fn a_picked_option_is_recorded_as_the_users_decision_and_typed_text_is_not() {
     pick(
         &home,
         &repo,
-        "Which gaps?",
-        &["(1) Shell edits", "(2) Task notes"],
-        "(1) Shell edits,(2) Task notes",
+        "Which stores?",
+        &["Sqlite", "Files", "Redis"],
+        "Files,Redis",
     );
     let all = decisions(&repo);
     let got: Vec<(&str, &str, &str)> = all
@@ -529,17 +529,46 @@ fn a_picked_option_is_recorded_as_the_users_decision_and_typed_text_is_not() {
                 "user",
                 "10 MiB limit (78), for: How should a large changed file be handled?"
             ),
-            (
-                "decision",
-                "user",
-                "(1) Shell edits,(2) Task notes, for: Which gaps?"
-            ),
+            ("decision", "user", "Files,Redis, for: Which stores?"),
         ]
     );
     assert!(
         all.iter()
             .all(|e| e.status == hardcopy::ledger::Status::Ratified)
     );
+}
+
+#[test]
+fn a_picked_option_without_a_technical_signal_adds_no_entry() {
+    let (home, repo) = setup();
+    // The question is the model's text, so what it names does not make the pick a decision.
+    let question = "`src/hook.rs` is edited. What comes next?";
+    let labels = ["Continue (78)", "Yes, both (76)", "Read `src/hook.rs` (60)"];
+    pick(&home, &repo, question, &labels, "Continue (78)");
+    pick(
+        &home,
+        &repo,
+        question,
+        &labels,
+        "Continue (78),Yes, both (76)",
+    );
+    assert_eq!(decisions(&repo), Vec::new());
+    pick(&home, &repo, question, &labels, "Read `src/hook.rs` (60)");
+    let all = decisions(&repo);
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert!(
+        all[0]
+            .decision
+            .starts_with("Read `src/hook.rs` (60), for: ")
+    );
+    // Every pick stays in the trail.
+    let picks = std::fs::read_dir(home.join(".hardcopy").join("trail"))
+        .expect("trail dir")
+        .map(|e| std::fs::read_to_string(e.expect("entry").path()).expect("trail"))
+        .collect::<String>()
+        .matches("\"picked\":true")
+        .count();
+    assert_eq!(picks, 3);
 }
 
 #[test]

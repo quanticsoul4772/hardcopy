@@ -157,6 +157,19 @@ Each answer was decided by the owner; where scores are given it was scored first
   (002 FR-003). A promoted decision from a side agent's note is in force in the ledger and is not
   carried into the snapshot. (2026-11-14, scored 78 vs 62 vs 40, then 82 vs 54 vs 38.)
 
+### Session 2026-12-27
+
+Decided by the owner.
+
+- Q: Is every picked option recorded in the ledger? → A: No, only one whose answer holds a
+  technical signal (FR-001's list). The question is the model's text and is not judged. A
+  multi-select answer counts when any of its parts does, and is still one decision. Any other pick
+  stays in the trail and adds no entry. This replaces what the 2026-11-14 entry above says about
+  each picked option. Measured on 1,935 recorded picks from three repositories, the rule keeps 149
+  (8%); with the question judged too it would keep 573 (30%). Known limit: a real choice in plain
+  words, such as "Separate folder", is not recorded; `hardcopy decide` records it. The compaction
+  snapshot is unchanged: it still takes each picked option (002 FR-003).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Decisions are recorded as they are made (Priority: P1)
@@ -238,7 +251,7 @@ A solo developer's ledger does not show up in `git status`; a team that wants to
 
 ### Functional Requirements
 
-- **FR-001**: Hardcopy MUST detect decisions in user prompts, the typed text of the user's AskUserQuestion answers, a side agent's note, final assistant messages, and assistant text written between tool calls in the turn just ended, using the corroborated rule from the brief: a commitment phrase together with a technical signal (inline code, file path, snake_case or CamelCase identifier, dotted name, known tool or library name, flag, version or number with a unit; a bare number or plain quoted text alone is not a signal, Clarifications, spec audit), or two different commitment phrases in the same sentence (brief section 3, amended; docs/research/report-2026-11-10.md; Clarifications, spec audit). In assistant text and in a side agent's note, a sentence that mentions a ledger id is skipped and double-quoted text is set aside before judging, so an echo is not a decision. Each AskUserQuestion answer that picks offered options (one or several joined by commas), other than an approval answer, is recorded as a ratified decision without the detector (FR-004, FR-005; Clarifications).
+- **FR-001**: Hardcopy MUST detect decisions in user prompts, the typed text of the user's AskUserQuestion answers, a side agent's note, final assistant messages, and assistant text written between tool calls in the turn just ended, using the corroborated rule from the brief: a commitment phrase together with a technical signal (inline code, file path, snake_case or CamelCase identifier, dotted name, known tool or library name, flag, version or number with a unit; a bare number or plain quoted text alone is not a signal, Clarifications, spec audit), or two different commitment phrases in the same sentence (brief section 3, amended; docs/research/report-2026-11-10.md; Clarifications, spec audit). In assistant text and in a side agent's note, a sentence that mentions a ledger id is skipped and double-quoted text is set aside before judging, so an echo is not a decision. Each AskUserQuestion answer that picks offered options (one or several joined by commas) and holds a technical signal in the answer itself, other than an approval answer, is recorded as a ratified decision without the detector; any other picked answer adds no entry (FR-004, FR-005; Clarifications, Session 2026-12-27).
 - **FR-002**: Constraints MUST be recorded even without a technical signal when the sentence, after leading markdown and a bold label, opens with "never", "don't", "do not", "always" or "no new", or contains "must" (brief section 3; Clarifications). Narrative uses such as "it was never pushed" are not constraints.
 - **FR-003**: A detected decision or constraint containing a hedge ("maybe", "might", "not sure", "perhaps", "probably") MUST be recorded with status proposed, and so MUST a constraint detected in the assistant's text or in a side agent's note, which is not in force and not shown in the compaction snapshot until the user promotes it, and a decision detected in a side agent's note, which is not in force until the user promotes it and is not shown in the compaction snapshot; when the user or the developer states the same sentence firmly, that statement is recorded as their own entry and the proposed one is superseded, and the assistant's own firm decision does the same to a side agent's proposed entry; others are ratified. These five are the only hedges (Clarifications, spec audit).
 - **FR-004**: Decisions MUST be captured only from the user's prompts, the user's AskUserQuestion answers, the assistant's own text and a side agent's note, never from a background task's notification or other tool output (constitution VI, 1.5.0; Clarifications), and only after redaction.
