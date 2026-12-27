@@ -13,6 +13,12 @@ All notable changes to Hardcopy are documented here. The format follows
   as a ratified decision, so routine ones such as "Continue" buried the real decisions. Existing
   entries are not changed, and the block after compaction still shows each pick.
 
+### Fixed
+
+- A turn that ends without a final message, as `claude -p --json-schema` runs do, is recorded as a
+  turn end. Before, each one was reported and logged as a lost event ("payload has no
+  last_assistant_message"), which could fill the error log and push other faults out.
+
 ## [0.1.3] - 2026-12-21
 
 Patch release.

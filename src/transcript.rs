@@ -10,12 +10,13 @@ use std::path::Path;
 /// How much of the transcript's end is read.
 pub const TAIL_BYTES: u64 = 2 * 1024 * 1024;
 
-/// The text blocks of the assistant entries after the last human prompt, without the last one.
+/// The text blocks of the assistant entries after the last human prompt, without the final message.
 ///
-/// The last one is the final message, which arrives in `last_assistant_message`. Empty when the
-/// file is missing or holds no human prompt in its tail.
+/// With `has_final` the last one is the final message, which arrives in `last_assistant_message`,
+/// and is left out; a turn that ended without one keeps them all. Empty when the file is missing
+/// or holds no human prompt in its tail.
 #[must_use]
-pub fn mid_turn_texts(path: &Path) -> Vec<String> {
+pub fn mid_turn_texts(path: &Path, has_final: bool) -> Vec<String> {
     let Some(tail) = read_tail(path) else {
         return Vec::new();
     };
@@ -38,7 +39,9 @@ pub fn mid_turn_texts(path: &Path) -> Vec<String> {
                 .filter_map(|b| b["text"].as_str().map(str::to_string))
         })
         .collect();
-    texts.pop();
+    if has_final {
+        texts.pop();
+    }
     texts
 }
 
@@ -126,9 +129,21 @@ mod tests {
             text("final message"),
         ]);
         assert_eq!(
-            mid_turn_texts(&path),
+            mid_turn_texts(&path, true),
             vec!["first mid-turn", "second mid-turn"]
         );
+    }
+
+    #[test]
+    fn a_turn_without_a_final_message_keeps_its_last_text() {
+        let path = file(&[
+            human("p"),
+            text("first"),
+            tool_use(),
+            text("last"),
+            tool_use(),
+        ]);
+        assert_eq!(mid_turn_texts(&path, false), vec!["first", "last"]);
     }
 
     #[test]
@@ -146,7 +161,7 @@ mod tests {
             text("mid"),
             text("final"),
         ]);
-        let out = mid_turn_texts(&path);
+        let out = mid_turn_texts(&path, true);
         assert_eq!(out, vec!["mid"]);
     }
 
@@ -154,14 +169,14 @@ mod tests {
     fn task_notifications_are_not_human_prompts() {
         let note = json!({"type": "user", "origin": {"kind": "task-notification"}, "message": {"content": "done"}});
         let path = file(&[human("p"), text("a"), note, text("b"), text("final")]);
-        assert_eq!(mid_turn_texts(&path), vec!["a", "b"]);
+        assert_eq!(mid_turn_texts(&path, true), vec!["a", "b"]);
     }
 
     #[test]
     fn missing_file_or_no_human_prompt_gives_nothing() {
-        assert!(mid_turn_texts(Path::new(r"C:\no\such\transcript.jsonl")).is_empty());
+        assert!(mid_turn_texts(Path::new(r"C:\no\such\transcript.jsonl"), true).is_empty());
         let path = file(&[text("a"), text("b")]);
-        assert!(mid_turn_texts(&path).is_empty());
+        assert!(mid_turn_texts(&path, true).is_empty());
     }
 
     #[test]
@@ -176,6 +191,6 @@ mod tests {
         lines.push(text("final"));
         let path = file(&lines);
         assert!(std::fs::metadata(&path).expect("meta").len() > TAIL_BYTES);
-        assert_eq!(mid_turn_texts(&path), vec!["late mid"]);
+        assert_eq!(mid_turn_texts(&path, true), vec!["late mid"]);
     }
 }

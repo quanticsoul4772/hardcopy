@@ -208,7 +208,9 @@ fn summary(e: &Value) -> String {
     match e["event"].as_str().unwrap_or_default() {
         "session_start" => s(&e["source"]),
         "prompt" => short(&s(&e["prompt"]["text"])),
-        "stop" => short(&s(&e["message"]["text"])),
+        "stop" => e["message"]["text"]
+            .as_str()
+            .map_or_else(|| "no final message".to_string(), short),
         "answer" => short(
             &e["answers"]
                 .as_array()

@@ -385,6 +385,31 @@ fn error_log(home: &Path) -> PathBuf {
 }
 
 #[test]
+fn a_turn_that_ends_without_a_final_message_is_recorded_and_is_no_fault() {
+    // A `claude -p --json-schema` run ends on a tool call, so its Stop payload has no message.
+    let mut absent = fixture_json("stop");
+    absent
+        .as_object_mut()
+        .expect("object")
+        .remove("last_assistant_message");
+    let mut null = fixture_json("stop");
+    null["last_assistant_message"] = Value::Null;
+    for payload in [absent, null] {
+        let home = sandbox();
+        let out = run(&home, "stop", payload.to_string().as_bytes());
+        assert!(
+            out.stdout.is_empty(),
+            "{}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+        let e = only_entry(&home, &session_of(&payload));
+        assert_eq!(e["event"], "stop");
+        assert!(e.get("message").is_none(), "{e}");
+        assert!(!error_log(&home).exists(), "nothing is logged");
+    }
+}
+
+#[test]
 fn an_empty_cwd_is_a_visible_fault_and_the_entry_is_still_recorded() {
     let home = sandbox();
     let mut payload = fixture_json("prompt");

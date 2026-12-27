@@ -649,6 +649,27 @@ fn a_turn_end_records_the_final_message_and_mid_turn_text_but_not_tool_output() 
 }
 
 #[test]
+fn a_turn_without_a_final_message_still_records_all_its_mid_turn_text() {
+    let (home, repo) = setup();
+    let t = transcript(
+        &home,
+        "I chose `tracing` over `log` for this.",
+        "We'll use `axum` for the server.",
+    );
+    // With no final message in the payload, the transcript's last text is mid-turn text too.
+    run(
+        &home,
+        "stop",
+        &json!({"session_id": "s1", "cwd": cwd(&repo),
+                "transcript_path": t.display().to_string()}),
+    );
+    let all = decisions(&repo);
+    let texts: Vec<&str> = all.iter().map(|e| e.decision.as_str()).collect();
+    assert_eq!(all.len(), 2, "{texts:?}");
+    assert!(texts[0].contains("tracing") && texts[1].contains("axum"));
+}
+
+#[test]
 fn a_change_phrase_with_a_shared_scope_supersedes_the_earlier_decision() {
     let (home, repo) = setup();
     prompt(&home, &repo, "s1", "Let's use `async-std` for the runtime.");

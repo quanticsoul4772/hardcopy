@@ -2174,7 +2174,7 @@ fn update_ledger(
             {
                 ctx.fault(event.trail_name(), &Fault::TranscriptRead(e));
             }
-            for text in transcript::mid_turn_texts(Path::new(path)) {
+            for text in transcript::mid_turn_texts(Path::new(path), entry.message.is_some()) {
                 add(&redact::redact(&text).text, "assistant");
             }
         }
@@ -2417,8 +2417,12 @@ fn build(event: Event, p: &Payload, session: &str) -> Result<Option<Entry>, Faul
             entry.edit = Some(edit);
         }
         Event::Stop => {
-            let text = required(p.last_assistant_message.as_ref(), "last_assistant_message")?;
-            entry.message = Some(store(text, &mut redactions));
+            // A turn can end without closing text, as a `claude -p --json-schema` run does on its
+            // tool call; that is a turn end, not a malformed payload (001 FR-003).
+            entry.message = p
+                .last_assistant_message
+                .as_ref()
+                .map(|text| store(text, &mut redactions));
         }
         Event::PreCompact => {
             let raw = required(p.trigger.as_ref(), "trigger")?;
