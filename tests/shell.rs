@@ -1402,6 +1402,262 @@ fn a_failed_powershell_call_is_recorded_as_through_post_tool_use() {
     );
 }
 
+/// The error text of the second `PostToolUse` Claude Code 2.1.358 can send for a failed shell
+/// call, where an object is documented (research R9).
+const ERROR_TEXT: &str = "Error: Exit code 1\ncat: no-such-file.txt: No such file or directory";
+
+/// That second payload: `post`'s fixture with `tool_response` replaced by [`ERROR_TEXT`].
+fn text_response_payload(post: &str, repo: &Path, id: &str) -> Vec<u8> {
+    let (bytes, _) = payload(post, repo, id);
+    let mut v: Value = serde_json::from_slice(&bytes).expect("json");
+    v["hook_event_name"] = "PostToolUse".into();
+    v["tool_response"] = ERROR_TEXT.into();
+    serde_json::to_vec(&v).expect("json")
+}
+
+/// Every file under `~/.hardcopy`, with its text.
+fn recorded_files(home: &Path) -> Vec<(PathBuf, String)> {
+    fn walk(dir: &Path, out: &mut Vec<(PathBuf, String)>) {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, out);
+            } else {
+                out.push((
+                    path.clone(),
+                    std::fs::read_to_string(&path).unwrap_or_default(),
+                ));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&home.join(".hardcopy"), &mut out);
+    out
+}
+
+/// A text that ends in an unpaired surrogate escape, as a command's output cut mid-emoji does.
+/// Written into the raw JSON, since `serde_json::Value` cannot hold it.
+const SURROGATE_TEXT: &str = r"Error: cut emoji \ud83d";
+
+/// [`text_response_payload`] with [`SURROGATE_TEXT`] put into the bytes in place of the escaped
+/// [`ERROR_TEXT`], so the payload keeps an escape no `Value` survives.
+fn surrogate_response_payload(post: &str, repo: &Path, id: &str) -> Vec<u8> {
+    let json = String::from_utf8(text_response_payload(post, repo, id)).expect("utf-8");
+    let escaped = serde_json::to_string(ERROR_TEXT).expect("json");
+    let json = json.replace(&escaped, &format!("\"{SURROGATE_TEXT}\""));
+    assert!(json.contains(SURROGATE_TEXT), "{json}");
+    json.into_bytes()
+}
+
+/// Nothing of the skipped payload's text was stored anywhere Hardcopy writes (FR-003).
+fn assert_no_response_text(home: &Path) {
+    for (path, text) in recorded_files(home) {
+        assert!(
+            !text.contains("no-such-file")
+                && !text.contains("Exit code 1")
+                && !text.contains("cut emoji")
+                && !text.contains("ud83d"),
+            "response text stored in {}",
+            path.display()
+        );
+    }
+}
+
+/// The call's one change, recorded once by the failure event: one edit for a.txt adding "mine",
+/// NOW.md listing it, no before-state left.
+fn assert_recorded_once(home: &Path, session: &str, own: &Path, tool: &str) {
+    let found = edits(home, session);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0]["tool"], tool);
+    assert_eq!(found[0]["path_key"], key(own, "a.txt").as_str());
+    assert_eq!(
+        found[0]["added"],
+        Value::from(hardcopy::fingerprint::lines("mine"))
+    );
+    let now = std::fs::read_to_string(own.join(".hardcopy").join("NOW.md")).unwrap_or_default();
+    assert!(now.contains("a.txt"), "{now}");
+    assert!(before_states(home).is_empty(), "{:?}", before_states(home));
+}
+
+/// A failed shell call whose `PostToolUse` carries text instead of an object: that payload is
+/// skipped silently, and `PostToolUseFailure` records the call's changes once, whichever of the
+/// two arrives first (research R9).
+fn assert_text_response_skipped(
+    pre: &str,
+    post: &str,
+    failure: &str,
+    tool: &str,
+    text_first: bool,
+    make_text: fn(&str, &Path, &str) -> Vec<u8>,
+) {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let (before, session) = payload(pre, &own, "call-1");
+    hook(&home, "shell-before", &before);
+    std::fs::write(own.join("a.txt"), "one\nmine\n").expect("write");
+    let text = make_text(post, &own, "call-1");
+    let failed = payload(failure, &own, "call-1").0;
+    if text_first {
+        // Skipped: no output, no error-log line, no trail entry, and the before-state and the
+        // call's markers are left for the failure event.
+        let out = hook_out(&home, "tool", &text);
+        assert!(out.is_empty(), "{out}");
+        assert!(error_log(&home).is_empty(), "{:?}", error_log(&home));
+        assert!(
+            trail(&home, &session).is_empty(),
+            "{:?}",
+            trail(&home, &session)
+        );
+        assert!(
+            before_states(&home).iter().any(|n| n
+                .to_string_lossy()
+                .ends_with(&format!("{session}.call-1.json"))),
+            "before-state dropped: {:?}",
+            before_states(&home)
+        );
+        hook(&home, "tool", &failed);
+    } else {
+        hook(&home, "tool", &failed);
+        let out = hook_out(&home, "tool", &text);
+        assert!(out.is_empty(), "{out}");
+        assert!(error_log(&home).is_empty(), "{:?}", error_log(&home));
+    }
+    assert_recorded_once(&home, &session, &own, tool);
+    assert_no_response_text(&home);
+}
+
+#[test]
+fn a_text_post_tool_use_before_the_failure_is_skipped_for_bash() {
+    assert_text_response_skipped(
+        "shell-before-bash-fail",
+        "tool-bash",
+        "tool-failure-bash",
+        "Bash",
+        true,
+        text_response_payload,
+    );
+}
+
+#[test]
+fn a_text_post_tool_use_after_the_failure_is_skipped_for_bash() {
+    assert_text_response_skipped(
+        "shell-before-bash-fail",
+        "tool-bash",
+        "tool-failure-bash",
+        "Bash",
+        false,
+        text_response_payload,
+    );
+}
+
+#[test]
+fn a_text_post_tool_use_before_the_failure_is_skipped_for_powershell() {
+    assert_text_response_skipped(
+        "shell-before-powershell-fail",
+        "tool-powershell",
+        "tool-failure-powershell",
+        "PowerShell",
+        true,
+        text_response_payload,
+    );
+}
+
+#[test]
+fn a_text_post_tool_use_after_the_failure_is_skipped_for_powershell() {
+    assert_text_response_skipped(
+        "shell-before-powershell-fail",
+        "tool-powershell",
+        "tool-failure-powershell",
+        "PowerShell",
+        false,
+        text_response_payload,
+    );
+}
+
+#[test]
+fn a_text_post_tool_use_with_an_unpaired_surrogate_before_the_failure_is_skipped_for_bash() {
+    assert_text_response_skipped(
+        "shell-before-bash-fail",
+        "tool-bash",
+        "tool-failure-bash",
+        "Bash",
+        true,
+        surrogate_response_payload,
+    );
+}
+
+#[test]
+fn a_text_post_tool_use_with_an_unpaired_surrogate_after_the_failure_is_skipped_for_bash() {
+    assert_text_response_skipped(
+        "shell-before-bash-fail",
+        "tool-bash",
+        "tool-failure-bash",
+        "Bash",
+        false,
+        surrogate_response_payload,
+    );
+}
+
+#[test]
+fn a_text_post_tool_use_with_an_unpaired_surrogate_before_the_failure_is_skipped_for_powershell() {
+    assert_text_response_skipped(
+        "shell-before-powershell-fail",
+        "tool-powershell",
+        "tool-failure-powershell",
+        "PowerShell",
+        true,
+        surrogate_response_payload,
+    );
+}
+
+#[test]
+fn a_text_post_tool_use_with_an_unpaired_surrogate_after_the_failure_is_skipped_for_powershell() {
+    assert_text_response_skipped(
+        "shell-before-powershell-fail",
+        "tool-powershell",
+        "tool-failure-powershell",
+        "PowerShell",
+        false,
+        surrogate_response_payload,
+    );
+}
+
+#[test]
+fn a_surrogate_text_response_from_another_tool_is_still_a_lost_event_without_its_text() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let out = hook_out(
+        &home,
+        "tool",
+        &surrogate_response_payload("tool-edit", &own, "call-1"),
+    );
+    assert_system_message_only(&out);
+    assert!(out.contains("payload is not valid JSON"), "{out}");
+    let log = error_log(&home);
+    assert_eq!(log.len(), 1, "{log:?}");
+    assert_eq!(log[0]["lost"], Value::Bool(true), "{log:?}");
+    assert_no_response_text(&home);
+}
+
+#[test]
+fn a_text_response_from_another_tool_is_still_a_lost_event_without_its_text() {
+    let home = sandbox();
+    let own = scratch(&home, "own");
+    let out = hook_out(
+        &home,
+        "tool",
+        &text_response_payload("tool-edit", &own, "call-1"),
+    );
+    assert_system_message_only(&out);
+    assert!(out.contains("payload is not valid JSON"), "{out}");
+    let log = error_log(&home);
+    assert_eq!(log.len(), 1, "{log:?}");
+    assert_eq!(log[0]["kind"], "payload is not valid JSON");
+    assert_eq!(log[0]["lost"], Value::Bool(true), "{log:?}");
+    assert!(!out.contains("no-such-file"), "{out}");
+    assert_no_response_text(&home);
+}
+
 /// Runs `program` with `args` in `dir`; it must succeed.
 fn run_in(dir: &Path, program: impl AsRef<OsStr>, args: &[&str]) {
     let out = Command::new(program)
