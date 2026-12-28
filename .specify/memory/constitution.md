@@ -1,17 +1,20 @@
 <!--
 Sync Impact Report
-- Version: 1.7.0 → 1.8.0 (MINOR: Principle VI is widened for the before-state of a shell call)
-- Modified sections: VI. Capture Trusts Only the User and the Assistant (paths and line hashes of
-  files that were already not clean before a Bash or PowerShell call may be held in a
-  before-state, which holds no line text and is deleted once the call is recorded, or by the
-  first shell hook that runs more than one day later, and by purge)
+- Version: 1.8.0 → 1.9.0 (MINOR: Principle VI names the other kinds of message Claude Code
+  delivers through the prompt hook)
+- Modified sections: VI. Capture Trusts Only the User and the Assistant (a coordinator session's
+  relay and a cross-session message may be captured as a side agent's note is, proposed and never
+  in force; a subagent's report must not be captured from, as a background task's notification
+  must not; the user's own words inside a mention are the user's)
 - Added sections: none
 - Removed sections: none
 - Templates: .specify/templates/plan-template.md, spec-template.md, tasks-template.md restated
-  none of these rules at 1.7.0; not rechecked for this version
-- Follow-up: the before-state is built in the feature PR that records shell edits (007). Still
-  open from 1.4.0: the specs and README are amended in that PR
-- Previous: 1.6.0 → 1.7.0 worded Principles II, III and IV to what is built (a fault is logged
+  none of these rules at 1.8.0; not rechecked for this version
+- Follow-up: entries already written to a ledger under the earlier rule stay as they are; a
+  reader must judge old `by: user` entries from before 2026-12-28 for themselves
+- Previous: 1.7.0 → 1.8.0 widened Principle VI for the before-state of a shell call (paths and
+  line hashes of files that were already not clean before a Bash or PowerShell call, no line
+  text, deleted once the call is recorded); 1.6.0 → 1.7.0 worded Principles II, III and IV to what is built (a fault is logged
   whenever the error log can be written; append-only with its exceptions; "its own hooks
   block"); 1.5.0 → 1.6.0 stated Principle V's provenance rule for item lines and named the
   opening line and the pointer line as not being items; 1.4.0 → 1.5.0 gave Principle VI a named
@@ -92,6 +95,18 @@ the rest of that tool's output, and every other tool's output, stays excluded. A
 exception: a side agent's note, which Claude Code delivers as a prompt, is text a model wrote about
 the session and MAY be captured like the assistant's own messages. A background task's
 notification, which can carry a subagent's or a command's output, MUST NOT be captured from.
+
+Claude Code delivers other messages the user did not type through the same prompt hook, and each
+kind MUST be told apart by the prompt's first non-empty line. A coordinator session's relay
+(`<relay …>`) and a cross-session message (`<cross-session-message …>`) are text another Claude
+session wrote and MAY be captured as a side agent's note is: proposed, never in force, never the
+next task. Of a relay, only the text of its `<note>` element MAY be read; the lines around it are
+the server's. A subagent's report (`<agent-message …>`) can carry a subagent's or a command's
+output and MUST NOT be captured from. In a mention (`<wake …>` or `<project …>`), only the bodies
+of `<message>` elements marked `trigger="true" from="human" trust="principal"` are the user's own
+words; they MAY be captured as a typed prompt, and nothing else in the message may be. A leading
+`<system-reminder>` block is the server's and MUST be dropped before the kind is decided.
+
 Structured
 facts from Edit and Write calls, such as file paths and line hashes, MAY be recorded for the
 in-flight list and the reversion warning. The same facts MAY be recorded for files a Bash or
@@ -217,4 +232,4 @@ updates the Sync Impact Report and bumps the version:
 Compliance is checked in every plan's Constitution Check and by `/speckit-analyze`. Complexity
 that breaks Principle X MUST be justified in the plan's Complexity Tracking table or rejected.
 
-**Version**: 1.8.0 | **Ratified**: 2026-11-10 | **Last Amended**: 2026-11-17
+**Version**: 1.9.0 | **Ratified**: 2026-11-10 | **Last Amended**: 2026-12-28

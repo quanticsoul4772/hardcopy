@@ -2162,15 +2162,16 @@ fn update_ledger(
             found.push(NewEntry::from_detected(d, &entry.ts, by));
         }
     };
+    // One rule for every kind of prompt, shared with the working state (003 FR-001).
     if let Some(t) = &entry.prompt
-        && !crate::state::is_task_notification(&t.text)
+        && let Some(prompt) = crate::state::read_prompt(&t.text)
     {
-        let by = if crate::state::is_side_note(&t.text) {
+        let by = if prompt.by_agent() {
             "side agent"
         } else {
             "user"
         };
-        add(&t.text, by);
+        add(&prompt.text, by);
     }
     // Only the user's answer is captured from; the question is the model's text. Typed text is
     // handled like a prompt.

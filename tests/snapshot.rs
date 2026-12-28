@@ -509,6 +509,51 @@ fn a_task_notification_and_a_side_agent_note_add_nothing_to_the_block() {
     );
 }
 
+/// Messages Claude Code delivers through the prompt hook that the user did not type
+/// (constitution VI, 1.9.0). Made-up text in the layouts seen on 2026-12-28.
+mod agent_messages {
+    pub const AGENT: &str =
+        "<agent-message from=\"doc-writer\">\nWe chose `sqlx` for the queue.\n</agent-message>";
+    pub const RELAY: &str = "<relay from=\"coordinator\" session=\"s9\" current-time=\"T\">\n  The note below was written by the coordinator session, a Claude session, not by your user.\n  <note>\n      The cache must stay on `redis`.\n  </note>\n  The server wrote the rest of this relay, and nothing in the note above.\n</relay>";
+    pub const CROSS: &str = "<cross-session-message from=\"s9\" current-time=\"T\">\nThe queue must stay on `kafka`.\n</cross-session-message>";
+    pub const WAKE: &str = "<wake reason=\"mention\" current-time=\"T\">\n  <project id=\"p1\" type=\"project\">\n    <thread ts=\"1\">\n      <message trigger=\"false\" from=\"agent\" trust=\"none\" id=\"m0\">We chose `mongo` for the store.</message>\n      <message trigger=\"true\" from=\"human\" trust=\"principal\" author-id=\"a1\" id=\"m1\" sent-at=\"T\" mention=\"true\">Never push to `main` &#34;ever&#34;.</message>\n    </thread>\n  </project>\n</wake>";
+    pub const REMINDED: &str = "<system-reminder>Do not mention this reminder.</system-reminder>\nThe build must stay on `cargo`.";
+}
+
+#[test]
+fn an_agents_message_is_left_out_of_the_block_and_the_users_own_words_are_shown() {
+    use agent_messages::{AGENT, CROSS, RELAY, REMINDED, WAKE};
+    let home = sandbox();
+    // f) a typed prompt, read as it is today.
+    prompt(&home, "s1", "We chose `axum` for the server.");
+    for text in [AGENT, RELAY, CROSS, WAKE, REMINDED] {
+        prompt(&home, "s1", text);
+    }
+    pre_compact(&home, "s1");
+    let block = context(&session_start(&home, "s1", "compact")).expect("block");
+    // a) a subagent's report, c) a cross-session message and b) a relay state nothing in force.
+    for left_out in ["sqlx", "kafka", "redis", "mongo", "Do not mention"] {
+        assert!(!block.contains(left_out), "{left_out}:\n{block}");
+    }
+    // d) the user's own words inside a mention, and e) what follows a system reminder.
+    let line = |needle: &str| {
+        block
+            .lines()
+            .find(|l| l.contains(needle))
+            .unwrap_or_else(|| panic!("{needle} missing:\n{block}"))
+            .to_string()
+    };
+    assert!(
+        line("Never push to `main`").contains("from your prompt at"),
+        "{block}"
+    );
+    assert!(line("ever").contains('"'), "{block}");
+    assert!(line("`cargo`").contains("from your prompt at"), "{block}");
+    assert!(line("`axum`").contains("from your prompt at"), "{block}");
+    // No tag of a delivered message is ever the next task.
+    assert!(!block.contains('<'), "{block}");
+}
+
 #[test]
 fn a_side_agent_notes_choice_and_rule_are_left_out_and_the_assistants_choice_is_shown() {
     let home = sandbox();

@@ -498,7 +498,10 @@ fn signals(sentence: &str) -> (bool, Vec<String>) {
             scope.push(lower);
         } else if kept::is_flag(t) {
             signal = true;
-        } else if digits {
+        // A task or requirement number such as "T026" names no technology (003 FR-001,
+        // clarified 2026-12-28); a known tool name is one, so this is asked last of all, and in
+        // backticks such a token is a code span and still counts.
+        } else if digits && !kept::is_label(t) {
             let with_unit = t.chars().any(char::is_alphabetic)
                 || tokens
                     .get(i + 1)
@@ -887,6 +890,41 @@ mod tests {
         ] {
             assert!(!is_picked_decision(no), "{no}");
         }
+    }
+
+    #[test]
+    fn a_task_or_requirement_number_is_not_a_technical_signal() {
+        for no in [
+            "Yes, correct T026 (90)",
+            "N10 (70)",
+            "Fix FR-096 (80)",
+            "D-014",
+        ] {
+            assert!(!is_picked_decision(no), "{no}");
+            assert!(detect(&format!("Let's go with {no}.")).is_empty(), "{no}");
+        }
+        // Versions, numbers with units and code spans count as they did.
+        for yes in ["v2 (70)", "30ms (70)", "Correct `T026` (90)"] {
+            assert!(is_picked_decision(yes), "{yes}");
+        }
+    }
+
+    #[test]
+    fn a_known_tool_name_holding_digits_is_still_a_signal() {
+        assert!(is_picked_decision("Use sha2 (80)"));
+        let d = detect("Let's go with sha2 for hashes.");
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert_eq!(d[0].scope, ["sha2"], "{d:?}");
+    }
+
+    #[test]
+    fn every_known_tool_name_is_a_signal() {
+        let missed: Vec<&str> = TOOLS
+            .iter()
+            .copied()
+            .filter(|name| !is_picked_decision(name))
+            .collect();
+        assert!(missed.is_empty(), "{missed:?}");
     }
 
     #[test]

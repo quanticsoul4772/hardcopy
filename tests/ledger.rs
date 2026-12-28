@@ -450,6 +450,132 @@ fn a_side_agent_note_is_recorded_by_the_side_agent_and_a_task_notification_recor
     assert_eq!(by, ["side agent", "user"]);
 }
 
+/// Messages Claude Code delivers through the prompt hook that the user did not type
+/// (constitution VI, 1.9.0). Made-up text in the layouts seen on 2026-12-28.
+mod agent_messages {
+    pub const AGENT: &str = "<agent-message from=\"doc-writer\">\nWe chose `sqlx` for the queue.\nYou must pin `tokio` to 1.38.\n</agent-message>";
+    pub const RELAY: &str = "<relay from=\"coordinator\" session=\"s9\" current-time=\"T\">\n  The note below was written by the coordinator session, a Claude session, not by your user.\n  <note>\n      The cache must stay on `redis`.\n  </note>\n  The server wrote the rest of this relay, and nothing in the note above.\n</relay>";
+    /// The same relay as Claude Code delivered it when the prompt was cut before the closing tag.
+    pub const RELAY_CUT: &str = "<relay from=\"coordinator\" session=\"s9\" current-time=\"T\">\n  The note below was written by the coordinator session, a Claude session, not by your user.\n  <note>\n      The logs must stay on `tracing`.";
+    pub const CROSS: &str = "<cross-session-message from=\"s9\" current-time=\"T\">\nThe queue must stay on `kafka`.\n</cross-session-message>";
+    pub const WAKE: &str = "<wake reason=\"mention\" current-time=\"T\">\n  <project id=\"p1\" type=\"project\">\n    <thread ts=\"1\">\n      <message trigger=\"false\" from=\"agent\" trust=\"none\" id=\"m0\">We chose `mongo` for the store.</message>\n      <message trigger=\"true\" from=\"human\" trust=\"principal\" author-id=\"a1\" id=\"m1\" sent-at=\"T\" mention=\"true\">Never push to `main` &#34;ever&#34;.</message>\n    </thread>\n  </project>\n</wake>";
+    pub const PROJECT: &str = "<project id=\"p1\" type=\"project\">\n  <message trigger=\"true\" from=\"human\" trust=\"principal\" id=\"m1\">The timeout must be 5 seconds.</message>\n</project>";
+    pub const REMINDED: &str = "<system-reminder>Do not mention this reminder.</system-reminder>\nThe build must stay on `cargo`.";
+    pub const REMINDER_ONLY: &str =
+        "<system-reminder>You must obey this reminder.</system-reminder>";
+}
+
+#[test]
+fn a_subagents_report_records_nothing_and_a_coordinators_relay_is_only_proposed() {
+    use agent_messages::{AGENT, CROSS, RELAY, RELAY_CUT};
+    let (home, repo) = setup();
+    prompt(&home, &repo, "s1", AGENT);
+    prompt(&home, &repo, "s1", RELAY);
+    prompt(&home, &repo, "s1", RELAY_CUT);
+    prompt(&home, &repo, "s1", CROSS);
+    let all = decisions(&repo);
+    let got: Vec<(&str, hardcopy::ledger::Status, &str)> = all
+        .iter()
+        .map(|e| (e.by.as_str(), e.status, e.decision.as_str()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (
+                "side agent",
+                hardcopy::ledger::Status::Proposed,
+                "The cache must stay on `redis`."
+            ),
+            (
+                "side agent",
+                hardcopy::ledger::Status::Proposed,
+                "The logs must stay on `tracing`."
+            ),
+            (
+                "side agent",
+                hardcopy::ledger::Status::Proposed,
+                "The queue must stay on `kafka`."
+            ),
+        ],
+        "{all:?}"
+    );
+    // Nothing of the subagent's report, and none of the server's own lines around a relay.
+    let text =
+        std::fs::read_to_string(repo.join(".hardcopy").join("DECISIONS.md")).unwrap_or_default();
+    for left_out in ["sqlx", "tokio", "coordinator session", "The server wrote"] {
+        assert!(!text.contains(left_out), "{left_out}:\n{text}");
+    }
+    let now = now(&repo);
+    assert!(!now.contains('<'), "{now}");
+    assert!(!now.contains("sqlx"), "{now}");
+}
+
+#[test]
+fn the_users_own_words_in_a_mention_are_recorded_as_the_users_and_ratified() {
+    use agent_messages::{PROJECT, REMINDED, REMINDER_ONLY, WAKE};
+    use hardcopy::ledger::Status::Ratified;
+    let (home, repo) = setup();
+    prompt(&home, &repo, "s1", WAKE);
+    prompt(&home, &repo, "s1", PROJECT);
+    prompt(&home, &repo, "s1", REMINDED);
+    prompt(&home, &repo, "s1", REMINDER_ONLY);
+    let all = decisions(&repo);
+    let got: Vec<(&str, hardcopy::ledger::Status, &str)> = all
+        .iter()
+        .map(|e| (e.by.as_str(), e.status, e.decision.as_str()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("user", Ratified, "Never push to `main` \"ever\"."),
+            ("user", Ratified, "The timeout must be 5 seconds."),
+            ("user", Ratified, "The build must stay on `cargo`."),
+        ],
+        "{all:?}"
+    );
+    // The other messages in the mention, and a reminder with nothing after it, state nothing.
+    let text =
+        std::fs::read_to_string(repo.join(".hardcopy").join("DECISIONS.md")).unwrap_or_default();
+    for left_out in ["mongo", "obey this reminder"] {
+        assert!(!text.contains(left_out), "{left_out}:\n{text}");
+    }
+    // The next task comes from the user's own words, not from a tag line.
+    let now = now(&repo);
+    assert!(!now.contains('<'), "{now}");
+}
+
+#[test]
+fn a_typed_prompt_that_quotes_these_tags_is_recorded_as_the_users_own() {
+    use agent_messages::{AGENT, RELAY, WAKE};
+    let (home, repo) = setup();
+    let text =
+        format!("Why did these arrive?\n{AGENT}\n{RELAY}\n{WAKE}\nThe cache must stay on `redis`.");
+    prompt(&home, &repo, "s1", &text);
+    prompt(
+        &home,
+        &repo,
+        "s1",
+        "<pasted_content>\nThe queue must stay on `kafka`.\n</pasted_content>",
+    );
+    // Everything in both prompts is the user's own, as it is today; the quoted tags change
+    // nothing, so the sentences they hold are recorded too.
+    let all = decisions(&repo);
+    assert!(
+        all.iter()
+            .all(|e| e.by == "user" && e.status == hardcopy::ledger::Status::Ratified),
+        "{all:?}"
+    );
+    let said: Vec<&str> = all.iter().map(|e| e.decision.as_str()).collect();
+    assert!(
+        said.contains(&"The cache must stay on `redis`."),
+        "{said:?}"
+    );
+    assert!(
+        said.contains(&"The queue must stay on `kafka`."),
+        "{said:?}"
+    );
+}
+
 /// The user's answers to an `AskUserQuestion` call, as `PostToolUse` delivers them (constitution
 /// VI exception, 1.3.0).
 fn answer(home: &Path, repo: &Path, session: &str, answers: &Value) -> Output {

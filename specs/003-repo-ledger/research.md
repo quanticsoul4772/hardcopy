@@ -46,6 +46,22 @@ superseded decision stated again supersedes its replacement. After the live chec
 phrases corroborate only within one sentence (the brief is amended), and in assistant text a
 sentence naming a ledger id is skipped and double-quoted text is set aside before judging.
 
+**Amended 2026-12-28 (spec Clarifications, Session 2026-12-28)**: a token of one to three
+letters, an optional hyphen and digits (`T026`, `N10`, `FR-096`, `D-014`) is a task or
+requirement number, not a technical signal; `v` with digits (`v2`) stays a version, and such a
+token in backticks is a code span and still counts. Before this, any token holding both a digit
+and a letter was read as a number with a unit, so a pick such as "Yes, correct T026 (90)" was
+recorded as a decision.
+
+**Where the text comes from, amended 2026-12-28 (constitution VI, 1.9.0)**: Claude Code delivers
+messages from other Claude agents through the prompt hook. The prompt's first non-empty line,
+after any leading `<system-reminder>` block, decides what may be read: nothing from
+`<agent-message …>` (a subagent's report); the `<note>` text of `<relay …>` and the whole body of
+`<cross-session-message …>`, both as a side agent's note; the bodies of `<message>` elements with
+`trigger="true" from="human" trust="principal"` inside `<wake …>` or `<project …>`, decoded and
+read as the user's typed prompt; every other prompt as before. The detector itself is unchanged;
+only the text it is given and the author recorded with it change.
+
 **Rationale**: the corroboration rule and suppressors come from code-decisions' recorded design
 (its 2026-03-20 fix after "let's go with lunch" false positives); negative constraints and hedges
 from the research report. Shared extraction with 002 keeps one definition of an exact value.
