@@ -135,6 +135,23 @@ pub(crate) fn is_flag(t: &str) -> bool {
         && body.chars().next().is_some_and(char::is_alphanumeric)
 }
 
+/// Whether `t` is a task or requirement number such as `T026`, `N10`, `FR-096` or `D-014`: one
+/// to three letters, an optional hyphen, then digits. Such a number names no technology, so it
+/// is not a technical signal (003 FR-001, clarified 2026-12-28). A version such as `v2` is one,
+/// so a leading `v` alone is not a label.
+pub(crate) fn is_label(t: &str) -> bool {
+    let letters = t.len()
+        - t.trim_start_matches(|c: char| c.is_ascii_alphabetic())
+            .len();
+    // "v2" and the like are versions, which stay signals.
+    if !(1..=3).contains(&letters) || t[..letters].eq_ignore_ascii_case("v") {
+        return false;
+    }
+    let rest = &t[letters..];
+    let digits = rest.strip_prefix('-').unwrap_or(rest);
+    !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit())
+}
+
 pub(crate) fn is_identifier(t: &str) -> bool {
     let inner_capital =
         t.chars().skip(1).any(char::is_uppercase) && t.chars().any(char::is_lowercase);

@@ -8,6 +8,25 @@ All notable changes to Hardcopy are documented here. The format follows
 
 ### Fixed
 
+- Messages from other Claude agents are no longer recorded as the user's own words. Claude Code
+  delivers them through the same hook as your prompts, and Hardcopy knew only two kinds that you
+  did not type, so "must" and "do not" sentences written by other agents entered DECISIONS.md as
+  `by: user`, ratified, and showed as constraints in force; NOW.md's next task could be an
+  `<agent-message from="…">` line. Now the prompt's first non-empty line decides: a subagent's
+  report (`<agent-message …>`) records nothing, as a background task's notification does not; a
+  coordinator's relay (`<relay …>`, of which only the `<note>` text is read) and a cross-session
+  message are recorded as a side agent's, proposed, never the next task and never in the block
+  after compaction; and in a mention (`<wake …>` or `<project …>`) only your own words, the
+  `<message>` bodies marked `from="human" trust="principal"`, are read, as a prompt you typed. A
+  leading `<system-reminder>` block is dropped first. The trail still stores every prompt whole.
+  Known limits: a prompt you typed yourself that starts with one of these tags is read as that
+  kind, and entries already in a ledger stay as they are.
+- A task or requirement number such as `T026`, `N10`, `FR-096` or `D-014` is no longer read as a
+  number with a unit, so picking an option such as "Yes, correct T026" no longer records a
+  decision. A version such as `v2`, a measurement such as `30ms`, a number in backticks and every
+  name on the known tool and library list, `sha2` and `blake3` among them, count as they did.
+  Known limit: a technology named with one to three letters and digits that is not on that list,
+  such as `mp4` or `md5`, counts only in backticks.
 - A Bash or PowerShell command that fails no longer reports "payload is not valid JSON" and logs a
   lost event. Claude Code 2.1.358 can send a second `PostToolUse` event for the same failed call
   whose `tool_response` is the error text instead of an object; that payload is now skipped
