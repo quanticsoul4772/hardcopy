@@ -4,6 +4,17 @@ All notable changes to Hardcopy are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- A Bash or PowerShell command that fails no longer reports "payload is not valid JSON" and logs a
+  lost event. Claude Code 2.1.358 can send a second `PostToolUse` event for the same failed call
+  whose `tool_response` is the error text instead of an object; that payload is now skipped
+  silently, whichever order the two events arrive in, and the failure event still records the
+  call's changes once. Only the type of `tool_response` is checked, never its text, which is not
+  even decoded, so output cut mid-emoji is skipped the same way.
+
 ## [0.1.4] - 2026-12-27
 
 Patch release.

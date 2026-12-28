@@ -21,8 +21,11 @@ The registration is the feature's last change: the installer's table and the plu
 are built. Until then the `shell-before` subcommand and the shell path of `tool` exist in the
 program and nothing calls them.
 
-PostToolUseFailure is what Claude Code sends instead of PostToolUse when a shell call ends with
-an error (recorded 2026-11-17; research R9). `tool` handles it exactly like PostToolUse.
+PostToolUseFailure is what Claude Code sends when a shell call ends with an error (recorded
+2026-11-17; research R9). `tool` handles it exactly like PostToolUse. It is not always sent
+instead of PostToolUse: Claude Code 2.1.358 can send both for the same failed call, the
+PostToolUse one carrying the error text as `tool_response` where an object is documented
+(recorded 2026-12-28; research R9). The two may arrive in either order or at the same time.
 
 ## Input read
 
@@ -33,6 +36,15 @@ an error (recorded 2026-11-17; research R9). `tool` handles it exactly like Post
   recorded.
 - A PostToolUseFailure payload has no `tool_response`; its `error` text and `is_interrupt` flag
   are not read.
+- On Bash or PowerShell, a PostToolUse payload whose `tool_response` is text rather than an object
+  is skipped whole: exit 0, no stdout, no error-log line, no trail entry, and the call's
+  before-state and markers are left untouched, so PostToolUseFailure still records the call's
+  changes once, whichever of the two arrives first. Only the JSON type of `tool_response` is
+  examined; its text is never read, decoded, stored, logged or shown, so a text that is not
+  decodable on its own, such as output cut after the first half of an emoji's surrogate pair, is
+  skipped the same way. For every other tool a `tool_response`
+  that is not an object is a malformed payload, as before: one fault and one error-log line marked
+  lost, with the parse position only.
 
 ## `shell-before` (PreToolUse on Bash or PowerShell)
 

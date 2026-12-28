@@ -282,6 +282,28 @@ of ordinary source size; the sizes were not recorded:
 - Alternatives considered: not registering the failure event and stating the limit (loses the
   edits of a command that edits and then fails); comparing an unused before-state at the next
   call's PreToolUse (late, and gives the failed call changes made in between).
+- Found later (2026-12-28, Claude Code 2.1.358): PostToolUseFailure is not always sent *instead
+  of* PostToolUse. A failed Bash or PowerShell call can produce both events, with the same
+  `tool_use_id`, in either order or at the same time, and that PostToolUse payload's
+  `tool_response` is the error text ("Error: Exit code 1\n…") where an object is documented. Not
+  captured as a fixture: the shape was worked out from the column number in the reported parse
+  error, and capturing one would store the command's output, which the constitution does not
+  allow. The payload failed to parse, since `ToolResponse` must be an object, so the call showed
+  "payload is not valid JSON" and logged a lost event, though nothing was lost: the failure event
+  records the call's changes.
+- Decision (2026-12-28): on Bash and PowerShell, a PostToolUse payload whose `tool_response` is
+  text is skipped whole — exit 0, no message, no error-log line, no trail entry — and the call's
+  before-state and markers are left as they are, so whichever event arrives second still finds
+  what it needs and the changes are recorded once. Only the JSON type of `tool_response` is
+  checked, never its text. For any other tool such a payload stays a malformed payload and a lost
+  event, since there no second event records the call.
+- The type is read from the value's raw JSON, not from a decoded string: a command's output cut
+  after the first half of an emoji's surrogate pair leaves `"…\ud83d"`, which no decoder accepts,
+  and such a payload must be skipped like any other text response.
+- Alternatives considered: reading the text to tell this payload apart (constitution VI forbids
+  storing tool output, and the text is not needed); accepting text for every tool (would silence
+  genuinely malformed payloads of tools that have no failure event); skipping by the pair of
+  events seen rather than by type (needs state across two hook runs that may run at once).
 
 ## R10. Background calls (review F06)
 
