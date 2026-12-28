@@ -455,7 +455,20 @@ fn invoke(
 
 fn record(event: Event, ctx: &mut Ctx) -> Result<(), Fault> {
     let bytes = payload::read_stdin().map_err(Fault::ReadStdin)?;
-    let p = payload::parse(&bytes).map_err(Fault::Malformed)?;
+    let p = match payload::parse(&bytes) {
+        Ok(p) => p,
+        // Beside `PostToolUseFailure`, Claude Code can send a second `PostToolUse` for the same
+        // failed shell call whose `tool_response` is text, not an object (research R9). It is
+        // skipped whole: nothing recorded, nothing logged, nothing said, and the call's
+        // before-state and markers are left for the failure event, which records its changes.
+        // Only the type of `tool_response` is examined; its text is never read.
+        Err(e) => {
+            if event == Event::Tool && payload::is_shell_text_response(&bytes) {
+                return Ok(());
+            }
+            return Err(Fault::Malformed(e));
+        }
+    };
     // Decided first, so no fault of a shell call counts as a lost event (007 FR-006).
     ctx.shell =
         event == Event::Tool && matches!(p.tool_name.as_deref(), Some("Bash" | "PowerShell"));

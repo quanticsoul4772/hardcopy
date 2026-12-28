@@ -148,6 +148,40 @@ pub fn parse(bytes: &[u8]) -> Result<Payload, serde_json::Error> {
     serde_json::from_str(&String::from_utf8_lossy(bytes))
 }
 
+/// Whether these bytes are a shell call's `PostToolUse` payload with a text `tool_response`.
+///
+/// That is the second payload Claude Code can send for a failed Bash or PowerShell call, beside
+/// `PostToolUseFailure`, where an object is documented (research R9, 2026-12-28). Only the JSON
+/// type of `tool_response` is examined; its text is never read, decoded, kept, logged or shown
+/// (007 FR-003). The value is taken as raw JSON, so a text that is not decodable on its own,
+/// such as output cut after the first half of an emoji's surrogate pair, is recognized too.
+#[must_use]
+pub fn is_shell_text_response(bytes: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(bytes);
+    serde_json::from_str::<Probe>(&text).is_ok_and(|probe| {
+        // A JSON value that opens with a quotation mark is a string, whatever it holds.
+        probe
+            .tool_response
+            .is_some_and(|raw| raw.get().starts_with('"'))
+            && probe.hook_event_name.as_deref() == Some("PostToolUse")
+            && matches!(probe.tool_name.as_deref(), Some("Bash" | "PowerShell"))
+    })
+}
+
+/// The three things [`is_shell_text_response`] asks of a payload; every other field is skipped
+/// unread.
+#[derive(Deserialize)]
+struct Probe<'a> {
+    #[serde(default)]
+    hook_event_name: Option<String>,
+    #[serde(default)]
+    tool_name: Option<String>,
+    /// The response as it stands in the payload, never decoded: only its first character, which
+    /// gives its JSON type, is read.
+    #[serde(default, borrow)]
+    tool_response: Option<&'a serde_json::value::RawValue>,
+}
+
 /// Reads all of stdin as bytes.
 ///
 /// # Errors
@@ -175,6 +209,99 @@ mod tests {
         );
         let none = parse(br#"{"tool_response": {"content": "file text"}}"#).expect("parse");
         assert!(none.tool_response.and_then(|r| r.answers).is_none());
+    }
+
+    /// The payload Claude Code 2.1.358 can send beside `PostToolUseFailure` for the same failed
+    /// shell call: `tool_response` is the error text, not an object (research R9).
+    fn text_response(tool: &str, event: &str, text: &str) -> String {
+        let text = serde_json::Value::from(text);
+        format!(
+            r#"{{"session_id":"s1","cwd":"C:\\repo","hook_event_name":"{event}","tool_name":"{tool}","tool_input":{{"command":"cat no-such-file.txt"}},"tool_response":{text},"tool_use_id":"call-1"}}"#
+        )
+    }
+
+    const ERROR_TEXT: &str = "Error: Exit code 1\ncat: no-such-file.txt: No such file or directory";
+
+    #[test]
+    fn a_shell_post_tool_use_whose_response_is_text_is_recognized() {
+        for tool in ["Bash", "PowerShell"] {
+            let json = text_response(tool, "PostToolUse", ERROR_TEXT);
+            assert!(is_shell_text_response(json.as_bytes()), "{tool}: {json}");
+        }
+    }
+
+    #[test]
+    fn only_the_type_of_the_response_is_checked_never_its_text() {
+        for text in [
+            "",
+            ERROR_TEXT,
+            "Error: Exit code 2\nsomething else entirely",
+            r#"{"stdout": "this is text, not an object"}"#,
+        ] {
+            let json = text_response("Bash", "PostToolUse", text);
+            assert!(is_shell_text_response(json.as_bytes()), "{json}");
+        }
+    }
+
+    /// A `tool_response` written straight into the JSON, so it can hold an escape
+    /// `serde_json::Value` cannot: an unpaired surrogate, as a command's output cut mid-emoji
+    /// leaves behind.
+    fn raw_response(tool: &str, event: &str, raw: &str) -> String {
+        format!(
+            r#"{{"session_id":"s1","cwd":"C:\\repo","hook_event_name":"{event}","tool_name":"{tool}","tool_input":{{"command":"x"}},"tool_response":"{raw}","tool_use_id":"call-1"}}"#
+        )
+    }
+
+    /// The raw JSON of a text that ends in an unpaired surrogate escape; never decoded.
+    const SURROGATE: &str = r"Error: cut emoji \ud83d";
+
+    #[test]
+    fn a_text_response_holding_an_unpaired_surrogate_escape_is_recognized() {
+        for tool in ["Bash", "PowerShell"] {
+            let json = raw_response(tool, "PostToolUse", SURROGATE);
+            // The payload itself cannot be parsed, so only the type decides.
+            assert!(parse(json.as_bytes()).is_err(), "{tool}: {json}");
+            assert!(is_shell_text_response(json.as_bytes()), "{tool}: {json}");
+        }
+    }
+
+    #[test]
+    fn a_text_response_of_another_tool_or_event_or_type_is_not_recognized() {
+        let mut cases = vec![
+            // Another tool: the lost event stands.
+            text_response("Edit", "PostToolUse", ERROR_TEXT),
+            // The same unpaired surrogate on another tool is still a lost event.
+            raw_response("Edit", "PostToolUse", SURROGATE),
+            raw_response("Bash", "PostToolUseFailure", SURROGATE),
+            text_response("Write", "PostToolUse", ERROR_TEXT),
+            text_response("AskUserQuestion", "PostToolUse", ERROR_TEXT),
+            // Another event name.
+            text_response("Bash", "PostToolUseFailure", ERROR_TEXT),
+            text_response("PowerShell", "PreToolUse", ERROR_TEXT),
+            // Not text.
+            r#"{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_response":{"stdout":""}}"#
+                .to_string(),
+            r#"{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_response":7}"#.to_string(),
+            r#"{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_response":["x"]}"#
+                .to_string(),
+            r#"{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_response":null}"#
+                .to_string(),
+            r#"{"hook_event_name":"PostToolUse","tool_name":"Bash"}"#.to_string(),
+            // No event name, and not JSON at all.
+            r#"{"tool_name":"Bash","tool_response":"text"}"#.to_string(),
+            "not json".to_string(),
+        ];
+        cases.push(String::new());
+        for json in cases {
+            assert!(!is_shell_text_response(json.as_bytes()), "{json}");
+        }
+    }
+
+    #[test]
+    fn a_text_response_is_still_not_a_parsed_tool_response() {
+        // The strict parse is unchanged: only the hook's shell path skips such a payload.
+        let json = text_response("Bash", "PostToolUse", ERROR_TEXT);
+        assert!(parse(json.as_bytes()).is_err(), "{json}");
     }
 
     #[test]

@@ -519,9 +519,15 @@ file and the time of the shell call.
   recording was cut off, logs it and deletes the file (second review K04).
 - A call denied at the permission prompt, or ended before PostToolUse runs: its before-state stays
   until the one-day cleanup (FR-008); nothing is recorded.
-- A call that ends with an error: Claude Code sends PostToolUseFailure instead of PostToolUse,
-  with the same `tool_use_id`. Hardcopy is registered for it and compares and records exactly as
-  after a successful call. A call that runs out of its time limit, and a call interrupted by a
+- A call that ends with an error: Claude Code sends PostToolUseFailure, with the same
+  `tool_use_id`. Hardcopy is registered for it and compares and records exactly as after a
+  successful call. It is not always sent instead of PostToolUse: Claude Code 2.1.358 can send
+  both for one failed call, in either order or at the same time, the PostToolUse one carrying the
+  error text as `tool_response` where an object is documented. Such a PostToolUse is skipped
+  whole — exit 0, nothing said, nothing logged, nothing recorded, the before-state and markers
+  left as they are — so PostToolUseFailure still records the call's changes once. Only the JSON
+  type of `tool_response` is checked, never its text, which is never decoded (contracts/hook-io.md;
+  research R9). A call that runs out of its time limit, and a call interrupted by a
   person, were not recorded; whichever of the two events arrives for them is handled the same
   way, and no test covers them (review F03; Clarifications, after the recording).
 - Another git process holds the repository's index lock: Hardcopy's status runs take no lock, so
