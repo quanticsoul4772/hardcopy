@@ -490,7 +490,11 @@ fn signals(sentence: &str) -> (bool, Vec<String>) {
             j.and_then(|j| tokens.get(j))
                 .is_some_and(|w| w.eq_ignore_ascii_case("port"))
         };
-        if t.contains('\\') || t.contains('/') || kept::is_identifier(t) {
+        // A task or requirement number such as "T026" or "T026/T027" names no technology (003
+        // FR-001, clarified 2026-12-28); asked before the path check, because a range of them
+        // may be joined by `/`. In backticks such a token is a code span and still counts.
+        if kept::is_label(t) {
+        } else if t.contains('\\') || t.contains('/') || kept::is_identifier(t) {
             signal = true;
             scope.push((*t).to_string());
         } else if TOOLS.contains(&lower.as_str()) {
@@ -498,10 +502,7 @@ fn signals(sentence: &str) -> (bool, Vec<String>) {
             scope.push(lower);
         } else if kept::is_flag(t) {
             signal = true;
-        // A task or requirement number such as "T026" names no technology (003 FR-001,
-        // clarified 2026-12-28); a known tool name is one, so this is asked last of all, and in
-        // backticks such a token is a code span and still counts.
-        } else if digits && !kept::is_label(t) {
+        } else if digits {
             let with_unit = t.chars().any(char::is_alphabetic)
                 || tokens
                     .get(i + 1)
@@ -907,6 +908,84 @@ mod tests {
         for yes in ["v2 (70)", "30ms (70)", "Correct `T026` (90)"] {
             assert!(is_picked_decision(yes), "{yes}");
         }
+    }
+
+    /// Every tool name is a signal however it is written; in capitals it must not read as a
+    /// task number (003 FR-001).
+    #[test]
+    fn every_tool_name_is_a_signal_in_capitals_as_well_as_in_lower_case() {
+        let missed: Vec<String> = TOOLS
+            .iter()
+            .flat_map(|n| [(*n).to_string(), n.to_uppercase()])
+            .filter(|n| !is_picked_decision(n))
+            .collect();
+        assert!(missed.is_empty(), "{missed:?}");
+    }
+
+    /// Names of this shape are technologies, not task numbers (owner's decision 2026-12-28).
+    #[test]
+    fn the_listed_capitalized_names_are_signals() {
+        for name in [
+            "BASE32", "BASE64", "BLAKE2", "BLAKE3", "BZ2", "CSS3", "HTML5", "JSON5", "LZ4",
+            "OAUTH2", "UUID4", "UUID7", "WIN10", "WIN11",
+        ] {
+            assert!(is_picked_decision(name), "{name} must be a signal");
+        }
+    }
+
+    /// A range of task numbers may be joined by an en dash.
+    #[test]
+    fn a_range_joined_by_an_en_dash_is_a_task_number() {
+        assert!(!is_picked_decision("T026\u{2013}T028"));
+        assert!(!is_picked_decision("T026\u{2013}28"));
+    }
+
+    #[test]
+    fn a_task_number_is_not_a_signal_and_a_known_name_is() {
+        for label in [
+            "T026",
+            "B019",
+            "F16",
+            "CHK012",
+            "R7",
+            "AC-1",
+            "JIRA-123",
+            "T026/B027",
+            "T026-T028",
+            "T026-28",
+            "T026..T028",
+            "**T026**",
+            "FR-096",
+            "N10",
+            "D-014",
+        ] {
+            assert!(!is_picked_decision(label), "{label} must not be a signal");
+        }
+        // Two task numbers in one answer: still nothing technical.
+        assert!(!is_picked_decision("T026 and B019"));
+        // Names that hold capital letters and digits and are technologies.
+        for name in [
+            "S3", "EC2", "MD5", "MP3", "MP4", "H264", "H265", "AV1", "VP8", "VP9", "ARM64",
+            "AMD64", "X64", "X86", "WIN32", "WIN64", "A100", "H100", "P256", "P-256", "P384",
+            "P-384", "GB18030", "UTF-8", "UTF8", "SHA-256", "SHA256", "AES-256", "RSA2048",
+            "HS256", "RS256", "ES256", "GPT-4", "ISO8601", "RFC7231", "CVE-2024", "HTTP2", "TLS1",
+            "PHP8", "JDK17", "PG15", "CP1252", "GPL3", "AGPL3", "LGPL21", "V2",
+        ] {
+            assert!(is_picked_decision(name), "{name} must be a signal");
+        }
+        // A token holding a lower-case letter is never a task number.
+        for name in ["mp4", "x86", "sha2", "v2", "30ms"] {
+            assert!(is_picked_decision(name), "{name} must be a signal");
+        }
+        // In backticks everything counts.
+        assert!(is_picked_decision("Correct `T026` (90)"));
+        // Known limit: these read as task numbers and count only in backticks.
+        for limit in ["R2", "D1", "H2", "T4"] {
+            assert!(!is_picked_decision(limit), "{limit}");
+            assert!(is_picked_decision(&format!("`{limit}`")), "{limit}");
+        }
+        let d = detect("Let's go with S3 for the store.");
+        assert_eq!(d.len(), 1, "{d:?}");
     }
 
     #[test]

@@ -1,18 +1,25 @@
 <!--
 Sync Impact Report
-- Version: 1.8.0 → 1.9.0 (MINOR: Principle VI names the other kinds of message Claude Code
-  delivers through the prompt hook)
-- Modified sections: VI. Capture Trusts Only the User and the Assistant (a coordinator session's
-  relay and a cross-session message may be captured as a side agent's note is, proposed and never
-  in force; a subagent's report must not be captured from, as a background task's notification
-  must not; the user's own words inside a mention are the user's)
+- Version: 1.9.0 → 1.10.0 (MINOR: Principle VI states where a system reminder stands, that a
+  `<project>` prompt is a pasted document, and when the author of each part is decided)
+- Modified sections: VI. Capture Trusts Only the User and the Assistant (the
+  `<system-reminder>` blocks that open a prompt are dropped, and a reminder tag below the
+  user's own first line is the user's text; a prompt that starts with `<project …>` is a
+  document the user pasted, not a mention; the author of each part is decided on the prompt as
+  it arrived, before redaction and before the trail's 16 KiB cut). The layouts come from every
+  delivered prompt recorded on the owner's machine between 2026-12-21 and 2026-12-28, read as
+  tag and attribute names only (003 research R1).
 - Added sections: none
 - Removed sections: none
 - Templates: .specify/templates/plan-template.md, spec-template.md, tasks-template.md restated
-  none of these rules at 1.8.0; not rechecked for this version
-- Follow-up: entries already written to a ledger under the earlier rule stay as they are; a
+  none of these rules at 1.9.0; not rechecked for this version
+- Follow-up: entries already written to a ledger under the earlier rules stay as they are; a
   reader must judge old `by: user` entries from before 2026-12-28 for themselves
-- Previous: 1.7.0 → 1.8.0 widened Principle VI for the before-state of a shell call (paths and
+- Previous: 1.8.0 → 1.9.0 named the other kinds of message Claude Code delivers through the
+  prompt hook (a coordinator session's relay and a cross-session message may be captured as a
+  side agent's note is, proposed and never in force; a subagent's report must not be captured
+  from, as a background task's notification must not; the user's own words inside a mention are
+  the user's); 1.7.0 → 1.8.0 widened Principle VI for the before-state of a shell call (paths and
   line hashes of files that were already not clean before a Bash or PowerShell call, no line
   text, deleted once the call is recorded); 1.6.0 → 1.7.0 worded Principles II, III and IV to what is built (a fault is logged
   whenever the error log can be written; append-only with its exceptions; "its own hooks
@@ -102,10 +109,14 @@ kind MUST be told apart by the prompt's first non-empty line. A coordinator sess
 session wrote and MAY be captured as a side agent's note is: proposed, never in force, never the
 next task. Of a relay, only the text of its `<note>` element MAY be read; the lines around it are
 the server's. A subagent's report (`<agent-message …>`) can carry a subagent's or a command's
-output and MUST NOT be captured from. In a mention (`<wake …>` or `<project …>`), only the bodies
+output and MUST NOT be captured from. In a mention (`<wake …>`), only the bodies
 of `<message>` elements marked `trigger="true" from="human" trust="principal"` are the user's own
-words; they MAY be captured as a typed prompt, and nothing else in the message may be. A leading
-`<system-reminder>` block is the server's and MUST be dropped before the kind is decided.
+words; they MAY be captured as a typed prompt, and nothing else in the message may be. A prompt
+that starts with `<project …>` is a document the user pasted, not a mention, and is read as a
+typed prompt. A `<system-reminder>` block that opens the prompt is the server's and MUST be
+dropped before the kind is decided; one below the user's own first line is the user's text.
+The author of each part MUST be decided on the prompt as it arrived, before redaction and before
+the trail's 16 KiB cut, so a cut never leaves one author's words standing as another's.
 
 Structured
 facts from Edit and Write calls, such as file paths and line hashes, MAY be recorded for the
@@ -232,4 +243,4 @@ updates the Sync Impact Report and bumps the version:
 Compliance is checked in every plan's Constitution Check and by `/speckit-analyze`. Complexity
 that breaks Principle X MUST be justified in the plan's Complexity Tracking table or rejected.
 
-**Version**: 1.9.0 | **Ratified**: 2026-11-10 | **Last Amended**: 2026-12-28
+**Version**: 1.10.0 | **Ratified**: 2026-11-10 | **Last Amended**: 2026-12-28

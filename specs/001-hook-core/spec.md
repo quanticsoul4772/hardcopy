@@ -194,10 +194,27 @@ and decided by the owner.
   with `_` or `-` variants) followed by `=`, `:` or in JSON `"key": "value"` form, and AWS `ASIA`
   temporary keys; each new pattern is tested against secrets and non-secret look-alikes
   (88 vs 66). The `key: value` form counts only when the key is quoted (JSON) or its name starts
-  the line (YAML, `.env`).
+  the line (YAML, `.env`); a tag's `>`, written plainly or as `&gt;`, with optional spaces
+  before the name begins a line too, because a delivered message's body starts there
+  (`<message …>password: hunter2blue`) and a quoted line of such a body opens with `&gt;`,
+  while an arrow (`->`, `=>`, `-&gt;`, `=&gt;`) does not (003 FR-004, 2026-12-28).
+- A quotation mark of those forms may be written escaped, as a mention's body holds it: `&#34;`
+  and `&quot;` count as `"`, and `&#39;` and `&apos;` as `'`, after the key, as the opening quote
+  and as the closing quote, so a secret is redacted in either form (003 FR-004, 2026-12-28).
 - A value of those keys is redacted when it is quoted, or unquoted with none of `(`, `)`, `[`,
   `]`, `{`, `}`, `.`, `!` and not followed by `(`; values that read as code (`concat!(a, b)`,
-  `parse(x)`, `cfg.secret`) are kept (85 vs 58).
+  `parse(x)`, `cfg.secret`) are kept (85 vs 58). An unquoted value ends at whitespace, a
+  quotation mark, a comma, a semicolon or an `&`, except `&lt;` and `&gt;`, which are part of
+  the value, so a secret written inside a delivered message's body is replaced whole. Of such a
+  value only the part before its first `&lt;` or `&gt;` is weighed as code, so
+  `password=hunter2blue&lt;dump.sql` is a secret while a plain `<` or `>` is judged as before.
+  Such a value also runs past the sentence it stands in, because the escaped bracket holds it
+  together through the user's own words, so the marks that close a sentence or a code span
+  (`.`, `` ` ``, `)`, `!`, `?`, `:`) stay outside the replacement, while the part up to the end
+  of that first bracket is always replaced: `Set API_KEY=&lt;key&gt;. Never commit ...` keeps
+  its full stop and the rule after it. A message body of a mention is redacted both as it
+  arrived and once its entities are decoded, because a secret the escaping hides is found only
+  in the first pass and one the escaping creates only in the second (003 FR-004, 2026-12-28).
 - `purge --all` deletes everything Hardcopy wrote under `~/.hardcopy`, including `errors.log`,
   and says that repository ledgers in project `.hardcopy` folders are not touched (88 vs 46).
 - Install accepts a settings file that starts with a UTF-8 byte-order mark and writes it back with
@@ -261,7 +278,10 @@ Each item was scored and decided by the owner.
 - Paths keep the code's order: separators become backslashes, each component is redacted, then the
   path is lowercased; a path with a redacted component is not canonicalized (FR-005; 82 vs 30).
 - The truncation marker's N counts original bytes not shown; the redactor maps positions back
-  through both passes (Decided behaviors; 72 vs 68, after the cost was known).
+  through both passes (Decided behaviors; 72 vs 68, after the cost was known). One exception:
+  in a prompt entry's `read` object the text is not the payload's prompt but the user's own
+  words taken out of it, so its N and `bytes` count those words after their first redaction and
+  decoding; the `prompt` object beside it holds the payload's original size (003 FR-004).
 - Uninstall refuses when Hardcopy's command sits in a mixed group: it names the event, changes
   nothing and exits 1 (FR-002; 88 vs 58).
 - Doctor's problems-found exit also covers duplicate keys, a non-object root or `hooks`, a

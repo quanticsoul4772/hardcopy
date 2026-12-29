@@ -16,17 +16,48 @@ All notable changes to Hardcopy are documented here. The format follows
   report (`<agent-message …>`) records nothing, as a background task's notification does not; a
   coordinator's relay (`<relay …>`, of which only the `<note>` text is read) and a cross-session
   message are recorded as a side agent's, proposed, never the next task and never in the block
-  after compaction; and in a mention (`<wake …>` or `<project …>`) only your own words, the
-  `<message>` bodies marked `from="human" trust="principal"`, are read, as a prompt you typed. A
-  leading `<system-reminder>` block is dropped first. The trail still stores every prompt whole.
-  Known limits: a prompt you typed yourself that starts with one of these tags is read as that
-  kind, and entries already in a ledger stay as they are.
-- A task or requirement number such as `T026`, `N10`, `FR-096` or `D-014` is no longer read as a
-  number with a unit, so picking an option such as "Yes, correct T026" no longer records a
-  decision. A version such as `v2`, a measurement such as `30ms`, a number in backticks and every
-  name on the known tool and library list, `sha2` and `blake3` among them, count as they did.
-  Known limit: a technology named with one to three letters and digits that is not on that list,
-  such as `mp4` or `md5`, counts only in backticks.
+  after compaction; and in a mention (`<wake …>`) only your own words, the
+  `<message>` bodies marked `trigger="true" from="human" trust="principal"`, are read, as a prompt you typed. A
+  `<system-reminder>` block that opens a prompt is dropped, a closing tag with attributes
+  (`</system-reminder id="ab12">`) included; one below your own first line is your text. A
+  prompt that starts with `<project …>`, such as a pasted `pom.xml`, is a prompt you typed, so
+  a rule below it is yours. Who wrote what is decided on the prompt as
+  it arrived, before redaction and before the trail's 16 KiB cut, and recorded beside the prompt,
+  so a long message no longer ends with another agent's rule standing as yours. The trail stores
+  every prompt as it arrived; above 16 KiB it stores the beginning and the end of it, as it
+  always has. Known limits: a system reminder you paste yourself at the start of a prompt is
+  dropped with the server's, a prompt you typed that starts with one of these tags is read as
+  that kind, and entries already in a ledger stay as they are.
+- A task or requirement number such as `T026`, `N10`, `FR-096`, `D-014` or `T026-T028` is no
+  longer read as a number with a unit, so picking an option such as "Yes, correct T026" no longer
+  records a decision. Capital letters with digits, in one part or several joined by `-`, `/` or
+  `..`, are a task number, except a version (`V2`) and the known names: `S3`, `EC2`, `MD5`,
+  `MP3`, `MP4`, `H264`, `H265`, `AV1`, `VP8`, `VP9`, `ARM64`, `AMD64`, `X64`, `X86`, `WIN32`,
+  `WIN64`, `A100`, `H100`, `P256`, `P384`, `GB18030`, `BASE32`, `BASE64`, `BLAKE2`, `BLAKE3`,
+  `BZ2`, `CSS3`, `HTML5`, `JSON5`, `LZ4`, `OAUTH2`, `UUID4`, `UUID7`, `WIN10` and `WIN11`, and
+  anything beginning `UTF`, `SHA`,
+  `AES`, `RSA`, `HS`, `RS`, `ES`, `GPT`, `ISO`, `RFC`, `CVE`, `HTTP`, `TLS`, `PHP`, `JDK`,
+  `PG`, `CP`, `GPL`, `AGPL` or `LGPL`. A token holding a lower-case letter is never one, so
+  `mp4`, `x86`, `sha2`, `v2` and `30ms` count as they always did, and so does anything in
+  backticks. Known limit: `R2`, `D1`, `H2` and `T4` read as task numbers and count only in
+  backticks.
+- A secret written with escaped quotation marks, as a message delivered to you holds it
+  (`password=&#34;hunter2&#34;`), is redacted like one written with plain quotation marks, so it
+  reaches neither the trail nor DECISIONS.md, NOW.md or the snapshot. A value ends at a mark
+  written the same way the one that opened it was, so a `&quot;` inside a `"` value no longer
+  leaves the rest of the secret in place. An unquoted value runs through `&lt;` and `&gt;` and
+  is replaced whole, and only the part before the first of them is weighed when deciding
+  whether the value reads as code, so `--password=hunter2blue&lt;dump.sql` is redacted. A line
+  you type yourself, such as `$token = $this->getToken();`, is left alone as before; in a
+  message delivered to you the same line arrives with its `>` written `&gt;`, and there the
+  value is replaced. Such a value also ran past the sentence it stood in: the marks that close
+  a sentence or a code span (`.`, `` ` ``, `)`, `!`, `?`, `:`) now stay outside the
+  replacement, so `Set API_KEY=&lt;key&gt;. Never commit ...` keeps its full stop and the rule
+  after it is still recorded. A key after an escaped `&gt;`
+  begins its line as one after a plain `>` does, so a quoted line of a message's body is
+  redacted too, while an arrow (`-&gt;`, `=&gt;`) begins nothing. A mention's message body is
+  redacted both as it arrived and once its entities are decoded, because each form hides what
+  the other shows.
 - A Bash or PowerShell command that fails no longer reports "payload is not valid JSON" and logs a
   lost event. Claude Code 2.1.358 can send a second `PostToolUse` event for the same failed call
   whose `tool_response` is the error text instead of an object; that payload is now skipped

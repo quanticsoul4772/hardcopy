@@ -355,10 +355,11 @@ fn assignments(input: &str, spans: &mut Vec<Span>) {
                 continue;
             }
             let mut i = start + key.len();
-            let quoted_key = bytes.get(i) == Some(&b'"');
-            if quoted_key {
-                i += 1;
+            let quoted_key = quote_at(bytes, i).filter(|q| q.mark == b'"');
+            if let Some(q) = quoted_key {
+                i += q.len;
             }
+            let quoted_key = quoted_key.is_some();
             i = run_end(bytes, i, |b| b == b' ' || b == b'\t');
             let colon_allowed = quoted_key || starts_its_line(bytes, start);
             match bytes.get(i) {
@@ -367,27 +368,48 @@ fn assignments(input: &str, spans: &mut Vec<Span>) {
                 _ => continue,
             }
             i = run_end(bytes, i + 1, |b| b == b' ' || b == b'\t');
-            let quote = bytes.get(i).copied().filter(|b| matches!(b, b'"' | b'\''));
-            if quote.is_some() {
-                i += 1;
+            let quote = quote_at(bytes, i);
+            if let Some(q) = quote {
+                i += q.len;
             }
-            // A quoted value runs to its closing quote, spaces included.
-            let quoted_end = quote.and_then(|q| bytes[i..].iter().position(|&b| b == q));
-            let end = quoted_end.map_or_else(
-                || {
-                    run_end(bytes, i, |b| {
-                        !b.is_ascii_whitespace() && !matches!(b, b'"' | b'\'' | b',' | b';' | b'&')
-                    })
-                },
-                |n| i + n,
-            );
+            // A quoted value runs to its closing quote, spaces included. The closing mark must be
+            // written the same way the opening one was, so a `&quot;` inside a `"` value does not
+            // end it early and leave the rest of the secret in the text; with no closing mark of
+            // that form, the unquoted rule below ends the value.
+            let quoted_end = quote.and_then(|open| {
+                (i..bytes.len()).find(|&j| quote_at(bytes, j).is_some_and(|q| q.form == open.form))
+            });
+            let end = quoted_end.unwrap_or_else(|| unquoted_end(bytes, i));
+            // The first escaped angle bracket of an unquoted value, if it holds one.
+            let angle = quote
+                .is_none()
+                .then(|| escaped_angle(bytes, i, end))
+                .flatten();
             // An unquoted value that reads as code (`concat!(a, b)`, `parse(x)`, `cfg.secret`)
-            // is not a secret (owner decision, spec audit).
+            // is not a secret (owner decision, spec audit). Of a value holding an escaped angle
+            // bracket, only the part before the first one is judged: `&lt;` and `&gt;` are the
+            // text around a secret in a delivered message's body, not code the user wrote, so
+            // a password given on a command line before an escaped `<` is a secret, not a path
+            // (003 FR-004, 2026-12-28). A value without one is judged whole, as a plain `<` or
+            // `>` always is.
+            let judged = angle.unwrap_or(end);
             let code = quote.is_none()
-                && (bytes[i..end]
+                && (bytes[i..judged]
                     .iter()
                     .any(|b| matches!(b, b'(' | b')' | b'[' | b']' | b'{' | b'}' | b'.' | b'!'))
-                    || bytes.get(end) == Some(&b'('));
+                    || bytes.get(judged) == Some(&b'('));
+            // Such a value ran past the sentence it stands in, because an escaped bracket holds
+            // it together through text the user wrote around it. The marks that close a
+            // sentence or a code span stay outside the replacement, so the user's next sentence
+            // is still a sentence; the part up to the end of that first bracket is always
+            // replaced (003 FR-004, 2026-12-28).
+            let end = angle.map_or(end, |at| {
+                let floor = at + "&lt;".len();
+                let kept = bytes[floor..end]
+                    .iter()
+                    .rposition(|b| !matches!(b, b'.' | b'`' | b')' | b'!' | b'?' | b':'));
+                floor + kept.map_or(0, |n| n + 1)
+            });
             if end > i && !code {
                 spans.push(Span {
                     start: i,
@@ -399,9 +421,81 @@ fn assignments(input: &str, spans: &mut Vec<Span>) {
     }
 }
 
+/// Where the first `&lt;` or `&gt;` of `bytes[from..end]` starts, if the value holds one.
+fn escaped_angle(bytes: &[u8], from: usize, end: usize) -> Option<usize> {
+    (from..end).find(|&i| {
+        ["&lt;", "&gt;"]
+            .iter()
+            .any(|e| bytes[i..].starts_with(e.as_bytes()))
+    })
+}
+
+/// Where an unquoted value ends: at whitespace, a quotation mark, a comma, a semicolon or an
+/// `&`. An escaped `<` or `>` is part of the value, not its end, so a secret written inside a
+/// delivered message's body (`ab&lt;cd`) is replaced whole (003 FR-004, 2026-12-28).
+fn unquoted_end(bytes: &[u8], from: usize) -> usize {
+    let mut i = from;
+    while let Some(&b) = bytes.get(i) {
+        if b == b'&' {
+            let Some(entity) = ["&lt;", "&gt;"]
+                .into_iter()
+                .find(|e| bytes[i..].starts_with(e.as_bytes()))
+            else {
+                break;
+            };
+            i += entity.len();
+            continue;
+        }
+        if b.is_ascii_whitespace() || matches!(b, b'"' | b'\'' | b',' | b';') {
+            break;
+        }
+        i += 1;
+    }
+    i
+}
+
+/// A quotation mark in the text: the mark it stands for, how it was written and its length.
+#[derive(Clone, Copy)]
+struct Quote {
+    /// `"` or `'`, whichever this mark stands for.
+    mark: u8,
+    /// How it was written, so a closing mark is matched to its own form.
+    form: &'static str,
+    len: usize,
+}
+
+/// The six ways a quotation mark may be written and the mark each stands for: plain, or
+/// escaped as a mention's body holds it. A secret must not reach a file in either form
+/// (constitution VI; 003 FR-004).
+const QUOTES: [(&str, u8); 6] = [
+    ("\"", b'"'),
+    ("'", b'\''),
+    ("&#34;", b'"'),
+    ("&quot;", b'"'),
+    ("&#39;", b'\''),
+    ("&apos;", b'\''),
+];
+
+/// The quotation mark at `i`, if one stands there.
+fn quote_at(bytes: &[u8], i: usize) -> Option<Quote> {
+    if !matches!(bytes.get(i), Some(b'"' | b'\'' | b'&')) {
+        return None;
+    }
+    QUOTES
+        .into_iter()
+        .find(|(form, _)| bytes[i..].starts_with(form.as_bytes()))
+        .map(|(form, mark)| Quote {
+            mark,
+            form,
+            len: form.len(),
+        })
+}
+
 /// Whether the name holding the key at `start` begins its line: only whitespace before the
-/// name, as in a YAML or `.env` line. Keeps prose such as "the secret: we ship on Friday" out
-/// of the `key: value` form.
+/// name, as in a YAML or `.env` line, or a tag's `>` and optional spaces, as in the body of a
+/// delivered message (`<message …>password: hunter2blue`). The `>` may be written `&gt;`, as a
+/// quoted line of such a body holds it. An arrow (`->`, `=>`, `-&gt;`, `=&gt;`) is not a tag.
+/// Keeps prose such as "the secret: we ship on Friday" out of the `key: value` form.
 fn starts_its_line(bytes: &[u8], start: usize) -> bool {
     let line = bytes[..start]
         .iter()
@@ -412,7 +506,15 @@ fn starts_its_line(bytes: &[u8], start: usize) -> bool {
         .iter()
         .rposition(|b| !(b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')))
         .map_or(0, |n| n + 1);
-    before[..name].iter().all(|b| matches!(b, b' ' | b'\t'))
+    let head = &before[..name];
+    if head.iter().all(|b| matches!(b, b' ' | b'\t')) {
+        return true;
+    }
+    let tag = head.trim_ascii_end();
+    let Some(before) = tag.strip_suffix(b"&gt;").or_else(|| tag.strip_suffix(b">")) else {
+        return false;
+    };
+    !matches!(before.last(), Some(b'-' | b'='))
 }
 
 /// A digit plus upper and lower case letters (owner decision, scored 86 vs 58): keeps plain

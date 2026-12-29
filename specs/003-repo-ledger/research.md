@@ -46,21 +46,57 @@ superseded decision stated again supersedes its replacement. After the live chec
 phrases corroborate only within one sentence (the brief is amended), and in assistant text a
 sentence naming a ledger id is skipped and double-quoted text is set aside before judging.
 
-**Amended 2026-12-28 (spec Clarifications, Session 2026-12-28)**: a token of one to three
-letters, an optional hyphen and digits (`T026`, `N10`, `FR-096`, `D-014`) is a task or
-requirement number, not a technical signal; `v` with digits (`v2`) stays a version, and such a
-token in backticks is a code span and still counts. Before this, any token holding both a digit
-and a letter was read as a number with a unit, so a pick such as "Yes, correct T026 (90)" was
-recorded as a decision.
+**Amended 2026-12-28 (spec Clarifications, Session 2026-12-28, owner's decision)**: a task
+number is not a technical signal. A part is one to five capital letters, an optional hyphen and
+digits; parts may be joined by `-`, `/`, `..` or an en dash, a later part may be the digits
+alone, and markdown emphasis around one is ignored. A version (`V` and digits) and any token
+holding a part that names a technology are signals: the names `S3`, `EC2`, `MD5`, `MP3`, `MP4`,
+`H264`, `H265`, `AV1`, `VP8`, `VP9`, `ARM64`, `AMD64`, `X64`, `X86`, `WIN32`, `WIN64`, `A100`,
+`H100`, `P256`, `P-256`, `P384`, `P-384`, `GB18030`, `BASE32`, `BASE64`, `BLAKE2`, `BLAKE3`,
+`BZ2`, `CSS3`, `HTML5`, `JSON5`, `LZ4`, `OAUTH2`, `UUID4`, `UUID7`, `WIN10` and `WIN11`, and
+the families `UTF`, `SHA`, `AES`,
+`RSA`, `HS`, `RS`, `ES`, `GPT`, `ISO`, `RFC`, `CVE`, `HTTP`, `TLS`, `PHP`, `JDK`, `PG`, `CP`,
+`GPL`, `AGPL` and `LGPL` with any digits. A token holding a lower-case letter never is a task
+number. The rule is asked before the path check, because a range may be joined by `/`; in
+backticks such a token is a code span and still counts. Known limit: `R2`, `D1`, `H2` and `T4`
+read as task numbers and count only in backticks. A first rule, in PR 132, read one to three letters of
+either case, an optional hyphen and digits as a task number, and so dropped `S3`, `EC2`,
+`ARM64`, `X86`, `SHA-256`, `GPT-4`, `UTF-8`, `RFC7231`, `mp4` and the like, which are signals
+(checked against that rule on 2026-12-28). It left the names on FR-001's tool list alone, such
+as `sha2` and `blake3`, because the list was asked first; this rule is asked before the list, so
+the tool names written in capitals, `BLAKE3` among them, are on the known-name list.
+Before all of this, any token holding both a digit and a letter was read as a number
+with a unit, so a pick such as "Yes, correct T026 (90)" was recorded as a decision.
 
-**Where the text comes from, amended 2026-12-28 (constitution VI, 1.9.0)**: Claude Code delivers
-messages from other Claude agents through the prompt hook. The prompt's first non-empty line,
-after any leading `<system-reminder>` block, decides what may be read: nothing from
-`<agent-message …>` (a subagent's report); the `<note>` text of `<relay …>` and the whole body of
-`<cross-session-message …>`, both as a side agent's note; the bodies of `<message>` elements with
-`trigger="true" from="human" trust="principal"` inside `<wake …>` or `<project …>`, decoded and
-read as the user's typed prompt; every other prompt as before. The detector itself is unchanged;
-only the text it is given and the author recorded with it change.
+**Recorded 2026-12-28**: the tag layout of every delivered prompt on the owner's machine since
+2026-12-21 was read, tag and attribute names only, no message text (constitution VI).
+
+- No prompt starts with `<project`; it stands only inside a `<wake …>`.
+- `<system-reminder>`: 17 prompts open with one, always exactly one, with no attributes, closed
+  by `</system-reminder>`, followed by a newline and then the user's text or
+  `<pasted_content …>`. None stands after the user's own text.
+- `<wake reason="mention" current-time="…">`: 63 prompts, closed by `</wake>`. The user's
+  message always carries `trigger="true" from="human" trust="principal"` on one line. One wake
+  also held an earlier message of the user's without `trigger`. A `<system-note>` may follow
+  `</project>`.
+- `<relay from="coordinator" …>`: any number of `<cited …>` elements, then one `<note>`, then
+  the server's own text.
+- `<cross-session-message from="…" from-name="…" from-mode="…">`: the message is the whole body.
+- 5 prompts over 16 KiB hold text by more than one author, so the author is decided before the
+  cut.
+
+**Where the text comes from, amended 2026-12-28 (constitution VI, 1.9.0 and 1.10.0)**: Claude
+Code delivers messages from other Claude agents through the prompt hook. The prompt's first
+non-empty line, once the `<system-reminder>` blocks that open the prompt are dropped, decides
+what may be read: nothing from `<agent-message …>` (a subagent's report); the `<note>` text of
+`<relay …>` and the whole body of `<cross-session-message …>`, both as a side agent's note; the
+bodies of `<message>` elements with `trigger="true" from="human" trust="principal"` inside
+`<wake …>`, decoded and read as the user's typed prompt; every other prompt, a pasted
+`<project>` document included, as before. The detector itself is unchanged; only the text it is
+given and the author recorded with it change. The kind is decided on the prompt as it arrived,
+before redaction and the 16 KiB cut, and what may be read is stored beside the prompt in the
+entry's `read` object when it differs from the prompt as typed, so the cut cannot make one
+author's sentence another's.
 
 **Rationale**: the corroboration rule and suppressors come from code-decisions' recorded design
 (its 2026-03-20 fix after "let's go with lunch" false positives); negative constraints and hedges

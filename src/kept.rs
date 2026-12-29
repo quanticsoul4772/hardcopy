@@ -135,21 +135,87 @@ pub(crate) fn is_flag(t: &str) -> bool {
         && body.chars().next().is_some_and(char::is_alphanumeric)
 }
 
-/// Whether `t` is a task or requirement number such as `T026`, `N10`, `FR-096` or `D-014`: one
-/// to three letters, an optional hyphen, then digits. Such a number names no technology, so it
-/// is not a technical signal (003 FR-001, clarified 2026-12-28). A version such as `v2` is one,
-/// so a leading `v` alone is not a label.
+/// Whether `t` is a task or requirement number such as `T026`, `B019`, `AC-1`, `JIRA-123` or a
+/// range of them. Such a number names no technology, so it is not a technical signal (003
+/// FR-001, owner's decision 2026-12-28).
+///
+/// A part is one to five capital letters, an optional hyphen and digits; parts may be joined by
+/// `-`, `/`, `..` or an en dash, and a later part may be the digits alone (`T026-28`). Markdown
+/// emphasis around it is ignored. A version (`V` and digits) and any token holding a part that
+/// is a known name ([`KNOWN_NAMES`], [`KNOWN_FAMILIES`]) are not task numbers. A token holding a
+/// lower-case letter never is, so `mp4`, `sha2` and `v2` stay signals. Known limit: `R2`, `D1`,
+/// `H2` and `T4` read as task numbers and count only in backticks.
 pub(crate) fn is_label(t: &str) -> bool {
-    let letters = t.len()
-        - t.trim_start_matches(|c: char| c.is_ascii_alphabetic())
-            .len();
-    // "v2" and the like are versions, which stay signals.
-    if !(1..=3).contains(&letters) || t[..letters].eq_ignore_ascii_case("v") {
+    // Markdown emphasis around a label is not part of it: **T026**.
+    let t = t.trim_matches(|c: char| c == '*' || c == '_');
+    let Some(mut part) = one_part(t) else {
+        return false;
+    };
+    let mut at = part.len();
+    if is_known(part) {
         return false;
     }
+    while at < t.len() {
+        let Some(sep) = ["..", "-", "/", "\u{2013}"]
+            .into_iter()
+            .find(|s| t[at..].starts_with(s))
+        else {
+            return false;
+        };
+        at += sep.len();
+        let rest = &t[at..];
+        // A later part may be the digits alone.
+        part = one_part(rest).unwrap_or_else(|| &rest[..digit_run(rest)]);
+        if part.is_empty() || is_known(part) {
+            return false;
+        }
+        at += part.len();
+    }
+    true
+}
+
+/// Names that hold capital letters and digits and are technologies, not task numbers.
+const KNOWN_NAMES: [&str; 37] = [
+    "S3", "EC2", "MD5", "MP3", "MP4", "H264", "H265", "AV1", "VP8", "VP9", "ARM64", "AMD64", "X64",
+    "X86", "WIN32", "WIN64", "A100", "H100", "P256", "P-256", "P384", "P-384", "GB18030", "BASE32",
+    "BASE64", "BLAKE2", "BLAKE3", "BZ2", "CSS3", "HTML5", "JSON5", "LZ4", "OAUTH2", "UUID4",
+    "UUID7", "WIN10", "WIN11",
+];
+
+/// Name families that take any digits, with or without a hyphen: `SHA-256`, `RFC7231`, `GPT-4`.
+/// `V` is here too: `V2` is a version.
+const KNOWN_FAMILIES: [&str; 21] = [
+    "V", "UTF", "SHA", "AES", "RSA", "HS", "RS", "ES", "GPT", "ISO", "RFC", "CVE", "HTTP", "TLS",
+    "PHP", "JDK", "PG", "CP", "GPL", "AGPL", "LGPL",
+];
+
+/// Whether one part names a technology rather than a task.
+fn is_known(part: &str) -> bool {
+    if KNOWN_NAMES.contains(&part) {
+        return true;
+    }
+    let letters = part.len()
+        - part
+            .trim_start_matches(|c: char| c.is_ascii_uppercase())
+            .len();
+    KNOWN_FAMILIES.contains(&&part[..letters])
+}
+
+/// One part at the start of `t`: one to five capital letters, an optional hyphen, then digits.
+fn one_part(t: &str) -> Option<&str> {
+    let letters = t.len() - t.trim_start_matches(|c: char| c.is_ascii_uppercase()).len();
+    if !(1..=5).contains(&letters) {
+        return None;
+    }
     let rest = &t[letters..];
-    let digits = rest.strip_prefix('-').unwrap_or(rest);
-    !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit())
+    let hyphen = usize::from(rest.starts_with('-'));
+    let digits = digit_run(&rest[hyphen..]);
+    (digits > 0).then(|| &t[..letters + hyphen + digits])
+}
+
+/// How many ASCII digits `t` opens with.
+fn digit_run(t: &str) -> usize {
+    t.len() - t.trim_start_matches(|c: char| c.is_ascii_digit()).len()
 }
 
 pub(crate) fn is_identifier(t: &str) -> bool {
