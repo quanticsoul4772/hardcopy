@@ -97,6 +97,219 @@ fn quoted_values_are_redacted_whole() {
     assert!(out.text.ends_with("\" next"), "{}", out.text);
 }
 
+/// A mention's body arrives with its quotation marks escaped, and the trail stores that form.
+#[test]
+fn assignments_quoted_with_escaped_quotation_marks_are_redacted() {
+    for (text, secret) in [
+        (
+            concat!("pass", "word=&#34;hunter2 blue&#34;"),
+            "hunter2 blue",
+        ),
+        (
+            concat!("{&#34;api", "_key&#34;: &#34;abcd1234secret&#34;}"),
+            "abcd1234secret",
+        ),
+        (
+            concat!("pass", "word=&quot;hunter2 blue&quot;"),
+            "hunter2 blue",
+        ),
+        (
+            concat!("pass", "word=&#39;hunter2 blue&#39;"),
+            "hunter2 blue",
+        ),
+        (
+            concat!("pass", "word=&apos;hunter2 blue&apos;"),
+            "hunter2 blue",
+        ),
+    ] {
+        let out = redact(text);
+        assert!(!out.text.contains(secret), "{text}: {}", out.text);
+        assert!(out.text.contains("[REDACTED:"), "{text}: {}", out.text);
+    }
+}
+
+/// A value closes with the same form of quotation mark that opened it, so a mark of the other
+/// form inside it does not end it early and leave the rest in a file.
+#[test]
+fn a_quoted_value_closes_only_on_the_form_that_opened_it() {
+    for (text, secret) in [
+        (
+            concat!("pass", "word=\"abc&quot;hunter2 blue\""),
+            "hunter2 blue",
+        ),
+        (
+            concat!("pass", "word=\"abc&#34;hunter2 blue\""),
+            "hunter2 blue",
+        ),
+        (
+            concat!("pass", "word=&#34;abc\"hunter2 blue&#34;"),
+            "hunter2 blue",
+        ),
+        (
+            concat!("pass", "word=&quot;abc\"hunter2 blue&quot;"),
+            "hunter2 blue",
+        ),
+        (
+            concat!("pass", "word='abc&apos;hunter2 blue'"),
+            "hunter2 blue",
+        ),
+        (
+            concat!("pass", "word='abc&#39;hunter2 blue'"),
+            "hunter2 blue",
+        ),
+        (
+            concat!("pass", "word=&#39;abc'hunter2 blue&#39;"),
+            "hunter2 blue",
+        ),
+        (
+            concat!("pass", "word=&apos;abc'hunter2 blue&apos;"),
+            "hunter2 blue",
+        ),
+    ] {
+        let out = redact(text);
+        assert!(!out.text.contains(secret), "{text}: {}", out.text);
+        assert!(out.text.contains("[REDACTED:"), "{text}: {}", out.text);
+    }
+}
+
+/// A delivered message's body begins at its tag's `>`, so a key there starts its line; an
+/// arrow does not open one. An escaped `<` or `>` is part of the value (003 FR-004).
+#[test]
+fn a_key_after_a_tag_starts_its_line_and_an_escaped_angle_is_part_of_the_value() {
+    for (text, secret) in [
+        (
+            concat!("<message id=\"m1\">pass", "word: hunter2blue"),
+            "hunter2blue",
+        ),
+        (
+            concat!("<message id=\"m1\">  pass", "word: hunter2blue"),
+            "hunter2blue",
+        ),
+        (
+            concat!("<note>api", "_key: abcd1234secret"),
+            "abcd1234secret",
+        ),
+        (
+            concat!("<message id=\"m1\">pass", "word: ab&lt;cd&gt;ef"),
+            "ab&lt;cd&gt;ef",
+        ),
+    ] {
+        let out = redact(text);
+        assert!(!out.text.contains(secret), "{text}: {}", out.text);
+        assert!(out.text.contains("[REDACTED:"), "{text}: {}", out.text);
+    }
+    // An arrow is not a tag, so prose keeps the `key: value` rule out.
+    for kept in [
+        concat!("the pass", "word: we ship on Friday"),
+        concat!("a -> pass", "word: we ship on Friday"),
+        concat!("a => pass", "word: we ship on Friday"),
+    ] {
+        assert_eq!(redact(kept).text, kept);
+    }
+}
+
+/// A secret in a delivered message's body, where the text around it is escaped: the value runs
+/// through `&lt;` and `&gt;`, and only the part before the first of them is judged as code, so
+/// a dot after one no longer keeps the secret (003 FR-004, 2026-12-28).
+#[test]
+fn a_value_holding_an_escaped_angle_bracket_is_redacted_whole() {
+    for (text, secret, kept) in [
+        (
+            concat!(
+                "Never run it by hand, always load with --pass",
+                "word=hunter2blue&lt;dump.sql on `staging`."
+            ),
+            "hunter2blue",
+            Some("Never run it by hand"),
+        ),
+        (
+            concat!(
+                "&lt;add pass",
+                "word=hunter2blue&gt;&lt;host&gt;db.example.com"
+            ),
+            "hunter2blue",
+            None,
+        ),
+        (
+            concat!("pass", "word=ab&lt;cd&gt;ef"),
+            "ab&lt;cd&gt;ef",
+            None,
+        ),
+        (concat!("pass", "word=ab&gt;cd"), "ab&gt;cd", None),
+    ] {
+        let out = redact(text);
+        assert!(!out.text.contains(secret), "{text}: {}", out.text);
+        assert!(out.text.contains("[REDACTED:"), "{text}: {}", out.text);
+        if let Some(kept) = kept {
+            assert!(out.text.contains(kept), "{text}: {}", out.text);
+            assert!(out.text.contains("`staging`"), "{text}: {}", out.text);
+        }
+    }
+}
+
+/// A mark that closes a sentence or a code span stays outside the replacement, so the rule the
+/// user wrote after a secret is still a sentence (003 FR-004, 2026-12-28).
+#[test]
+fn a_sentence_mark_after_an_escaped_value_stays_outside_the_replacement() {
+    let out = redact(concat!("Set API_", "KEY=&lt;key&gt;. Never commit `.env`."));
+    assert_eq!(
+        out.text,
+        concat!("Set API_", "KEY=[REDACTED:api_key]. Never commit `.env`.")
+    );
+    let out = redact(concat!(
+        "Load it (--pass",
+        "word=hunter2blue&lt;dump.sql). Never push to `main`."
+    ));
+    assert!(
+        !out.text.contains(concat!("hunter", "2blue")),
+        "{}",
+        out.text
+    );
+    assert!(
+        out.text.ends_with("). Never push to `main`."),
+        "{}",
+        out.text
+    );
+}
+
+/// An escaped `>` holds a value together as an escaped `<` does.
+#[test]
+fn a_value_holding_an_escaped_greater_than_is_redacted() {
+    let out = redact(concat!("--pass", "word=hunter2blue&gt;out.sql"));
+    assert!(
+        !out.text.contains(concat!("hunter", "2blue")),
+        "{}",
+        out.text
+    );
+    assert!(!out.text.contains("out.sql"), "{}", out.text);
+    assert!(out.text.contains("[REDACTED:password]"), "{}", out.text);
+}
+
+/// A quoted line of a delivered message's body begins at an escaped `>`; an escaped arrow does
+/// not begin one.
+#[test]
+fn an_escaped_angle_bracket_begins_a_line_and_an_escaped_arrow_does_not() {
+    let redacted = redact(concat!("&gt; pass", "word: hunter2blue"));
+    assert!(!redacted.text.contains("hunter2blue"), "{}", redacted.text);
+    for kept in [
+        concat!("-&gt; pass", "word: we ship on Friday"),
+        concat!("=&gt; pass", "word: we ship on Friday"),
+    ] {
+        assert_eq!(redact(kept).text, kept);
+    }
+}
+
+/// A plain `<` or `>` is judged as it always was: these lines read as code and are kept.
+#[test]
+fn code_holding_a_plain_angle_bracket_is_still_kept() {
+    for code in [
+        concat!("$", "token = $this->getToken();"),
+        concat!("token", " = Vec::<u8>::new()"),
+    ] {
+        assert_eq!(redact(code).text, code);
+    }
+}
+
 #[test]
 fn overlapping_matches_redact_their_union() {
     let body = concat!("MIIEexample", "BODYexample");
