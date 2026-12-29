@@ -1,21 +1,21 @@
 <!--
 Sync Impact Report
-- Version: 1.9.0 → 1.10.0 (MINOR: Principle VI states where a system reminder stands, that a
-  `<project>` prompt is a pasted document, and when the author of each part is decided)
-- Modified sections: VI. Capture Trusts Only the User and the Assistant (the
-  `<system-reminder>` blocks that open a prompt are dropped, and a reminder tag below the
-  user's own first line is the user's text; a prompt that starts with `<project …>` is a
-  document the user pasted, not a mention; the author of each part is decided on the prompt as
-  it arrived, before redaction and before the trail's 16 KiB cut). The layouts come from every
-  delivered prompt recorded on the owner's machine between 2026-12-21 and 2026-12-28, read as
-  tag and attribute names only (003 research R1).
+- Version: 1.10.0 → 1.11.0 (MINOR: Principle VI names text the user pasted into a prompt)
+- Modified sections: VI. Capture Trusts Only the User and the Assistant (text inside a
+  `<pasted_content …>` element is text the user passed on, not their own words: it MAY be
+  captured as a side agent's note is, proposed and never in force until the user promotes it,
+  and it MAY be the next task only when the prompt holds no words of the user's own). Measured
+  in the owner's trail from 2026-12-21 to 2026-12-29: of 226 prompts holding a paste, 174 hold
+  nothing else, and 113 ledger entries in force match text found only inside a paste.
 - Added sections: none
 - Removed sections: none
 - Templates: .specify/templates/plan-template.md, spec-template.md, tasks-template.md restated
-  none of these rules at 1.9.0; not rechecked for this version
+  none of these rules at 1.10.0; not rechecked for this version
 - Follow-up: entries already written to a ledger under the earlier rules stay as they are; a
-  reader must judge old `by: user` entries from before 2026-12-28 for themselves
-- Previous: 1.8.0 → 1.9.0 named the other kinds of message Claude Code delivers through the
+  reader must judge old `by: user` entries from before 2026-12-29 for themselves
+- Previous: 1.9.0 → 1.10.0 stated where a system reminder stands, that a `<project>` prompt is
+  a pasted document, and that the author of each part is decided on the prompt as it arrived,
+  before redaction and before the trail's 16 KiB cut; 1.8.0 → 1.9.0 named the other kinds of message Claude Code delivers through the
   prompt hook (a coordinator session's relay and a cross-session message may be captured as a
   side agent's note is, proposed and never in force; a subagent's report must not be captured
   from, as a background task's notification must not; the user's own words inside a mention are
@@ -117,6 +117,13 @@ typed prompt. A `<system-reminder>` block that opens the prompt is the server's 
 dropped before the kind is decided; one below the user's own first line is the user's text.
 The author of each part MUST be decided on the prompt as it arrived, before redaction and before
 the trail's 16 KiB cut, so a cut never leaves one author's words standing as another's.
+
+Text the user pasted into a prompt, which Claude Code wraps in a `<pasted_content …>` element,
+is text they passed on rather than wrote. It MUST be told apart from the user's own words,
+wherever it stands in a prompt and in a mention's messages too, and MAY be captured as a side
+agent's note is: proposed, never in force until the user promotes it, and left out of the
+snapshot. It MAY be the next task only when the prompt holds no words of the user's own. The
+tags themselves are neither the user's words nor pasted text.
 
 Structured
 facts from Edit and Write calls, such as file paths and line hashes, MAY be recorded for the
@@ -243,4 +250,4 @@ updates the Sync Impact Report and bumps the version:
 Compliance is checked in every plan's Constitution Check and by `/speckit-analyze`. Complexity
 that breaks Principle X MUST be justified in the plan's Complexity Tracking table or rejected.
 
-**Version**: 1.10.0 | **Ratified**: 2026-11-10 | **Last Amended**: 2026-12-28
+**Version**: 1.11.0 | **Ratified**: 2026-11-10 | **Last Amended**: 2026-12-29

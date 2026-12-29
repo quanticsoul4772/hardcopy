@@ -19,9 +19,10 @@ the `systemMessage` template, guard unchanged. This file lists what 002 adds.
 
 - A fault while building adds `"systemMessage"` to the same object; if no block could be built,
   the object holds only `systemMessage`, as in 001.
-- A snapshot that holds a constraint from an assistant message, or a constraint or an option
-  from a side agent's note, is not taken: the block is built from the trail, and when that
-  session has no trail entries the snapshot is used without those items (spec Clarifications).
+- A snapshot whose format number is older than this build's, or that holds a constraint from an
+  assistant message, or a constraint or an option from a side agent's note or from pasted text,
+  is not taken: the block is built from the trail, and when that session has no trail entries
+  the snapshot is used without those items (spec Clarifications; Session 2026-12-29).
 - Nothing recorded for that session: no output. A session with a trail entry and no items of its
   own still gets the folder's promoted constraints.
 

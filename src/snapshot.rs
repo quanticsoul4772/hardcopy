@@ -7,13 +7,24 @@ use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// The snapshot format version.
+/// The snapshot file's version: a file of another one is not read at all.
 pub const VERSION: u32 = 1;
+
+/// What the items in a snapshot mean.
+///
+/// A file written before this number existed, or with a lower one, holds items an earlier
+/// build chose by rules this build no longer follows, such as a rule that stood in pasted text
+/// saved with source `prompt` (002 FR-002, 2026-12-29); it is outdated, and the working state
+/// is rebuilt from the trail.
+pub const FORMAT: u32 = 1;
 
 /// One folder's latest working state.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Snapshot {
     pub v: u32,
+    /// Absent in a file written before 2026-12-29, which reads as 0.
+    #[serde(default)]
+    pub format: u32,
     pub written: String,
     pub session: String,
     pub cwd: String,
@@ -31,6 +42,7 @@ impl Snapshot {
     pub fn new(session: &str, cwd: &str, written: &str, items: &[Item]) -> Self {
         Self {
             v: VERSION,
+            format: FORMAT,
             written: written.to_string(),
             session: session.to_string(),
             cwd: cwd.to_string(),
@@ -49,12 +61,13 @@ impl Snapshot {
         }
     }
 
-    /// Whether an earlier build saved this snapshot: it holds a constraint from a reply, or a
-    /// constraint or an option from a notice, which is no longer an item (003 FR-003). Such a
-    /// file is not used; the working state is rebuilt from the trail.
+    /// Whether an earlier build saved this snapshot: its format number is older than
+    /// [`FORMAT`], or it holds a constraint from a reply, or a constraint or an option from a
+    /// notice, which is no longer an item (003 FR-003). Such a file is not used; the working
+    /// state is rebuilt from the trail.
     #[must_use]
     pub fn outdated(&self) -> bool {
-        self.items.iter().chain(&self.compact).any(Item::hidden)
+        self.format < FORMAT || self.items.iter().chain(&self.compact).any(Item::hidden)
     }
 
     /// Every saved item, both selections without repeats: what the instruction block asks the
@@ -201,6 +214,26 @@ mod tests {
             .collect()
     }
 
+    /// A snapshot of 0.1.5 holds a rule that stood in pasted text with source `prompt`, which
+    /// this build no longer records, so the file is outdated (002 FR-002, 2026-12-29).
+    #[test]
+    fn a_snapshot_in_the_shape_of_0_1_5_is_outdated() {
+        let dir = temp_dir();
+        std::fs::create_dir_all(&dir).expect("dir");
+        let json = concat!(
+            r#"{"v":1,"written":"t","session":"s1","cwd":"c:/w","items":["#,
+            r#"{"kind":"constraint","text":"Never push to main.","source":"prompt","ts":"t"}"#,
+            r#"],"compact":[]}"#
+        );
+        std::fs::write(dir.join("v015.json"), json).expect("write");
+        let back = read(&dir, "v015").expect("read").expect("present");
+        assert!(
+            back.outdated(),
+            "a file without a format number is outdated"
+        );
+        assert!(!Snapshot::new("s1", r"c:\w", "t", &items(3)).outdated());
+    }
+
     #[test]
     fn a_snapshot_saved_before_the_rule_is_read_whole_and_known_as_outdated() {
         let dir = temp_dir();
@@ -218,8 +251,9 @@ mod tests {
             item("rejected", "notice"),
         ]
         .join(",");
+        // This build's format number, so the hidden items alone make the file outdated.
         let json = format!(
-            r#"{{"v":1,"written":"t","session":"s1","cwd":"c:/w","items":[{listed}],"compact":[{listed}]}}"#
+            r#"{{"v":1,"format":1,"written":"t","session":"s1","cwd":"c:/w","items":[{listed}],"compact":[{listed}]}}"#
         );
         std::fs::create_dir_all(&dir).expect("dir");
         std::fs::write(dir.join("old.json"), json).expect("write");

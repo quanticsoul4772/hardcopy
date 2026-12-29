@@ -23,8 +23,11 @@ pub struct Text {
 /// What may be read from a prompt and who wrote it (003 FR-004).
 ///
 /// Written when that differs from the prompt as typed, which every prompt opening with a
-/// delivered message's tag does. An entry without one is either a prompt the user typed, whose
-/// stored text says everything, or an entry from a build before 2026-12-28.
+/// delivered message's tag and every prompt holding pasted text does. An entry without one is
+/// either a prompt the user typed with nothing pasted in it, whose stored text says
+/// everything, or an entry from a build before 2026-12-29. `pasted` carries the text the user
+/// pasted, apart from their own words in `text`, and is absent when the prompt holds none
+/// (003 FR-004).
 /// Decided on the whole prompt as it arrived, before redaction and the 16 KiB cut,
 /// so a cut never makes one author's words another's. `by` is "user", "side agent" or "none";
 /// with "none" nothing may be read and the other fields are absent. The redactions of this text
@@ -39,6 +42,8 @@ pub struct PromptRead {
     pub truncated: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bytes: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pasted: Option<Text>,
 }
 
 /// An Edit or Write call: the normalized path and line fingerprints.

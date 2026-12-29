@@ -74,6 +74,29 @@ impl Mapping {
     pub fn to_original(&self, pos: usize, up: bool) -> usize {
         back(&self.first, back(&self.second, pos, up), up)
     }
+
+    /// The redacted position for `pos` in the original text. A position inside a secret maps to
+    /// the start of the marker that replaced it, or to its end when `up` is true, so a range
+    /// that begins or ends inside a secret carries the whole marker (constitution VI).
+    #[must_use]
+    pub fn to_redacted(&self, pos: usize, up: bool) -> usize {
+        forward(&self.second, forward(&self.first, pos, up), up)
+    }
+}
+
+/// [`back`] the other way: a position of a pass's input in that pass's output.
+fn forward(pieces: &[Piece], pos: usize, up: bool) -> usize {
+    let mut shift: isize = 0;
+    for p in pieces {
+        if pos <= p.in_start {
+            break;
+        }
+        if pos < p.in_end {
+            return if up { p.out_end } else { p.out_start };
+        }
+        shift = p.out_end.cast_signed() - p.in_end.cast_signed();
+    }
+    pos.cast_signed().saturating_add(shift).cast_unsigned()
 }
 
 fn back(pieces: &[Piece], pos: usize, up: bool) -> usize {

@@ -215,6 +215,7 @@ fn line(item: &Item, tz: &TimeZone) -> String {
         Source::Reply => "Claude's reply",
         Source::Edit => "an edit",
         Source::Notice => "a side agent's note",
+        Source::Pasted => "text you pasted",
         Source::Answer => "your answer",
         Source::Ledger => "DECISIONS.md",
     };

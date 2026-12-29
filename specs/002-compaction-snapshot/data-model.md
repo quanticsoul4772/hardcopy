@@ -25,7 +25,9 @@ checkbox.
 
 - **File**: `<data>/snapshot/<cwd_key>.json`, one per normalized working folder, replaced on each
   write through `<cwd_key>.json.<pid>.tmp` and a rename.
-- **Fields**: `v` (1), `written` (RFC 3339 UTC), `session`, `cwd`, `items` (the full block's
+- **Fields**: `v` (1), `format` (what the items mean: 1 since 2026-12-29, absent in a file an
+  earlier build wrote, which reads as 0 and makes the file outdated), `written` (RFC 3339 UTC),
+  `session`, `cwd`, `items` (the full block's
   selection, in brief order), `compact` (the compact block's selection; absent in older snapshots,
   which then use `items`).
 - **Cap**: each list is that block's own selection under the budget below, so a block built from

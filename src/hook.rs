@@ -2147,16 +2147,18 @@ fn update_ledger(
         .collect();
     let mut found: Vec<NewEntry> = Vec::new();
     let mut add = |text: &str, by: &str| {
-        // Quoted text never counts in the assistant's or a side agent's text (002 FR-003).
-        let detected = if by == "assistant" || by == "side agent" {
+        // Quoted text never counts in the assistant's, a side agent's or pasted text, and a
+        // sentence naming a ledger id is skipped there, so a pasted DECISIONS.md states
+        // nothing new (002 FR-003; 003 FR-001, 2026-12-29).
+        let detected = if matches!(by, "assistant" | "side agent" | "pasted text") {
             detect::detect_reply(text)
         } else {
             detect::detect(text)
         };
         for mut d in detected {
-            // Nothing a side agent's note states is in force until the user promotes it
-            // (003 FR-003).
-            if by == "side agent" {
+            // Nothing a side agent's note or pasted text states is in force until the user
+            // promotes it (003 FR-003).
+            if matches!(by, "side agent" | "pasted text") {
                 d.status = detect::Status::Proposed;
             }
             found.push(NewEntry::from_detected(d, &entry.ts, by));
@@ -2166,7 +2168,12 @@ fn update_ledger(
     // the entry's `read` object when it has one (003 FR-004).
     if let Some(t) = &entry.prompt
         && let Some(prompt) = crate::state::recorded_prompt(
-            entry.read.as_ref().map(|r| (r.by, r.text.as_deref())),
+            entry.read.as_ref().map(|r| crate::state::Read {
+                by: r.by,
+                text: r.text.as_deref(),
+                truncated: r.truncated.unwrap_or(false),
+                pasted: r.pasted.as_ref().map(|p| p.text.as_str()),
+            }),
             &t.text,
             t.truncated,
         )
@@ -2177,11 +2184,24 @@ fn update_ledger(
             "user"
         };
         add(&prompt.text, by);
+        // The user's own sentence is recorded first, so the same sentence pasted beside it adds
+        // no second entry (003 FR-001, 2026-12-29).
+        let pasted = crate::state::without_ledger_entries(&prompt.pasted);
+        if !pasted.trim().is_empty() {
+            add(&pasted, "pasted text");
+        }
     }
     // Only the user's answer is captured from; the question is the model's text. Typed text is
     // handled like a prompt.
     for a in entry.answers.iter().flatten().filter(|a| !a.picked) {
-        add(&a.answer.text, "user");
+        // A typed answer is split as a prompt is (003 FR-004, 2026-12-29).
+        if let Some(answer) = crate::state::recorded_answer(&a.answer.text, a.answer.truncated) {
+            add(&answer.text, "user");
+            let pasted = crate::state::without_ledger_entries(&answer.pasted);
+            if !pasted.trim().is_empty() {
+                add(&pasted, "pasted text");
+            }
+        }
     }
     if event == Event::Stop {
         // Text between tool calls this turn, redacted like everything else that is stored.
@@ -2587,9 +2607,16 @@ fn prompt_read(raw: &str) -> Option<crate::trail::PromptRead> {
             text: None,
             truncated: None,
             bytes: None,
+            pasted: None,
         });
     };
-    if !prompt.by_agent() && prompt.text == raw {
+    // A prompt that holds a tag of a paste but no paste, such as a stray closing tag at the
+    // start of a line, is written with an empty `pasted` field, so a cut entry of it is never
+    // taken for an earlier build's and read as nothing. Decided on the words that are stored,
+    // because a mention's tags are escaped in the prompt as it arrived (003 FR-004,
+    // 2026-12-29).
+    let tagged = crate::state::holds_a_paste_tag(&prompt.text);
+    if !prompt.by_agent() && prompt.text == raw && prompt.pasted.is_empty() && !tagged {
         return None; // the prompt as typed: the stored text says everything
     }
     let mut uncounted = 0;
@@ -2603,6 +2630,9 @@ fn prompt_read(raw: &str) -> Option<crate::trail::PromptRead> {
         text: Some(text.text),
         truncated: Some(text.truncated),
         bytes: Some(text.bytes),
+        // The text the user pasted, redacted and cut like any stored text (003 FR-004).
+        pasted: (!prompt.pasted.is_empty() || tagged)
+            .then(|| store(&prompt.pasted, &mut uncounted)),
     })
 }
 
@@ -2659,6 +2689,23 @@ fn truncate(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Whether a prompt holds a tag of a paste is decided on the words that are stored, not on
+    /// the prompt as it arrived: in a mention the tags are escaped there (003 FR-004,
+    /// 2026-12-29).
+    #[test]
+    fn a_mention_whose_words_hold_a_paste_tag_is_written_with_a_pasted_field() {
+        let words = "Never push to `main`.\n&lt;/pasted_content id=\"b2\"&gt;";
+        let raw = format!(
+            "<wake reason=\"mention\" current-time=\"T\"><message trigger=\"true\" from=\"human\" trust=\"principal\" id=\"m1\">{words}</message></wake>"
+        );
+        let read = prompt_read(&raw).expect("a mention is always read apart");
+        assert_eq!(read.by, "user");
+        assert!(
+            read.pasted.is_some(),
+            "a cut entry of it would otherwise be taken for an earlier build's: {read:?}"
+        );
+    }
 
     #[test]
     fn an_edit_the_trail_refuses_as_too_large_is_written_again_by_path_only() {
