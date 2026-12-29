@@ -2162,9 +2162,14 @@ fn update_ledger(
             found.push(NewEntry::from_detected(d, &entry.ts, by));
         }
     };
-    // One rule for every kind of prompt, shared with the working state (003 FR-001).
+    // One rule for every kind of prompt, shared with the working state (003 FR-001), read from
+    // the entry's `read` object when it has one (003 FR-004).
     if let Some(t) = &entry.prompt
-        && let Some(prompt) = crate::state::read_prompt(&t.text)
+        && let Some(prompt) = crate::state::recorded_prompt(
+            entry.read.as_ref().map(|r| (r.by, r.text.as_deref())),
+            &t.text,
+            t.truncated,
+        )
     {
         let by = if prompt.by_agent() {
             "side agent"
@@ -2415,10 +2420,11 @@ fn build(event: Event, p: &Payload, session: &str) -> Result<Option<Entry>, Faul
             entry.source = Some(known(raw, SOURCES, &mut redactions));
         }
         Event::Prompt => {
-            entry.prompt = Some(store(
-                required(p.prompt.as_ref(), "prompt")?,
-                &mut redactions,
-            ));
+            let raw = required(p.prompt.as_ref(), "prompt")?;
+            // Who wrote what is decided on the whole prompt, before redaction and the cut
+            // (003 FR-004); the trail still stores the prompt as it arrived.
+            entry.read = prompt_read(raw);
+            entry.prompt = Some(store(raw, &mut redactions));
         }
         Event::Tool if p.tool_name.as_deref() == Some("AskUserQuestion") => {
             entry.event = "answer";
@@ -2565,6 +2571,39 @@ fn known(raw: &str, allowed: &[&str], redactions: &mut usize) -> String {
     } else {
         "other".to_string()
     }
+}
+
+/// What may be read from the prompt as it arrived, with its author, when that differs from the
+/// prompt as typed (003 FR-004).
+///
+/// Every prompt that opens with a delivered message's tag reads differently from its raw text,
+/// so each of those carries one. Its text is redacted and cut like any stored text; those
+/// redactions are not counted, because the entry counts the `prompt` text it also holds.
+fn prompt_read(raw: &str) -> Option<crate::trail::PromptRead> {
+    let read = crate::state::read_prompt(raw);
+    let Some(prompt) = read else {
+        return Some(crate::trail::PromptRead {
+            by: "none",
+            text: None,
+            truncated: None,
+            bytes: None,
+        });
+    };
+    if !prompt.by_agent() && prompt.text == raw {
+        return None; // the prompt as typed: the stored text says everything
+    }
+    let mut uncounted = 0;
+    let text = store(&prompt.text, &mut uncounted);
+    Some(crate::trail::PromptRead {
+        by: if prompt.by_agent() {
+            "side agent"
+        } else {
+            "user"
+        },
+        text: Some(text.text),
+        truncated: Some(text.truncated),
+        bytes: Some(text.bytes),
+    })
 }
 
 /// Redacts, then truncates, user or assistant text. `bytes` is the original size.

@@ -103,8 +103,8 @@ impl Prompt {
 /// DECISIONS.md read every prompt alike. The trail stores each prompt whole, as before.
 #[must_use]
 pub fn read_prompt(text: &str) -> Option<Prompt> {
-    // A leading system reminder is the server's; the prompt's kind is what follows it.
-    let body = after_reminders(text);
+    // A system reminder opens the prompt; the prompt's kind is what stands below it.
+    let body = without_reminders(text);
     let head = head(body)?;
     if head == "Here is a note offered by a side agent:" {
         return Some(Prompt::agent(body));
@@ -116,37 +116,88 @@ pub fn read_prompt(text: &str) -> Option<Prompt> {
         // A notification or a subagent's report can carry a subagent's or a command's output
         // (constitution VI).
         Some("task-notification" | "agent-message") => None,
-        // A coordinator session's relay: only the note it carries was written by that session,
-        // the lines around it by the server.
+        // A coordinator session's relay: of the cited messages, the note and the server's lines
+        // around them, only the note was written by that session.
         Some("relay") => element_body(body, "note").map(Prompt::agent),
-        // Another session's message, whose layout has not been seen: read whole.
+        // Another session's message: the element's body is the message.
         Some("cross-session-message") => {
             element_body(body, "cross-session-message").map(Prompt::agent)
         }
         // A mention: the bodies of the messages the user themselves sent are their own words.
-        Some("wake" | "project") => {
-            let words = principal_words(body);
-            (!words.trim().is_empty()).then(|| Prompt::user(words))
-        }
-        // Anything else, `<pasted_content` included, is the prompt as the user sent it.
+        Some("wake") => mention_words(body),
+        // Anything else, `<pasted_content` and a pasted `<project>` document included, is the
+        // prompt as the user sent it.
         _ => Some(Prompt::user(body)),
     }
 }
 
-/// `text` with any leading `<system-reminder>` blocks removed; the rest as it stands.
-fn after_reminders(text: &str) -> &str {
+/// The user's own words in a mention, or `None` when it carries none.
+fn mention_words(body: &str) -> Option<Prompt> {
+    let words = principal_words(body);
+    (!words.trim().is_empty()).then(|| Prompt::user(words))
+}
+
+const REMINDER: &str = "system-reminder";
+
+/// `text` with the complete `<system-reminder …>` blocks that open it removed, with any
+/// whitespace between them.
+///
+/// Recorded 2026-12-28 from the prompts of one week: a reminder stands only at the start of a
+/// prompt, closed by `</system-reminder>` and followed by the user's text. A block ends at the
+/// first `</system-reminder` followed by whitespace or `>`, up to that tag's `>`, so a closing
+/// tag carrying attributes ends it too. A leading block that never closes leaves nothing to
+/// read. A reminder tag below the user's own first line is text the user typed and stays.
+fn without_reminders(text: &str) -> &str {
     let mut rest = text;
     loop {
         let trimmed = rest.trim_start();
-        if tag_name(trimmed) != Some("system-reminder") {
+        if tag_name(trimmed) != Some(REMINDER) {
             return rest;
         }
-        // A reminder with no closing tag leaves nothing after it.
-        let Some(end) = trimmed.find("</system-reminder>") else {
-            return "";
+        let Some(end) = reminder_block_end(trimmed) else {
+            return ""; // an unclosed reminder: nothing of this prompt may be read
         };
-        rest = &trimmed[end + "</system-reminder>".len()..];
+        rest = &trimmed[end..];
     }
+}
+
+/// Where the reminder block opening `text` ends, one past the `>` of its closing tag: the first
+/// `</system-reminder` followed by whitespace or `>`. One pass forward, so a prompt of tags that
+/// never close costs no more than its length.
+fn reminder_block_end(text: &str) -> Option<usize> {
+    let close = format!("</{REMINDER}");
+    let mut at = 0;
+    while let Some(rel) = text[at..].find(&close) {
+        at += rel + close.len();
+        let next = text[at..].chars().next();
+        if matches!(next, Some(c) if c == '>' || c.is_whitespace()) {
+            return text[at..].find('>').map(|i| at + i + 1);
+        }
+    }
+    None
+}
+
+/// Whether `<name` at `at` is a whole opening tag's name, not the start of a longer one.
+fn is_tag_start(text: &str, at: usize, name: &str) -> bool {
+    let after = text[at + name.len() + 1..].chars().next();
+    matches!(after, Some(c) if c == '>' || c == '/' || c.is_whitespace())
+}
+
+/// Where the tag opening at `at` ends, one past its `>`; a `>` inside a quoted attribute value
+/// does not end it. A tag may span lines and has no length limit. `None` when its `>` never
+/// comes; the caller then stops scanning, so one pass covers the text.
+fn tag_end(text: &str, at: usize) -> Option<usize> {
+    let mut quote = None;
+    for (i, c) in text[at..].char_indices() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (None, '"' | '\'') => quote = Some(c),
+            (None, '>') => return Some(at + i + 1),
+            // Any other character, inside a quoted value or outside one, is part of the tag.
+            _ => {}
+        }
+    }
+    None
 }
 
 /// The element name an opening tag at the start of `text` names, such as `relay` for
@@ -174,27 +225,112 @@ fn element_body<'a>(text: &'a str, name: &str) -> Option<&'a str> {
     Some(&text[start..end])
 }
 
+/// One `<message>` element of a mention: its opening tag and its body.
+struct Message<'a> {
+    tag: &'a str,
+    body: &'a str,
+}
+
+/// The `<message>` elements of a mention, in order. The name must match exactly, so
+/// `<messages>` and `<message-x>` are other elements; a self-closing `<message … />` has an
+/// empty body; a `>` inside a quoted attribute value does not end the opening tag.
+fn messages(text: &str) -> Vec<Message<'_>> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(rel) = text[at..].find("<message") {
+        let start = at + rel;
+        at = start + "<message".len();
+        if !is_tag_start(text, start, "message") {
+            continue;
+        }
+        // A tag whose `>` never comes ends the scan: nothing after it is an element, and one
+        // pass over the text is all it costs.
+        let Some(open_end) = tag_end(text, start) else {
+            break;
+        };
+        let tag = &text[start..open_end];
+        if tag.trim_end().ends_with("/>") {
+            out.push(Message { tag, body: "" });
+            at = open_end;
+            continue;
+        }
+        let rest = &text[open_end..];
+        let end = rest.find("</message>").unwrap_or(rest.len());
+        out.push(Message {
+            tag,
+            body: &rest[..end],
+        });
+        at = open_end + end;
+    }
+    out
+}
+
 /// The bodies of the `<message>` elements the user themselves sent (`trigger="true"`,
 /// `from="human"`, `trust="principal"`), decoded, oldest first and one per line. Everything
 /// else in a mention was written by someone other than the user.
 fn principal_words(text: &str) -> String {
-    let mut out: Vec<String> = Vec::new();
-    let mut rest = text;
-    while let Some(at) = rest.find("<message") {
-        let after = &rest[at + "<message".len()..];
-        let Some(close) = after.find('>') else { break };
-        let (tag, body_on) = after.split_at(close);
-        let body_on = &body_on[1..];
-        let end = body_on.find("</message>").unwrap_or(body_on.len());
-        let principal = attribute(tag, "trigger").is_some_and(|v| v == "true")
-            && attribute(tag, "from").is_some_and(|v| v == "human")
-            && attribute(tag, "trust").is_some_and(|v| v == "principal");
-        if principal {
-            out.push(decode_entities(body_on[..end].trim()));
-        }
-        rest = &body_on[end..];
+    messages(text)
+        .into_iter()
+        .filter(|m| {
+            attribute(m.tag, "trigger").is_some_and(|v| v == "true")
+                && attribute(m.tag, "from").is_some_and(|v| v == "human")
+                && attribute(m.tag, "trust").is_some_and(|v| v == "principal")
+        })
+        // Redacted before decoding and again after it, because each form hides what the other
+        // shows: a secret written with `&lt;` or `&gt;` around it is found only while those are
+        // still escaped, and one that appears only once the entities are decoded is found only
+        // afterwards, where the caller redacts what it stores (constitution VI).
+        .map(|m| decode_entities(&crate::redact::redact(m.body.trim()).text))
+        .collect::<Vec<String>>()
+        .join("\n")
+}
+
+/// The tags a message Claude Code delivered opens with; a prompt cut above 16 KiB that starts
+/// with one of them cannot be split by author, so nothing is read from it (003 FR-004).
+const DELIVERED: [&str; 6] = [
+    "agent-message",
+    "task-notification",
+    "relay",
+    "cross-session-message",
+    "wake",
+    REMINDER,
+];
+
+/// Whether a prompt's first non-empty line opens with a tag a delivered message uses.
+///
+/// Read of an entry that carries no `read` object: this build writes one for every prompt
+/// whose text is not the user's own, so such an entry is either a prompt the user typed or one
+/// from a build before 2026-12-28. When it was cut and opens with a delivered message's tag it
+/// is the second, and its parts' authors cannot be told apart (003 FR-004).
+#[must_use]
+pub fn starts_with_delivered_tag(text: &str) -> bool {
+    head(text)
+        .and_then(tag_name)
+        .is_some_and(|name| DELIVERED.contains(&name))
+}
+
+/// What may be read from a recorded prompt entry (003 FR-004).
+///
+/// `read` is the entry's `read` object, as `(by, text)`, when it has one: the author was decided
+/// on the whole prompt as it arrived, before redaction and the cut, so it is taken as it stands.
+/// An entry without one is read from the stored prompt: a prompt the user typed stores
+/// everything it says. The exception is a cut entry that opens with a delivered message's tag,
+/// which only a build before 2026-12-28 wrote: its parts' authors cannot be told apart, so
+/// nothing is read from it.
+#[must_use]
+pub fn recorded_prompt(
+    read: Option<(&str, Option<&str>)>,
+    text: &str,
+    truncated: bool,
+) -> Option<Prompt> {
+    match read {
+        Some(("none", _)) => None,
+        Some(("side agent", read_text)) => Some(Prompt::agent(read_text.unwrap_or_default())),
+        Some((_, read_text)) => Some(Prompt::user(read_text.unwrap_or_default())),
+        None => (!(truncated && starts_with_delivered_tag(text)))
+            .then(|| read_prompt(text))
+            .flatten(),
     }
-    out.join("\n")
 }
 
 /// The value of `name` in an opening tag's attributes, in single or double quotes.
@@ -378,8 +514,16 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
         let ts = e["ts"].as_str().unwrap_or_default();
         match e["event"].as_str().unwrap_or_default() {
             "prompt" => {
-                let raw = e["prompt"]["text"].as_str().unwrap_or_default();
-                let Some(prompt) = read_prompt(raw) else {
+                let stored = &e["prompt"];
+                let read = e
+                    .get("read")
+                    .filter(|r| r.is_object())
+                    .map(|r| (r["by"].as_str().unwrap_or("none"), r["text"].as_str()));
+                let Some(prompt) = recorded_prompt(
+                    read,
+                    stored["text"].as_str().unwrap_or_default(),
+                    stored["truncated"].as_bool().unwrap_or(false),
+                ) else {
                     continue;
                 };
                 let notice = prompt.by_agent();
@@ -1746,31 +1890,213 @@ mod tests {
         assert_eq!(read_prompt(none), None);
     }
 
+    /// A secret in a mention's body never reaches what is read from it, whichever way the text
+    /// around it is written; everything else in the body is read decoded (constitution VI).
     #[test]
-    fn a_project_prompt_is_read_like_a_mention() {
-        let text = "<project id=\"p1\" type=\"project\">\n  <message trigger=\"true\" from=\"human\" trust=\"principal\" id=\"m1\">The timeout must be 5 seconds.</message>\n</project>";
-        let p = read_prompt(text).expect("project read");
+    fn a_secret_in_a_mentions_body_is_gone_from_what_is_read() {
+        let body = |text: &str| {
+            format!(
+                "<wake reason=\"mention\" current-time=\"T\"><message trigger=\"true\" from=\"human\" trust=\"principal\" id=\"m1\">{text}</message></wake>"
+            )
+        };
+        let secret = concat!("hunter", "2blue");
+        for (text, kept) in [
+            (
+                concat!(
+                    "Never run it by hand, always load with --pass",
+                    "word=hunter2blue&lt;dump.sql on `staging`."
+                ),
+                vec!["Never run it by hand", "`staging`"],
+            ),
+            (
+                concat!(
+                    "&lt;add pass",
+                    "word=hunter2blue&gt;&lt;host&gt;db.example.com"
+                ),
+                // The value runs to the end of the run, so the host goes with it.
+                vec![],
+            ),
+            (concat!("pass", "word=ab&lt;cd&gt;ef"), vec![]),
+        ] {
+            let p = read_prompt(&body(text)).expect("mention read");
+            assert!(!p.text.contains(secret), "{text}: {:?}", p.text);
+            assert!(!p.text.contains("ab<cd>ef"), "{text}: {:?}", p.text);
+            assert!(p.text.contains("[REDACTED:"), "{text}: {:?}", p.text);
+            for word in kept {
+                assert!(p.text.contains(word), "{text}: {:?}", p.text);
+            }
+        }
+        // A body with no secret is read decoded and whole.
+        let plain = read_prompt(&body("Never drop a &lt;b&gt; &amp; `c`.")).expect("read");
+        assert_eq!(plain.text, "Never drop a <b> & `c`.");
+    }
+
+    /// A secret in a mention's body is replaced without swallowing the sentence it stands in,
+    /// so the rule the user wrote after it is still a sentence and is still detected
+    /// (003 FR-004, 2026-12-28).
+    #[test]
+    fn a_rule_after_an_escaped_value_in_a_mention_is_still_read_as_a_rule() {
+        let body = |text: &str| {
+            format!(
+                "<wake reason=\"mention\" current-time=\"T\"><message trigger=\"true\" from=\"human\" trust=\"principal\" id=\"m1\">{text}</message></wake>"
+            )
+        };
+        let secret = concat!("hunter", "2blue");
+        for (text, rule) in [
+            (
+                concat!("Set API_", "KEY=&lt;key&gt;. Never commit `.env`."),
+                "Never commit `.env`.",
+            ),
+            (
+                concat!(
+                    "Set `GITHUB_TOKEN",
+                    "=&lt;your-token&gt;`. Never commit `.env`."
+                ),
+                "Never commit `.env`.",
+            ),
+            (
+                concat!(
+                    "Load it (--pass",
+                    "word=hunter2blue&lt;dump.sql). Never push to `main`."
+                ),
+                "Never push to `main`.",
+            ),
+            (
+                concat!(
+                    "Is it --pass",
+                    "word=hunter2blue&gt;out.sql? Never push to `main`."
+                ),
+                "Never push to `main`.",
+            ),
+            (
+                concat!(
+                    "Replace `$token",
+                    " = $this-&gt;getToken()`. Never push to `main`."
+                ),
+                "Never push to `main`.",
+            ),
+        ] {
+            let p = read_prompt(&body(text)).expect("mention read");
+            assert!(!p.text.contains(secret), "{text}: {:?}", p.text);
+            assert!(p.text.contains("[REDACTED:"), "{text}: {:?}", p.text);
+            assert!(p.text.ends_with(rule), "{text}: {:?}", p.text);
+            let found = crate::detect::detect(&p.text);
+            assert!(
+                found.iter().any(|d| d.text == rule),
+                "{text}: {:?} gave {found:?}",
+                p.text
+            );
+        }
+        // The first body, word for word.
+        let p = read_prompt(&body(concat!(
+            "Set API_",
+            "KEY=&lt;key&gt;. Never commit `.env`."
+        )))
+        .expect("read");
+        assert_eq!(
+            p.text,
+            concat!("Set API_", "KEY=[REDACTED:api_key]. Never commit `.env`.")
+        );
+        // A value with text of the message's own around it is still replaced whole.
+        let whole = read_prompt(&body(concat!(
+            "&lt;add pass",
+            "word=hunter2blue&gt;&lt;host&gt;db.example.com"
+        )))
+        .expect("read");
+        assert!(!whole.text.contains(secret), "{:?}", whole.text);
+        assert!(!whole.text.contains("db.example.com"), "{:?}", whole.text);
+    }
+
+    /// The mention parts recorded on 2026-12-28: a `<system-note>` after `</project>`, an
+    /// earlier message of the user's without `trigger`, a message tag written over two lines,
+    /// and another agent's message.
+    #[test]
+    fn a_mention_is_read_through_the_recorded_parts_of_a_wake() {
+        let text = concat!(
+            "<wake reason=\"mention\" current-time=\"2026-12-28T10:00:00Z\">\n",
+            "  <project id=\"p1\" type=\"project\">\n",
+            "    <thread ts=\"1\">\n",
+            "      <message from=\"human\" trust=\"principal\" id=\"m0\">The logs must stay on `tracing`.</message>\n",
+            "      <message trigger=\"false\" from=\"agent\" trust=\"none\" id=\"m1\">We chose `mongo` for the store.</message>\n",
+            "      <message trigger=\"true\" from=\"human\"\n",
+            "               trust=\"principal\" author-id=\"a1\" id=\"m2\">Never push to `main`.</message>\n",
+            "    </thread>\n",
+            "  </project>\n",
+            "  <system-note>The user was mentioned in a thread.</system-note>\n",
+            "</wake>"
+        );
+        let p = read_prompt(text).expect("mention read");
         assert_eq!(p.author, Author::User);
-        assert_eq!(p.text.trim(), "The timeout must be 5 seconds.");
+        // Only the message marked trigger="true" from="human" trust="principal", tag over two
+        // lines included.
+        assert_eq!(p.text.trim(), "Never push to `main`.");
+        for other in ["tracing", "mongo", "system-note", "was mentioned"] {
+            assert!(!p.text.contains(other), "{other}: {:?}", p.text);
+        }
+    }
+
+    /// A relay's recorded shape: any number of `<cited …>` elements, then one `<note>`, then
+    /// the server's own lines.
+    #[test]
+    fn a_relay_with_cited_messages_is_read_from_its_note_only() {
+        let text = concat!(
+            "<relay from=\"coordinator\" session=\"s9\" current-time=\"T\">\n",
+            "  <cited id=\"c1\" from=\"worker-a\">We chose `mongo` for the store.</cited>\n",
+            "  <cited id=\"c2\" from=\"worker-b\">The logs must stay on `tracing`.</cited>\n",
+            "  <note>\n      The cache must stay on `redis`.\n  </note>\n",
+            "  The server wrote the rest of this relay, and nothing in the note above.\n",
+            "</relay>"
+        );
+        let p = read_prompt(text).expect("relay read");
+        assert_eq!(p.author, Author::Agent);
+        assert_eq!(p.text.trim(), "The cache must stay on `redis`.");
+        for other in ["mongo", "tracing", "The server wrote"] {
+            assert!(!p.text.contains(other), "{other}: {:?}", p.text);
+        }
+    }
+
+    /// A cross-session message's recorded attributes; the body is the message.
+    #[test]
+    fn a_cross_session_message_with_its_recorded_attributes_is_read_whole() {
+        let text = "<cross-session-message from=\"s9\" from-name=\"planner\" from-mode=\"plan\">\nThe queue must stay on `kafka`.\n</cross-session-message>";
+        let p = read_prompt(text).expect("cross-session read");
+        assert_eq!(p.author, Author::Agent);
+        assert_eq!(p.text.trim(), "The queue must stay on `kafka`.");
+        assert!(!p.text.contains("from-mode"), "{:?}", p.text);
     }
 
     #[test]
     fn a_leading_system_reminder_is_dropped_before_the_kind_is_decided() {
-        let reminder = "<system-reminder>Do not mention this.</system-reminder>";
-        let agent = format!(
-            "{reminder}\n{reminder}\n<agent-message from=\"r\">We chose `sqlx`.</agent-message>"
-        );
+        let rule = "The cache must stay on `redis`.";
+        let block = "<system-reminder>Do not mention this.</system-reminder>";
+        for text in [
+            format!("{block}\n{rule}"),
+            // A closing tag may carry attributes.
+            format!("<system-reminder>Do not mention this.</system-reminder id=\"ab12\">\n{rule}"),
+            format!("<system-reminder>Do not mention this.</system-reminder >\n{rule}"),
+            // Two blocks, with a newline and with a space between them.
+            format!("{block}\n{block}\n{rule}"),
+            format!("{block} {block} {rule}"),
+            // A reminder before a pasted document.
+            format!("{block}\n<pasted_content>{rule}</pasted_content>"),
+        ] {
+            let p = read_prompt(&text).unwrap_or_else(|| panic!("dropped: {text:?}"));
+            assert_eq!(p.author, Author::User, "{text:?}");
+            assert!(p.text.contains(rule), "{text:?}: {:?}", p.text);
+            assert!(!p.text.contains("Do not mention"), "{text:?}: {:?}", p.text);
+        }
+        // A leading reminder that never closes: nothing of the prompt is read.
+        let unclosed = "<system-reminder>Do not mention this.\n<agent-message from=\"r\">We chose `sqlx`.</agent-message>";
+        assert_eq!(read_prompt(unclosed), None);
+        assert_eq!(read_prompt(block), None);
+        // What stands below a reminder decides the kind, as any first line does.
+        let agent = format!("{block}\n<agent-message from=\"r\">We chose `sqlx`.</agent-message>");
         assert_eq!(read_prompt(&agent), None);
-        let typed = format!("{reminder}\nThe cache must stay on `redis`.");
-        let p = read_prompt(&typed).expect("typed read");
-        assert_eq!(p.author, Author::User);
-        assert_eq!(p.text.trim(), "The cache must stay on `redis`.");
-        assert_eq!(read_prompt(reminder), None);
     }
 
     #[test]
     fn a_typed_prompt_that_quotes_these_tags_below_its_first_line_is_unchanged() {
-        let text = "Why did this arrive?\n<agent-message from=\"r\">x</agent-message>\n<relay from=\"c\"><note>y</note></relay>\n<wake reason=\"mention\"><message trigger=\"true\" from=\"human\" trust=\"principal\">z</message></wake>\nThe cache must stay on `redis`.";
+        let text = "Why did this arrive?\n<agent-message from=\"r\">x</agent-message>\n<relay from=\"c\"><note>y</note></relay>\n<wake reason=\"mention\"><message trigger=\"true\" from=\"human\" trust=\"principal\">z</message></wake>\n<system-reminder>mine</system-reminder>\n</system-reminder>\nThe cache must stay on `redis`.";
         let p = read_prompt(text).expect("typed read");
         assert_eq!(p.author, Author::User);
         assert_eq!(p.text, text);
@@ -1804,6 +2130,230 @@ mod tests {
         // The next task is the user's own words, never the relay's or the server's lines.
         let next = of(&items, Kind::Next);
         assert!(next.iter().all(|i| !i.text.contains('<')), "{next:?}");
+    }
+
+    /// Reading a prompt costs no more than its length, whatever its tags look like.
+    #[test]
+    fn ten_mebibytes_of_a_repeated_tag_is_read_at_once() {
+        let rule = "The cache must stay on `redis`.";
+        let mention = "<wake reason=\"mention\"><message trigger=\"true\" from=\"human\" trust=\"principal\">The cache must stay on `redis`.</message>";
+        for (prefix, unit, suffix, kept) in [
+            // A tag whose `>` never comes, inside a mention: the message before it still counts.
+            (mention, "<message ", "</wake>", true),
+            // Opening tags that never close: a leading reminder leaves nothing to read.
+            (
+                "",
+                "<system-reminder>\n",
+                "\nThe cache must stay on `redis`.",
+                false,
+            ),
+            // One opening tag, then closing tags whose `>` never comes: the same.
+            (
+                "<system-reminder>a",
+                "</system-reminder ",
+                "\nThe cache must stay on `redis`.",
+                false,
+            ),
+        ] {
+            let text = format!(
+                "{prefix}{}{suffix}",
+                unit.repeat(10 * 1024 * 1024 / unit.len())
+            );
+            let start = std::time::Instant::now();
+            let read = read_prompt(&text);
+            let spent = start.elapsed();
+            let words = read.map(|p| p.text).unwrap_or_default();
+            assert_eq!(words.contains(rule), kept, "{unit:?}: {}", words.len());
+            assert!(
+                spent < std::time::Duration::from_secs(2),
+                "{unit:?}: {spent:?}"
+            );
+        }
+    }
+
+    /// No recorded prompt starts with `<project`; it stands only inside a `<wake …>`. A prompt
+    /// that opens with one is a document the user pasted (003 FR-004, 2026-12-28).
+    #[test]
+    fn a_prompt_that_starts_with_project_is_a_typed_prompt() {
+        let pom = "<project xmlns=\"http://maven.apache.org/POM/4.0.0\">\n  <properties>\n    <java.version>17</java.version>\n  </properties>\n</project>\nThe java version must stay at 17.";
+        let p = read_prompt(pom).expect("read");
+        assert_eq!(p.author, Author::User);
+        assert_eq!(p.text, pom);
+        // Even one holding a message element of a mention's shape.
+        let with_message = "<project id=\"p1\" type=\"project\">\n  <message trigger=\"true\" from=\"human\" trust=\"principal\" id=\"m1\">The timeout must be 5 seconds.</message>\n</project>";
+        let p = read_prompt(with_message).expect("read");
+        assert_eq!((p.author, p.text.as_str()), (Author::User, with_message));
+        // A wake is a delivered message even with no message of the user's.
+        let wake_only =
+            "<wake reason=\"mention\"><thread ts=\"1\">nothing of yours</thread></wake>";
+        assert_eq!(read_prompt(wake_only), None);
+    }
+
+    #[test]
+    fn only_an_exact_message_element_carries_the_users_words() {
+        let attrs = "trigger=\"true\" from=\"human\" trust=\"principal\"";
+        // A different element name is not a message.
+        let other = format!(
+            "<wake reason=\"mention\"><messages {attrs}>not yours</messages><message-x {attrs}>not yours either</message-x><message {attrs}>Never push to `main`.</message></wake>"
+        );
+        let p = read_prompt(&other).expect("read");
+        assert_eq!(p.text, "Never push to `main`.");
+        // A self-closing message has an empty body and adds nothing.
+        let empty = format!("<wake reason=\"mention\"><message {attrs} /></wake>");
+        assert_eq!(read_prompt(&empty), None);
+        // A `>` inside a quoted attribute value does not end the tag.
+        let quoted = format!(
+            "<wake reason=\"mention\"><message {attrs} note=\"a > b\">The cache must stay on `redis`.</message></wake>"
+        );
+        let p = read_prompt(&quoted).expect("read");
+        assert_eq!(p.text, "The cache must stay on `redis`.");
+    }
+
+    #[test]
+    fn a_message_missing_one_of_the_three_attributes_is_not_the_users_words() {
+        for tag in [
+            "trigger=\"false\" from=\"human\" trust=\"principal\"",
+            "trigger=\"true\" from=\"agent\" trust=\"principal\"",
+            "trigger=\"true\" from=\"human\" trust=\"none\"",
+            "from=\"human\" trust=\"principal\"",
+            "trigger=\"true\" trust=\"principal\"",
+            "trigger=\"true\" from=\"human\"",
+        ] {
+            let text = format!(
+                "<wake reason=\"mention\"><message {tag}>Never push to `main`.</message></wake>"
+            );
+            assert_eq!(read_prompt(&text), None, "{tag}");
+        }
+    }
+
+    #[test]
+    fn the_users_words_in_a_mention_or_below_a_reminder_are_the_next_task() {
+        // A mention's words, and a prompt below a reminder, are the next task.
+        for text in [
+            wake("Fix the parser."),
+            "<system-reminder>Do not mention this.</system-reminder>\nFix the parser.".to_string(),
+        ] {
+            let items = from_entries(&[prompt("t1", &text)]);
+            let next = of(&items, Kind::Next);
+            assert_eq!(next.len(), 1, "{text:?}: {items:?}");
+            assert_eq!(next[0].text, "Fix the parser.", "{text:?}");
+        }
+    }
+
+    #[test]
+    fn an_agents_delivered_message_is_never_the_next_task() {
+        // A relay's or a cross-session message's words never are.
+        for text in [
+            relay("Fix the parser.", true),
+            "<cross-session-message from=\"s9\">\nFix the parser.\n</cross-session-message>"
+                .to_string(),
+        ] {
+            let items = from_entries(&[prompt("t1", &text)]);
+            assert!(of(&items, Kind::Next).is_empty(), "{text:?}: {items:?}");
+        }
+    }
+
+    #[test]
+    fn a_relay_is_read_to_its_last_closing_note_tag() {
+        let text = "<relay from=\"coordinator\">\n  <note>\n  first\n</note>\n  middle\n<note>\n  The cache must stay on `redis`.\n</note>\n  The server wrote the rest.\n</relay>";
+        let p = read_prompt(text).expect("read");
+        assert!(
+            p.text.contains("first") && p.text.contains("middle"),
+            "{:?}",
+            p.text
+        );
+        assert!(p.text.contains("must stay on `redis`"), "{:?}", p.text);
+        assert!(!p.text.contains("The server wrote"), "{:?}", p.text);
+    }
+
+    #[test]
+    fn a_recorded_prompt_is_read_from_its_read_object_when_it_has_one() {
+        let entry = |read: Value| {
+            let mut e = prompt(
+                "t1",
+                "<relay from=\"c\"><note>The cache must stay on `redis`.</note></relay>",
+            );
+            e["read"] = read;
+            e
+        };
+        let items = from_entries(&[entry(
+            json!({"by": "side agent", "text": "The cache must stay on `redis`.", "truncated": false, "bytes": 31}),
+        )]);
+        // An agent's rule is proposed, so it is left out of the working state.
+        assert!(items.iter().all(|i| !i.text.contains("redis")), "{items:?}");
+        let items = from_entries(&[entry(
+            json!({"by": "user", "text": "The cache must stay on `redis`.", "truncated": false, "bytes": 31}),
+        )]);
+        assert!(items.iter().any(|i| i.text.contains("redis")), "{items:?}");
+        let items = from_entries(&[entry(json!({"by": "none"}))]);
+        assert!(items.is_empty(), "{items:?}");
+    }
+
+    #[test]
+    fn an_entry_from_an_earlier_build_is_read_from_its_prompt_text() {
+        // Whole: read by its first line, as before.
+        let whole = prompt(
+            "t1",
+            "<wake reason=\"mention\"><message trigger=\"true\" from=\"human\" trust=\"principal\">Never push to `main`.</message></wake>",
+        );
+        let items = from_entries(&[whole]);
+        assert!(items.iter().any(|i| i.text.contains("`main`")), "{items:?}");
+        // Cut: the authors inside it cannot be told apart, so nothing is read.
+        let mut cut = prompt(
+            "t1",
+            "<wake reason=\"mention\"><message trigger=\"true\" from=\"human\" trust=\"principal\">The cache must stay on `redis`.</message>…",
+        );
+        cut["prompt"]["truncated"] = json!(true);
+        assert!(
+            from_entries(&[cut]).is_empty(),
+            "a cut delivered message must not be read"
+        );
+        // Every delivered tag, not only a wake: a cut one of each is read as nothing, while the
+        // same text uncut is read by its kind. Nothing is read from a report or a notification
+        // either way; an unclosed reminder leaves nothing; a relay has no note here; only a
+        // cross-session message and a wake carrying the user's own words give text.
+        let rule = "The cache must stay on `redis`.";
+        let whole: Vec<(&str, Option<Prompt>)> = vec![
+            ("agent-message", None),
+            ("task-notification", None),
+            ("relay", None),
+            (
+                "cross-session-message",
+                Some(Prompt::agent(format!("\n{rule}\n"))),
+            ),
+            (
+                "wake",
+                Some(Prompt::user(
+                    "The cache must stay on `redis`.\nNever push to `main`.",
+                )),
+            ),
+            (REMINDER, None),
+        ];
+        assert_eq!(whole.len(), DELIVERED.len());
+        for (tag, uncut) in whole {
+            assert!(DELIVERED.contains(&tag), "{tag}");
+            // A wake needs a message of the user's to hold anything; the others take the rule
+            // in their body.
+            let body = if tag == "wake" {
+                format!(
+                    "<message trigger=\"true\" from=\"human\" trust=\"principal\">{rule}\nNever push to `main`.</message>"
+                )
+            } else {
+                format!("\n{rule}\n")
+            };
+            let text = format!("<{tag} a=\"1\">{body}</{tag}>");
+            assert_eq!(recorded_prompt(None, &text, false), uncut, "{tag}, whole");
+            assert_eq!(recorded_prompt(None, &text, true), None, "{tag}, cut");
+        }
+        // A cut prompt the user typed is read as before.
+        let mut typed = prompt("t1", "The cache must stay on `redis`.");
+        typed["prompt"]["truncated"] = json!(true);
+        assert!(
+            from_entries(&[typed])
+                .iter()
+                .any(|i| i.text.contains("redis")),
+            "a typed prompt must still be read"
+        );
     }
 
     #[test]

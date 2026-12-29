@@ -20,6 +20,27 @@ pub struct Text {
     pub bytes: usize,
 }
 
+/// What may be read from a prompt and who wrote it (003 FR-004).
+///
+/// Written when that differs from the prompt as typed, which every prompt opening with a
+/// delivered message's tag does. An entry without one is either a prompt the user typed, whose
+/// stored text says everything, or an entry from a build before 2026-12-28.
+/// Decided on the whole prompt as it arrived, before redaction and the 16 KiB cut,
+/// so a cut never makes one author's words another's. `by` is "user", "side agent" or "none";
+/// with "none" nothing may be read and the other fields are absent. The redactions of this text
+/// are not counted in the entry: `redactions` counts the `prompt` text, so one secret is counted
+/// once.
+#[derive(Debug, Clone, Serialize)]
+pub struct PromptRead {
+    pub by: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub truncated: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bytes: Option<usize>,
+}
+
 /// An Edit or Write call: the normalized path and line fingerprints.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Edit {
@@ -82,6 +103,9 @@ pub struct Entry {
     pub source: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prompt: Option<Text>,
+    /// What may be read from that prompt, when it differs from the prompt as typed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub read: Option<PromptRead>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub edit: Option<Edit>,
     /// On `answer`: the user's replies to one `AskUserQuestion` call, in question order.
@@ -129,6 +153,7 @@ impl Default for Entry {
             cwd_key: String::new(),
             source: None,
             prompt: None,
+            read: None,
             edit: None,
             answers: None,
             message: None,

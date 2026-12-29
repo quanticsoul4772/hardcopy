@@ -178,37 +178,70 @@ Decided by the owner.
   Hardcopy knew only a side agent's note and a background task's notification, so every other
   kind was read as the user's own words. In one day 44 of 45 constraints marked as the user's
   came from such messages. How is each kind read? → A: By the prompt's first non-empty line
-  (constitution VI, 1.9.0):
+  (constitution VI, 1.9.0, amended 1.10.0):
   - `<agent-message from="…">`, a subagent's report: nothing is captured, as from a
     notification.
   - `<relay from="…" …>`, a coordinator session's message: read like a side agent's note, so
     `by: side agent`, everything proposed, never the next task, never in the snapshot. Only the
     text from the first `<note>` to the last `</note>` is read, or to the end when the prompt was
     cut; the lines around it are the server's.
-  - `<cross-session-message …>`: as a relay, but the whole body is read. Its layout has not been
-    seen.
-  - `<wake …>` and `<project …>`, a mention: only the bodies of `<message>` elements with
-    `trigger="true"`, `from="human"` and `trust="principal"` are read. They are the user's own
-    words: `&lt;`, `&gt;`, `&amp;`, `&#34;` and `&#39;` are decoded and the result is read as a
-    typed prompt, the next task included. Nothing else in the message is captured. The inside of
-    a prompt that starts with `<project` has not been seen.
-  - `<system-reminder>`: the leading block or blocks are dropped and these rules are applied to
-    what follows; nothing is captured when nothing follows.
+  - `<cross-session-message from="…" from-name="…" from-mode="…">`: as a relay, but the whole
+    body is the message.
+  - `<wake reason="mention" current-time="…">`, a mention: only the bodies of `<message>`
+    elements with `trigger="true"`, `from="human"` and `trust="principal"` are read. They are
+    the user's own words: `&lt;`, `&gt;`, `&amp;`, `&#34;` and `&#39;` are decoded and the
+    result is read as a typed prompt, the next task included. Nothing else in it is captured, a
+    `<system-note>` after `</project>`, an earlier message of the user's without `trigger` and
+    another agent's message included. A message element's name must match exactly, a
+    self-closing one has an empty body, a tag may span lines, and a `>` inside a quoted
+    attribute value does not end it.
+  - `<project …>` is not a kind of its own: no recorded prompt starts with one, it stands only
+    inside a `<wake …>`. A prompt that starts with `<project` is a document the user pasted and
+    is read as a typed prompt, so a rule the user writes below it is their own.
+  - `<system-reminder>`: the complete blocks that open the prompt are dropped, with any
+    whitespace between them, and these rules are applied to what is left; nothing is captured
+    when nothing is left. A block ends at the first `</system-reminder` followed by whitespace
+    or `>`, up to that tag's `>`, so a closing tag carrying attributes ends it. A leading block
+    that never closes leaves nothing to read. A reminder tag below the user's own first line is
+    text the user typed and stays.
   - Every other prompt, `<pasted_content` included, is read as it was before.
   The ledger (FR-001, FR-004) and the working state behind NOW.md and the snapshot (002 FR-002)
-  decide this in one place. The trail still stores each prompt whole. Known limits: a prompt the
-  user typed that itself starts with one of these tags is read as that kind, and entries already
-  written to a ledger stay as they are.
-- Q: Does a task or requirement number count as FR-001's technical signal? → A: No. A token of
-  one to three letters, an optional hyphen and digits (`T026`, `N10`, `FR-096`, `D-014`) names no
-  technology, so it is not a signal; `v` with digits (`v2`) is a version and still is. In
-  backticks such a token is a code span and counts as one. Every other signal is unchanged, the
-  known tool and library names included: a name on that list, such as `sha2` or `blake3`, is a
-  signal whatever its shape, because the list is asked before the number rule. Before this, any
-  token holding a digit and a letter counted as a number with a unit, so picks such as "Yes,
-  correct T026 (90)" were recorded as decisions. Known limit: a technology named with one to
-  three letters and digits that is not on the list, such as `mp4` or `md5`, counts only in
-  backticks.
+  decide this in one place, on the prompt as it arrived, before redaction and before the trail's
+  16 KiB cut: a cut can remove a closing or an opening tag, and then one author's sentence would
+  stand as another's. The trail still stores the `prompt` text as it does today (above 16 KiB,
+  its beginning and its end), and a prompt entry carries a `read` object when what may be read
+  differs from the prompt as typed, which every prompt that opens with a delivered message's tag
+  does: `by` ("user", "side agent" or "none") and, unless "none",
+  `text`, `truncated` and `bytes` (001 data model). `redactions` counts the `prompt` text alone,
+  so one secret is not counted twice. An entry without a `read` object is read from its `prompt`
+  text as before: a prompt the user typed carries none, because its stored text says
+  everything. The exception is a cut entry that opens with a delivered message's tag or
+  `<system-reminder`, which only a build before 2026-12-28 wrote: its parts' authors cannot be
+  told apart, so nothing is read from it. Known limits: a system reminder the user pastes at the
+  start of their prompt is dropped with the server's; a prompt the user typed that itself starts
+  with one of these tags is read as that kind; entries already written to a ledger stay as they
+  are; and the tests use made-up message text in the layouts recorded on 2026-12-28 (research
+  R1), because the payloads themselves hold the user's words and are not committed
+  (constitution VIII).
+- Q: Does a task or requirement number count as FR-001's technical signal? → A: No (owner's
+  decision). A part is one to five capital letters, an optional hyphen and digits; parts may be
+  joined by `-`, `/`, `..` or an en dash, a later part may be the digits alone (`T026-T028`,
+  `T026/B027`, `T026-28`), and markdown emphasis around one is ignored (`**T026**`). So `T026`,
+  `B019`, `F16`, `CHK012`, `R7`, `AC-1` and `JIRA-123` are not signals. Two things are: `V` with
+  digits, which is a version, and any token holding a part that names a technology. Those names
+  are `S3`, `EC2`, `MD5`, `MP3`, `MP4`, `H264`, `H265`, `AV1`, `VP8`, `VP9`, `ARM64`, `AMD64`,
+  `X64`, `X86`, `WIN32`, `WIN64`, `A100`, `H100`, `P256`, `P-256`, `P384`, `P-384`, `GB18030`,
+  `BASE32`, `BASE64`, `BLAKE2`, `BLAKE3`, `BZ2`, `CSS3`, `HTML5`, `JSON5`, `LZ4`, `OAUTH2`,
+  `UUID4`, `UUID7`, `WIN10` and `WIN11` (the last fourteen because a tool name written in
+  capitals must stay a signal), and the families `UTF`, `SHA`, `AES`, `RSA`, `HS`, `RS`, `ES`, `GPT`, `ISO`, `RFC`,
+  `CVE`, `HTTP`, `TLS`, `PHP`, `JDK`, `PG`, `CP`, `GPL`, `AGPL` and `LGPL` with any digits and
+  an optional hyphen. A token holding a lower-case letter is never a task number, so `mp4`,
+  `x86`, `sha2`, `v2` and `30ms` are signals, and every name on FR-001's tool list stays one.
+  The rule is asked before the path check, because a range may be joined by `/`; in backticks a
+  task number is a code span and counts. Known limit: `R2`, `D1`, `H2` and `T4` read as task
+  numbers and count only in backticks. Before this, any token holding a digit and a letter
+  counted as a number with a unit, so picks such as "Yes, correct T026 (90)" were recorded as
+  decisions.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -291,10 +324,10 @@ A solo developer's ledger does not show up in `git status`; a team that wants to
 
 ### Functional Requirements
 
-- **FR-001**: Hardcopy MUST detect decisions in user prompts, the typed text of the user's AskUserQuestion answers, a side agent's note, a coordinator's relay and a cross-session message, the user's own words inside a mention, final assistant messages, and assistant text written between tool calls in the turn just ended, each kind read as the Clarifications of 2026-12-28 state, using the corroborated rule from the brief: a commitment phrase together with a technical signal (inline code, file path, snake_case or CamelCase identifier, dotted name, known tool or library name, flag, version or number with a unit; a bare number, plain quoted text or a task or requirement number such as `T026`, `N10`, `FR-096` or `D-014` alone is not a signal, Clarifications, spec audit, Session 2026-12-28), or two different commitment phrases in the same sentence (brief section 3, amended; docs/research/report-2026-11-10.md; Clarifications, spec audit). In assistant text and in a side agent's note, a sentence that mentions a ledger id is skipped and double-quoted text is set aside before judging, so an echo is not a decision. Each AskUserQuestion answer that picks offered options (one or several joined by commas) and holds a technical signal in the answer itself, other than an approval answer, is recorded as a ratified decision without the detector; any other picked answer adds no entry (FR-004, FR-005; Clarifications, Session 2026-12-27).
+- **FR-001**: Hardcopy MUST detect decisions in user prompts, the typed text of the user's AskUserQuestion answers, a side agent's note, a coordinator's relay and a cross-session message, the user's own words inside a mention, final assistant messages, and assistant text written between tool calls in the turn just ended, each kind read as the Clarifications of 2026-12-28 state, using the corroborated rule from the brief: a commitment phrase together with a technical signal (inline code, file path, snake_case or CamelCase identifier, dotted name, known tool or library name, flag, version or number with a unit; a bare number, plain quoted text or a task number such as `T026`, `B019`, `AC-1` or `JIRA-123` alone is not a signal, by the rule the Clarifications of 2026-12-28 state, Clarifications, spec audit, Session 2026-12-28), or two different commitment phrases in the same sentence (brief section 3, amended; docs/research/report-2026-11-10.md; Clarifications, spec audit). In assistant text and in text another agent wrote (a side agent's note, a coordinator's relay or a cross-session message), a sentence that mentions a ledger id is skipped and double-quoted text is set aside before judging, so an echo is not a decision. Each AskUserQuestion answer that picks offered options (one or several joined by commas) and holds a technical signal in the answer itself, other than an approval answer, is recorded as a ratified decision without the detector; any other picked answer adds no entry (FR-004, FR-005; Clarifications, Session 2026-12-27).
 - **FR-002**: Constraints MUST be recorded even without a technical signal when the sentence, after leading markdown and a bold label, opens with "never", "don't", "do not", "always" or "no new", or contains "must" (brief section 3; Clarifications). Narrative uses such as "it was never pushed" are not constraints.
-- **FR-003**: A detected decision or constraint containing a hedge ("maybe", "might", "not sure", "perhaps", "probably") MUST be recorded with status proposed, and so MUST a constraint detected in the assistant's text or in a side agent's note, a coordinator's relay or a cross-session message (Clarifications, Session 2026-12-28), which is not in force and not shown in the compaction snapshot until the user promotes it, and a decision detected in a side agent's note, which is not in force until the user promotes it and is not shown in the compaction snapshot; when the user or the developer states the same sentence firmly, that statement is recorded as their own entry and the proposed one is superseded, and the assistant's own firm decision does the same to a side agent's proposed entry; others are ratified. These five are the only hedges (Clarifications, spec audit).
-- **FR-004**: Decisions MUST be captured only from the user's prompts, the user's AskUserQuestion answers, the assistant's own text, a side agent's note, a coordinator's relay, a cross-session message and the user's own words inside a mention, never from a background task's notification, a subagent's report or other tool output (constitution VI, 1.9.0; Clarifications, Session 2026-12-28), and only after redaction. The kind of a prompt MUST be decided by its first non-empty line, after any leading `<system-reminder>` block, in one place shared with the working state (002 FR-002).
+- **FR-003**: A detected decision or constraint containing a hedge ("maybe", "might", "not sure", "perhaps", "probably") MUST be recorded with status proposed, and so MUST a constraint detected in the assistant's text or in a side agent's note, a coordinator's relay or a cross-session message (Clarifications, Session 2026-12-28), which is not in force and not shown in the compaction snapshot until the user promotes it, and a decision detected in a side agent's note, a coordinator's relay or a cross-session message, which is not in force until the user promotes it and is not shown in the compaction snapshot; when the user or the developer states the same sentence firmly, that statement is recorded as their own entry and the proposed one is superseded, and the assistant's own firm decision does the same to a side agent's proposed entry; others are ratified. These five are the only hedges (Clarifications, spec audit).
+- **FR-004**: Decisions MUST be captured only from the user's prompts, the user's AskUserQuestion answers, the assistant's own text, a side agent's note, a coordinator's relay, a cross-session message and the user's own words inside a mention, never from a background task's notification, a subagent's report or other tool output (constitution VI, 1.9.0 and 1.10.0; Clarifications, Session 2026-12-28), and only after redaction. The kind of a prompt MUST be decided by its first non-empty line, once the complete `<system-reminder>` blocks that open it are dropped, on the prompt as it arrived and in one place shared with the working state (002 FR-002).
 - **FR-005**: Each DECISIONS.md entry MUST hold: `id` (D-001 upward, never reused), `kind` (decision or constraint), `at` (time), `by` (user, for a prompt, an AskUserQuestion answer or the user's own words inside a mention; assistant, developer, or side agent for a side agent's note, a coordinator's relay or a cross-session message that Claude Code delivers as a prompt; Clarifications, Session 2026-12-28), `decision` (the sentence, exact values kept), `why` (the reason clause when one is given), `scope` (the inline code, paths, identifiers and known tool names it names), `supersedes` (an earlier id or none), and `status` (proposed, ratified or superseded) (brief section 4).
 - **FR-006**: DECISIONS.md MUST be append-only for decision text: Hardcopy MUST NOT rewrite or remove an entry's text, except moving the oldest superseded entries to DECISIONS.archive.md when more than 200 entries are present.
 - **FR-007**: NOW.md MUST hold, within 60 lines: a pointer line, constraints in force with exact values, in-flight files, the current phase (the latest phase given to `hardcopy handoff`, with its time, kept by a handoff without a phase), and one next task (the last one recorded, kept until a session records a new one) (brief section 4), rewritten when a prompt, an AskUserQuestion answer, an edit or a turn end is recorded.
