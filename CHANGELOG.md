@@ -4,7 +4,9 @@ All notable changes to Hardcopy are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.1.5] - 2026-12-28
+
+Patch release.
 
 ### Fixed
 
@@ -50,14 +52,13 @@ All notable changes to Hardcopy are documented here. The format follows
   whether the value reads as code, so `--password=hunter2blue&lt;dump.sql` is redacted. A line
   you type yourself, such as `$token = $this->getToken();`, is left alone as before; in a
   message delivered to you the same line arrives with its `>` written `&gt;`, and there the
-  value is replaced. Such a value also ran past the sentence it stood in: the marks that close
-  a sentence or a code span (`.`, `` ` ``, `)`, `!`, `?`, `:`) now stay outside the
-  replacement, so `Set API_KEY=&lt;key&gt;. Never commit ...` keeps its full stop and the rule
-  after it is still recorded. A key after an escaped `&gt;`
-  begins its line as one after a plain `>` does, so a quoted line of a message's body is
-  redacted too, while an arrow (`-&gt;`, `=&gt;`) begins nothing. A mention's message body is
-  redacted both as it arrived and once its entities are decoded, because each form hides what
-  the other shows.
+  value is replaced. The marks that close a sentence or a code span (`.`, `` ` ``, `)`, `!`,
+  `?`, `:`) stay outside the replacement, so the rule after such a value is still recorded:
+  `Set API_KEY=&lt;key&gt;. Never commit ...` keeps its full stop. A key after an escaped
+  `&gt;` begins its line as one after a plain `>` does, so a quoted line of a message's body
+  is redacted too, while an arrow (`-&gt;`, `=&gt;`) begins nothing. A mention's message body
+  is redacted both as it arrived and once its entities are decoded, because each form hides
+  what the other shows.
 - A Bash or PowerShell command that fails no longer reports "payload is not valid JSON" and logs a
   lost event. Claude Code 2.1.358 can send a second `PostToolUse` event for the same failed call
   whose `tool_response` is the error text instead of an object; that payload is now skipped

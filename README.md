@@ -14,7 +14,7 @@ Full record: hardcopy show a1b2c3d4
 
 The detector looks for certain phrasings, such as "never" or "use X instead of Y" when it has a technical signal, such as a known tool or a path, and misses most others ([how it decides](#repository-ledger)). Inside a git repository, `hardcopy decide` records a decision in DECISIONS.md by hand, but doesn't add it to this block.
 
-**Hardcopy 0.1.4 is the latest release.** Windows 11 is supported; the Linux and macOS builds are built but untested and unsupported. See the [v0.1.4 release](https://github.com/quanticsoul4772/hardcopy/releases/tag/v0.1.4).
+**Hardcopy 0.1.5 is the latest release.** Windows 11 is supported; the Linux and macOS builds are built but untested and unsupported. See the [v0.1.5 release](https://github.com/quanticsoul4772/hardcopy/releases/tag/v0.1.5).
 
 - [CHANGELOG.md](https://github.com/quanticsoul4772/hardcopy/blob/main/CHANGELOG.md) lists what each release contains.
 - [SECURITY.md](https://github.com/quanticsoul4772/hardcopy/blob/main/SECURITY.md) explains how to report a vulnerability.
@@ -47,13 +47,13 @@ hardcopy install
 
 Run through Scoop, `hardcopy install` registers Scoop's `current` path, so the hooks keep working after `scoop update` and `scoop cleanup`.
 
-**Release archive:** download [`hardcopy-0.1.4-x86_64-pc-windows-msvc.zip`](https://github.com/quanticsoul4772/hardcopy/releases/tag/v0.1.4) from the GitHub release and open PowerShell in the folder you saved it to. Run the first command below by itself and compare the SHA-256 it prints with the release notes. Continue only if they match. The rest extract the program to `%LOCALAPPDATA%\Programs\hardcopy`, install Hardcopy's hooks and add that folder to your PATH.
+**Release archive:** download [`hardcopy-0.1.5-x86_64-pc-windows-msvc.zip`](https://github.com/quanticsoul4772/hardcopy/releases/tag/v0.1.5) from the GitHub release and open PowerShell in the folder you saved it to. Run the first command below by itself and compare the SHA-256 it prints with the release notes. Continue only if they match. The rest extract the program to `%LOCALAPPDATA%\Programs\hardcopy`, install Hardcopy's hooks and add that folder to your PATH.
 
 ```powershell
-certutil -hashfile .\hardcopy-0.1.4-x86_64-pc-windows-msvc.zip SHA256   # continue only if this matches the release notes
+certutil -hashfile .\hardcopy-0.1.5-x86_64-pc-windows-msvc.zip SHA256   # continue only if this matches the release notes
 $dir = "$env:LOCALAPPDATA\Programs\hardcopy"
 New-Item -ItemType Directory -Force $dir | Out-Null
-& "$env:SystemRoot\System32\tar.exe" -xf .\hardcopy-0.1.4-x86_64-pc-windows-msvc.zip -C $dir
+& "$env:SystemRoot\System32\tar.exe" -xf .\hardcopy-0.1.5-x86_64-pc-windows-msvc.zip -C $dir
 & "$dir\hardcopy.exe" install
 $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
 $path = $key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
@@ -67,7 +67,7 @@ The last three lines add the folder to your user PATH once, keeping its other en
 Open a new terminal and run:
 
 ```powershell
-hardcopy --version   # hardcopy 0.1.4
+hardcopy --version   # hardcopy 0.1.5
 hardcopy doctor      # reports Hardcopy's hooks block as current
 ```
 
