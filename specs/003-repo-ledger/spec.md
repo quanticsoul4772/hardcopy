@@ -153,7 +153,8 @@ Each answer was decided by the owner; where scores are given it was scored first
   note's proposed one is marked superseded.
 - Q: FR-003 says a proposed constraint is not shown in the compaction snapshot until the user
   promotes it. How does a promoted one get there? → A: The snapshot reads the folder's
-  `DECISIONS.md` and takes each constraint that is ratified and `by` assistant or side agent
+  `DECISIONS.md` and takes each constraint that is ratified and `by` assistant, side agent or
+  pasted text (the last added 2026-12-29)
   (002 FR-003). A promoted decision from a side agent's note is in force in the ledger and is not
   carried into the snapshot. (2026-11-14, scored 78 vs 62 vs 40, then 82 vs 54 vs 38.)
 
@@ -243,6 +244,80 @@ Decided by the owner.
   counted as a number with a unit, so picks such as "Yes, correct T026 (90)" were recorded as
   decisions.
 
+### Session 2026-12-29
+
+Decided by the owner. Measured in the owner's trail, 2026-12-21 to 2026-12-29: 226 prompts hold
+a paste and 174 of those hold nothing else; every opening tag found started a line and carried
+one attribute, `id`, and none stood after text the user typed on the same line, but whether two
+pastes directly after one another are parted by a line break was not measured; the closing tag is
+`</pasted_content id="…">`; a prompt may hold several pastes
+with the user's words before, between or after them; and 113 ledger entries in force match text
+found only inside a paste.
+
+- Q: What is the next task of a prompt that holds nothing but pasted text? → A: The first
+  sentence of the pasted text (scored 62, against 45 for the user's last own words and 33 for a
+  fixed line). When the prompt holds words of the user's own, those decide the next task as they
+  do today; a prompt with neither leaves the earlier task as it was.
+- Q: What becomes of a rule inside pasted text? → A: It is saved as proposed and is not in force
+  until the owner promotes it (scored 88, against 35 for not saving it and 8 for leaving it as it
+  was). It is recorded with `by: pasted text`, a decision as well as a constraint, read under the
+  stricter rules a side agent's note gets, so quoted text does not count and a sentence naming a
+  ledger id is skipped and a pasted `DECISIONS.md` states nothing new.
+- The split happens where the author of a prompt is already decided, on the prompt as it arrived,
+  before redaction and before the 16 KiB cut, and applies to everything read as the user's words,
+  a mention's decoded messages included. A note, a relay and a cross-session message are an
+  agent's text as a whole and are not split. A paste opens with a `<pasted_content …>` tag that
+  starts a line, spaces or tabs before it allowed, or stands where the paste before it closed,
+  with only spaces or tabs between the two tags; a tag after any other text on its line is text
+  the user typed. It ends at the first closing tag carrying the same
+  `id`; an opening tag with no `id` ends at the first `</pasted_content>` with none. A closing
+  tag stands on one line: the first `>` before the line end closes it, and one whose `>` does
+  not come before that end is pasted text, so an unfinished quote in it cannot swallow the real
+  closing tag. A closing
+  tag with another `id`, and another opening tag, are pasted text. A paste that never closes runs
+  to the end of the prompt. No tag is part of either text. The same sentence typed by the user beside the paste is the user's:
+  one ratified entry by `user` and no second entry for the paste.
+- Reviewed again on 2026-12-29, after the rules above were built:
+  - A secret that crosses the edge of a paste is masked in both parts: the prompt is redacted
+    whole before it is split and each part is taken from the redacted text, the decoded words
+    of a mention included (constitution VI; 001 spec).
+  - An opening tag stands on one line, as a closing tag does: one whose `>` does not come
+    before the line end is text, not a tag.
+  - A ledger entry inside pasted text states nothing: an entry is its heading
+    `## D-<number> · <status>` and the field lines the ledger writes below it, up to the first
+    line that is neither a field line nor blank. This holds for the detector and for the
+    keyword pass; the text around the entries is read as any pasted text is.
+  - A typed `AskUserQuestion` answer is split in the same place and by the same rules as a
+    prompt, for the ledger and for the working state; the trail's `answers` object keeps its
+    shape and the stored answer is split when it is read, and nothing is read from an answer
+    that was cut and holds a tag of a paste. Whether Claude Code wraps a paste in an answer was
+    not measured: these are the rules measured in prompts.
+  - A finding in pasted text whose text equals an entry that stands, in force or proposed, once
+    both have lost their list or quote marker, adds no entry; the comparison for other authors
+    is unchanged.
+  - A next task from pasted text is also left out when a promoted constraint of the folder's
+    ledger says the same (002 FR-006).
+  - Whether a prompt holds a tag of a paste is decided on the words that are stored, because a
+    mention's tags are escaped in the prompt as it arrived.
+  - In a mention the paste is found on the decoded words before any redaction, and both parts
+    are then taken from the body redacted and decoded as it is stored, so a mask can never
+    swallow a tag and nothing the redaction of either form masks is left in the clear.
+  - A typed answer of nothing but a paste takes its next task from that text, as such a prompt
+    does; the order beside picked answers is unchanged (002 FR-006).
+  - A next task from pasted text and a promoted constraint are weighed against each other
+    without their list or quote markers.
+- Known limits: a typed `AskUserQuestion` answer is split from its stored text, which is
+  already redacted, so a mask in it can swallow a paste tag as one could in a mention before
+  2026-12-29; the answers of a call are stored as one object and splitting them before
+  redaction would change that object's shape. Entries already written to a ledger stay as they
+  are, so an entry from before 2026-12-29 that came from a paste keeps `by: user`; and a prompt entry of an earlier build that was cut above
+  16 KiB is read as nothing when its text holds a tag of a paste anywhere, an opening tag that
+  opens one or a closing tag at the start of a line, because the cut can have taken a tag away.
+  The same holds for the text of a `read` object of that build, by its own `truncated` flag.
+  This build writes a `pasted` field for every prompt that meets that rule, empty when the
+  prompt holds a tag but no paste, so such an entry is never taken for an earlier build's. The tests build their prompts from the layout measured above; no recorded payload holding
+  a paste exists (constitution VIII).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Decisions are recorded as they are made (Priority: P1)
@@ -324,14 +399,14 @@ A solo developer's ledger does not show up in `git status`; a team that wants to
 
 ### Functional Requirements
 
-- **FR-001**: Hardcopy MUST detect decisions in user prompts, the typed text of the user's AskUserQuestion answers, a side agent's note, a coordinator's relay and a cross-session message, the user's own words inside a mention, final assistant messages, and assistant text written between tool calls in the turn just ended, each kind read as the Clarifications of 2026-12-28 state, using the corroborated rule from the brief: a commitment phrase together with a technical signal (inline code, file path, snake_case or CamelCase identifier, dotted name, known tool or library name, flag, version or number with a unit; a bare number, plain quoted text or a task number such as `T026`, `B019`, `AC-1` or `JIRA-123` alone is not a signal, by the rule the Clarifications of 2026-12-28 state, Clarifications, spec audit, Session 2026-12-28), or two different commitment phrases in the same sentence (brief section 3, amended; docs/research/report-2026-11-10.md; Clarifications, spec audit). In assistant text and in text another agent wrote (a side agent's note, a coordinator's relay or a cross-session message), a sentence that mentions a ledger id is skipped and double-quoted text is set aside before judging, so an echo is not a decision. Each AskUserQuestion answer that picks offered options (one or several joined by commas) and holds a technical signal in the answer itself, other than an approval answer, is recorded as a ratified decision without the detector; any other picked answer adds no entry (FR-004, FR-005; Clarifications, Session 2026-12-27).
+- **FR-001**: Hardcopy MUST detect decisions in user prompts, the typed text of the user's AskUserQuestion answers, a side agent's note, a coordinator's relay and a cross-session message, the user's own words inside a mention, final assistant messages, and assistant text written between tool calls in the turn just ended, and the text the user pasted into any of those, each kind read as the Clarifications of 2026-12-28 and 2026-12-29 state, using the corroborated rule from the brief: a commitment phrase together with a technical signal (inline code, file path, snake_case or CamelCase identifier, dotted name, known tool or library name, flag, version or number with a unit; a bare number, plain quoted text or a task number such as `T026`, `B019`, `AC-1` or `JIRA-123` alone is not a signal, by the rule the Clarifications of 2026-12-28 state, Clarifications, spec audit, Session 2026-12-28), or two different commitment phrases in the same sentence (brief section 3, amended; docs/research/report-2026-11-10.md; Clarifications, spec audit). In assistant text, in text another agent wrote (a side agent's note, a coordinator's relay or a cross-session message) and in text the user pasted, a sentence that mentions a ledger id is skipped and double-quoted text is set aside before judging, so an echo is not a decision; in pasted text the ledger entries themselves are left out before judging, heading and field lines alike, so a pasted `DECISIONS.md` states nothing new (Clarifications, Session 2026-12-29). Each AskUserQuestion answer that picks offered options (one or several joined by commas) and holds a technical signal in the answer itself, other than an approval answer, is recorded as a ratified decision without the detector; any other picked answer adds no entry (FR-004, FR-005; Clarifications, Session 2026-12-27).
 - **FR-002**: Constraints MUST be recorded even without a technical signal when the sentence, after leading markdown and a bold label, opens with "never", "don't", "do not", "always" or "no new", or contains "must" (brief section 3; Clarifications). Narrative uses such as "it was never pushed" are not constraints.
-- **FR-003**: A detected decision or constraint containing a hedge ("maybe", "might", "not sure", "perhaps", "probably") MUST be recorded with status proposed, and so MUST a constraint detected in the assistant's text or in a side agent's note, a coordinator's relay or a cross-session message (Clarifications, Session 2026-12-28), which is not in force and not shown in the compaction snapshot until the user promotes it, and a decision detected in a side agent's note, a coordinator's relay or a cross-session message, which is not in force until the user promotes it and is not shown in the compaction snapshot; when the user or the developer states the same sentence firmly, that statement is recorded as their own entry and the proposed one is superseded, and the assistant's own firm decision does the same to a side agent's proposed entry; others are ratified. These five are the only hedges (Clarifications, spec audit).
-- **FR-004**: Decisions MUST be captured only from the user's prompts, the user's AskUserQuestion answers, the assistant's own text, a side agent's note, a coordinator's relay, a cross-session message and the user's own words inside a mention, never from a background task's notification, a subagent's report or other tool output (constitution VI, 1.9.0 and 1.10.0; Clarifications, Session 2026-12-28), and only after redaction. The kind of a prompt MUST be decided by its first non-empty line, once the complete `<system-reminder>` blocks that open it are dropped, on the prompt as it arrived and in one place shared with the working state (002 FR-002).
-- **FR-005**: Each DECISIONS.md entry MUST hold: `id` (D-001 upward, never reused), `kind` (decision or constraint), `at` (time), `by` (user, for a prompt, an AskUserQuestion answer or the user's own words inside a mention; assistant, developer, or side agent for a side agent's note, a coordinator's relay or a cross-session message that Claude Code delivers as a prompt; Clarifications, Session 2026-12-28), `decision` (the sentence, exact values kept), `why` (the reason clause when one is given), `scope` (the inline code, paths, identifiers and known tool names it names), `supersedes` (an earlier id or none), and `status` (proposed, ratified or superseded) (brief section 4).
+- **FR-003**: A detected decision or constraint containing a hedge ("maybe", "might", "not sure", "perhaps", "probably") MUST be recorded with status proposed, and so MUST a constraint detected in the assistant's text or in a side agent's note, a coordinator's relay, a cross-session message or pasted text (Clarifications, Sessions 2026-12-28 and 2026-12-29), which is not in force and not shown in the compaction snapshot until the user promotes it, and a decision detected in a side agent's note, a coordinator's relay, a cross-session message or pasted text, which is not in force until the user promotes it and is not shown in the compaction snapshot; when the user or the developer states the same sentence firmly, that statement is recorded as their own entry and the proposed one is superseded, and the assistant's own firm decision does the same to a side agent's or a paste's proposed entry; others are ratified. These five are the only hedges (Clarifications, spec audit).
+- **FR-004**: Decisions MUST be captured only from the user's prompts, the user's AskUserQuestion answers, the assistant's own text, a side agent's note, a coordinator's relay, a cross-session message, the user's own words inside a mention and the text the user pasted into a prompt or into a typed answer, which MUST be told apart from their own words and recorded with `by: pasted text`, always proposed (Clarifications, Session 2026-12-29), never from a background task's notification, a subagent's report or other tool output (constitution VI, 1.9.0 and 1.10.0; Clarifications, Session 2026-12-28), and only after redaction. The kind of a prompt MUST be decided by its first non-empty line, once the complete `<system-reminder>` blocks that open it are dropped, on the prompt as it arrived and in one place shared with the working state (002 FR-002).
+- **FR-005**: Each DECISIONS.md entry MUST hold: `id` (D-001 upward, never reused), `kind` (decision or constraint), `at` (time), `by` (user, for a prompt, an AskUserQuestion answer or the user's own words inside a mention; pasted text, for text inside a `<pasted_content …>` element of either, always proposed (Clarifications, Session 2026-12-29); assistant, developer, or side agent for a side agent's note, a coordinator's relay or a cross-session message that Claude Code delivers as a prompt; Clarifications, Session 2026-12-28), `decision` (the sentence, exact values kept), `why` (the reason clause when one is given), `scope` (the inline code, paths, identifiers and known tool names it names), `supersedes` (an earlier id or none), and `status` (proposed, ratified or superseded) (brief section 4).
 - **FR-006**: DECISIONS.md MUST be append-only for decision text: Hardcopy MUST NOT rewrite or remove an entry's text, except moving the oldest superseded entries to DECISIONS.archive.md when more than 200 entries are present.
 - **FR-007**: NOW.md MUST hold, within 60 lines: a pointer line, constraints in force with exact values, in-flight files, the current phase (the latest phase given to `hardcopy handoff`, with its time, kept by a handoff without a phase), and one next task (the last one recorded, kept until a session records a new one) (brief section 4), rewritten when a prompt, an AskUserQuestion answer, an edit or a turn end is recorded.
-- **FR-008**: `hardcopy decide` MUST append a ratified entry with `by` developer from the developer's text, with optional reason and scope, and print the new id. Without `--why`, the text's own earliest "because", "since" or "so that" clause is the reason; the text is capped at 300 characters; a text already recorded prints that entry's id (Clarifications, spec audit). A change phrase in the text supersedes nothing, and `decide` has no `--supersedes` flag; it marks an earlier entry superseded only when its text restates a superseded decision (the entry that replaced it) or is the same sentence as a proposed entry by the assistant or a side agent (FR-003).
+- **FR-008**: `hardcopy decide` MUST append a ratified entry with `by` developer from the developer's text, with optional reason and scope, and print the new id. Without `--why`, the text's own earliest "because", "since" or "so that" clause is the reason; the text is capped at 300 characters; a text already recorded prints that entry's id (Clarifications, spec audit). A change phrase in the text supersedes nothing, and `decide` has no `--supersedes` flag; it marks an earlier entry superseded only when its text restates a superseded decision (the entry that replaced it) or is the same sentence as a proposed entry by the assistant, a side agent or pasted text (FR-003).
 - **FR-009**: `hardcopy promote <id>` MUST change that entry's status from proposed to ratified, change nothing else in DECISIONS.md, and regenerate NOW.md; an unknown id or an entry that is not proposed exits 1 with a message.
 - **FR-010**: `hardcopy now` MUST print NOW.md, and `hardcopy handoff` MUST write a handoff block (next task, in-flight files, open proposals, constraints in force) to NOW.md and print it; the optional phase text it was given is stored apart from the block, shown in NOW.md's Phase section with the time it was set, and printed before the block, and a handoff without phase text keeps the latest phase (FR-007). The `/now` and `/handoff` slash commands that run them arrive with the plugin in feature 005 (Clarifications). When a trail file of a candidate session exists but cannot be read, `now`, `handoff`, `decide` and `promote` refuse with exit 1 and change nothing (analyze 2026-11-12).
 - **FR-011**: When Hardcopy first creates `.hardcopy/` in a repository, the folder MUST be ignored by git unless the developer opted in to sharing, by adding one `.hardcopy/` line to `<gitdir>/info/exclude` (`info/exclude` in the common git directory, usually `<repo>/.git/info/exclude`) when it is not already there (Clarifications). `hardcopy share` opts a repository in and `hardcopy unshare` opts it back out (Clarifications).

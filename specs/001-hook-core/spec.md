@@ -212,7 +212,11 @@ and decided by the owner.
   together through the user's own words, so the marks that close a sentence or a code span
   (`.`, `` ` ``, `)`, `!`, `?`, `:`) stay outside the replacement, while the part up to the end
   of that first bracket is always replaced: `Set API_KEY=&lt;key&gt;. Never commit ...` keeps
-  its full stop and the rule after it. A message body of a mention is redacted both as it
+  its full stop and the rule after it. A prompt that holds pasted text is redacted whole before it is
+  split, and each part is taken from the redacted text, so a secret that crosses the edge of a
+  paste is masked in the user's words and in the pasted text alike; each part is then redacted
+  again as any stored text is (constitution VI, 2026-12-29).
+  A message body of a mention is redacted both as it
   arrived and once its entities are decoded, because a secret the escaping hides is found only
   in the first pass and one the escaping creates only in the second (003 FR-004, 2026-12-28).
 - `purge --all` deletes everything Hardcopy wrote under `~/.hardcopy`, including `errors.log`,

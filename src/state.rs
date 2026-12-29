@@ -45,6 +45,9 @@ pub enum Source {
     Edit,
     /// A side agent's note, delivered as a prompt (constitution VI exception).
     Notice,
+    /// Text the user pasted into a prompt, which they passed on rather than wrote
+    /// (constitution VI, 1.11.0).
+    Pasted,
     /// The user's answer to an `AskUserQuestion` call (constitution VI exception).
     Answer,
     /// A promoted constraint of the folder's `DECISIONS.md` (002 FR-003).
@@ -67,18 +70,35 @@ pub enum Author {
     Agent,
 }
 
-/// What one prompt payload offers: the text to read and who wrote it.
+/// What one prompt payload offers: the text to read, who wrote it, and the text the user
+/// pasted into it, which they passed on rather than wrote (003 FR-004, 2026-12-29).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Prompt {
+    /// The user's own words, or an agent's text whole; empty when a prompt is nothing but a
+    /// paste.
     pub text: String,
     pub author: Author,
+    /// The pasted text of every paste the prompt holds, in order; empty when it holds none.
+    pub pasted: String,
 }
 
 impl Prompt {
-    fn user(text: impl Into<String>) -> Self {
+    /// The user's words as they arrived, with the text they pasted taken apart from them.
+    fn user(text: &str) -> Self {
+        let (own, pasted) = split_pastes(text);
+        Self {
+            text: own,
+            author: Author::User,
+            pasted,
+        }
+    }
+
+    /// The user's words and their pasted text as a recorded entry already holds them apart.
+    fn split(text: impl Into<String>, pasted: impl Into<String>) -> Self {
         Self {
             text: text.into(),
             author: Author::User,
+            pasted: pasted.into(),
         }
     }
 
@@ -86,6 +106,7 @@ impl Prompt {
         Self {
             text: text.into(),
             author: Author::Agent,
+            pasted: String::new(),
         }
     }
 
@@ -125,19 +146,165 @@ pub fn read_prompt(text: &str) -> Option<Prompt> {
         }
         // A mention: the bodies of the messages the user themselves sent are their own words.
         Some("wake") => mention_words(body),
-        // Anything else, `<pasted_content` and a pasted `<project>` document included, is the
-        // prompt as the user sent it.
+        // Anything else, a pasted `<project>` document included, is the prompt as the user sent
+        // it, with the text they pasted into it taken apart from their own words.
         _ => Some(Prompt::user(body)),
     }
 }
 
-/// The user's own words in a mention, or `None` when it carries none.
+/// The user's own words in a mention and the text they pasted into them, or `None` when it
+/// carries neither (003 FR-004, 2026-12-29). Each message is split on its own, so one
+/// message's paste never reaches into another's.
 fn mention_words(body: &str) -> Option<Prompt> {
-    let words = principal_words(body);
-    (!words.trim().is_empty()).then(|| Prompt::user(words))
+    let (mut words, mut pasted) = (Vec::new(), String::new());
+    for message in principal_messages(body) {
+        let (own, paste) = split_message(message.body.trim());
+        words.push(own);
+        pasted.push_str(&paste);
+    }
+    let mut own = words.join("\n");
+    if own.trim().is_empty() {
+        own.clear();
+    }
+    (!own.is_empty() || !pasted.trim().is_empty()).then(|| Prompt::split(own, pasted))
 }
 
 const REMINDER: &str = "system-reminder";
+
+/// The element Claude Code wraps text the user pasted into a prompt in.
+const PASTED: &str = "pasted_content";
+
+/// Splits text into the user's own words and the text they pasted (003 FR-004, 2026-12-29).
+///
+/// A paste opens with a `<pasted_content …>` tag that starts a line, spaces or tabs before it
+/// allowed, or stands where the paste before it closed; it ends at the first closing tag
+/// carrying the same `id`, and an opening tag with no `id` ends at the first
+/// `</pasted_content>` with none. Both tags stand on one line: one whose `>` does not come
+/// before the line end is text, not a tag. A closing tag with another `id`, and another opening
+/// tag, are part of the pasted text. A paste that never closes runs to the end of the prompt.
+/// A tag after other text on its line is text the user typed, and no tag is part of either
+/// text. The user's own words are empty when the prompt is nothing but pastes.
+///
+/// Every secret the unsplit text holds is masked in both parts, a secret that crosses the edge
+/// of a paste included: the text is redacted whole and each part is taken from the redacted
+/// text, so neither part can hold in the clear what the other hides (constitution VI).
+///
+/// One pass forward: each byte of the scan is looked at a bounded number of times, so a prompt
+/// of thousands of tags that never close, never match or never end costs no more than its
+/// length. The redaction and the parts cost what they cost: a prompt holding thousands of
+/// masked secrets in thousands of pastes pays for each mask, as any stored text does.
+fn split_pastes(text: &str) -> (String, String) {
+    let scan = scan_pastes(text);
+    if !scan.found {
+        // Nothing was pasted: the prompt stands as it arrived.
+        return (text.to_string(), String::new());
+    }
+    let (redacted, map) = crate::redact::redact_mapped(text);
+    let at = |pos: usize, up: bool| map.to_redacted(pos, up);
+    (
+        parts(&redacted.text, &scan.own, &at, false),
+        parts(&redacted.text, &scan.pasted, &at, true),
+    )
+}
+
+/// What one scan of a text found: the ranges of the user's own words, the ranges of the text
+/// they pasted, and whether a paste opened at all (an empty paste leaves no pasted text but is
+/// still a paste, which a cut text may not be split on).
+#[derive(Default)]
+struct Pastes {
+    own: Vec<(usize, usize)>,
+    pasted: Vec<(usize, usize)>,
+    found: bool,
+}
+
+fn scan_pastes(text: &str) -> Pastes {
+    let open_tag = format!("<{PASTED}");
+    let mut out = Pastes::default();
+    // `kept` is where the user's words carry on; `line_start` holds the line `at` stands on and
+    // `last_other` the last byte before it that is neither a space nor a tab, both tracked
+    // forward, so no part of the text is walked twice. `after_close` is where the paste before
+    // this one ended.
+    let (mut kept, mut at, mut line_start, mut scanned) = (0, 0, 0, 0);
+    let (mut last_other, mut after_close) = (None, None);
+    while let Some(rel) = text[at..].find(&open_tag) {
+        let start = at + rel;
+        at = start + open_tag.len();
+        let walked = &text[scanned..start];
+        if let Some(n) = walked.rfind('\n') {
+            line_start = scanned + n + 1;
+        }
+        if let Some(n) = walked.rfind(|c: char| c != ' ' && c != '\t') {
+            last_other = Some(scanned + n);
+        }
+        scanned = start;
+        let only_space = |from: usize| last_other.is_none_or(|i| i < from);
+        // A paste opens at the start of its line, or where the paste before it closed: the two
+        // tags may stand on one line (003 Clarifications, Session 2026-12-29).
+        let opens = only_space(line_start) || after_close.is_some_and(only_space);
+        if !is_tag_start(text, start, PASTED) || !opens {
+            continue;
+        }
+        // An opening tag stands on one line, as a closing tag does: one whose `>` never comes
+        // before the line end is text, and the rest of that line holds no `>`, so the scan
+        // carries on at the next line and stays linear (2026-12-29).
+        let body_start = match tag_end_on_line(text, start) {
+            Ok(end) => end,
+            Err(line) => {
+                at = line;
+                continue;
+            }
+        };
+        let id = attribute(&text[start..body_start], "id");
+        out.own.push((kept, start));
+        let (body_end, next) = paste_end(text, body_start, id);
+        out.pasted.push((body_start, body_end));
+        kept = next;
+        at = next;
+        after_close = Some(next);
+        out.found = true;
+    }
+    out.own.push((kept, text.len()));
+    out
+}
+
+/// Where the paste whose body starts at `from` ends: the body's end and where the user's words
+/// carry on. The closing tag must carry the same `id` as the opening one; one with another `id`
+/// is pasted text. With no such tag the paste runs to the end of the prompt.
+fn paste_end(text: &str, from: usize, id: Option<&str>) -> (usize, usize) {
+    let close = format!("</{PASTED}");
+    let mut at = from;
+    while let Some(rel) = text[at..].find(&close) {
+        let start = at + rel;
+        at = start + close.len();
+        let next = text[at..].chars().next();
+        if !matches!(next, Some(c) if c == '>' || c.is_whitespace()) {
+            continue;
+        }
+        match tag_end_on_line(text, start) {
+            Ok(end) => {
+                at = end;
+                if attribute(&text[start..end], "id") == id {
+                    return (start, end);
+                }
+            }
+            // A closing tag whose `>` never comes on its line is pasted text, an unfinished
+            // quote in it included; the rest of that line holds no `>`, so the search carries
+            // on at the next line and the scan stays linear (2026-12-29).
+            Err(line) => at = line,
+        }
+    }
+    (text.len(), text.len())
+}
+
+/// Where the tag at `start` ends, one past its `>`, in `Ok`; in `Err` the end of its line, when
+/// no `>` comes before that. One scan to whichever comes first.
+fn tag_end_on_line(text: &str, start: usize) -> Result<usize, usize> {
+    match text[start..].find(['>', '\n']) {
+        Some(i) if text.as_bytes()[start + i] == b'>' => Ok(start + i + 1),
+        Some(i) => Err(start + i),
+        None => Err(text.len()),
+    }
+}
 
 /// `text` with the complete `<system-reminder …>` blocks that open it removed, with any
 /// whitespace between them.
@@ -201,12 +368,16 @@ fn tag_end(text: &str, at: usize) -> Option<usize> {
 }
 
 /// The element name an opening tag at the start of `text` names, such as `relay` for
-/// `<relay from="…">`; `None` when `text` does not start with one.
+/// `<relay from="…">` or `pasted_content` for `<pasted_content id="ab12">`; `None` when `text`
+/// does not start with one.
 fn tag_name(text: &str) -> Option<&str> {
     let rest = text.strip_prefix('<')?;
     let name = rest.split(['>', ' ', '\t', '\r', '\n', '/']).next()?;
-    (!name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
-        .then_some(name)
+    (!name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+    .then_some(name)
 }
 
 /// The text from the first `<name …>` to the last `</name>`, or to the end when the prompt was
@@ -265,10 +436,10 @@ fn messages(text: &str) -> Vec<Message<'_>> {
     out
 }
 
-/// The bodies of the `<message>` elements the user themselves sent (`trigger="true"`,
-/// `from="human"`, `trust="principal"`), decoded, oldest first and one per line. Everything
-/// else in a mention was written by someone other than the user.
-fn principal_words(text: &str) -> String {
+/// The `<message>` elements the user themselves sent (`trigger="true"`, `from="human"`,
+/// `trust="principal"`), oldest first. Everything else in a mention was written by someone
+/// other than the user.
+fn principal_messages(text: &str) -> Vec<Message<'_>> {
     messages(text)
         .into_iter()
         .filter(|m| {
@@ -276,13 +447,147 @@ fn principal_words(text: &str) -> String {
                 && attribute(m.tag, "from").is_some_and(|v| v == "human")
                 && attribute(m.tag, "trust").is_some_and(|v| v == "principal")
         })
-        // Redacted before decoding and again after it, because each form hides what the other
-        // shows: a secret written with `&lt;` or `&gt;` around it is found only while those are
-        // still escaped, and one that appears only once the entities are decoded is found only
-        // afterwards, where the caller redacts what it stores (constitution VI).
-        .map(|m| decode_entities(&crate::redact::redact(m.body.trim()).text))
-        .collect::<Vec<String>>()
-        .join("\n")
+        .collect()
+}
+
+/// One message of a mention, split into the user's own words and the text they pasted.
+///
+/// The paste is found on the decoded body before any redaction, so a mask can never swallow a
+/// tag, and both parts are then taken from the body redacted and decoded as it is stored:
+/// redacted while its entities are escaped and again once they are decoded, because each form
+/// hides what the other shows (constitution VI; 003 FR-004, 2026-12-29).
+fn split_message(body: &str) -> (String, String) {
+    let plain = decode_marked(body);
+    let (redacted, map) = crate::redact::redact_mapped(body);
+    let stored = decode_marked(&redacted.text);
+    let scan = scan_pastes(&plain.text);
+    if !scan.found {
+        return (stored.text, String::new());
+    }
+    // A position of the decoded body, through the escaped body and its redaction, to the
+    // decoded redacted body that is stored.
+    let at = |pos: usize, up: bool| stored.to_output(map.to_redacted(plain.to_input(pos), up));
+    let own = parts(&stored.text, &scan.own, &at, false);
+    let pasted = parts(&stored.text, &scan.pasted, &at, true);
+    (own, pasted)
+}
+
+/// The parts of `text` the `ranges` name, each range carried over by `at`; `join` adds a line
+/// break after each, as pasted bodies need. Whitespace alone is nothing.
+fn parts(
+    text: &str,
+    ranges: &[(usize, usize)],
+    at: &dyn Fn(usize, bool) -> usize,
+    join: bool,
+) -> String {
+    let mut out = String::new();
+    for (from, to) in ranges {
+        out.push_str(&text[at(*from, false)..at(*to, true)]);
+        if join {
+            out.push('\n');
+        }
+    }
+    if out.trim().is_empty() {
+        out.clear();
+    }
+    out
+}
+
+/// Decoded text, with where each entity stood, so a position of one text can be found in the
+/// other. Entities are sparse, so only their edges are kept.
+struct Decoded {
+    text: String,
+    /// `(decoded, input)` at the start of each run that follows a decoded entity, oldest first.
+    marks: Vec<(usize, usize)>,
+}
+
+impl Decoded {
+    /// The position in the text this one was decoded from.
+    fn to_input(&self, out: usize) -> usize {
+        let i = self.marks.partition_point(|(o, _)| *o <= out);
+        let (o, input) = self.marks[i - 1];
+        input + (out - o)
+    }
+
+    /// The position in the decoded text for `input` in the text it came from. A position inside
+    /// an entity maps to the character that entity became.
+    fn to_output(&self, input: usize) -> usize {
+        let i = self.marks.partition_point(|(_, n)| *n <= input);
+        let (out, n) = self.marks[i - 1];
+        out + (input - n)
+    }
+}
+
+/// `text` with its [`ENTITIES`] decoded, and the marks that carry a position from one of the
+/// two texts to the other.
+fn decode_marked(text: &str) -> Decoded {
+    let mut out = String::with_capacity(text.len());
+    let mut marks = vec![(0, 0)];
+    let mut rest = text;
+    while let Some(at) = rest.find('&') {
+        out.push_str(&rest[..at]);
+        let tail = &rest[at..];
+        let (taken, c) = ENTITIES
+            .into_iter()
+            .find(|(entity, _)| tail.starts_with(entity))
+            .unwrap_or(("&", '&'));
+        out.push(c);
+        rest = &tail[taken.len()..];
+        marks.push((out.len(), text.len() - rest.len()));
+    }
+    out.push_str(rest);
+    Decoded { text: out, marks }
+}
+
+/// Pasted text with the ledger entries in it left out (003 FR-001, 2026-12-29).
+///
+/// A paste of a `DECISIONS.md` states nothing new: an entry is its heading
+/// `## D-<number> · <status>` and the field lines the ledger writes below it, up to the first
+/// line that is neither a field line nor blank. The text around the entries is read as any
+/// pasted text is. The ids stand only in the headings, so without this the field lines would
+/// read as sentences of their own.
+#[must_use]
+pub fn without_ledger_entries(text: &str) -> String {
+    const FIELDS: [&str; 7] = [
+        "- kind:",
+        "- at:",
+        "- by:",
+        "- decision:",
+        "- why:",
+        "- scope:",
+        "- supersedes:",
+    ];
+    let mut out = String::with_capacity(text.len());
+    let mut in_entry = false;
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        if is_ledger_heading(trimmed) {
+            in_entry = true;
+            continue;
+        }
+        if in_entry {
+            if trimmed.is_empty() || FIELDS.iter().any(|f| trimmed.starts_with(f)) {
+                continue;
+            }
+            in_entry = false;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
+/// Whether the line is a ledger entry's heading, `## D-<number> · <status>`.
+fn is_ledger_heading(line: &str) -> bool {
+    let Some(rest) = line.strip_prefix("## D-") else {
+        return false;
+    };
+    let Some((id, status)) = rest.split_once(" · ") else {
+        return false;
+    };
+    !id.is_empty()
+        && id.chars().all(|c| c.is_ascii_digit())
+        && matches!(status.trim(), "proposed" | "ratified" | "superseded")
 }
 
 /// The tags a message Claude Code delivered opens with; a prompt cut above 16 KiB that starts
@@ -297,11 +602,6 @@ const DELIVERED: [&str; 6] = [
 ];
 
 /// Whether a prompt's first non-empty line opens with a tag a delivered message uses.
-///
-/// Read of an entry that carries no `read` object: this build writes one for every prompt
-/// whose text is not the user's own, so such an entry is either a prompt the user typed or one
-/// from a build before 2026-12-28. When it was cut and opens with a delivered message's tag it
-/// is the second, and its parts' authors cannot be told apart (003 FR-004).
 #[must_use]
 pub fn starts_with_delivered_tag(text: &str) -> bool {
     head(text)
@@ -309,28 +609,80 @@ pub fn starts_with_delivered_tag(text: &str) -> bool {
         .is_some_and(|name| DELIVERED.contains(&name))
 }
 
+/// Whether the text holds a tag of a paste: an opening tag that opens one, wherever it stands,
+/// or a closing tag at the start of a line.
+///
+/// A cut text holding one cannot be split, because the cut can have taken a tag away and left
+/// pasted text standing as the user's words; nothing is read from such an entry of a build
+/// before 2026-12-29 (003 FR-004, 2026-12-29). This build writes a `pasted` field for every
+/// prompt that meets this, so an entry without one is always an earlier build's.
+#[must_use]
+pub fn holds_a_paste_tag(text: &str) -> bool {
+    scan_pastes(text).found || closing_tag_opens_a_line(text)
+}
+
+/// Whether a `</pasted_content …>` tag stands at the start of a line, spaces and tabs allowed.
+fn closing_tag_opens_a_line(text: &str) -> bool {
+    let close = format!("</{PASTED}");
+    text.lines().any(|l| {
+        l.trim_start()
+            .strip_prefix(close.as_str())
+            .is_some_and(|rest| {
+                rest.is_empty() || rest.starts_with(['>', ' ', '\t']) || rest.starts_with('\r')
+            })
+    })
+}
+
+/// A recorded prompt entry's `read` object: who wrote its text, the text itself and the text
+/// the user pasted, each as the entry stores it.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Read<'a> {
+    pub by: &'a str,
+    pub text: Option<&'a str>,
+    /// Whether the object's own `text` was cut.
+    pub truncated: bool,
+    /// `None` in an entry from a build before 2026-12-29, which held no such field.
+    pub pasted: Option<&'a str>,
+}
+
 /// What may be read from a recorded prompt entry (003 FR-004).
 ///
-/// `read` is the entry's `read` object, as `(by, text)`, when it has one: the author was decided
-/// on the whole prompt as it arrived, before redaction and the cut, so it is taken as it stands.
-/// An entry without one is read from the stored prompt: a prompt the user typed stores
-/// everything it says. The exception is a cut entry that opens with a delivered message's tag,
-/// which only a build before 2026-12-28 wrote: its parts' authors cannot be told apart, so
-/// nothing is read from it.
+/// `read` is the entry's `read` object when it has one: the author was decided on the whole
+/// prompt as it arrived, before redaction and the cut, so it is taken as it stands. An entry
+/// without the `pasted` field comes from a build before 2026-12-29; its text is split here, as
+/// the stored prompt of an entry without a `read` object is. Nothing is read from such a text
+/// when it was cut and opens with a delivered message's tag or holds a tag of a paste: the cut
+/// can have removed a tag.
 #[must_use]
-pub fn recorded_prompt(
-    read: Option<(&str, Option<&str>)>,
-    text: &str,
-    truncated: bool,
-) -> Option<Prompt> {
+pub fn recorded_prompt(read: Option<Read<'_>>, text: &str, truncated: bool) -> Option<Prompt> {
+    let splittable = |text: &str, truncated: bool| {
+        !truncated || !(starts_with_delivered_tag(text) || holds_a_paste_tag(text))
+    };
     match read {
-        Some(("none", _)) => None,
-        Some(("side agent", read_text)) => Some(Prompt::agent(read_text.unwrap_or_default())),
-        Some((_, read_text)) => Some(Prompt::user(read_text.unwrap_or_default())),
-        None => (!(truncated && starts_with_delivered_tag(text)))
+        Some(r) if r.by == "none" => None,
+        Some(r) if r.by == "side agent" => Some(Prompt::agent(r.text.unwrap_or_default())),
+        Some(r) => r.pasted.map_or_else(
+            || {
+                let own = r.text.unwrap_or_default();
+                splittable(own, r.truncated).then(|| Prompt::user(own))
+            },
+            |pasted| Some(Prompt::split(r.text.unwrap_or_default(), pasted)),
+        ),
+        None => splittable(text, truncated)
             .then(|| read_prompt(text))
             .flatten(),
     }
+}
+
+/// What may be read from a typed `AskUserQuestion` answer.
+///
+/// The user's own words and the text they pasted, split as a prompt's are (003 FR-004,
+/// 2026-12-29). Whether Claude Code wraps a paste there was not measured; the rules are the
+/// ones measured in prompts. Nothing is read from an answer that was cut and holds a tag of a
+/// paste, as of such a prompt.
+#[must_use]
+pub fn recorded_answer(text: &str, truncated: bool) -> Option<Prompt> {
+    (!(truncated && holds_a_paste_tag(text))).then(|| Prompt::user(text))
 }
 
 /// The value of `name` in an opening tag's attributes, in single or double quotes.
@@ -349,37 +701,22 @@ fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
     rest.find(quote).map(|end| &rest[..end])
 }
 
-/// The five XML entities Claude Code escapes in a message body, decoded; `&` last, so a decoded
-/// `&` is never read as the start of another entity.
-fn decode_entities(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(at) = rest.find('&') {
-        out.push_str(&rest[..at]);
-        let tail = &rest[at..];
-        let found = [
-            ("&lt;", '<'),
-            ("&gt;", '>'),
-            ("&#34;", '"'),
-            ("&#39;", '\''),
-            ("&amp;", '&'),
-        ]
-        .into_iter()
-        .find(|(entity, _)| tail.starts_with(entity));
-        if let Some((entity, c)) = found {
-            out.push(c);
-            rest = &tail[entity.len()..];
-        } else {
-            out.push('&');
-            rest = &tail[1..];
-        }
-    }
-    out.push_str(rest);
-    out
-}
+/// The five XML entities Claude Code escapes in a message body; `&` last, so a decoded `&` is
+/// never read as the start of another entity.
+const ENTITIES: [(&str, char); 5] = [
+    ("&lt;", '<'),
+    ("&gt;", '>'),
+    ("&#34;", '"'),
+    ("&#39;", '\''),
+    ("&amp;", '&'),
+];
 
 /// `items` with the ledger's `promoted` constraints after its own constraints; one whose text a
 /// constraint already holds, with or without a leading marker, is not repeated (002 FR-003).
+///
+/// A next task taken from pasted text is weighed against the promoted constraints too: the
+/// sentence it comes from may have been promoted, and the block would otherwise show it twice
+/// (002 FR-006, 2026-12-29).
 #[must_use]
 pub fn with_promoted(mut items: Vec<Item>, promoted: Vec<Item>) -> Vec<Item> {
     let own = |i: &Item| i.kind == Kind::Constraint;
@@ -392,6 +729,19 @@ pub fn with_promoted(mut items: Vec<Item>, promoted: Vec<Item>) -> Vec<Item> {
         .into_iter()
         .filter(|p| held.insert(p.text.clone()))
         .collect();
+    // Both texts lose their list or quote marker first: a pasted rule may carry one where the
+    // promoted entry does not (002 FR-006, 2026-12-29). `same_task` is unchanged, so every
+    // other caller weighs the texts as before.
+    items.retain(|i| {
+        i.kind != Kind::Next
+            || i.source != Source::Pasted
+            || !new.iter().any(|p| {
+                same_task(
+                    crate::ledger::unmarked(&p.text),
+                    crate::ledger::unmarked(&i.text),
+                )
+            })
+    });
     let at = items.iter().rposition(own).map_or(0, |i| i + 1);
     items.splice(at..at, new);
     items
@@ -424,12 +774,12 @@ impl Item {
         }
     }
 
-    /// A constraint the assistant stated, or a constraint or an option from a side agent's note:
-    /// proposed in the ledger and not shown after compaction (003 FR-003).
+    /// A constraint the assistant stated, or a constraint or an option from a side agent's note
+    /// or from pasted text: proposed in the ledger and not shown after compaction (003 FR-003).
     #[must_use]
     pub fn hidden(&self) -> bool {
         match self.source {
-            Source::Notice => self.is_decision(),
+            Source::Notice | Source::Pasted => self.is_decision(),
             Source::Reply => self.kind == Kind::Constraint,
             _ => false,
         }
@@ -515,10 +865,12 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
         match e["event"].as_str().unwrap_or_default() {
             "prompt" => {
                 let stored = &e["prompt"];
-                let read = e
-                    .get("read")
-                    .filter(|r| r.is_object())
-                    .map(|r| (r["by"].as_str().unwrap_or("none"), r["text"].as_str()));
+                let read = e.get("read").filter(|r| r.is_object()).map(|r| Read {
+                    by: r["by"].as_str().unwrap_or("none"),
+                    text: r["text"].as_str(),
+                    truncated: r["truncated"].as_bool().unwrap_or(false),
+                    pasted: r["pasted"]["text"].as_str(),
+                });
                 let Some(prompt) = recorded_prompt(
                     read,
                     stored["text"].as_str().unwrap_or_default(),
@@ -533,12 +885,27 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
                     Source::Prompt
                 };
                 sentences.push(keyword_items(&prompt.text, source, ts));
+                // What the user pasted is text they passed on: its rules and options are
+                // proposed and left out of the snapshot (002 FR-003, 2026-12-29).
+                let pasted = without_ledger_entries(&prompt.pasted);
+                if !pasted.trim().is_empty() {
+                    sentences.push(keyword_items(&pasted, Source::Pasted, ts));
+                }
                 // A slash command such as /hardcopy:now runs a command; it is not a task. Its
                 // first word has one `/`, unlike a path such as /etc/hosts.
                 let first = prompt.text.split_whitespace().next().unwrap_or_default();
                 let slash_command = first.starts_with('/') && first.matches('/').count() == 1;
-                if !slash_command && !notice {
-                    latest_prompt = Some((prompt.text, ts.to_string(), Source::Prompt));
+                if notice {
+                    // An agent's text is never the next task.
+                } else if !prompt.text.trim().is_empty() {
+                    if !slash_command {
+                        latest_prompt = Some((prompt.text, ts.to_string(), Source::Prompt));
+                    }
+                } else if let Some(line) = pasted_task_line(&prompt.pasted) {
+                    // A prompt of nothing but pasted text takes its task from that text; a
+                    // pasted line opening with `/` is text, not a command (002 FR-006,
+                    // 2026-12-29). A prompt with neither leaves the task as it was.
+                    latest_prompt = Some((line.to_string(), ts.to_string(), Source::Pasted));
                 }
             }
             "answer" => answers(e, ts, &mut sentences, &mut latest_prompt),
@@ -573,14 +940,17 @@ pub fn from_entries(entries: &[Value]) -> Vec<Item> {
     }
     out.extend(reverted.into_iter().rev());
     out.extend(files.into_iter().rev().map(|(_, item)| item));
-    if let Some((next, whole)) = next_task(latest_reply.as_ref(), latest_prompt.as_ref())
-        // A hidden item is not repeated as the next task either.
-        && !sentences
-            .iter()
-            .chain(&hidden)
-            .any(|i| same_task(&i.text, &whole))
-    {
-        out.push(next);
+    if let Some((next, whole)) = next_task(latest_reply.as_ref(), latest_prompt.as_ref()) {
+        // A hidden item is not repeated as the next task either. A task from pasted text is
+        // weighed against the shown items alone: the sentence it comes from is itself a hidden
+        // proposed rule, and weighing it against that would leave no task at all, while a rule
+        // of the user's own in force still takes its place (002 FR-006, 2026-12-29).
+        let shown_only = next.source == Source::Pasted;
+        let repeated = sentences.iter().any(|i| same_task(&i.text, &whole))
+            || (!shown_only && hidden.iter().any(|i| same_task(&i.text, &whole)));
+        if !repeated {
+            out.push(next);
+        }
     }
     out
 }
@@ -650,7 +1020,7 @@ fn answers(
     latest: &mut Option<(String, String, Source)>,
 ) {
     // The answers of one call share one time, so their order says nothing about which is latest.
-    let (mut typed, mut any_picked) = (None, false);
+    let (mut typed, mut any_picked, mut from_paste) = (None, false, None);
     for a in e["answers"].as_array().into_iter().flatten() {
         let text = a["answer"]["text"].as_str().unwrap_or_default();
         if a["picked"].as_bool() == Some(true) {
@@ -666,15 +1036,29 @@ fn answers(
                 ..Item::new(Kind::Chosen, choice, Source::Answer, ts)
             }]);
             any_picked = true;
-        } else {
-            sentences.push(keyword_items(text, Source::Answer, ts));
-            if !text.trim().is_empty() {
-                typed = Some(text);
+        } else if let Some(answer) =
+            recorded_answer(text, a["answer"]["truncated"].as_bool().unwrap_or(false))
+        {
+            sentences.push(keyword_items(&answer.text, Source::Answer, ts));
+            let pasted = without_ledger_entries(&answer.pasted);
+            if !pasted.trim().is_empty() {
+                sentences.push(keyword_items(&pasted, Source::Pasted, ts));
+            }
+            if answer.text.trim().is_empty() {
+                // An answer of nothing but a paste takes its task from that text, as a prompt
+                // with no words of the user's own does (002 FR-006, 2026-12-29).
+                if let Some(line) = pasted_task_line(&answer.pasted) {
+                    from_paste = Some(line.to_string());
+                }
+            } else {
+                typed = Some(answer.text);
             }
         }
     }
     if let Some(text) = typed {
-        *latest = Some((text.to_string(), ts.to_string(), Source::Answer));
+        *latest = Some((text, ts.to_string(), Source::Answer));
+    } else if let Some(text) = from_paste.filter(|_| !any_picked) {
+        *latest = Some((text, ts.to_string(), Source::Pasted));
     } else if any_picked {
         // The latest thing the user said is a captured option, which is never repeated as the
         // next task (002 FR-006), and an earlier prompt is no longer the latest.
@@ -807,6 +1191,16 @@ fn next_task(
     let sentence = sentences(first).into_iter().next()?;
     let item = Item::new(Kind::Next, cap_next(&sentence), *source, ts);
     Some((item, sentence))
+}
+
+/// The first pasted line that holds a letter or a digit, which is where the next task of a
+/// prompt with no words of the user's own comes from: a line of `=====` or of spaces says
+/// nothing (002 FR-006, 2026-12-29).
+fn pasted_task_line(pasted: &str) -> Option<&str> {
+    pasted
+        .lines()
+        .map(str::trim)
+        .find(|l| l.chars().any(char::is_alphanumeric))
 }
 
 /// Whether a captured item and the next task say the same thing (analyze decision): both lose a
@@ -1089,7 +1483,7 @@ fn without_list_marker(text: &str) -> String {
 fn keyword_items(text: &str, source: Source, ts: &str) -> Vec<Item> {
     // Notices and replies describe and quote far more than they decide, so they get the
     // stricter rules (002 FR-003).
-    let strict = matches!(source, Source::Notice | Source::Reply);
+    let strict = matches!(source, Source::Notice | Source::Pasted | Source::Reply);
     let detected = if strict {
         crate::detect::detect_reply(text)
     } else {
@@ -2077,14 +2471,18 @@ mod tests {
             // Two blocks, with a newline and with a space between them.
             format!("{block}\n{block}\n{rule}"),
             format!("{block} {block} {rule}"),
-            // A reminder before a pasted document.
-            format!("{block}\n<pasted_content>{rule}</pasted_content>"),
         ] {
             let p = read_prompt(&text).unwrap_or_else(|| panic!("dropped: {text:?}"));
             assert_eq!(p.author, Author::User, "{text:?}");
             assert!(p.text.contains(rule), "{text:?}: {:?}", p.text);
             assert!(!p.text.contains("Do not mention"), "{text:?}: {:?}", p.text);
         }
+        // A reminder before a paste: the reminder goes, and what follows is pasted text, not
+        // the user's own words (003 FR-004, 2026-12-29).
+        let after = format!("{block}\n<pasted_content id=\"a\">{rule}</pasted_content id=\"a\">");
+        let p = read_prompt(&after).expect("read");
+        assert_eq!((p.author, p.text.as_str()), (Author::User, ""));
+        assert_eq!(p.pasted.trim(), rule);
         // A leading reminder that never closes: nothing of the prompt is read.
         let unclosed = "<system-reminder>Do not mention this.\n<agent-message from=\"r\">We chose `sqlx`.</agent-message>";
         assert_eq!(read_prompt(unclosed), None);
@@ -2100,10 +2498,12 @@ mod tests {
         let p = read_prompt(text).expect("typed read");
         assert_eq!(p.author, Author::User);
         assert_eq!(p.text, text);
-        // Pasted content is read as it is today.
+        // A prompt of nothing but a paste: the user wrote none of it, and the tags are part of
+        // neither text (003 FR-004, 2026-12-29).
         let pasted = "<pasted_content>\nThe cache must stay on `redis`.\n</pasted_content>";
         let p = read_prompt(pasted).expect("pasted read");
-        assert_eq!((p.author, p.text.as_str()), (Author::User, pasted));
+        assert_eq!((p.author, p.text.as_str()), (Author::User, ""));
+        assert_eq!(p.pasted.trim(), "The cache must stay on `redis`.");
     }
 
     #[test]
@@ -2164,6 +2564,548 @@ mod tests {
             let spent = start.elapsed();
             let words = read.map(|p| p.text).unwrap_or_default();
             assert_eq!(words.contains(rule), kept, "{unit:?}: {}", words.len());
+            assert!(
+                spent < std::time::Duration::from_secs(2),
+                "{unit:?}: {spent:?}"
+            );
+        }
+    }
+
+    /// Pasted text (003 FR-004, Clarifications 2026-12-29). The prompts are built from the
+    /// layout measured in the owner's trail, 2026-12-21 to 2026-12-29: an opening
+    /// `<pasted_content id="…">` tag at the start of a line, a closing tag with the same id.
+    fn paste(id: &str, body: &str) -> String {
+        format!("<pasted_content id=\"{id}\">\n{body}\n</pasted_content id=\"{id}\">")
+    }
+
+    /// What is read from `text`: the user's own words and the text they pasted, both trimmed.
+    fn split_read(text: &str) -> (String, String) {
+        let p = read_prompt(text).expect("read");
+        assert_eq!(p.author, Author::User, "{text:?}");
+        (p.text.trim().to_string(), p.pasted.trim().to_string())
+    }
+
+    #[test]
+    fn the_users_words_before_between_and_after_pastes_are_their_own() {
+        let one = paste("ab12", "Report.\nNever push to `main`.");
+        let two = paste("cd34", "We chose `sqlx` for the queue.");
+        let (own, pasted) = split_read(&format!("Before.\n{one}\nBetween.\n{two}\nAfter."));
+        assert_eq!(own, "Before.\n\nBetween.\n\nAfter.");
+        assert!(pasted.contains("Never push to `main`."), "{pasted:?}");
+        assert!(
+            pasted.contains("We chose `sqlx` for the queue."),
+            "{pasted:?}"
+        );
+        // A tag never belongs to either text.
+        assert!(!own.contains("pasted_content") && !pasted.contains("pasted_content"));
+    }
+
+    #[test]
+    fn a_prompt_of_nothing_but_a_paste_has_no_words_of_the_users_own() {
+        let (own, pasted) = split_read(&paste("ab12", "Report.\nNever push to `main`."));
+        assert_eq!(own, "");
+        assert_eq!(pasted, "Report.\nNever push to `main`.");
+    }
+
+    #[test]
+    fn a_paste_ends_at_the_closing_tag_carrying_its_own_id() {
+        // A nested opening tag and a closing tag with another id are pasted text.
+        let text = concat!(
+            "<pasted_content id=\"ab12\">\n",
+            "Report.\n",
+            "<pasted_content id=\"zz99\">\n",
+            "</pasted_content id=\"zz99\">\n",
+            "Never push to `main`.\n",
+            "</pasted_content id=\"ab12\">\n",
+            "Check it."
+        );
+        let (own, pasted) = split_read(text);
+        assert_eq!(own, "Check it.");
+        assert!(pasted.contains("Never push to `main`."), "{pasted:?}");
+        assert!(pasted.contains("id=\"zz99\""), "{pasted:?}");
+        // An opening tag with no id ends at the first closing tag with none.
+        let (own, pasted) = split_read("<pasted_content>\nReport.\n</pasted_content>\nCheck it.");
+        assert_eq!((own.as_str(), pasted.as_str()), ("Check it.", "Report."));
+    }
+
+    #[test]
+    fn a_paste_that_never_closes_runs_to_the_end_of_the_prompt() {
+        let (own, pasted) =
+            split_read("Before.\n<pasted_content id=\"ab12\">\nReport.\nNever push to `main`.");
+        assert_eq!(own, "Before.");
+        assert_eq!(pasted, "Report.\nNever push to `main`.");
+    }
+
+    #[test]
+    fn the_tag_name_in_the_middle_of_a_line_is_text_the_user_typed() {
+        let text = "What does <pasted_content id=\"ab12\"> mean? Never push to `main`.";
+        let (own, pasted) = split_read(text);
+        assert_eq!(own, text);
+        assert_eq!(pasted, "");
+        // Spaces before the tag still open a paste.
+        let (own, pasted) = split_read(
+            "Before.\n   <pasted_content id=\"a\">\nReport.\n</pasted_content id=\"a\">",
+        );
+        assert_eq!((own.as_str(), pasted.as_str()), ("Before.", "Report."));
+    }
+
+    #[test]
+    fn a_paste_inside_a_mention_is_pasted_text_there_too() {
+        let body = "Check this.\n&lt;pasted_content id=\"ab12\"&gt;\nNever push to `main`.\n&lt;/pasted_content id=\"ab12\"&gt;";
+        let text = format!(
+            "<wake reason=\"mention\" current-time=\"T\"><message trigger=\"true\" from=\"human\" trust=\"principal\" id=\"m1\">{body}</message></wake>"
+        );
+        let (own, pasted) = split_read(&text);
+        assert_eq!(own, "Check this.");
+        assert_eq!(pasted, "Never push to `main`.");
+    }
+
+    #[test]
+    fn a_relay_is_an_agents_text_whole_and_is_never_split() {
+        let text = format!(
+            "<relay from=\"coordinator\">\n  <note>\n{}\n  </note>\n</relay>",
+            paste("ab12", "Never push to `main`.")
+        );
+        let p = read_prompt(&text).expect("relay read");
+        assert_eq!(p.author, Author::Agent);
+        assert_eq!(p.pasted, "");
+        assert!(p.text.contains("Never push to `main`."), "{:?}", p.text);
+    }
+
+    #[test]
+    fn pasted_rules_are_left_out_of_the_working_state_and_the_users_words_are_not() {
+        let text = format!(
+            "{}\nCheck this report against the diff.",
+            paste("ab12", "Report.\nNever push to `main`.")
+        );
+        let items = from_entries(&[prompt("t1", &text)]);
+        // The paste's rule is proposed, so it is not in the working state at all.
+        assert!(
+            items.iter().all(|i| !i.text.contains("`main`")),
+            "{items:?}"
+        );
+        let next = of(&items, Kind::Next);
+        assert_eq!(next.len(), 1, "{items:?}");
+        assert_eq!(
+            (next[0].text.as_str(), next[0].source),
+            ("Check this report against the diff.", Source::Prompt)
+        );
+    }
+
+    #[test]
+    fn a_paste_only_prompt_takes_its_next_task_from_its_first_line_that_says_something() {
+        let items = from_entries(&[prompt(
+            "t1",
+            &paste("ab12", "=====\n   \nFix the parser first. Then the rest."),
+        )]);
+        let next = of(&items, Kind::Next);
+        assert_eq!(next.len(), 1, "{items:?}");
+        assert_eq!(
+            (next[0].text.as_str(), next[0].source),
+            ("Fix the parser first.", Source::Pasted)
+        );
+        // A pasted line opening with `/` is text, not a slash command.
+        let items = from_entries(&[prompt("t1", &paste("ab12", "/etc/hosts is wrong."))]);
+        assert_eq!(of(&items, Kind::Next)[0].text, "/etc/hosts is wrong.");
+        // A paste with nothing in it leaves the earlier task as it was.
+        let items = from_entries(&[
+            prompt("t1", "Fix the parser."),
+            prompt("t2", &paste("ab12", "   ")),
+        ]);
+        let next = of(&items, Kind::Next);
+        assert_eq!(next.len(), 1, "{items:?}");
+        assert_eq!(next[0].text, "Fix the parser.");
+    }
+
+    #[test]
+    fn a_task_from_pasted_text_is_not_dropped_by_the_rule_it_states() {
+        let items = from_entries(&[
+            prompt("t1", "Fix the parser."),
+            prompt(
+                "t2",
+                &paste("a1", "You must fix the queue first. Then test it."),
+            ),
+        ]);
+        let next = of(&items, Kind::Next);
+        assert_eq!(next.len(), 1, "{items:?}");
+        assert_eq!(
+            (next[0].text.as_str(), next[0].source),
+            ("You must fix the queue first.", Source::Pasted)
+        );
+        // The paste's rule is still proposed, so it is in no other item.
+        assert_eq!(of(&items, Kind::Constraint).len(), 0, "{items:?}");
+        // A rule of the user's own in force saying the same leaves no task.
+        let items = from_entries(&[
+            prompt("t1", "You must fix the queue first."),
+            prompt(
+                "t2",
+                &paste("a1", "You must fix the queue first. Then test it."),
+            ),
+        ]);
+        assert!(of(&items, Kind::Next).is_empty(), "{items:?}");
+    }
+
+    #[test]
+    fn a_paste_opening_where_the_one_before_closed_is_pasted_text_too() {
+        let text = concat!(
+            "<pasted_content id=\"a1\">\nX\n</pasted_content id=\"a1\">",
+            "<pasted_content id=\"b2\">\nNever push to `main`.\n</pasted_content id=\"b2\">"
+        );
+        let (own, pasted) = split_read(text);
+        assert_eq!(own, "");
+        assert!(pasted.contains("Never push to `main`."), "{pasted:?}");
+        // Spaces or tabs between the two tags do not change it.
+        let spaced = text.replace(
+            "</pasted_content id=\"a1\"><",
+            "</pasted_content id=\"a1\">  <",
+        );
+        let (own, pasted) = split_read(&spaced);
+        assert_eq!(own, "");
+        assert!(pasted.contains("Never push to `main`."), "{pasted:?}");
+        // After any other text on the line, the tag is text the user typed.
+        let typed = text.replace(
+            "</pasted_content id=\"a1\"><",
+            "</pasted_content id=\"a1\">and <",
+        );
+        let (own, _) = split_read(&typed);
+        assert!(own.starts_with("and <pasted_content"), "{own:?}");
+    }
+
+    #[test]
+    fn a_closing_tag_whose_end_never_comes_on_its_line_is_pasted_text() {
+        let text = concat!(
+            "<pasted_content id=\"a1\">\n",
+            "log </pasted_content id=\"zz\n",
+            "more\n",
+            "</pasted_content id=\"a1\">\n",
+            "My words."
+        );
+        let (own, pasted) = split_read(text);
+        assert_eq!(own, "My words.");
+        assert!(pasted.contains("more"), "{pasted:?}");
+        assert!(pasted.contains("id=\"zz"), "{pasted:?}");
+    }
+
+    #[test]
+    fn a_cut_entry_of_an_earlier_build_holding_a_paste_tag_anywhere_is_read_as_nothing() {
+        let text = concat!(
+            "Look.\n<pasted_content id=\"a1\">\nX\n</pasted_content id=\"a1\">\n<pas\n",
+            "[hardcopy: 9000 bytes removed]\n",
+            "Never push to `main`.\n</pasted_content id=\"b2\">"
+        );
+        // No `read` object: an entry of a build before 2026-12-29.
+        let mut cut = prompt("t1", text);
+        cut["prompt"]["truncated"] = json!(true);
+        assert!(
+            from_entries(&[cut]).is_empty(),
+            "a cut paste must not be read"
+        );
+        // A `read` object of that build, without the `pasted` field, cut the same way.
+        let mut old = prompt("t1", "stored prompt, not read");
+        old["read"] = json!({"by": "user", "text": text, "truncated": true, "bytes": 26000});
+        assert!(
+            from_entries(&[old]).is_empty(),
+            "a cut read text must not be read"
+        );
+        // Whole, the same text is split as any prompt is: the first paste is pasted text, and
+        // the rule below the cut marker is the user's own, because no tag opens a paste there.
+        let items = from_entries(&[prompt("t1", text)]);
+        assert!(
+            items.iter().any(|i| i.text.contains("`main`")),
+            "a whole prompt is read: {items:?}"
+        );
+        // A closing tag at the start of a line, with the opening one cut away.
+        let mut closing = prompt("t1", "Never push to `main`.\n</pasted_content id=\"b2\">");
+        closing["prompt"]["truncated"] = json!(true);
+        assert!(from_entries(&[closing]).is_empty());
+        // A prompt that only names the tag in the middle of a line is read, cut or not.
+        let mut named = prompt(
+            "t1",
+            "What does <pasted_content id=\"a1\"> mean? Never push to `main`.",
+        );
+        named["prompt"]["truncated"] = json!(true);
+        assert!(
+            from_entries(&[named])
+                .iter()
+                .any(|i| i.text.contains("`main`")),
+            "a typed prompt naming the tag must still be read"
+        );
+    }
+
+    /// A private key, built in pieces so a secret scanner does not see one whole.
+    fn key_block() -> (String, &'static str) {
+        let body = concat!("MIIEabc", "123secret");
+        let text = format!(
+            "{}\n{body}\nq9Zk==\n{}",
+            concat!("-----BEGIN RSA PRIVATE", " KEY-----"),
+            concat!("-----END RSA PRIVATE", " KEY-----")
+        );
+        (text, body)
+    }
+
+    #[test]
+    fn a_secret_across_the_edge_of_a_paste_is_masked_in_both_parts() {
+        let (key, body) = key_block();
+        let (open, close) = ("<pasted_content id=\"a1\">", "</pasted_content id=\"a1\">");
+        let mut lines = key.lines();
+        let first = lines.next().expect("first line");
+        let rest: Vec<&str> = lines.collect();
+        for text in [
+            // The key opens outside the paste and ends inside it.
+            format!("{first}\n{open}\n{}\n{close}", rest.join("\n")),
+            // The other way round: it opens inside the paste and ends below it.
+            format!("{open}\n{first}\n{close}\n{}", rest.join("\n")),
+            // With multi-byte text around it.
+            format!(
+                "Привет.\n{first}\n{open}\nстрока\n{}\n{close}",
+                rest.join("\n")
+            ),
+        ] {
+            let p = read_prompt(&text).expect("read");
+            assert!(!p.text.contains(body), "own words: {:?}", p.text);
+            assert!(!p.pasted.contains(body), "pasted: {:?}", p.pasted);
+            assert!(
+                p.text.contains("[REDACTED:") && p.pasted.contains("[REDACTED:"),
+                "both parts are masked: {:?} / {:?}",
+                p.text,
+                p.pasted
+            );
+        }
+    }
+
+    #[test]
+    fn a_secret_across_the_edge_of_a_paste_in_a_mention_is_masked_in_both_parts() {
+        let (key, body) = key_block();
+        let mut lines = key.lines();
+        let first = lines.next().expect("first line");
+        let rest: Vec<&str> = lines.collect();
+        let message = format!(
+            "{first}\n&lt;pasted_content id=\"a1\"&gt;\n{}\n&lt;/pasted_content id=\"a1\"&gt;",
+            rest.join("\n")
+        );
+        let text = format!(
+            "<wake reason=\"mention\" current-time=\"T\"><message trigger=\"true\" from=\"human\" trust=\"principal\" id=\"m1\">{message}</message></wake>"
+        );
+        let p = read_prompt(&text).expect("read");
+        assert!(!p.text.contains(body), "own words: {:?}", p.text);
+        assert!(!p.pasted.contains(body), "pasted: {:?}", p.pasted);
+    }
+
+    #[test]
+    fn an_opening_tag_whose_end_never_comes_on_its_line_is_typed_text() {
+        let text = concat!(
+            "Look at this.\n",
+            "<pasted_content is not read right\n",
+            "Never push to `main`.\n",
+            "It fails if a > b.\n",
+            "Always run `cargo test`."
+        );
+        let (own, pasted) = split_read(text);
+        assert_eq!(own, text);
+        assert_eq!(pasted, "");
+    }
+
+    #[test]
+    fn a_mentions_words_decide_whether_the_entry_holds_a_paste_tag() {
+        // The tags are escaped in the prompt as it arrives, so the decoded words decide.
+        let words = "Never push to `main`.\n&lt;/pasted_content id=\"b2\"&gt;";
+        let text = format!(
+            "<wake reason=\"mention\" current-time=\"T\"><message trigger=\"true\" from=\"human\" trust=\"principal\" id=\"m1\">{words}</message></wake>"
+        );
+        let p = read_prompt(&text).expect("read");
+        assert!(holds_a_paste_tag(&p.text), "{:?}", p.text);
+        assert!(
+            !holds_a_paste_tag(&text),
+            "the raw prompt holds no tag: {text:?}"
+        );
+    }
+
+    /// The scan is linear: four times the text costs no more than about four times the time.
+    /// The shortest of several runs is taken and the sizes are large enough that one pause
+    /// cannot decide the outcome.
+    #[test]
+    fn the_scan_stays_linear_for_every_shape_of_tag() {
+        let shapes: [fn(usize) -> String; 5] = [
+            // Pastes one after another on a single line.
+            |n| "<pasted_content id=\"a\">x</pasted_content id=\"a\">".repeat(n),
+            // Spaces, then names that only begin like the tag, on one line.
+            |n| format!("{}{}", " ".repeat(16 * n), "<pasted_contentx ".repeat(n)),
+            // Opening tags that never close.
+            |n| "<pasted_content id=\"a\">\n".repeat(n),
+            // Closing tags that never match.
+            |n| "</pasted_content id=\"b\">\n".repeat(n),
+            // An opening tag with no id and closing tags that all carry one.
+            |n| "<pasted_content>\n</pasted_content id=\"z\">\n".repeat(n),
+        ];
+        // The shortest of five runs, so a pause on a busy machine does not decide it.
+        let shortest = |text: &str| {
+            (0..5)
+                .map(|_| {
+                    let at = std::time::Instant::now();
+                    let _ = read_prompt(text);
+                    at.elapsed()
+                })
+                .min()
+                .expect("five runs")
+                .max(std::time::Duration::from_millis(20))
+        };
+        for (i, shape) in shapes.into_iter().enumerate() {
+            let small = shortest(&shape(20_000));
+            let large = shortest(&shape(80_000));
+            assert!(
+                large < small * 12,
+                "shape {i}: {small:?} for one size, {large:?} for four times that"
+            );
+        }
+    }
+
+    /// A mention's paste is found on the decoded words before any redaction, so a mask can
+    /// never swallow a tag (constitution VI; 003 FR-004, 2026-12-29).
+    fn mention(body: &str) -> String {
+        format!(
+            "<wake reason=\"mention\" current-time=\"T\"><message trigger=\"true\" from=\"human\" trust=\"principal\" id=\"m1\">{body}</message></wake>"
+        )
+    }
+
+    #[test]
+    fn a_mask_in_a_mention_never_swallows_a_paste_tag() {
+        let open = "&lt;pasted_content id=\"a1\"&gt;";
+        let close = "&lt;/pasted_content id=\"a1\"&gt;";
+        let secret = concat!("hunter", "2blue");
+        // The mask of an unfinished quote inside the paste must not run over the closing tag.
+        let key = concat!("pass", "word=&#34;");
+        let p = read_prompt(&mention(&format!(
+            "{open}\n{key}{secret}\n{close}\nAlways run `cargo test`."
+        )))
+        .expect("read");
+        assert!(!p.text.contains(secret) && !p.pasted.contains(secret));
+        assert_eq!(p.text.trim(), "Always run `cargo test`.");
+        assert!(p.pasted.contains("[REDACTED:"), "{:?}", p.pasted);
+        // The other way round: an open quote typed above the paste.
+        let p = read_prompt(&mention(&format!(
+            "{key}{secret}\n{open}\nNever push to `main`.\n{close}"
+        )))
+        .expect("read");
+        assert!(!p.text.contains(secret) && !p.pasted.contains(secret));
+        assert_eq!(p.pasted.trim(), "Never push to `main`.");
+        // A key=value directly before a closing tag on the same line.
+        let inline = concat!("to", "ken=abc123secret");
+        let p = read_prompt(&mention(&format!(
+            "{open}\n{inline}{close}\nAlways run `cargo test`."
+        )))
+        .expect("read");
+        assert!(!p.text.contains("abc123secret") && !p.pasted.contains("abc123secret"));
+        assert_eq!(p.text.trim(), "Always run `cargo test`.");
+        // Secrets written with the escaped marks the body carries.
+        let escaped = concat!("pass", "word=ab&lt;cd&gt;");
+        let p = read_prompt(&mention(&format!(
+            "{open}\n{escaped}{secret}&amp;x\n{close}\nNever commit it."
+        )))
+        .expect("read");
+        assert!(!p.pasted.contains(secret), "{:?}", p.pasted);
+        assert_eq!(p.text.trim(), "Never commit it.");
+    }
+
+    #[test]
+    fn a_key_across_the_edge_of_a_paste_in_a_mention_is_masked_on_both_sides() {
+        let (key, body) = key_block();
+        let open = "&lt;pasted_content id=\"a1\"&gt;";
+        let close = "&lt;/pasted_content id=\"a1\"&gt;";
+        let mut lines = key.lines();
+        let first = lines.next().expect("first line");
+        let rest: Vec<&str> = lines.collect();
+        for words in [
+            format!("{first}\n{open}\n{}\n{close}", rest.join("\n")),
+            format!("{open}\n{first}\n{close}\n{}", rest.join("\n")),
+        ] {
+            let p = read_prompt(&mention(&words)).expect("read");
+            assert!(!p.text.contains(body), "own words: {:?}", p.text);
+            assert!(!p.pasted.contains(body), "pasted: {:?}", p.pasted);
+        }
+    }
+
+    #[test]
+    fn a_typed_answer_of_nothing_but_a_paste_takes_the_next_task_from_it() {
+        let answer = |text: &str| {
+            json!({"event": "answer", "ts": "t2", "answers": [
+                {"question": {"text": "Which store?"},
+                 "answer": {"text": text, "truncated": false, "bytes": text.len()},
+                 "picked": false}]})
+        };
+        let items = from_entries(&[
+            prompt("t1", "Old task."),
+            answer(&paste("a1", "Fix the parser.")),
+        ]);
+        let next = of(&items, Kind::Next);
+        assert_eq!(next.len(), 1, "{items:?}");
+        assert_eq!(
+            (next[0].text.as_str(), next[0].source),
+            ("Fix the parser.", Source::Pasted)
+        );
+    }
+
+    #[test]
+    fn an_entry_whose_read_object_holds_pasted_text_is_read_from_it() {
+        let mut e = prompt("t1", "stored prompt, not read");
+        e["read"] = json!({
+            "by": "user", "text": "Check it.", "truncated": false, "bytes": 9,
+            "pasted": {"text": "Never push to `main`.", "truncated": false, "bytes": 21}
+        });
+        let items = from_entries(&[e]);
+        assert!(
+            items.iter().all(|i| !i.text.contains("`main`")),
+            "{items:?}"
+        );
+        assert_eq!(of(&items, Kind::Next)[0].text, "Check it.");
+    }
+
+    #[test]
+    fn an_entry_from_an_earlier_build_without_the_pasted_field_is_split_when_it_is_whole() {
+        let text = format!(
+            "{}\nCheck it.",
+            paste("ab12", "Report.\nNever push to `main`.")
+        );
+        // Whole: split from the stored prompt, as a prompt of this build would be.
+        let items = from_entries(&[prompt("t1", &text)]);
+        assert!(
+            items.iter().all(|i| !i.text.contains("`main`")),
+            "{items:?}"
+        );
+        assert_eq!(of(&items, Kind::Next)[0].text, "Check it.");
+        // Cut, opening a paste: the cut can have taken a tag away, so nothing is read.
+        let mut cut = prompt("t1", &text);
+        cut["prompt"]["truncated"] = json!(true);
+        assert!(from_entries(&[cut]).is_empty());
+        // An older `read` object, with the user's words holding a paste: split here.
+        let mut old = prompt("t1", "stored prompt, not read");
+        old["read"] = json!({"by": "user", "text": text, "truncated": false, "bytes": 10});
+        let items = from_entries(&[old]);
+        assert!(
+            items.iter().all(|i| !i.text.contains("`main`")),
+            "{items:?}"
+        );
+        assert_eq!(of(&items, Kind::Next)[0].text, "Check it.");
+    }
+
+    #[test]
+    fn thousands_of_tags_that_never_close_or_never_match_are_read_at_once() {
+        for (unit, own_whole) in [
+            // Opening tags that never close: the first one takes everything after it.
+            ("<pasted_content id=\"a\">\n", false),
+            // Closing tags with nothing open: text the user typed.
+            ("</pasted_content id=\"b\">\n", true),
+            // An opening tag with no id and closing tags that all carry one: never matched.
+            ("<pasted_content>\n</pasted_content id=\"z\">\n", false),
+        ] {
+            let text = format!("Before.\n{}", unit.repeat(4 * 1024 * 1024 / unit.len()));
+            let start = std::time::Instant::now();
+            let p = read_prompt(&text).expect("read");
+            let spent = start.elapsed();
+            if own_whole {
+                assert_eq!(p.text, text, "{unit:?}");
+            } else {
+                assert_eq!(p.text.trim(), "Before.", "{unit:?}");
+            }
             assert!(
                 spent < std::time::Duration::from_secs(2),
                 "{unit:?}: {spent:?}"

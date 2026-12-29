@@ -274,7 +274,8 @@ fn a_snapshot_saved_before_the_rule_is_set_aside_for_the_trail() {
     reply(&home, "s1", "Never push to main.");
     // A file as an earlier build wrote it: the reply's rule is an item, and it is newer than
     // the trail.
-    let old = json!({"v": 1, "written": "2099-01-01T00:00:00.000Z", "session": "s1",
+    // `format` is this build's, so the hidden item alone sets the file aside.
+    let old = json!({"v": 1, "format": 1, "written": "2099-01-01T00:00:00.000Z", "session": "s1",
         "cwd": CWD,
         "items": [{"kind": "constraint", "text": "Never push to main.", "source": "reply",
                    "ts": "2099-01-01T00:00:00.000Z"}]});
@@ -291,7 +292,8 @@ fn a_snapshot_holding_a_side_agent_notes_choice_is_set_aside_for_the_trail() {
     let home = sandbox();
     prompt(&home, "s1", "The timeout must be 5 seconds.");
     let at = "2099-01-01T00:00:00.000Z";
-    let old = json!({"v": 1, "written": at, "session": "s1", "cwd": CWD, "items": [
+    // `format` is this build's, so the hidden item alone sets the file aside.
+    let old = json!({"v": 1, "format": 1, "written": at, "session": "s1", "cwd": CWD, "items": [
         {"kind": "chosen", "text": "We chose `sqlx` for the queue.", "source": "notice", "ts": at}]});
     let path = snapshot_path(&home);
     std::fs::create_dir_all(path.parent().expect("dir")).expect("dir");
@@ -1451,7 +1453,9 @@ fn a_current_snapshot_is_used_instead_of_the_trail() {
     std::fs::create_dir_all(home.join(".hardcopy").join("snapshot")).expect("dir");
     std::fs::write(
         home.join(".hardcopy").join("snapshot").join(format!("{key}.json")),
-        json!({"v": 1, "written": "2099-01-01T00:00:00.000Z", "session": "s1", "cwd": "unused",
+        // `format` is what this build writes; without it the file counts as an earlier
+        // build's and the working state is rebuilt from the trail (002 FR-002, 2026-12-29).
+        json!({"v": 1, "format": 1, "written": "2099-01-01T00:00:00.000Z", "session": "s1", "cwd": "unused",
                "items": [{"kind": "constraint", "text": "Only in the snapshot, the limit must be 7.", "source": "prompt", "ts": "2026-11-11T10:00:00.000Z"}]})
             .to_string(),
     )
@@ -1462,4 +1466,105 @@ fn a_current_snapshot_is_used_instead_of_the_trail() {
         !block.contains("5 seconds"),
         "the trail was not used: {block}"
     );
+}
+
+// Pasted text (002 FR-002, FR-003, FR-006; Clarifications 2026-12-29). The prompts are built
+// from the layout measured in the owner's trail.
+
+/// A prompt holding one paste, with the user's own `words` after it (empty for none).
+fn with_paste(id: &str, body: &str, words: &str) -> String {
+    format!("<pasted_content id=\"{id}\">\n{body}\n</pasted_content id=\"{id}\">\n{words}")
+}
+
+#[test]
+fn the_next_task_after_a_paste_is_the_users_own_words() {
+    let home = sandbox();
+    prompt(
+        &home,
+        "s1",
+        &with_paste(
+            "ab12",
+            "Report.\nNever push to `main`.",
+            "\nCheck this report against the diff.",
+        ),
+    );
+    pre_compact(&home, "s1");
+    let block = context(&session_start(&home, "s1", "compact")).expect("block");
+    assert!(
+        block.contains("- Check this report against the diff. (from your prompt at"),
+        "{block}"
+    );
+    assert!(!block.contains("<pasted_content"), "{block}");
+    // A rule that stands only in the paste is not in force, so it is left out of the block.
+    assert!(!block.contains("Never push to `main`."), "{block}");
+}
+
+#[test]
+fn a_paste_only_prompt_takes_its_next_task_from_the_pasted_text() {
+    let home = sandbox();
+    prompt(
+        &home,
+        "s1",
+        &with_paste("ab12", "=====\nFix the parser first. Then the rest.", ""),
+    );
+    pre_compact(&home, "s1");
+    let block = context(&session_start(&home, "s1", "compact")).expect("block");
+    assert!(
+        block.contains("- Fix the parser first. (from text you pasted at"),
+        "{block}"
+    );
+    assert!(!block.contains("====="), "{block}");
+    assert!(!block.contains("<pasted_content"), "{block}");
+}
+
+#[test]
+fn a_paste_that_opens_with_a_rule_still_gives_the_block_a_next_task() {
+    let home = sandbox();
+    prompt(&home, "s1", "Fix the parser.");
+    prompt(
+        &home,
+        "s1",
+        &with_paste("a1", "You must fix the queue first. Then test it.", ""),
+    );
+    pre_compact(&home, "s1");
+    let block = context(&session_start(&home, "s1", "compact")).expect("block");
+    assert!(
+        block.contains("- You must fix the queue first. (from text you pasted at"),
+        "{block}"
+    );
+}
+
+/// A secret that spans the edge of a paste reaches neither the saved snapshot nor the block.
+#[test]
+fn a_secret_across_the_edge_of_a_paste_reaches_neither_the_snapshot_nor_the_block() {
+    let home = sandbox();
+    let body = concat!("MIIEabc", "123secret");
+    let text = format!(
+        "{}\n<pasted_content id=\"a1\">\n{body}\nq9Zk==\n{}\n</pasted_content id=\"a1\">\nNever commit it.",
+        concat!("-----BEGIN RSA PRIVATE", " KEY-----"),
+        concat!("-----END RSA PRIVATE", " KEY-----")
+    );
+    prompt(&home, "s1", &text);
+    pre_compact(&home, "s1");
+    let saved = std::fs::read_to_string(snapshot_path(&home)).expect("snapshot");
+    let block = context(&session_start(&home, "s1", "compact")).expect("block");
+    for text in [&saved, &block] {
+        assert!(!text.contains(body), "{text}");
+        assert!(!text.contains("q9Zk=="), "{text}");
+    }
+}
+
+#[test]
+fn an_option_in_pasted_text_is_left_out_of_the_block() {
+    let home = sandbox();
+    prompt(&home, "s1", "We chose `axum` for the server.");
+    prompt(
+        &home,
+        "s1",
+        &with_paste("ab12", "We chose `sqlx` for the queue.", "\nRead it."),
+    );
+    pre_compact(&home, "s1");
+    let block = context(&session_start(&home, "s1", "compact")).expect("block");
+    assert!(block.contains("`axum`"), "{block}");
+    assert!(!block.contains("`sqlx`"), "{block}");
 }

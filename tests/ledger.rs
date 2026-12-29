@@ -548,13 +548,7 @@ fn a_typed_prompt_that_quotes_these_tags_is_recorded_as_the_users_own() {
     let text =
         format!("Why did these arrive?\n{AGENT}\n{RELAY}\n{WAKE}\nThe cache must stay on `redis`.");
     prompt(&home, &repo, "s1", &text);
-    prompt(
-        &home,
-        &repo,
-        "s1",
-        "<pasted_content>\nThe queue must stay on `kafka`.\n</pasted_content>",
-    );
-    // Everything in both prompts is the user's own, as it is today; the quoted tags change
+    // Everything in the prompt is the user's own, as it is today; the quoted tags change
     // nothing, so the sentences they hold are recorded too.
     let all = decisions(&repo);
     assert!(
@@ -567,9 +561,22 @@ fn a_typed_prompt_that_quotes_these_tags_is_recorded_as_the_users_own() {
         said.contains(&"The cache must stay on `redis`."),
         "{said:?}"
     );
-    assert!(
-        said.contains(&"The queue must stay on `kafka`."),
-        "{said:?}"
+    // A paste is text the user passed on: its sentence is proposed, by the paste
+    // (003 FR-004, 2026-12-29).
+    prompt(
+        &home,
+        &repo,
+        "s1",
+        "<pasted_content>\nThe queue must stay on `kafka`.\n</pasted_content>",
+    );
+    let last = decisions(&repo).pop().expect("an entry for the paste");
+    assert_eq!(
+        (last.by.as_str(), last.status, last.decision.as_str()),
+        (
+            "pasted text",
+            hardcopy::ledger::Status::Proposed,
+            "The queue must stay on `kafka`."
+        )
     );
 }
 
@@ -837,6 +844,30 @@ fn answer(home: &Path, repo: &Path, session: &str, answers: &Value) -> Output {
             "tool_input": {"questions": [{"question": "Which store?", "options": []}]},
             "tool_response": {"questions": [{"question": "Which store?"}], "answers": answers}}),
     )
+}
+
+/// A paste inside a typed answer is pasted text there too (003 FR-004, 2026-12-29).
+#[test]
+fn a_paste_in_a_typed_answer_is_told_apart_from_the_users_own_words() {
+    let (home, repo) = setup();
+    let typed = format!("Use this.\n{}", pasted("a1", "Never push to `main`.", ""));
+    answer(&home, &repo, "s1", &json!({"Which store?": typed}));
+    let all = decisions(&repo);
+    assert_eq!(
+        all.iter()
+            .map(|e| (e.by.as_str(), e.status, e.decision.as_str()))
+            .collect::<Vec<_>>(),
+        [(
+            "pasted text",
+            hardcopy::ledger::Status::Proposed,
+            "Never push to `main`."
+        )],
+        "{all:?}"
+    );
+    let now = now(&repo);
+    assert!(!now.contains("Never push to `main`."), "{now}");
+    assert!(!now.contains("<pasted_content"), "{now}");
+    assert!(now.contains("Use this."), "{now}");
 }
 
 /// An `AskUserQuestion` call offering `labels` for one question, answered with `reply`.
@@ -1532,6 +1563,352 @@ fn promoted_constraints_alone_are_a_working_state() {
     let (block, _) = session_start(&home, &repo, "s3", "resume");
     assert!(
         block.contains("- Never add new dependencies. (from DECISIONS.md at "),
+        "{block}"
+    );
+}
+
+// Pasted text (003 FR-004, Clarifications 2026-12-29). The prompts are built from the layout
+// measured in the owner's trail: an opening `<pasted_content id="…">` tag at the start of a
+// line, a closing `</pasted_content id="…">` tag with the same id.
+
+/// A prompt holding `pastes` of text, with the user's own `words` after them.
+fn pasted(id: &str, body: &str, words: &str) -> String {
+    format!("<pasted_content id=\"{id}\">\n{body}\n</pasted_content id=\"{id}\">\n\n{words}")
+}
+
+#[test]
+fn a_rule_inside_pasted_text_is_proposed_and_by_pasted_text() {
+    let (home, repo) = setup();
+    let text = pasted(
+        "ab12",
+        "Report.\nNever push to `main`.",
+        "Check this report against the diff.",
+    );
+    prompt(&home, &repo, "s1", &text);
+    let all = decisions(&repo);
+    let got: Vec<(&str, hardcopy::ledger::Status, &str)> = all
+        .iter()
+        .map(|e| (e.by.as_str(), e.status, e.decision.as_str()))
+        .collect();
+    assert_eq!(
+        got,
+        [(
+            "pasted text",
+            hardcopy::ledger::Status::Proposed,
+            "Never push to `main`."
+        )],
+        "{all:?}"
+    );
+    // Not in force, so NOW.md does not list it as a constraint, and the next task is the
+    // user's own words, not the tag.
+    let now = now(&repo);
+    assert!(!now.contains("Never push to `main`."), "{now}");
+    assert!(!now.contains("<pasted_content"), "{now}");
+    assert!(now.contains("Check this report against the diff."), "{now}");
+}
+
+#[test]
+fn the_same_sentence_typed_and_pasted_is_the_users_alone() {
+    let (home, repo) = setup();
+    let text = pasted(
+        "ab12",
+        "Report.\nNever push to `main`.",
+        "Never push to `main`.",
+    );
+    prompt(&home, &repo, "s1", &text);
+    let all = decisions(&repo);
+    assert_eq!(
+        all.iter()
+            .map(|e| (e.by.as_str(), e.status))
+            .collect::<Vec<_>>(),
+        [("user", hardcopy::ledger::Status::Ratified)],
+        "{all:?}"
+    );
+}
+
+#[test]
+fn a_pasted_rule_that_only_carries_a_list_marker_adds_no_second_entry() {
+    let (home, repo) = setup();
+    prompt(
+        &home,
+        &repo,
+        "s1",
+        &pasted("a1", "- Never push to main", "Never push to main"),
+    );
+    let all = decisions(&repo);
+    assert_eq!(
+        all.iter()
+            .map(|e| (e.by.as_str(), e.status, e.decision.as_str()))
+            .collect::<Vec<_>>(),
+        [(
+            "user",
+            hardcopy::ledger::Status::Ratified,
+            "Never push to main"
+        )],
+        "{all:?}"
+    );
+    // The same against an entry that is only proposed.
+    let (home, repo) = setup();
+    says(&home, &repo, "Never add new dependencies.");
+    prompt(
+        &home,
+        &repo,
+        "s1",
+        &pasted("a1", "- Never add new dependencies.", "Read it."),
+    );
+    let all = decisions(&repo);
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert_eq!(all[0].by, "assistant", "{all:?}");
+}
+
+#[test]
+fn a_pasted_decisions_file_adds_no_entry_for_what_is_already_recorded() {
+    let (home, repo) = setup();
+    // Three entries of three shapes, one of each the ledger records: a "must" rule, a "chose"
+    // decision and a "never" rule. A paste of this file states nothing new.
+    prompt(&home, &repo, "s1", "You must keep the port at 8080.");
+    prompt(&home, &repo, "s1", "We chose `sqlx` for the queue.");
+    prompt(&home, &repo, "s1", "Never push to `main`.");
+    let before = decisions(&repo);
+    assert_eq!(before.len(), 3, "{before:?}");
+    let file = std::fs::read_to_string(repo.join(".hardcopy").join("DECISIONS.md")).expect("read");
+    prompt(
+        &home,
+        &repo,
+        "s1",
+        &pasted("cd34", &file, "What does it say?"),
+    );
+    let all = decisions(&repo);
+    assert_eq!(
+        all.iter()
+            .map(|e| (e.by.as_str(), e.status, e.decision.as_str()))
+            .collect::<Vec<_>>(),
+        before
+            .iter()
+            .map(|e| (e.by.as_str(), e.status, e.decision.as_str()))
+            .collect::<Vec<_>>(),
+        "a pasted ledger states nothing new"
+    );
+    // The same entries pasted into a repository that never recorded them add nothing either.
+    let (home, other) = setup();
+    prompt(
+        &home,
+        &other,
+        "s2",
+        &pasted("cd34", &file, "What does it say?"),
+    );
+    assert!(decisions(&other).is_empty(), "{:?}", decisions(&other));
+}
+
+#[test]
+fn a_secret_inside_pasted_text_reaches_no_file() {
+    let (home, repo) = setup();
+    let body = concat!(
+        "Config follows.\npass",
+        "word=hunter2blue\nNever commit `.env`."
+    );
+    prompt(&home, &repo, "s1", &pasted("ab12", body, "Review it."));
+    let trail = std::fs::read_to_string(home.join(".hardcopy").join("trail").join("s1.jsonl"))
+        .expect("trail");
+    let ledger =
+        std::fs::read_to_string(repo.join(".hardcopy").join("DECISIONS.md")).unwrap_or_default();
+    for text in [&trail, &ledger, &now(&repo)] {
+        assert!(
+            !text.contains(concat!("hunter", "2blue")),
+            "the secret reached a file:\n{text}"
+        );
+    }
+    // The paste was read: its rule is there, proposed.
+    assert!(ledger.contains("Never commit `.env`."), "{ledger}");
+    assert!(ledger.contains("by: pasted text"), "{ledger}");
+    // The entry keeps the pasted text apart from the user's words, redacted like any text.
+    let entry: Value = serde_json::from_str(trail.lines().next().expect("entry")).expect("json");
+    assert_eq!(
+        entry["read"]["text"].as_str().map(str::trim),
+        Some("Review it."),
+        "{entry}"
+    );
+    let pasted = entry["read"]["pasted"]["text"].as_str().expect("pasted");
+    assert!(pasted.contains("[REDACTED:password]"), "{pasted}");
+    assert!(pasted.contains("Never commit `.env`."), "{pasted}");
+}
+
+#[test]
+fn a_paste_that_opens_with_a_rule_still_leaves_a_next_task() {
+    let (home, repo) = setup();
+    prompt(&home, &repo, "s1", "Fix the parser.");
+    prompt(
+        &home,
+        &repo,
+        "s1",
+        &pasted("a1", "You must fix the queue first. Then test it.", ""),
+    );
+    let now = now(&repo);
+    assert!(
+        now.contains("You must fix the queue first."),
+        "no next task:\n{now}"
+    );
+    // The rule is proposed, not in force.
+    let all = decisions(&repo);
+    assert_eq!(
+        all.iter()
+            .map(|e| (e.by.as_str(), e.status))
+            .collect::<Vec<_>>(),
+        [("pasted text", hardcopy::ledger::Status::Proposed)],
+        "{all:?}"
+    );
+}
+
+#[test]
+fn a_second_paste_starting_where_the_first_closed_is_pasted_text_too() {
+    let (home, repo) = setup();
+    let text = concat!(
+        "<pasted_content id=\"a1\">\nX\n</pasted_content id=\"a1\">",
+        "<pasted_content id=\"b2\">\nNever push to `main`.\n</pasted_content id=\"b2\">"
+    );
+    prompt(&home, &repo, "s1", text);
+    let all = decisions(&repo);
+    assert_eq!(
+        all.iter()
+            .map(|e| (e.by.as_str(), e.status, e.decision.as_str()))
+            .collect::<Vec<_>>(),
+        [(
+            "pasted text",
+            hardcopy::ledger::Status::Proposed,
+            "Never push to `main`."
+        )],
+        "{all:?}"
+    );
+    assert!(
+        !now(&repo).contains("Never push to `main`."),
+        "{}",
+        now(&repo)
+    );
+}
+
+#[test]
+fn a_promoted_pasted_rule_that_carries_a_quote_marker_is_not_shown_twice() {
+    let (home, repo) = setup();
+    prompt(
+        &home,
+        &repo,
+        "s1",
+        &pasted("a1", "> You must fix the queue first.", ""),
+    );
+    promote(&home, &repo, "D-001");
+    let (block, _) = session_start(&home, &repo, "s1", "resume");
+    let shown: Vec<&str> = block
+        .lines()
+        .filter(|l| l.contains("You must fix the queue first."))
+        .collect();
+    assert_eq!(shown.len(), 1, "{block}");
+    assert!(shown[0].contains("(from DECISIONS.md at "), "{block}");
+}
+
+#[test]
+fn a_promoted_pasted_rule_is_not_shown_again_as_the_next_task() {
+    let (home, repo) = setup();
+    prompt(
+        &home,
+        &repo,
+        "s1",
+        &pasted("a1", "You must fix the queue first. Then test it.", ""),
+    );
+    promote(&home, &repo, "D-001");
+    let (block, _) = session_start(&home, &repo, "s1", "resume");
+    let shown: Vec<&str> = block
+        .lines()
+        .filter(|l| l.contains("You must fix the queue first."))
+        .collect();
+    assert_eq!(shown.len(), 1, "{block}");
+    assert!(shown[0].contains("(from DECISIONS.md at "), "{block}");
+}
+
+/// A secret that spans the edge of a paste is masked in both parts, so no line of it reaches
+/// the trail, the ledger or NOW.md (constitution VI).
+#[test]
+fn a_secret_across_the_edge_of_a_paste_reaches_no_file() {
+    let (home, repo) = setup();
+    let body = concat!("MIIEabc", "123secret");
+    let begin = concat!("-----BEGIN RSA PRIVATE", " KEY-----");
+    let end = concat!("-----END RSA PRIVATE", " KEY-----");
+    let text = format!(
+        "{begin}\n<pasted_content id=\"a1\">\n{body}\nq9Zk==\n{end}\n</pasted_content id=\"a1\">\nNever commit it."
+    );
+    prompt(&home, &repo, "s1", &text);
+    // The other way round: the key opens inside the paste and ends below it.
+    let other = format!(
+        "<pasted_content id=\"b2\">\n{begin}\n{body}\n</pasted_content id=\"b2\">\nq9Zk==\n{end}\nNever commit it."
+    );
+    prompt(&home, &repo, "s1", &other);
+    let trail = std::fs::read_to_string(home.join(".hardcopy").join("trail").join("s1.jsonl"))
+        .expect("trail");
+    let ledger =
+        std::fs::read_to_string(repo.join(".hardcopy").join("DECISIONS.md")).unwrap_or_default();
+    for file in [&trail, &ledger, &now(&repo)] {
+        assert!(!file.contains(body), "a key line reached a file:\n{file}");
+        assert!(
+            !file.contains("q9Zk=="),
+            "a key line reached a file:\n{file}"
+        );
+    }
+    assert!(trail.contains("[REDACTED:"), "{trail}");
+}
+
+#[test]
+fn a_prompt_over_the_cut_keeps_the_users_rule_and_the_pastes_apart() {
+    let (home, repo) = setup();
+    let unit = "Some filler words to fill the paste. ";
+    let filler = unit.repeat(20 * 1024 / unit.len());
+    let text = format!(
+        "Never push to `main`.\n<pasted_content id=\"ab12\">\n{filler}\nNever commit `.env`.\n</pasted_content id=\"ab12\">"
+    );
+    assert!(text.len() > 16 * 1024, "{} bytes", text.len());
+    prompt(&home, &repo, "s1", &text);
+    let all = decisions(&repo);
+    let got: Vec<(&str, hardcopy::ledger::Status, &str)> = all
+        .iter()
+        .map(|e| (e.by.as_str(), e.status, e.decision.as_str()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (
+                "user",
+                hardcopy::ledger::Status::Ratified,
+                "Never push to `main`."
+            ),
+            (
+                "pasted text",
+                hardcopy::ledger::Status::Proposed,
+                "Never commit `.env`."
+            ),
+        ],
+        "{all:?}"
+    );
+    // The user's rule is in force in NOW.md; the pasted one is not.
+    let now = now(&repo);
+    assert!(now.contains("Never push to `main`."), "{now}");
+    assert!(!now.contains("Never commit `.env`."), "{now}");
+}
+
+#[test]
+fn a_promoted_rule_from_pasted_text_reaches_the_block() {
+    let (home, repo) = setup();
+    prompt(
+        &home,
+        &repo,
+        "s1",
+        &pasted("ab12", "Never push to `main`.", "Check it."),
+    );
+    promote(&home, &repo, "D-001");
+    let asked = pre_compact(&home, &repo, "s1");
+    assert!(asked.contains("Never push to `main`."), "{asked}");
+    let (block, _) = session_start(&home, &repo, "s1", "compact");
+    assert!(
+        block
+            .lines()
+            .any(|l| l.starts_with("- Never push to `main`. (from DECISIONS.md at ")),
         "{block}"
     );
 }

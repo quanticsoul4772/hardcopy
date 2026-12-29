@@ -7,7 +7,8 @@
 ## Summary
 
 Add a deterministic decision detector and a per-repository ledger to the existing hook binary.
-The detector reads prompts, the typed text of the user's AskUserQuestion answers, a side agent's
+The detector reads prompts and the typed text of the user's AskUserQuestion answers, both split
+into the user's own words and the text they pasted (Clarifications, Session 2026-12-29), a side agent's
 note, final assistant messages and the assistant's text written between tool calls in the turn
 just ended (from the transcript tail at Stop), and applies the corroborated rule: a commitment
 phrase with a technical signal, or two commitment phrases in one sentence; constraints count on

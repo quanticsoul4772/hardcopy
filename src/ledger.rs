@@ -294,7 +294,8 @@ impl Ledger {
     }
 
     /// The promoted constraints as working-state items, newest first: ratified constraints the
-    /// assistant or a side agent stated, which are in force only once the user promotes them
+    /// assistant or a side agent stated or the user pasted, which are in force only once the
+    /// user promotes them
     /// (002 FR-003). The file can be edited by hand or shared, so each text is redacted and cut
     /// to a sentence's length here, and shown without its quote marker, list marker or checkbox.
     ///
@@ -308,7 +309,7 @@ impl Ledger {
             .filter(|e| {
                 e.status == Status::Ratified
                     && e.kind == "constraint"
-                    && matches!(e.by.as_str(), "assistant" | "side agent")
+                    && matches!(e.by.as_str(), "assistant" | "side agent" | "pasted text")
             })
             .map(|e| crate::state::Item {
                 kind: crate::state::Kind::Constraint,
@@ -352,6 +353,16 @@ impl Ledger {
                 if same
                     .iter()
                     .any(|e| e.status != Status::Superseded && !twins.contains(&e.id))
+                {
+                    continue;
+                }
+                // What a paste states is already said by an entry that stands, whatever list or
+                // quote marker either carries: the paste adds nothing (003 FR-001, 2026-12-29).
+                if n.by == "pasted text"
+                    && entries.iter().any(|e| {
+                        e.status != Status::Superseded
+                            && unmarked(&e.decision) == unmarked(&decision)
+                    })
                 {
                     continue;
                 }
@@ -650,14 +661,15 @@ fn heading(line: &str) -> Option<(u32, Status)> {
 
 /// The proposed entries a new entry retires (FR-003).
 ///
-/// The user's or the developer's firm statement is their own entry even when the assistant or a
-/// side agent proposed the same sentence first, and so is the assistant's when a side agent did;
-/// those twins are retired, whatever list or quote marker they carry.
+/// The user's or the developer's firm statement is their own entry even when the assistant, a
+/// side agent or pasted text proposed the same sentence first, and so is the assistant's when a
+/// side agent or pasted text did; those twins are retired, whatever list or quote marker they
+/// carry.
 fn proposed_twins(entries: &[Entry], new: &NewEntry, decision: &str) -> Vec<u32> {
     let retires: &[&str] = match new.by.as_str() {
         _ if new.status != detect::Status::Ratified => &[],
-        "user" | "developer" => &["assistant", "side agent"],
-        "assistant" => &["side agent"],
+        "user" | "developer" => &["assistant", "side agent", "pasted text"],
+        "assistant" => &["side agent", "pasted text"],
         _ => &[],
     };
     entries

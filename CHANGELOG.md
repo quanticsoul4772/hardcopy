@@ -4,6 +4,40 @@ All notable changes to Hardcopy are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Text you paste into a prompt is read as text you passed on, not as words you wrote. Claude Code
+  wraps it in a `<pasted_content …>` element, and Hardcopy read the whole prompt as yours, so a
+  "never" or "must" sentence standing only in a paste entered DECISIONS.md as `by: user`,
+  ratified and in force, and NOW.md's next task could be the line `<pasted_content id="ab12">`.
+  Now the pasted text is told apart from your own words wherever it stands in a prompt, in a
+  mention's messages too, before redaction and before the trail's 16 KiB cut, and is kept beside
+  them in the entry's `read` object. What the detector finds in it is recorded with
+  `by: pasted text`, always proposed, under the stricter rules a side agent's note gets, so
+  quoted text does not count and a pasted `DECISIONS.md` states nothing new; `hardcopy promote`
+  puts such an entry in force, and a sentence you type yourself beside the paste is yours alone.
+  Rules and options from pasted text are left out of the block after compaction, and a line that
+  names where it came from says "text you pasted". The next task comes from your own words as
+  before; a prompt holding nothing but a paste takes it from the paste's first line that says
+  something, even when that line is itself a rule, and a prompt with neither leaves the earlier
+  task as it was. A paste that opens where the one before it closed, on the same line, is pasted
+  text too; a closing tag stands on one line, so an unfinished one inside a paste no longer
+  swallows the real one; and nothing is read from an entry of an earlier build that was cut
+  above 16 KiB and holds a tag of a paste anywhere, because the cut can have taken a tag away.
+  A secret that crosses the edge of a paste is masked on both sides, because the prompt is
+  redacted whole before it is split. A ledger entry inside pasted text states nothing, so a
+  pasted `DECISIONS.md` adds no entries, and a pasted rule that only carries a list marker adds
+  none either when an entry already says it. A paste in a typed answer to Claude's question tool
+  is told apart in the same way. A promoted rule that came from a paste is shown once, not again
+  as the next task. A snapshot written before this change is rebuilt from the trail, because the
+  file now carries a format number. In a mention the paste is found on your decoded words
+  before anything is masked, so a masked secret can never swallow a tag. Known limit: a typed
+  answer to Claude's question tool is split from its stored text, which is already masked, so a
+  mask there can still swallow a tag of a paste. Known limit: entries already in a ledger stay as they are,
+  so one recorded from a paste before this change keeps `by: user`.
+
 ## [0.1.5] - 2026-12-28
 
 Patch release.

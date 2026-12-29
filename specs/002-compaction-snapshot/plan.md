@@ -95,7 +95,7 @@ src/
 ├── hook.rs         # session-start, pre-compact and post-compact gain their 002 behavior
 ├── trail.rs        # post_compact entries gain `dropped`
 ├── payload.rs      # reads the user's AskUserQuestion answers from the tool payload
-├── detect.rs       # 003's detector; its reply pass reads assistant messages and side agents' notes
+├── detect.rs       # 003's detector; its reply pass reads assistant messages, side agents' notes and pasted text
 ├── ledger.rs       # 003's ledger; reads the promoted constraints of `DECISIONS.md`
 ├── show.rs         # prints dropped items
 └── purge.rs        # deletes snapshots in scope
