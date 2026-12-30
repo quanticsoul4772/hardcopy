@@ -4,7 +4,9 @@ All notable changes to Hardcopy are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.1.6] - 2026-12-30
+
+Patch release.
 
 ### Fixed
 
@@ -23,20 +25,21 @@ All notable changes to Hardcopy are documented here. The format follows
   before; a prompt holding nothing but a paste takes it from the paste's first line that says
   something, even when that line is itself a rule, and a prompt with neither leaves the earlier
   task as it was. A paste that opens where the one before it closed, on the same line, is pasted
-  text too; a closing tag stands on one line, so an unfinished one inside a paste no longer
-  swallows the real one; and nothing is read from an entry of an earlier build that was cut
-  above 16 KiB and holds a tag of a paste anywhere, because the cut can have taken a tag away.
-  A secret that crosses the edge of a paste is masked on both sides, because the prompt is
-  redacted whole before it is split. A ledger entry inside pasted text states nothing, so a
-  pasted `DECISIONS.md` adds no entries, and a pasted rule that only carries a list marker adds
-  none either when an entry already says it. A paste in a typed answer to Claude's question tool
-  is told apart in the same way. A promoted rule that came from a paste is shown once, not again
-  as the next task. A snapshot written before this change is rebuilt from the trail, because the
-  file now carries a format number. In a mention the paste is found on your decoded words
-  before anything is masked, so a masked secret can never swallow a tag. Known limit: a typed
-  answer to Claude's question tool is split from its stored text, which is already masked, so a
-  mask there can still swallow a tag of a paste. Known limit: entries already in a ledger stay as they are,
-  so one recorded from a paste before this change keeps `by: user`.
+  text too; a closing tag stands on one line, so an unfinished one inside a paste is pasted text;
+  and nothing is read from an entry of an earlier build that was cut above 16 KiB and holds a tag
+  of a paste anywhere, because the cut can have taken a tag away. A secret that crosses the edge of
+  a paste is masked on both sides, because the prompt is redacted whole before it is split. A
+  ledger entry inside pasted text states nothing, so a pasted `DECISIONS.md` adds no entries, and a
+  pasted rule that only carries a list marker adds none either when an entry already says it. A
+  paste in a typed answer to Claude's question tool is told apart in the same way. In the block
+  after compaction, a promoted rule that came from a paste is shown once, not again as the next
+  task. A snapshot written before this change is rebuilt from the trail, because the file now
+  carries a format number. In a mention the paste is found on your decoded words before anything is
+  masked, so a masked secret can never swallow a tag. Known limit: NOW.md can still repeat a
+  promoted rule from a paste as the next task. Known limit: a typed answer to Claude's question
+  tool is split from its stored text, which is already masked, so a mask there can still swallow a
+  tag of a paste. Known limit: entries already in a ledger stay as they are, so one recorded from a
+  paste before this change keeps `by: user`.
 
 ## [0.1.5] - 2026-12-28
 
